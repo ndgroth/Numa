@@ -1,0 +1,37 @@
+<div class="book-rating">
+    <div class="rating-buttons">
+      <div class="rating-stars" role="group" aria-label="@AverageDescription">
+        @for (var index = 1; index <= 5; index++)
+        {
+            var stars = index;
+            <button type="button" class="rating-star" disabled="@Disabled"
+                    aria-label="@($"Rate {Title} {stars} {(stars == 1 ? "star" : "stars")}")"
+                    aria-pressed="@(MyRating == stars)" @onclick="() => OnRate.InvokeAsync(stars)">
+                <span class="rating-star-shape" aria-hidden="true"><span>★</span><span class="rating-star-fill" style="@($"width:{Fill(stars)}%")">★</span></span>
+            </button>
+        }
+      </div>
+        <span class="rating-values" role="img" aria-label="@RatingDetails" title="@RatingDetails">@(Average is null ? "—" : DisplayAverage.ToString("0.0"))/@(MyRating?.ToString() ?? "—") (@Count)</span>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public double? Average { get; set; }
+    [Parameter] public long Count { get; set; }
+    [Parameter] public int? MyRating { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public EventCallback<int> OnRate { get; set; }
+
+    private double DisplayAverage => Math.Round(Average ?? 0, 1, MidpointRounding.AwayFromZero);
+    private string RatingDetails => $"{(Average is null ? "No average rating" : $"Average rating {DisplayAverage:0.0} out of 5")}; {(MyRating is int mine ? $"your rating {mine} out of 5" : "you have not rated this book")}; {Count} {(Count == 1 ? "rating" : "ratings")}.";
+    private string AverageDescription => Average is not null
+        ? $"{Title}: average {DisplayAverage:0.0} out of 5 from {Count} {(Count == 1 ? "rating" : "ratings")}. Choose your rating."
+        : $"{Title}: no ratings yet. Choose your rating.";
+
+    private string Fill(int position)
+    {
+        return (Math.Clamp(DisplayAverage - (position - 1), 0, 1) * 100)
+            .ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+    }
+}

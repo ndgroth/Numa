@@ -1,0 +1,35 @@
+@foreach (var block in Blocks)
+{
+    @if (block.Speaker is { } speaker)
+    {
+        <div class="dialogue-line" data-word-start="@block.WordStart" data-arrival="@(block.BeginsArrival ? "" : null)">
+            @if (block.Portrait is { } face)
+            {
+                <span class="dialogue-portrait" data-full-length="@(block.FullLengthPortrait ? "true" : "false")">
+                    <img src="@($"/readings/{ReadingId:D}/art/{Uri.EscapeDataString(face)}?turn={Turn}" + (Source is null ? "" : $"&source={Source}"))"
+                         width="56" height="64" alt="" loading="lazy" decoding="async" />
+                </span>
+            }
+            else
+            {
+                <span class="dialogue-portrait dialogue-initial" aria-hidden="true">@System.Globalization.StringInfo.GetNextTextElement(speaker)</span>
+            }
+            <div class="dialogue-copy">
+                <span class="dialogue-speaker">@speaker</span>
+                <p class="dialogue-words" data-voice="@block.Voice" data-pronunciation="@block.PronunciationJson" data-voiced-length="@block.VoicedLength">@block.Text</p>
+            </div>
+        </div>
+    }
+    else
+    {
+        <p class="@(block.IsCorrespondence ? "correspondence" : null)" data-word-start="@block.WordStart"
+           data-arrival="@(block.BeginsArrival ? "" : null)" data-pronunciation="@block.PronunciationJson" data-voice>@block.Text</p>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<PassageBlock> Blocks { get; set; } = [];
+    [Parameter, EditorRequired] public Guid ReadingId { get; set; }
+    [Parameter, EditorRequired] public int Turn { get; set; }
+    [Parameter] public string? Source { get; set; }
+}

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="Clear">
+<title>Clear</title>
+<defs>
+<radialGradient id="numa-clear-gold" cx=".38" cy=".35" r=".7">
+<stop offset="0" stop-color="#FFE66B"/>
+<stop offset=".52" stop-color="#FFBF31"/>
+<stop offset="1" stop-color="#F18512"/>
+</radialGradient>
+</defs>
+<g transform="translate(32 32) scale(1)">
+<path d="M0-27V-21M0 21V27M-27 0H-21M21 0H27M-19-19L-14.9-14.9M14.9 14.9L19 19M-19 19L-14.9 14.9M14.9-14.9L19-19" fill="none" stroke="#FFA01A" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="0" cy="0" r="15.4" fill="url(#numa-clear-gold)" stroke="#F59218" stroke-width="0.7" stroke-linejoin="round"/>
+</g>
+</svg>

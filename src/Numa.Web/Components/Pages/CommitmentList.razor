@@ -1,0 +1,53 @@
+@using Numa.Core
+
+@{
+    var actions = AvailableActions().ToLookup(c => c.ReplyAgreementOrigin);
+}
+@foreach (var group in Notes.Outstanding.GroupBy(c => c.Kind))
+{
+    <h3>@Title(group.Key)</h3>
+    @foreach (var note in group)
+    {
+        <p class="note-row">@note.Text</p>
+        @if (note.Origin != null && actions.Contains(note.Origin))
+        {
+            <div class="choice-list" aria-label="Agreement choices">
+                @foreach (var choice in actions[note.Origin])
+                {
+                    <button class="choice" type="button" disabled="@Busy" data-scene-request @onclick="() => Choose.InvokeAsync(choice)">
+                        <span>@choice.Label</span><ReaderIcon Name="@ReaderIconName.Next" />
+                    </button>
+                }
+            </div>
+        }
+    }
+}
+<AgreementLog Entries="Notes.Agreements" />
+
+@code {
+    [Parameter, EditorRequired] public ViewpointNotes Notes { get; set; } = null!;
+    [Parameter] public ReadingView? View { get; set; }
+    [Parameter] public int Segment { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public EventCallback<ChoiceCard> Choose { get; set; }
+
+    private IEnumerable<ChoiceCard> AvailableActions()
+    {
+        if (View is not { } view || !Choose.HasDelegate) return [];
+        return Notes.Outstanding.Where(n => n.Origin != null && n.Person != null)
+            .SelectMany(n => view.Contacts.Where(p => p.Name == n.Person)
+                .SelectMany(p => ReaderSubjects.ConversationChoices(view, p, Segment)
+                    .Where(c => c.ReplyRecipientId == p.Id && c.ReplyAgreementOrigin == n.Origin)))
+            .DistinctBy(c => c.Id).Take(StoryEngine.MaximumSuggestions);
+    }
+
+    private static string Title(CommitmentKind kind) => kind switch
+    {
+        CommitmentKind.Mine => "Your commitments",
+        CommitmentKind.Theirs => "Promised to you",
+        CommitmentKind.Offer => "Pending offers",
+        CommitmentKind.Overdue => "Past the deadline",
+        CommitmentKind.Unconfirmed => "Outcomes to confirm",
+        _ => "Commitments"
+    };
+}

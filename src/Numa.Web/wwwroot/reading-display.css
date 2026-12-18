@@ -1,0 +1,126 @@
+/* Typography and controls share the existing theme and text-size preference. */
+.text-size-panel:popover-open {
+    display: block;
+    width: min(20rem, calc(100vw - 2rem));
+    max-height: calc(100dvh - 4.5rem);
+    padding: .8rem 1rem;
+    overflow: auto;
+}
+.size-steppers, .reading-settings label {
+    display:flex;
+    align-items:center;
+    gap:.4rem;
+    font: 500 .9rem/1.4 var(--sans);
+    color:var(--ink);
+}
+.size-steppers strong { margin-right:auto; }
+.size-steppers button { width:36px; }
+.reading-settings { display:grid; border-top:1px solid var(--line); padding-top:.6rem; gap:.3rem; }
+.reading-settings label { min-height: 38px; }
+.reading-settings select {
+    background:var(--paper);
+    color:var(--ink);
+    font:inherit;
+    width:53%;
+    padding:.45rem;
+    border-radius:.3rem;
+    border:1px solid var(--control-line);
+    margin-inline-start:auto;
+}
+.reading-settings input { width:1rem; height:1rem; }
+.reading-settings p {font:.82rem/1.5 var(--sans);color:var(--muted);}
+.text-size-panel .restore-reading {width:auto; justify-self:start; font-size:.86rem;}
+.reading-room {
+    --reading-font:var(--serif);
+    --leading:1.64;
+    --inset:0px;
+}
+[data-face=book] .reading-room { --reading-font:"Palatino Linotype", Palatino, Georgia, serif; }
+[data-face=modern] .reading-room { --reading-font:var(--sans); }
+[data-spacing=close] .reading-room { --leading:1.42; }
+[data-spacing=open] .reading-room { --leading:1.95; }
+[data-margins=large] .reading-room { --inset:clamp(1.1rem, 4vw, 3.5rem); }
+[data-margins=small] .reading-room { --inset:clamp(-1.3rem, -2vw, -.44rem); }
+.reading-room .scene-text, .reading-room .journal-passage {
+    font-family: var(--reading-font);
+    line-height: var(--leading);
+}
+.reading-room .scene-text { max-width:none; margin-inline: var(--inset); touch-action:pan-y pinch-zoom; }
+.reading-room .scene-text p { font-family:inherit; line-height:inherit; }
+[data-layout=text] .reading-room :is(.scene-plate, .dialogue-line .dialogue-portrait) {display:none;}
+[data-layout=text] .reading-room .scene-grid,
+[data-layout=text] .reading-room .dialogue-line {grid-template-columns:minmax(0,1fr);}
+[data-layout=wide] .reading-room { max-width:none; }
+[data-layout=wide] .reading-room .scene-grid .scene-column {max-width:none;}
+[data-layout=wide] .reading-room .scene-grid:not(.text-only) {
+    grid-template-columns:minmax(0,1fr) minmax(0,3fr);
+}
+@media(min-width: 1000px) {
+    [data-layout=cinema] .reading-room:not(.choosing-character) { max-width:95rem; }
+    [data-layout=cinema] .reading-room .scene-grid:not(.text-only) {
+        grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);
+        gap:clamp(2rem,4vw,5rem);
+    }
+    [data-layout=cinema] .scene-plate { border:0; padding:0; background:transparent; }
+    [data-layout=cinema] .scene-plate img { max-height:max(24rem, calc(100dvh - 14rem)); object-fit:contain; }
+    [data-layout=cinema] .is-focused .scene-plate img { max-height:max(24rem, calc(100dvh - 10rem)); }
+    [data-layout=cinema] .reading-room .scene-title h1 { font-size:1.7rem; }
+    [data-layout=cinema] .reading-room .scene-text { font-size:max(var(--story-size), calc(1.25rem * var(--reading-text-scale,1))); }
+}
+[data-motion=instant] .reading-room .scene-plate { animation:none; }
+:where(body:has(.reading-room)) .masthead, .reading-room .reader-nav {
+    transition: opacity .24s ease, transform .24s ease;
+}
+[data-quiet-reading] body:has(.reading-room[data-panel="Read"]):not(:has(dialog[open])) .masthead:not(:hover,:has(:focus-visible)),
+[data-quiet-reading] .reading-room[data-panel="Read"] .reader-nav:not(:hover,:has(:focus-visible)) {
+    opacity:0;
+    pointer-events:none;
+}
+[data-quiet-reading] body:has(.reading-room[data-panel="Read"]) .masthead:not(:hover,:has(:focus-visible)) {transform:translateY(-100%);}
+[data-motion=instant] :is(.masthead,.reader-nav) {transition:none;}
+@media (prefers-reduced-motion:reduce) {
+    :is(.masthead,.reader-nav) {transition:none;}
+}
+
+.reading-room .prose-link {
+    display:inline;
+    vertical-align:baseline;
+    white-space:inherit;
+    font:inherit;
+    letter-spacing:inherit;
+    background:none;
+    color:inherit;
+    padding:0;
+    margin:0;
+    border:0;
+    border-radius:0;
+    cursor:pointer;
+}
+.reading-room .prose-link:is(:hover, :focus-visible), [data-hints=true] .reading-room .prose-link {
+    text-decoration:underline;
+    text-decoration-style:dotted;
+    text-decoration-color:var(--muted);
+    text-underline-offset:.18em;
+    text-decoration-thickness:1px;
+}
+.reading-room .prose-link:focus-visible {outline-offset:1px;}
+.dialogue-portrait[data-subject] {cursor:pointer;}
+.dialogue-portrait[data-subject]:hover {box-shadow:0 0 0 2px var(--navy);}
+.scene-plate a {cursor:zoom-in;}
+.art-viewer {
+    position:fixed;inset:0; margin:auto; border:0; padding:0;
+    max-width:100%;max-height:100%;width:100%; height:100dvh;
+    overflow:auto; background:var(--dialog-shade); color:white;
+}
+.art-viewer img {
+    display:block; width:100%; height:100%; object-fit:contain;
+    cursor:zoom-in;
+}
+.art-viewer.enlarged img {min-width:100%; min-height:145%; max-width:none; width:auto; height:auto; cursor:zoom-out;}
+.art-viewer button {
+    position:fixed; top:1rem; right:1rem; z-index:1; min-height:44px;
+    min-width:44px; padding:0 .8rem; border:1px solid #ffffff50; border-radius:.4rem;
+    background:var(--dialog-shade); color:white; font-size:1.35rem;
+}
+.art-viewer button.zoom-picture {right:4.5rem; font-size:.9rem;}
+body:has(.art-viewer[open], .notebook[open], .viewpoint-profile[open]) {overflow:hidden;}

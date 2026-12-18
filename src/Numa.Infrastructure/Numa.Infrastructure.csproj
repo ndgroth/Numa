@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Numa.Checks" />
+    <PackageReference Include="Npgsql" Version="11.0.0" />
+    <ProjectReference Include="../Numa.Application/Numa.Application.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="StbImageWriteSharp" Version="1.16.7" />
+    <PackageReference Include="PdfPig" Version="0.1.16" />
+    <ProjectReference Include="../Numa.Infrastructure/Numa.Infrastructure.csproj" />
+    <ProjectReference Include="../Numa.Providers.OpenRouter/Numa.Providers.OpenRouter.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Microsoft.AspNetCore.Http" />
+    <Using Include="Microsoft.Extensions.Configuration" />
+    <Using Include="Microsoft.Extensions.DependencyInjection" />
+    <Using Include="Microsoft.Extensions.Hosting" />
+    <InternalsVisibleTo Include="Numa.BookStudio" />
+    <InternalsVisibleTo Include="Numa.Checks" />
+    <InternalsVisibleTo Include="Numa.Training" />
+    <Compile Include="../Numa.BookStudio/*.cs"
+             Exclude="../Numa.BookStudio/Program.cs;../Numa.BookStudio/PlaytestEdition.cs" />
+    <EmbeddedResource Include="../../images/defaults/edition-cover.png" LogicalName="Numa.BookStudio.EditionCover" />
+    <None Include="../Numa.BookStudio/Tools/Read-ScannedPages.ps1" Link="Tools/Read-ScannedPages.ps1"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

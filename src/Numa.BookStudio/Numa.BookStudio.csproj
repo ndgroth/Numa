@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UserSecretsId>e81a15b4-a511-4f33-bb47-618b31311dbe</UserSecretsId>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="../Numa.Web/wwwroot/dialogue.css" Link="wwwroot/dialogue.css" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../Numa.Web/wwwroot/cinematic.css" Link="wwwroot/cinematic.css" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../Numa.Web/wwwroot/coverage.css" Link="wwwroot/coverage.css" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../Numa.Web/wwwroot/character-profile.js" Link="wwwroot/character-profile.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../Numa.Web/wwwroot/reading-status.css" Link="wwwroot/reading-status.css" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../Numa.Web/wwwroot/reading-status.js" Link="wwwroot/reading-status.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Compile Remove="*.cs" />
+    <Compile Include="Program.cs;PlaytestEdition.cs" />
+    <Compile Include="../Numa.Web/Services/SoundAssetEndpoints.cs" Link="Hosting/SoundAssetEndpoints.cs" />
+    <Compile Include="../Numa.Web/Services/ApplicationImages.cs" Link="Hosting/ApplicationImages.cs" />
+    <ProjectReference Include="../Numa.BookProcessing/Numa.BookProcessing.csproj" />
+    <ProjectReference Include="../Numa.Infrastructure/Numa.Infrastructure.csproj" />
+    <ProjectReference Include="../Numa.Providers.OpenRouter/Numa.Providers.OpenRouter.csproj" />
+  </ItemGroup>
+</Project>

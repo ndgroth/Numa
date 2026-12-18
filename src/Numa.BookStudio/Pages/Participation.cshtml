@@ -1,0 +1,96 @@
+@page "/manuscripts/{id:guid}/participation"
+@model ParticipationModel
+@{
+    var book = Model.Book;
+    ViewData["Title"] = $"Scene participation · {book.Title}";
+}
+<div class="intro">
+    <a asp-page="/Project" asp-route-id="@book.Id">Back to manuscript</a>
+    <p class="kicker">Private editorial review · @book.Title</p>
+    <h1>Scene participation</h1>
+    <p>New imports match speakers, listeners and witnesses to the manuscript. Check the source before applying these roles to an existing draft.</p>
+    <p>Applying all @Model.Proposed proposed roles across the book would make @Model.NewPairs more conversation pairs available for review.</p>
+    <div class="actions">
+        <a asp-page="/Participation" asp-route-id="@book.Id" asp-route-q="@Model.Q" asp-route-chapter="@Model.Chapter"
+           aria-current="@(!Model.Applied ? "page" : null)">Proposed roles (@Model.Proposed)</a>
+        <a asp-page="/Participation" asp-route-id="@book.Id" asp-route-applied="true" asp-route-q="@Model.Q"
+           asp-route-chapter="@Model.Chapter" aria-current="@(Model.Applied ? "page" : null)">Applied roles (@Model.Imported)</a>
+        <a asp-page="/Conversations" asp-route-id="@book.Id">Review conversations</a>
+    </div>
+</div>
+@if (Model.Error != null) { <p class="error" role="alert">@Model.Error</p> }
+<form method="get" class="review-filters">
+    @if (Model.Applied) { <input type="hidden" name="applied" value="true" /> }
+    <label>Character, viewpoint or scene<input type="search" asp-for="Q" maxlength="160" /></label>
+    <label>Chapter<input asp-for="Chapter" type="number" min="1" /></label>
+    <button>Filter</button>
+    <a asp-page="/Participation" asp-route-id="@book.Id" asp-route-applied="@Model.Applied">Clear</a>
+</form>
+<h2>@(Model.Applied ? "Applied roles" : "Proposed roles") · @Model.Total</h2>
+@if (Model.Total == 0)
+{
+    <p class="notice">@(Model.Applied ? "No automatically assigned roles match this view." :
+        "No new roles match this view. Scenes with uncertain evidence can still be checked in Review conversations.")</p>
+}
+else
+{
+    <form method="post" asp-page="/Participation" asp-route-id="@book.Id" asp-route-q="@Model.Q"
+          asp-route-chapter="@Model.Chapter" asp-route-number="@Model.Number">
+        <input type="hidden" name="expected" value="@book.Draft" />
+        @foreach (var row in Model.Rows)
+        {
+            var scene = Model.Draft.Scenes[row.SceneIndex];
+            var roles = new List<string>();
+            if (row.Role.CanConverse) roles.Add("Can speak");
+            if (row.Role.HearsSpeech) roles.Add("Can hear the viewpoint");
+            if (row.Role.ObservesActions) roles.Add("Can see visible actions");
+            if (roles.Count == 0) roles.Add("Present only");
+            <section class="paper review-record">
+                <p class="review-kind">Chapter @row.Chapter · @scene.Title · Viewpoint of @Model.Names.GetValueOrDefault(row.Viewpoint)</p>
+                <h3>@row.Name</h3>
+                <p>@string.Join(" · ", roles)</p>
+                @if (row.AddPresence) { <p class="hint">This role also places the character in the scene.</p> }
+                @if (row.Role.ImportedRole?.FromExchange == true)
+                {
+                    <p class="hint">A continuous exchange leads directly into the viewpoint character’s response.</p>
+                }
+                <dl class="review-fields">
+                    <dt>Scene cue</dt><dd>@row.Role.ImportedRole!.Anchor.Quote</dd>
+                    @foreach (var citation in row.Role.Evidence)
+                    {
+                        <dt>Source evidence</dt>
+                        <dd class="review-value">@citation.Quote <a asp-page="/Source" asp-route-id="@book.Id"
+                            asp-route-paragraph="@citation.ParagraphId" asp-fragment="@citation.ParagraphId"
+                            target="_blank" rel="noopener">View @citation.ParagraphId</a></dd>
+                    }
+                </dl>
+                @if (!Model.Applied)
+                {
+                    <label class="inline"><input name="Selected" type="checkbox" value="@row.Key" checked="@Model.Selected.Contains(row.Key)" />
+                        Apply this role for @row.Name</label>
+                }
+            </section>
+        }
+        @if (!Model.Applied)
+        {
+            <p class="hint">Apply the selected roles on this page to a new draft build. Dialogue approval and publication remain separate.</p>
+            <button>Apply selected roles and rebuild</button>
+        }
+    </form>
+}
+@if (Model.Pages > 1)
+{
+    <nav class="actions" aria-label="Participation pages">
+        @if (Model.Number > 1)
+        {
+            <a asp-page="/Participation" asp-route-id="@book.Id" asp-route-applied="@Model.Applied" asp-route-q="@Model.Q"
+               asp-route-chapter="@Model.Chapter" asp-route-number="@(Model.Number - 1)">Previous</a>
+        }
+        <span>Page @Model.Number of @Model.Pages</span>
+        @if (Model.Number < Model.Pages)
+        {
+            <a asp-page="/Participation" asp-route-id="@book.Id" asp-route-applied="@Model.Applied" asp-route-q="@Model.Q"
+               asp-route-chapter="@Model.Chapter" asp-route-number="@(Model.Number + 1)">Next</a>
+        }
+    </nav>
+}

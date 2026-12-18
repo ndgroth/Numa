@@ -1,0 +1,10 @@
+/* Keep the narration cue on the spoken words, including inline links. */
+::highlight(numa-sentence) {
+    background-color: color-mix(in srgb, var(--navy, #17324f) 16%, transparent);
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--navy, #17324f) 44%, transparent);
+}
+
+@media (forced-colors: active) {
+    ::highlight(numa-sentence) { color: HighlightText; background-color: Highlight; }
+}

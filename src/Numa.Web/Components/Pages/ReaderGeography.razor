@@ -1,0 +1,196 @@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+<section class="geography" aria-label="Story geography">
+    <div class="geography-canvas" @ref="canvas" aria-label="Story map"></div>
+    @if (mapUnavailable)
+    {
+        <p class="desk-note" role="status">The street map is unavailable. You can still select a place below.</p>
+    }
+    <p class="geography-credit">@Map.Credit</p>
+    <div class="geography-planner">
+        <div>
+            <label class="geography-picker">
+                @(Travel.HasDelegate ? "Destination" : "Place")
+                <select value="@selected" @onchange="SelectFromList">
+                    @foreach (var place in Map.Places.OrderBy(place => place.Id != Map.Here).ThenBy(place => place.Name))
+                    {
+                        <option value="@place.Id">@place.Name · @Availability(place)</option>
+                    }
+                </select>
+            </label>
+            <ul class="geography-legend" aria-label="Marker key">
+                @if (Map.Here is not null)
+                {
+                    <li><span class="geography-reader-you"></span> You</li>
+                }
+                @if (Map.Readers.Any(reader => !reader.IsYou))
+                {
+                    <li><span class="geography-reader-other"></span> Other readers</li>
+                }
+                @if (Travel.HasDelegate)
+                {
+                    <li><span data-state="available"></span> Can travel</li>
+                    <li><span data-state="unavailable"></span> Unavailable</li>
+                    <li><span data-state="no-route"></span> No direct route</li>
+                    <li><span data-unvisited="true"></span> Unvisited</li>
+                }
+                @if (Map.UnknownPoints.Count > 0)
+                {
+                    <li><span class="geography-marker-unknown"></span> Unknown</li>
+                }
+            </ul>
+        </div>
+        @if (Map.Places.FirstOrDefault(place => place.Id == selected) is { } location)
+        {
+            <div class="geography-destination" aria-live="polite">
+                <h2>@location.Name</h2>
+                <p class="geography-place-type">@location.Kind · @(location.Visited ? "Visited" : "Unvisited")</p>
+                @if (location.Id == Map.Here)
+                {
+                    <p>@(Map.Viewpoint is { } person ? $"{person} is here." : "You are here.")</p>
+                    @if (Map.PeopleHere.Count != 0)
+                    {
+                        <p class="desk-note">Also here · @string.Join(", ", Map.PeopleHere)</p>
+                    }
+                }
+                else
+                {
+                    @if (Travel.HasDelegate && location.Availability != "available")
+                    {
+                        <p>@(location.Timing ?? Availability(location))</p>
+                    }
+                    @foreach (var trip in Map.Journeys.Where(journey => journey.PlaceId == selected))
+                    {
+                        @foreach (var timing in trip.Timing)
+                        {
+                            <p class="desk-note">@timing</p>
+                        }
+                        <button class="button button-primary geography-trip" type="button" disabled="@Busy"
+                                data-scene-request @onclick="() => Travel.InvokeAsync(trip)">
+                            @trip.Label <span>@Mode(trip.Mode) · @trip.Minutes min · @Distance(trip.Metres)</span>
+                        </button>
+                    }
+                }
+            </div>
+        }
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public ReadingMap Map { get; set; } = null!;
+    [Parameter] public EventCallback<ReadingMapJourney> Travel { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [CascadingParameter] private Task<AuthenticationState>? Authentication { get; set; }
+
+    private ElementReference canvas;
+    private IJSObjectReference? module;
+    private DotNetObjectReference<ReaderGeography>? callback;
+    private string? selected;
+    private bool mapUnavailable, disposed;
+    private string? accountName;
+    private IReadOnlyList<ReadingMapReader> displayedReaders = [];
+
+    private IReadOnlyList<ReadingMapReader> Readers => Map.Readers.Count != 0 ? Map.Readers :
+        Map.Here is { } place ? [new(place, Map.Viewpoint ?? "Reader", accountName, true)] : [];
+
+    protected override void OnInitialized() =>
+        selected = Map.Here ?? Map.Places.FirstOrDefault()?.Id;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var user = Authentication is null ? null : (await Authentication).User;
+        accountName = user?.HasClaim("numa.account", "true") == true ? user.Identity?.Name : null;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        try
+        {
+            if (firstRender)
+            {
+                var imported = await JS.InvokeAsync<IJSObjectReference>("import", "./reader-geography.js");
+                if (disposed)
+                {
+                    await imported.DisposeAsync();
+                    return;
+                }
+                module = imported;
+                callback = DotNetObjectReference.Create(this);
+                displayedReaders = Readers;
+                await module.InvokeVoidAsync("mount", canvas, Map with { Readers = displayedReaders }, selected, callback);
+            }
+            else if (module != null && !displayedReaders.SequenceEqual(Readers))
+            {
+                displayedReaders = Readers;
+                await module.InvokeVoidAsync("showReaders", canvas, displayedReaders);
+            }
+        }
+        catch (JSDisconnectedException) { }
+        catch (JSException) { await SetTilesAvailable(false); }
+    }
+
+    private async Task SelectFromList(ChangeEventArgs args)
+    {
+        if (args.Value is not string id) return;
+        await SelectMarker(id);
+        try
+        {
+            if (module != null) await module.InvokeVoidAsync("select", canvas, id);
+        }
+        catch (JSDisconnectedException) { }
+        catch (JSException) { await SetTilesAvailable(false); }
+    }
+
+    [JSInvokable]
+    public Task SelectMarker(string id) => InvokeAsync(() =>
+    {
+        if (!Map.Places.Any(place => place.Id == id)) return;
+        selected = id;
+        StateHasChanged();
+    });
+
+    [JSInvokable]
+    public Task SetTilesAvailable(bool available) => InvokeAsync(() =>
+    {
+        if (mapUnavailable == !available) return;
+        mapUnavailable = !available;
+        StateHasChanged();
+    });
+
+    private static string Availability(ReadingMapPlace place) => place.Availability switch
+    {
+        "here" => "Here",
+        "available" => "Can travel",
+        "unavailable" => "Unavailable now",
+        _ => "No direct route"
+    };
+
+    private static string Mode(string mode) => mode switch
+    {
+        "walk" => "On foot",
+        "car" => "By car",
+        "bus" => "By bus",
+        "rail" => "By train",
+        _ => mode
+    };
+
+    private static string Distance(int metres) =>
+        metres < 161 ? $"{metres} m" : $"{metres / 1609.344:0.0} mi";
+
+    public async ValueTask DisposeAsync()
+    {
+        disposed = true;
+        try
+        {
+            if (module != null)
+            {
+                await module.InvokeVoidAsync("unmount", canvas);
+                await module.DisposeAsync();
+            }
+        }
+        catch (JSDisconnectedException) { }
+        catch (JSException) { }
+        callback?.Dispose();
+    }
+}

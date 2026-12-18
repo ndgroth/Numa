@@ -1,0 +1,193 @@
+@page "/manuscripts/{id:guid}/dialogue"
+@model ManuscriptDialogueModel
+@{
+    var book = Model.Book;
+    ViewData["Title"] = $"Manuscript dialogue · {book.Title}";
+}
+<div class="intro">
+    <a asp-page="/Project" asp-route-id="@book.Id">Back to manuscript</a>
+    <p class="kicker">Private editorial review · @book.Title</p>
+    <h1>Manuscript dialogue</h1>
+    <p>Find consecutive lines throughout the manuscript. A named line can still be a recollection or an aside. Check the original passage before confirming a scene.</p>
+    <div class="actions">
+        <a asp-page="/SpeakerAssignments" asp-route-id="@book.Id" asp-route-chapter="@Model.Chapter">Check speakers</a>
+        <a asp-page="/Participation" asp-route-id="@book.Id">Review participation</a>
+        <a asp-page="/Conversations" asp-route-id="@book.Id">Review conversations</a>
+    </div>
+</div>
+@if (Model.Error != null) { <p class="error" role="alert">@Model.Error</p> }
+@if (Model.Saved == "speakers")
+{
+    <p class="notice" role="status">Speakers confirmed. The reply will become playable once you approve its alternative.</p>
+}
+@if (Model.Saved is "approve" or "withdraw")
+{
+    <p class="notice" role="status">Reply scene @(Model.Saved == "approve" ? "saved" : "withdrawn"). The draft has been rebuilt.
+        <a asp-page="/Project" asp-route-id="@book.Id">Open the draft</a></p>
+}
+<form method="get" class="review-filters">
+    <label>Character or words<input asp-for="Q" type="search" maxlength="160" /></label>
+    <label>Chapter<input asp-for="Chapter" type="number" min="1" /></label>
+    <label>Show
+        <select asp-for="Kind">
+            <option value="">All exchanges</option>
+            <option value="named">Both speakers named</option>
+            <option value="possible">Inferred speaker</option>
+            <option value="reviewed">Confirmed by an editor</option>
+            <option value="scene">Can confirm for a scene</option>
+            <option value="reply">Playable reply opportunities</option>
+            <option value="approved">Approved replies</option>
+        </select>
+    </label>
+    <button>Filter</button>
+    <a asp-page="/ManuscriptDialogue" asp-route-id="@book.Id">Clear</a>
+</form>
+<p role="status">@Model.Total matches · @Model.Explicit with both speakers named · @Model.Available with a scene to confirm · @Model.Playable reply opportunities</p>
+@if (Model.Total == 0)
+{
+    <p class="notice">No matching exchanges. Try a different chapter or check the cast names and aliases.</p>
+}
+@foreach (var entry in Model.Entries)
+{
+    var pair = entry.Pair;
+    var reviewed = pair.Opening.Cue == SpeakerCue.Reviewed;
+    var place = entry.Reply.Opportunity;
+    var saved = place == null ? null : Model.Approved.GetValueOrDefault(place.Id);
+    var retry = place != null && place.Id == Model.Attempt?.Id;
+    <details class="paper review-record" open="@(Model.Total == 1 || retry)">
+        <summary>
+            <strong>@Model.Names[pair.Opening.Actor!] and @Model.Names[pair.Reply.Actor!]</strong> · Chapter @pair.Chapter
+            <span class="review-kind">@(reviewed ? "Confirmed by an editor" : pair.Explicit ? "Both named" : "Check attribution")</span>
+            @if (place != null) { <span class="review-kind"> · @(entry.BlockedBy != null ? "Overlapping reply" : saved == null ? "Reply available" : "Reply approved")</span> }
+        </summary>
+        @foreach (var turn in new[] { pair.Opening, pair.Reply })
+        {
+            <h3>@Model.Names[turn.Actor!]</h3>
+            <blockquote>@turn.Words</blockquote>
+            <p class="hint">@turn.Explanation
+                <a asp-page="/Source" asp-route-id="@book.Id" asp-route-paragraph="@turn.Evidence.ParagraphId"
+                   asp-fragment="@turn.Evidence.ParagraphId" target="_blank" rel="noopener">View @turn.Evidence.ParagraphId</a>
+            </p>
+        }
+        @if (entry.BlockedBy != null)
+        {
+            <p class="notice">An approved reply already uses one of these lines. Withdraw that reply before using this exchange.
+                <a asp-page="/ManuscriptDialogue" asp-route-id="@book.Id" asp-route-chapter="@pair.Chapter"
+                   asp-route-kind="approved" asp-route-exchange="@entry.BlockedBy">Open the overlapping reply</a>
+            </p>
+        }
+        else if (place != null)
+        {
+            @if (reviewed)
+            {
+                <p><a asp-page="/SpeakerAssignments" asp-route-id="@book.Id" asp-route-chapter="@pair.Chapter"
+                      asp-route-kind="confirmed" asp-route-exchange="@place.Id">Review speaker assignment and context</a></p>
+                <p class="hint">Approving this reply also identifies both voices in the complete book. Check that the reader may know both identities here.</p>
+            }
+            var input = retry ? Model.Attempt : saved;
+            var effects = input?.Consequences ?? (saved == null ? new Numa.Core.ReplyConsequences() : new("unheard", "unheard"));
+            var listenerScenes = Model.LaterScenes(place, place.Speaker);
+            var speakerScenes = Model.LaterScenes(place, place.Respondent);
+            <form method="post" asp-page-handler="Reply" asp-route-id="@book.Id" asp-route-chapter="@Model.Chapter"
+                  asp-route-q="@Model.Q" asp-route-kind="@Model.Kind" asp-route-number="@Model.Number" asp-route-exchange="@Model.Exchange" data-reply>
+                <input type="hidden" name="expected" value="@book.Draft" />
+                <input type="hidden" name="key" value="@place.Id" />
+                <input type="hidden" name="fingerprint" value="@place.Fingerprint" />
+                <h3>Reply as @Model.Names[place.Respondent]</h3>
+                <p>Readers can keep reading or take this role before the answer. Both replies return to the same passage.</p>
+                <label>Alternative action shown to readers
+                    <input name="label" required maxlength="80" value="@input?.Label" placeholder="Describe the intent without giving away the line" />
+                </label>
+                <label>Spoken words, including punctuation
+                    <input name="words" required maxlength="300" value="@input?.Words" placeholder="Leave out the quotation marks" />
+                </label>
+                <dl class="review-fields">
+                    <dt>@ReplyScenes.OriginalLabel</dt>
+                    <dd class="review-value"><strong>@place.Original</strong>@place.Following</dd>
+                    <dt data-action>@(input?.Label ?? "Alternative reply")</dt>
+                    <dd class="review-value"><strong>@place.Original[0]<span data-words>@(input?.Words ?? "…")</span>@place.Original[^1]</strong>@place.Following</dd>
+                </dl>
+                <h3>How @Model.Names[place.Speaker] takes the answer</h3>
+                <div class="pair">
+                    @foreach (var (field, title, selected) in new[] {
+                        ("originalEffect", "Original reply", effects.Original),
+                        ("alternativeEffect", "Alternative reply", effects.Alternative) })
+                    {
+                        <div data-effect>
+                            <label>@title
+                                <select name="@field" required>
+                                    @foreach (var effect in ManuscriptDialogueModel.Effects)
+                                    {
+                                        <option value="@effect.Key" selected="@(selected == effect.Key)" data-preview="@effect.Preview">@effect.Label</option>
+                                    }
+                                </select>
+                            </label>
+                            <p class="hint" data-preview-text aria-live="polite">@ManuscriptDialogueModel.Effects.FirstOrDefault(e => e.Key == selected).Preview</p>
+                        </div>
+                    }
+                </div>
+                @if (listenerScenes + speakerScenes == 0)
+                {
+                    <p class="notice">No later chapter currently gives this pair another speaking scene. Their memories can still affect other decisions.</p>
+                }
+                else
+                {
+                    <p class="hint">Possible speaking scenes in later chapters · @listenerScenes as @Model.Names[place.Speaker] · @speakerScenes as @Model.Names[place.Respondent].</p>
+                }
+                <p class="hint">The listener must understand the reply. A follow-up also depends on who is present and able to speak when they meet again.</p>
+                <label class="inline"><input name="confirmed" type="checkbox" value="true" required />
+                    I checked both replies, their effects and the following text.</label>
+                <p class="hint">Saving rebuilds the private draft. The manuscript and published edition stay unchanged.</p>
+                <div class="actions">
+                    <button name="operation" value="approve">@(saved == null ? "Approve reply and rebuild" : "Update reply and rebuild")</button>
+                    @if (saved != null)
+                    {
+                        <button name="operation" value="withdraw">Withdraw reply and rebuild</button>
+                    }
+                </div>
+            </form>
+        }
+        else
+        {
+            <p class="hint">@entry.Reply.Reason
+                @if (!pair.Explicit)
+                {
+                    <a asp-page="/SpeakerAssignments" asp-route-id="@book.Id" asp-route-chapter="@pair.Chapter"
+                       asp-route-q="@(pair.Reply.Words.Length <= 160 ? pair.Reply.Words : null)">Check speakers in this chapter</a>
+                }
+            </p>
+        }
+        @foreach (var placement in entry.Placements)
+        {
+            var scene = placement.Scene;
+            <form method="post" asp-page="/ManuscriptDialogue" asp-route-id="@book.Id" asp-route-chapter="@Model.Chapter"
+                  asp-route-q="@Model.Q" asp-route-kind="@Model.Kind" asp-route-number="@Model.Number">
+                <input type="hidden" name="expected" value="@book.Draft" />
+                <input type="hidden" name="key" value="@placement.Key" />
+                <h3>@scene.Title · Viewpoint of @Model.Names[scene.Viewpoint]</h3>
+                <p class="review-value">@scene.Evidence[0].Quote</p>
+                <label class="inline"><input name="confirmed" type="checkbox" value="true" required />
+                    I verified both speakers are present and can speak at this point.</label>
+                <p class="hint">This rebuilds the draft with both speaking roles. Dialogue scheduling and publication remain separate.</p>
+                <button>Confirm speakers and review conversation</button>
+            </form>
+        }
+    </details>
+}
+@if (Model.Playable > 0) { <script src="~/reply-preview.js" asp-append-version="true" defer></script> }
+@if (Model.Pages > 1)
+{
+    <nav class="actions" aria-label="Manuscript dialogue pages">
+        @if (Model.Number > 1)
+        {
+            <a asp-page="/ManuscriptDialogue" asp-route-id="@book.Id" asp-route-chapter="@Model.Chapter"
+               asp-route-q="@Model.Q" asp-route-kind="@Model.Kind" asp-route-number="@(Model.Number - 1)">Previous</a>
+        }
+        <span>Page @Model.Number of @Model.Pages</span>
+        @if (Model.Number < Model.Pages)
+        {
+            <a asp-page="/ManuscriptDialogue" asp-route-id="@book.Id" asp-route-chapter="@Model.Chapter"
+               asp-route-q="@Model.Q" asp-route-kind="@Model.Kind" asp-route-number="@(Model.Number + 1)">Next</a>
+        }
+    </nav>
+}

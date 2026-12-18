@@ -1,0 +1,16 @@
+@page "/manuscripts/{id:guid}/source"
+@model SourceModel
+@{ ViewData["Title"]=Model.Chapter.Title; }
+<div class="intro"><a asp-page="/Project" asp-route-id="@Model.Book.Id">← Back to manuscript</a><p class="kicker">@Model.Book.Title · Source</p><h1>@Model.Chapter.Title</h1></div>
+<section class="paper reader">
+    @foreach(var p in Model.Chapter.Paragraphs.Skip((Model.Batch-1)*25).Take(25))
+    {
+        <p id="@p.Id">@p.Text</p><small>@p.Id
+        @if (p.Page > 0)
+        {
+            <text> · </text><a asp-page="/Project" asp-page-handler="Pdf" asp-route-id="@Model.Book.Id" asp-fragment="@($"page={p.Page}")" target="_blank" rel="noopener">PDF page @p.Page@if(p.EndPage!=p.Page){<text>–@p.EndPage</text>}</a>
+        }
+        </small>
+    }
+</section>
+<div class="actions">@if(Model.Batch>1){<a asp-page="/Source" asp-route-id="@Model.Book.Id" asp-route-section="@Model.Chapter.Number" asp-route-batch="@(Model.Batch-1)">Previous paragraphs</a>}@if(Model.Batch*25<Model.Chapter.Paragraphs.Count){<a asp-page="/Source" asp-route-id="@Model.Book.Id" asp-route-section="@Model.Chapter.Number" asp-route-batch="@(Model.Batch+1)">Next paragraphs</a>}</div>

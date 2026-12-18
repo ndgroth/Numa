@@ -1,0 +1,118 @@
+::highlight(numa-personal) {
+    background-color: color-mix(in srgb, #f8c243 46%, transparent);
+    color: inherit;
+}
+[data-personal-selection][hidden] { display: none; }
+[data-personal-selection]:not([hidden]) {
+    position: fixed;
+    z-index: 8;
+    bottom: max(1.25rem, env(safe-area-inset-bottom));
+    left: 50%;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: 90vw;
+    box-shadow: 0 .25rem 1rem #0003;
+}
+.personal-notes {
+    width: min(41rem, calc(100vw - 1.5rem));
+    max-height: 89dvh;
+    padding: 0 clamp(1rem, 3vw, 2rem) 1.5rem;
+    margin: auto;
+    border-radius: .75rem;
+    border: 1px solid var(--line);
+    background-color: var(--surface);
+    color: var(--ink);
+    overflow: auto;
+    overflow-wrap: anywhere;
+    overscroll-behavior: contain;
+    line-height: 1.5;
+}
+.personal-notes header, .personal-tabs, .personal-actions, .personal-filters, .path-name-editor {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .4rem .8rem;
+}
+.personal-notes header {
+    justify-content: space-between;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--surface);
+    padding-block: .85rem .5rem;
+}
+.personal-notes header h2 { font: 400 clamp(1.6rem, 4vw, 2.1rem)/1.2 var(--serif); letter-spacing: -.025em; }
+.personal-notes header button { font: 400 1.65rem/1 var(--sans); }
+.personal-notes :is(input, select, textarea, button, .personal-context) { scroll-margin-block-start: 5rem; }
+.personal-tabs {
+    gap: .25rem;
+    margin: .8rem 0 1rem;
+    border-block: 1px solid var(--line);
+}
+.personal-tabs button, .personal-actions button {
+    background: transparent;
+    border: none;
+    color: var(--navy);
+    font-size: .9rem;
+    font-weight: 600;
+    padding: .55rem;
+    min-height: 44px;
+    cursor: pointer;
+}
+.personal-tabs button { border-block: 2px solid transparent; }
+.personal-tabs button[aria-pressed=true] { border-block-end-color: var(--red); }
+.personal-notes :is(.personal-tabs, .personal-actions) button:enabled:hover { background-color: var(--tint); }
+.personal-notes .personal-actions { gap: .25rem; }
+.personal-editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; }
+.personal-editor label { font-weight: 600; font-size: .9rem; }
+.personal-notes :is(input, textarea, select), .path-name-editor input {
+    display: block;
+    min-height: 44px;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    border: 1px solid var(--control-line);
+    background: var(--surface);
+    color: var(--ink);
+    font: 400 1rem/1.45 var(--sans);
+    padding: .55rem .65rem;
+    border-radius: .35rem;
+}
+.personal-editor :is(input, select, textarea) { margin-top: .25rem; }
+.personal-editor button { justify-self: start; }
+.personal-editor textarea { resize: vertical; }
+.personal-notes blockquote, .personal-context .marked {
+    padding: .7rem .85rem;
+    margin: .55rem 0;
+    border-inline-start: .2rem solid var(--navy);
+    white-space: pre-wrap;
+    color: var(--ink);
+    background: var(--tint);
+    font: 400 1.05rem/1.55 var(--serif);
+    max-height: 10rem;
+    overflow: auto;
+}
+.personal-filters { margin: .9rem 0; gap: .55rem; }
+.personal-filters input { flex: 1 1 11rem; }
+.personal-filters select { flex: 0 1 13rem; }
+.personal-mark { padding: .8rem 0; border-top: 1px solid var(--line); }
+.personal-mark small, .path-name-editor [role=status] { font-size: .84rem; color: var(--muted); }
+.personal-mark h3 { font: 400 1.35rem/1.3 var(--serif); margin-top: .25rem; }
+.personal-body { margin-block: .5rem; white-space: pre-wrap; }
+.personal-body mark { color: var(--ink); background: color-mix(in srgb, #f8c243 40%, var(--surface)); }
+.personal-context { border-block-start: 1px solid var(--line); padding-block-start: .75rem; }
+.personal-context .personal-actions { justify-content: space-between; }
+.personal-context p { white-space: pre-wrap; font: 400 1.08rem/1.55 var(--serif); margin-bottom: .85rem; }
+.personal-context .marked { max-height: none; }
+.reading-journal .journal-filter { flex-wrap: wrap; }
+.path-name-editor { padding-block: 0 1rem; }
+.path-name-editor input { flex: 1 1 12rem; }
+.path-name-editor label { font-size: .92rem; font-weight: 600; }
+.shelf-path-name { color: var(--navy); font-weight: 650; }
+@media (max-width: 32rem) {
+    .personal-notes { max-height: 93dvh; }
+    .personal-notes header { padding-block: .45rem; }
+    .personal-tabs button { font-size: .84rem; padding-inline: .4rem; }
+    .personal-filters select { flex-basis: 100%; }
+    .path-name-editor label { width: 100%; }
+}

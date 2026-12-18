@@ -1,0 +1,140 @@
+/* The author’s wording stays intact. Only the written words are inset.
+   The pagination measure and the visible page share this rule. */
+.reading-room .scene-text p.correspondence,
+.journal-passage p.correspondence,
+.paper.reader p.correspondence,
+.pair-shell .correspondence {
+    font-style: italic;
+    margin-inline: clamp(1.15rem, 5%, 2.5rem);
+}
+.reading-room .scene-text p.correspondence + p.correspondence,
+.journal-passage p.correspondence + p.correspondence { margin-block-start: .55em; }
+.pair-text mark {
+    background: color-mix(in srgb, var(--navy) 20%, transparent);
+    color: inherit;
+    border-bottom: 2px solid var(--navy);
+    border-radius: .15em;
+}
+.pair-text p + p { margin-block-start: 1em; }
+
+.dialogue-line {
+    --portrait-width: clamp(2.875rem, 5vw, 3.75rem);
+    display: grid;
+    grid-template-columns: var(--portrait-width) minmax(0, 1fr);
+    align-items: start;
+    gap: clamp(.8rem, 1.4vw, 1.15rem);
+    break-inside: avoid;
+}
+
+.reading-room .scene-text .dialogue-line {
+    --portrait-width: clamp(2.875rem, min(5vw, 7.5dvh), 6rem);
+}
+.reading-room .scene-text .dialogue-speaker { font-size: clamp(.85rem, .72em, 1.25rem); }
+.dialogue-line + .dialogue-line { margin-top: 1.05rem; }
+p + .dialogue-line, .dialogue-line + p { margin-top: 1.25rem; }
+.dialogue-line:has(+ form) { margin-bottom: 1.25rem; }
+
+.dialogue-line .dialogue-portrait {
+    display: block;
+    position: relative;
+    overflow: hidden;
+    width: var(--portrait-width);
+    height: calc(var(--portrait-width) * 1.15);
+    border-radius: .45rem;
+    background: var(--dialogue-portrait-background, #e6ecf1);
+    box-shadow: inset 0 0 0 1px var(--dialogue-portrait-border, #17324f18);
+}
+
+.dialogue-portrait > img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center 32%;
+}
+
+/* A full-length cast card supplies the same face to dialogue at a closer scale. */
+.dialogue-portrait[data-full-length="true"] > img {
+    position: absolute;
+    inset-block-start: 0;
+    left: 50%;
+    width: 230%;
+    max-width: none;
+    height: auto;
+    transform: translateX(-50%);
+}
+
+.dialogue-line .dialogue-initial {
+    display: grid;
+    place-items: center;
+    color: var(--dialogue-initial-ink, #35536b);
+    font: 1.55rem Georgia, serif;
+}
+
+.dialogue-copy { overflow-wrap: anywhere; min-width: 0; }
+.dialogue-speaker {
+    display: block;
+    margin: .1rem 0 .22rem;
+    font: 650 .85rem/1.35 "Segoe UI", system-ui, sans-serif;
+    color: var(--navy, #17324f);
+}
+.dialogue-line .dialogue-words { margin: 0; }
+.timeline .dialogue-line { --portrait-width: 2.5rem; gap: .75rem; margin-top: .75rem; }
+.timeline .dialogue-speaker { font-size: .79rem; }
+
+.dialogue-controls { display: flex; flex-wrap: wrap; column-gap: .85rem; }
+.dialogue-controls label { flex: 1 1 14rem; min-width: 0; }
+.dialogue-controls select {
+    display: block; width: 100%; margin-top: .35rem; padding: .65rem;
+    border: 1px solid var(--control-line, #aeb8bf); border-radius: 4px;
+    background: var(--surface, white); color: var(--ink); font: inherit; font-weight: 400;
+}
+.signal-help, .environment-help { display: block; margin: 0 0 .65rem; color: var(--muted); line-height: 1.5; }
+.environment-condition {
+    display: flex; align-items: baseline; flex-wrap: wrap; gap: .15rem 1rem;
+    margin: .8rem 0 1rem; padding: .2rem .8rem; border-inline-start: 3px solid var(--navy);
+    background: var(--tint, #edf2f5); color: var(--ink); font-size: .9rem; line-height: 1.5;
+}
+.environment-condition details { flex: 1 1 13rem; min-width: 0; margin: .45rem 0; overflow-wrap: anywhere; }
+.environment-condition summary { font-weight: 650; color: var(--navy); cursor: pointer; }
+.environment-condition details[open] summary { margin-bottom: .35rem; }
+.reset-environment {
+    padding: .45rem 0; border: 0; background: transparent; color: var(--navy); font: inherit;
+    text-decoration: underline; text-underline-offset: .2em; cursor: pointer;
+}
+.reset-environment:disabled { opacity: .6; cursor: default; }
+/* Studio posts a native form. Keep it usable when JavaScript is unavailable. */
+.prompt:not(:has(option[data-environment]:checked)) .environment-help,
+.dialogue-controls:has(option[data-environment]:checked) .dialogue-method,
+.dialogue-controls:has(option[data-environment]:checked) + .signal-help,
+.dialogue-controls .dialogue-method[hidden],
+.dialogue-controls:has(select[name="dialogueTarget"] option[value=""]:checked) .dialogue-method,
+.dialogue-controls:has(select[name="dialogueTarget"] option[value=""]:checked) + .signal-help,
+.dialogue-controls:has(option[data-signal="no"]:checked) + .signal-help { display: none; }
+
+/* Reserve the controls before the browser measures the first screen of text. */
+numa-read-aloud { display: block; min-height: 44px; margin-block-end: .85rem; }
+numa-read-aloud[data-playing] { position: sticky; top: 0; z-index: 2; background: var(--paper); }
+[data-cinematic] .dialogue-line:has([data-speaking]) .dialogue-portrait {
+    outline: 2px solid var(--red,#a71922);
+    outline-offset: 3px;
+}
+[data-cinematic] :is(.scene-plate, .studio-scene-art) {
+    box-shadow: 0 .45rem 1.5rem rgb(24 51 77 / 14%);
+}
+@media (min-width: 760px) {
+    [data-cinematic] .scene-rail { position: sticky; top: 3.25rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+    [data-cinematic]:not([data-before-arrival], :has([data-before-arrival])) :is(.scene-plate, .studio-scene-art) {
+        animation: bring-in-plate .65s ease-out;
+    }
+    @keyframes bring-in-plate { from { opacity: 0; } to { opacity: 1; } }
+}
+p[data-speaking] {
+    box-shadow: -.32rem 0 var(--paper), -.5rem 0 var(--red);
+    scroll-margin-top: 4rem;
+}
+@media (forced-colors: active) {
+    p[data-speaking] { outline: 2px solid Highlight; }
+}

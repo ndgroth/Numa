@@ -1,0 +1,111 @@
+@model ReviewModel
+@if (!Model.CanPlay)
+{
+    <p class="hint">Compile the draft to review playable routes.</p>
+}
+else
+{
+    <p class="hint">Start with the longest stretches of scenes with fewer than two distinct actions.
+        Counts follow chapter order and include conditional options. They exclude navigation, memory controls,
+        shared rules and custom requests. Filter by chapter to compare a later decision.</p>
+    <div class="actions">
+        @foreach (var category in new[] { "No scene choices", "Single options only", "Repeated menu" })
+        {
+            <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="routes" asp-route-q="@category">@category</a>
+        }
+    </div>
+}
+@if (Model.ComparisonMessage != null)
+{
+    <p id="compare-choices" class="notice" role="status">@Model.ComparisonMessage</p>
+}
+else if (Model.Comparison is { } trial)
+{
+    var result = trial.Result;
+    <article id="compare-choices" class="paper review-record">
+        <p class="review-kind">Chapter @Model.ChapterLabel(trial.Chapter) · @trial.Scene</p>
+        <h3>Two readings as @trial.Name</h3>
+        <p>Opening <strong>@trial.Opening</strong> · @(trial.ApproachSteps switch {
+            0 => "Choices available immediately", 1 => "One action before the decision",
+            _ => $"{trial.ApproachSteps} actions before the decision" })</p>
+        <p>Both previews start at the same decision. Studio follows shared actions for up to
+            @MatchedHistory.ComparisonDepth steps and can continue to a later encounter for up to
+            @MatchedHistory.CallbackDepth steps in total. The current reading stays untouched.</p>
+        @if (trial.AfterObservation)
+        {
+            <p>Both previews took the same preparatory action before these choices appeared together.</p>
+        }
+        @if (trial.ReturnedFromDetour)
+        {
+            <p>Both previews took the optional trip. The comparison starts on return to the main route.</p>
+        }
+        <form method="get" asp-page="/Review" asp-route-id="@Model.Id" asp-fragment="compare-choices">
+            <input type="hidden" name="tab" value="routes"/>
+            <input type="hidden" name="compareRole" value="@trial.Role"/>
+            <input type="hidden" name="q" value="@Model.Query"/>
+            <input type="hidden" name="batch" value="@Model.Batch"/>
+            <input type="hidden" name="chapter" value="@Model.Chapter"/>
+            <div class="pair">
+                <label>First reading
+                    <select name="firstChoice">
+                        @foreach (var choice in trial.Options)
+                        {
+                            <option value="@choice.Id" selected="@(choice.Id == trial.First.Id)">@choice.Label</option>
+                        }
+                    </select>
+                </label>
+                <label>Second reading
+                    <select name="secondChoice">
+                        @foreach (var choice in trial.Options)
+                        {
+                            <option value="@choice.Id" selected="@(choice.Id == trial.Second.Id)">@choice.Label</option>
+                        }
+                    </select>
+                </label>
+            </div>
+            <button type="submit" class="secondary">Compare again</button>
+        </form>
+        @foreach (var opportunity in result.VerifiedChoices)
+        {
+            var winner = opportunity.Branch == "control" ? "first" : "second";
+            <p><strong>Only the @winner reading unlocked "@opportunity.Label" in chapter @Model.ChapterLabel(result.Steps[opportunity.Step].Chapter).</strong>
+                @(opportunity.Offered ? "Shown in the menu." : "Available by typing the action.")
+                The outcome survived a reload.</p>
+        }
+        @if (result.UnverifiedAttempts > 0)
+        {
+            <p class="notice">Studio could not verify @result.UnverifiedAttempts of the tested actions.
+                These are excluded from the confirmed results.</p>
+        }
+        @if (result.FirstLaterDifference is { } later)
+        {
+            <p>The first difference after taking a shared action appears in chapter @Model.ChapterLabel(later.Chapter)
+                at step @later.Step (@string.Join(", ", later.Differences)).</p>
+        }
+        else if (result.FirstVisible != null && result.Steps.Count > 1)
+        {
+            <p>The difference was confined to the decision itself in this comparison.</p>
+        }
+        <p>@result.Reconvergence</p>
+        <p class="hint">@result.StopReason</p>
+        <dl class="review-fields">
+            @foreach (var step in result.Steps)
+            {
+                <dt>@(step.Step == 0 ? (trial.ReturnedFromDetour ? "On return" : "At the decision") : $"Step {step.Step}") · Ch. @Model.ChapterLabel(step.Chapter)</dt>
+                <dd>
+                    @(step.Differences.Length == 0 ? "No visible difference" : string.Join(", ", step.Differences))
+                    @if (step.Differences.Contains("access"))
+                    {
+                        <span class="hint">@(step.SuggestionsChanged ? "The menu changed." : "The menu stayed the same.")</span>
+                    }
+                    else if (step.SuggestionsChanged)
+                    {
+                        <span class="hint">The menu changed. Both readings still allow the same actions.</span>
+                    }
+                </dd>
+            }
+        </dl>
+        <p class="hint">The immediate wording of each choice is excluded.
+            @(result.Reloaded ? "Both readings matched after reloading." : "One of the readings changed on reload.")</p>
+    </article>
+}

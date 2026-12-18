@@ -1,0 +1,286 @@
+@page "/manuscripts/{id}/play"
+@using Numa.Web.Services
+@model PreviewModel
+@{ViewData["Title"]=Model.Edition.Title;var scene=Model.Scene;}
+@section ReadingTools {
+    <div class="studio-playback" role="group" aria-label="Reader controls">
+        <div id="reading-playback"></div>
+        <div id="reading-sound"></div>
+    </div>
+}
+<link rel="stylesheet" href="~/reading-status.css" asp-append-version="true" />
+<link rel="stylesheet" href="~/cinematic.css" asp-append-version="true" />
+<link rel="stylesheet" href="~/coverage.css" asp-append-version="true" />
+<script type="module" src="~/character-profile.js" asp-append-version="true"></script>
+<numa-reading-status data-reading="@Model.Run.Id" data-stage=""
+                     data-loading="@ReadingStageText.Label(ReadingStage.Loading)"
+                     data-progress="@Url.Page("/Preview","Progress",new {id=RouteData.Values["id"]})"></numa-reading-status>
+<script type="module" src="~/reading-status.js" asp-append-version="true"></script>
+<script type="module" src="~/preview-progress.js" asp-append-version="true"></script>
+<script type="module" src="~/preview-dialogue.js" asp-append-version="true"></script>
+<div class="intro">
+    @if (Model.IsPlaytest)
+    {
+        <a asp-page="/Index">← Back to manuscripts</a>
+        <p class="kicker">@Model.Edition.Title · Chapter @Model.ChapterLabel(Model.Last.Chapter)</p>
+    }
+    else
+    {
+        <a asp-page="/Project" asp-route-id="@Model.Id">← Back to manuscript</a>
+        <p class="kicker">@Model.Edition.Title · Playable draft</p>
+    }
+    <h1>@(Model.Last.Detour?.Title ?? scene.Title)</h1>
+    <p>@Model.Last.Location @if (scene.ViewpointName!=null) { <text>· @scene.ViewpointName</text> }</p>
+</div>
+<section class="paper reader">
+<numa-sound data-toolbar="reading-sound" data-plan="@Url.Page("/Preview","Sound",new {id=Model.Id,build=Model.Build,revision=Model.Run.Revision,part=Model.Segment})" data-reading="@Model.Run.Id" data-turn="@(Model.Run.Revision+1)" data-active="@(Model.Ended ? "no" : "yes")"></numa-sound>
+<script type="module" src="/sound-library/reading-sound.js?v=29"></script>
+<script type="module" src="/sound-library/read-aloud.js?v=23"></script>
+@if(Model.Error!=null){<p class="error" role="alert">@Model.Error</p>}
+@if(Model.Clarifications.Count>0){
+    <form method="post">
+        <input type="hidden" name="build" value="@Model.Build"/><input type="hidden" name="revision" value="@Model.Run.Revision"/>
+        @foreach(var answer in Model.Clarifications){
+            <button type="submit" class="secondary" name="request" value="@answer">@answer</button>
+        }
+    </form>
+}
+@if(Model.Plate is {} plate){<img class="studio-scene-art" alt="Illustration for @scene.Title" src="@Url.Page("/Preview","Art",new {id=Model.Id,build=Model.Build,name=plate})"/>}
+@if(!Model.PickingRole && Model.Portraits.Any()){<details class="studio-cast"><summary>Cast portraits</summary><div>
+@foreach(var person in Model.Portraits){<figure><img alt="@person.Name" loading="lazy" src="@Url.Page("/Preview","Art",new {id=Model.Id,build=Model.Build,name=person.File})"/><figcaption>@person.Name</figcaption></figure>}
+</div></details>}
+@if (Model.VisibleSegment?.AfterParagraph is null && !Model.PickingRole &&
+    Numa.Core.Situations.Visible(Model.Edition,scene,Model.Run).Concat(Model.Experiences).ToList() is { Count: > 0 } situations)
+{
+    <details>
+        <summary>Current situation</summary>
+        <ul>@foreach (var situation in situations) { <li>@situation</li> }</ul>
+        @if(Model.Last.Detour==null){
+            @foreach(var entry in Numa.Core.ReadingConcepts.Visible(scene,Model.Run)){
+                <details>
+                    <summary>@entry.Label · @entry.Value · @entry.Basis</summary>
+                    @if(entry.Evidence.Length>0){<blockquote>@entry.Evidence</blockquote>}
+                </details>
+            }
+            @foreach(var detail in Numa.Core.ReadingCorrections.Targets(Model.Edition,Model.Run).Take(32)){
+                <form method="post">
+                    <input type="hidden" name="build" value="@Model.Build"/><input type="hidden" name="revision" value="@Model.Run.Revision"/>
+                    <input type="hidden" name="correction" value="@detail.Key"/>
+                    <label>Correct @detail.Label · @detail.Current
+                    @if(detail.Alternatives.Count==0){<input name="request" maxlength="240" required/>}
+                    else {<select name="request">@foreach(var option in detail.Alternatives){<option>@option</option>}</select>}
+                    </label><button class="secondary">Save correction</button>
+                </form>
+            }
+        }
+    </details>
+}
+@if (Model.VisibleSegment?.AfterParagraph is null && Model.Last.Detour is null && !Model.PickingRole &&
+    Numa.Core.WorldRules.RouteDescriptions(Model.Edition,scene,Model.Run).ToArray() is { Length: > 0 } routes)
+{
+    <details>
+        <summary>Available routes</summary>
+        <ul>@foreach(var route in routes){<li>@route</li>}</ul>
+    </details>
+}
+@{ var blocks = Model.VisibleSegment?.Blocks ?? Model.Passage; var insets = Model.Insets.ToArray(); }
+<numa-read-aloud data-toolbar="reading-playback" data-narrator="@blocks.FirstOrDefault()?.Narrator"></numa-read-aloud>
+@foreach(var block in blocks)
+{
+    @if(block.Speaker is { } speaker)
+    {
+        <div class="dialogue-line" data-word-start="@block.WordStart">
+            @if(block.Portrait is { } face)
+            {
+                <span class="dialogue-portrait" data-full-length="@(block.FullLengthPortrait ? "true" : "false")">
+                    <img src="@Url.Page("/Preview","Art",new {id=Model.Id,build=Model.Build,name=face})"
+                         width="56" height="64" alt="" loading="lazy" decoding="async" />
+                </span>
+            }
+            else
+            {
+                <span class="dialogue-portrait dialogue-initial" aria-hidden="true">@System.Globalization.StringInfo.GetNextTextElement(speaker)</span>
+            }
+            <div class="dialogue-copy">
+                <span class="dialogue-speaker">@speaker</span>
+                <p class="dialogue-words" data-voice="@block.Voice" data-pronunciation="@block.PronunciationJson" data-voiced-length="@block.VoicedLength">@block.Text</p>
+            </div>
+        </div>
+    }
+    else
+    {
+        <p class="@(block.IsCorrespondence ? "correspondence" : null)" data-word-start="@block.WordStart" data-pronunciation="@block.PronunciationJson" data-voice>@block.Text</p>
+    }
+    @foreach (var photo in insets.Where(photo => photo.End > block.TextStart && photo.End <= block.TextStart + block.Text.Length))
+    {
+        <img class="studio-scene-art" alt="@photo.Alt" loading="lazy" decoding="async"
+             src="@Url.Page("/Preview", "Art", new { id = Model.Id, build = Model.Build, name = photo.File })" />
+    }
+}
+@if(Model.Segment>0){
+    <a asp-page="/Preview" asp-route-id="@Model.Id" asp-route-part="@(Model.Segment-1)" asp-route-turn="@Model.Run.Revision">Earlier passage</a>
+}
+@if(Model.VisibleSegment is {AfterParagraph:int cut} moment){
+    <div class="source-intervention">
+        @if (moment.Reply is { } answer)
+        {
+            <form method="post">
+                <input type="hidden" name="build" value="@Model.Build"/><input type="hidden" name="revision" value="@Model.Run.Revision"/>
+                <input type="hidden" name="intervention" value="@cut"/>
+                <button name="action" value="@answer.Id">@answer.Label</button>
+            </form>
+        }
+        else if (moment.Viewpoints.Count != 0)
+        {
+            <form method="post">
+                <input type="hidden" name="build" value="@Model.Build"/><input type="hidden" name="revision" value="@Model.Run.Revision"/>
+                <input type="hidden" name="intervention" value="@cut"/>
+                <select name="action" aria-label="Reading as" required>
+                    <option value="">Change viewpoint</option>
+                    @foreach (var role in moment.Viewpoints) { <option value="@role.Id">@role.Label</option> }
+                </select>
+                <button class="secondary">Switch</button>
+            </form>
+        }
+        @if (moment.Choices.Count != 0)
+        {
+        <details><summary>Act here</summary><form method="post">
+            <input type="hidden" name="build" value="@Model.Build"/><input type="hidden" name="revision" value="@Model.Run.Revision"/>
+            <input type="hidden" name="intervention" value="@cut"/>
+            @foreach(var choice in moment.Choices){<button class="choice" name="action" value="@choice.Id">@choice.Label</button>}
+        </form></details>
+        }
+        <a class="button secondary" asp-page="/Preview" asp-route-id="@Model.Id" asp-route-part="@(Model.Segment+1)" asp-route-turn="@Model.Run.Revision">Keep reading</a>
+    </div>
+}
+else {
+@if(Model.Last.Sequence is { } sequence){
+    <div>
+        <p role="status">Step @sequence.Completed · @(sequence.Stopped ?? sequence.Advice ?? (sequence.Next is null ? "Sequence complete." : "Choose another action to stop here."))</p>
+        @if(sequence.Next is { } nextStep){
+            <form method="post">
+                <input type="hidden" name="build" value="@Model.Build"/><input type="hidden" name="revision" value="@Model.Run.Revision"/>
+                <input type="hidden" name="request" value="@nextStep"/>
+                <button class="secondary">Next step · @nextStep</button>
+            </form>
+        }
+        @if(sequence.Advice!=null){
+            <form method="post">
+                <input type="hidden" name="build" value="@Model.Build"/><input type="hidden" name="revision" value="@Model.Run.Revision"/>
+                <button class="secondary" name="request" value="cancel plan">Cancel plan</button>
+            </form>
+        }
+    </div>
+}
+@if(Model.PickingRole){
+<form method="get" class="role-filter"><label>Search characters<input name="CastQuery" value="@Model.CastQuery" maxlength="160" placeholder="Name or alias"/></label><button class="secondary">Search</button></form>
+@if(Model.CastChoices.Count==0){<p>No matching characters.</p>}
+@if (Model.CastChoices.Count > 0) { <partial name="_CoveragePicker" model="Model" /> }
+@if(Model.CastPages>1){<div class="actions">@if(Model.CastPage>1){<a asp-page="/Preview" asp-route-id="@Model.Id" asp-route-CastQuery="@Model.CastQuery" asp-route-CastPage="@(Model.CastPage-1)">Previous characters</a>}<small>@Model.CastPage / @Model.CastPages</small>@if(Model.CastPage<Model.CastPages){<a asp-page="/Preview" asp-route-id="@Model.Id" asp-route-CastQuery="@Model.CastQuery" asp-route-CastPage="@(Model.CastPage+1)">More characters</a>}</div>}
+}
+<form method="post"><input type="hidden" name="build" value="@Model.Build"/><input type="hidden" name="revision" value="@Model.Run.Revision"/>
+@foreach(var link in Model.ReadingLinks)
+{
+    <button class="secondary" name="action" value="@link.Id">@(Numa.Core.ReadingControls.Rejoin(link) ? "Complete book · next section" : "Keep reading")</button>
+}
+@foreach(var choice in Model.Choices.Where(c=>!Model.OpeningRoleIds.Contains(c.Id))){<button class="choice" name="action" value="@choice.Id">@choice.Label</button>}
+@if(Model.Ended){<strong>End of this route.</strong>}</form>
+@if(Model.SectionRoles.Count>0){
+<details class="section-roles"><summary>Follow someone in this section (@Model.SectionRoles.Count)</summary>
+<partial name="_CoveragePicker" model="Model" /></details>
+}
+@if(!Model.Ended && !Model.PickingRole && scene.Id!="choose-viewpoint"){
+@if(Model.CanChangeEnvironment && Model.Run.Environment is { } environment){
+    <form method="post" class="environment-condition">
+        <input type="hidden" name="build" value="@Model.Build"/><input type="hidden" name="revision" value="@Model.Run.Revision"/>
+        <input type="hidden" name="dialogueTarget" value="@EnvironmentPrompt.Target"/><input type="hidden" name="request" value="@EnvironmentPrompt.Reset"/>
+        <details><summary>Environment · @environment.Title</summary><span>@environment.Summary</span></details>
+        <button type="submit" class="reset-environment" title="Return to the book’s environment">Reset environment</button>
+    </form>
+}
+@if(Model.Plans is { } plans){
+    <details class="section-roles">
+        <summary>Plans and time · @plans.Freedom · @plans.Intentions.Count saved</summary>
+        @foreach(var time in plans.Time){<p>@time</p>}
+        @if(plans.Connections.Count>0){
+            <details><summary>Connections and evidence</summary>
+            <ul>@foreach(var entry in plans.Connections){<li>@entry</li>}</ul></details>
+        }
+        @if(plans.Causes.Count>0){
+            <details><summary>What changed and why</summary>
+            <ul>@foreach(var entry in plans.Causes){<li>@entry</li>}</ul></details>
+        }
+        @if(plans.Recollections.Count>0){
+            <details><summary>From other viewpoints · reader only</summary>
+            <small>The current character may be unaware of these events.</small>
+            <ul>@foreach(var entry in plans.Recollections){<li>@entry</li>}</ul></details>
+        }
+        <form method="post">
+            <input type="hidden" name="build" value="@Model.Build"/><input type="hidden" name="revision" value="@Model.Run.Revision"/>
+            @if(plans.MoreFollowUps){
+                <button class="secondary" name="request" value="@ReaderPlans.ShowFollowUps">Show follow-up actions</button>
+            }
+            <button class="secondary" name="request" value="stay silent">Stay silent</button>
+            <button class="secondary" name="request" value="wait 5 minutes">Wait five minutes</button>
+            @if(plans.Intentions.Any(c=>c.Order)){
+                <button class="secondary" name="request" value="follow orders">Follow orders</button>
+            }
+            @foreach(var order in plans.Intentions){
+                <p>@order.Label
+                    @if(order.ReadyAction!=null){<button class="secondary" name="request" value="carry out @order.Id">Carry out</button>}
+                    @if(plans.Routes.TryGetValue(order.Id,out var route)){
+                        <small>@route.Reason</small>
+                        <button class="secondary" name="request" value="@route.NextStep">@route.NextStep</button>
+                    }
+                    <button class="secondary" name="request" value="cancel intention @order.Id">Cancel</button>
+                </p>
+            }
+            <p>Save a personal intention in the action field with “goal: …”, “always: …” or “when: condition then action”. Use the exact action label to carry it out.</p>
+            <p>Use “study: …” to examine a visible detail. Studio reuses a matching edition detail or saved finding. When live review is available it can check a local interpretation against the passage.</p>
+            <p>Narrative freedom</p>
+            @foreach(var level in Enum.GetValues<Numa.Core.NarrativeFreedom>()){
+                <button class="secondary" name="request" value="freedom: @level" disabled="@(level==plans.Freedom)">@level</button>
+            }
+            <p>Faithful follows prepared routes. Guided allows side scenes. Free also allows independent branches.</p>
+            @if(plans.Freedom==Numa.Core.NarrativeFreedom.Free){
+                <p>To discover a new rule, type “Track:” and describe an action supported by this passage. This needs live review.</p>
+            }
+            @foreach(var label in plans.Events){
+                <button class="secondary" name="request" value="direct: @label">@label</button>
+            }
+            @if(plans.Freedom != Numa.Core.NarrativeFreedom.Faithful){
+                <p>Director mode accepts “direct: …” followed by an external event grounded in the passage. New events need live review.</p>
+            }
+        </form>
+    </details>
+}
+@if(Model.Last.Detour is null){<small>Separate up to six actions with “then”. You decide after each step.</small>}
+<form method="post" class="prompt"><input type="hidden" name="build" value="@Model.Build"/><input type="hidden" name="revision" value="@Model.Run.Revision"/>
+@{ var contacts = ReaderDetours.Contacts(scene,Model.Run,Model.Last); }
+@if(Model.Last.Detour is null || contacts.Count > 0){
+    <div class="dialogue-controls">
+        <label>Prompt<select name="dialogueTarget"><option value="">Write your own action</option>
+        @if(Model.CanChangeEnvironment){
+            <option value="@EnvironmentPrompt.Target" data-environment selected="@(Model.EnvironmentDraft is not null)">Change environment</option>
+        }
+        @foreach(var person in contacts){
+            <option value="@person.Id">@(person.CanSpeak ? "Speak to" : "Signal to") @person.Name</option>
+        }</select></label>
+        @if(contacts.Count > 0){
+            <label class="dialogue-method">How to communicate<select name="mode">
+                @foreach(var person in contacts){
+                    <optgroup label="@person.Name" data-target="@person.Id">
+                        @foreach(var option in person.Modes){<option value="@option.Id" data-signal="@(option.Signal ? "yes" : "no")">@option.Label</option>}
+                    </optgroup>
+                }
+            </select></label>
+        }
+    </div>
+    @if(contacts.Count > 0){<small id="signal-help" class="signal-help">@DialogueOption.SignalHelp(scene)</small>}
+    <small id="environment-help" class="environment-help">@EnvironmentPrompt.Help</small>
+}
+<label><span class="prompt-label">Your input</span><input name="request" value="@(Model.EnvironmentDraft ?? Model.ActionDraft)" maxlength="600" required/></label><button class="secondary">Continue</button></form>
+}
+}
+</section>
+<form class="paper reset" method="post"><input type="hidden" name="build" value="@Model.Build"/><input type="hidden" name="revision" value="@Model.Run.Revision"/><label>Start another route<select name="scenario"><option value="">@Model.OpeningTitle</option>@foreach(var sc in Model.Edition.Scenarios.Where(s => s.Scene != Model.Edition.StartScene)){<option value="@sc.Id">@sc.Title</option>}</select></label><button name="restart" value="true" class="secondary">Start again</button></form>

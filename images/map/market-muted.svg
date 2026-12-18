@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="Market (muted)">
+  <title>Market (muted)</title>
+  <defs>
+    <linearGradient id="numa-map-market-muted-body" x1="20" y1="4" x2="40" y2="59" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="var(--numa-map-muted-light, #929295)"/>
+      <stop offset=".48" stop-color="var(--numa-map-muted, #737378)"/>
+      <stop offset="1" stop-color="var(--numa-map-muted-dark, #535358)"/>
+    </linearGradient>
+  </defs>
+  <path d="M32 4.5C44.7 4.5 54 13.7 54 26.1c0 11.3-8.7 20.6-19.8 32.3-1.1 1.2-3.3 1.2-4.4 0C18.7 46.7 10 37.4 10 26.1 10 13.7 19.3 4.5 32 4.5Z" fill="none" stroke="#F5F5F5" stroke-width="4.6" stroke-linejoin="round"/>
+  <path d="M32 4.5C44.7 4.5 54 13.7 54 26.1c0 11.3-8.7 20.6-19.8 32.3-1.1 1.2-3.3 1.2-4.4 0C18.7 46.7 10 37.4 10 26.1 10 13.7 19.3 4.5 32 4.5Z" fill="url(#numa-map-market-muted-body)" stroke="var(--numa-map-muted-outline, #414145)" stroke-width="1.65" stroke-linejoin="round"/>
+  <path d="M15.9 21C18 12.9 24.7 8.5 32 8.5c5.1 0 9.3 1.9 12.1 5.4C40.7 11 36.3 10.1 32 10.1c-6.9 0-12.6 3.5-16.1 10.9Z" fill="#F2F2F2" opacity=".23"/>
+  <g color="#F2F2F2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M19.5 34h25m-22-9v9m19-9v9M18.5 22l13.5-9 13.5 9Z" fill="none" stroke="currentColor" stroke-width="2.8"/>
+    <path d="M24 28h16v3H24Z" fill="currentColor"/>
+  </g>
+</svg>

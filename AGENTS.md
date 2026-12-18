@@ -1,0 +1,32 @@
+# Numa Decision Systems engineering requirements
+
+For the Gold Rush edition, also apply the [Gold Rush project instructions](<../../Prv/Gold Rush/AGENTS.md>).
+
+These rules apply to the reader, story engine, provider integrations, data packages, database tooling and authoring tools.
+
+Gold Rush is an example. Implement new behavior and fixes in shared code for arbitrary books, characters and situations. Keep authored prose, names, chapter references, portraits and story-specific decisions in edition data. Verify shared behavior with an unrelated book or independent fixture as well as Gold Rush.
+
+Use the latest authored *Gold Rush* edition as the primary playtest for reader and Book Studio changes. Exercise its opening, alternate viewpoints, and later consequences as applicable. Use other books, including *War and Peace*, for additional coverage of different genres, lengths and casts. Keep book-specific content in the edition and test selection in development configuration.
+
+## Architecture and C#
+
+- Use .NET 11, nullable reference types and idiomatic modern C#. Prefer records for value-oriented data and immutable or read-only collections at service boundaries. Use async I/O and cancellation for request-bound operations. Keep dependencies explicit, scoped correctly and disposed by their owner.
+- Keep the story engine independent of Blazor, PostgreSQL and AI providers. Put deterministic state transitions and action eligibility in Core. Keep interface rendering, persistence, provider access and authoring operations at their respective boundaries. Choose established patterns that solve a demonstrated problem and keep their implementation proportionate.
+- Implement each invariant in one place. Reuse shared validation, parsing, action resolution, disclosure, asset handling and database checks across entry points. Package formats must be versioned. Maintain compatible save and package readers or provide an explicit, tested migration.
+- Think about costs as books, histories and the reader base grow. Validate editions when published or loaded. Reuse validated indexes and compiled rules. Bound state-space exploration, provider requests, response sizes and rendering work. Measure expensive paths before introducing concurrency or caching. Use targeted database reads and atomic writes and avoid repeatedly processing an entire reading where a bounded projection will do.
+- Keep the code reviewable by naming domain concepts directly, limiting public surface area and extracting functions with a single responsibility. Add focused regressions for behavior that can silently diverge. Build with warnings treated as errors and verify changes through their normal entry points.
+
+## Story and provider boundaries
+
+- Generate suggested actions from the current eligible pool. Eligibility derives from the viewpoint character’s knowledge, inventory, location, visits, chronology and situation. Validate both suggested and custom actions through the same engine before committing a turn.
+- Present at most four suggestions. Keep a useful way forward where available. Screen pagination is a reader interaction and leaves the story state untouched. Save resolved outcomes, prose and suggested actions with the edition and reading so rereads are reproducible.
+- Limit the provider’s input to the current passage and state the viewpoint can observe. Keep private continuity notes and unpublished book material server-side. Validate provider output against its contract and preserve an authored fallback.
+
+## Storage and authoring
+
+- Reuse the standard Debug or Release output for routine builds. For isolated verification use `pwsh -File scripts/Test-Isolated.ps1` (or `-BuildOnly`). It owns and clears `local/isolated-checks/artifacts`. Avoid per-task configurations, custom output trees inside projects and one-off build directories under `local`. Keep reports and fixtures outside disposable build output.
+- Keep `bin` and `obj` excluded from SDK input globs even when redirecting build output. Never clean `local` wholesale. Preserve databases, credentials, drafts, uploads, voices, artwork and active work. Verify archived or duplicate assets by content before removing working copies.
+- Use PostgreSQL for reading persistence. The local launcher owns its cluster and its port. Use the dedicated Numa database, role and schema in every environment. Treat Red Rock and other applications’ instances, roles, schemas, volumes and data as outside this project.
+- Keep manuscripts, book packages, artwork, authoring workspaces, and book test data outside the application tree. Published editions and their referenced media load from PostgreSQL. Local development uses the sibling `NumaData` folder unless `Numa__Data__Path` selects another external location.
+- Treat the Gold Rush manuscript and approved visual references as read-only sources. Record source references and label interpretations or proposals. An individual reading can provide an editorial idea. An accepted proposal can produce a separate, source-hash-checked draft in the external Numa data folder.
+- Use server-side secrets. Keep credentials, databases, generated candidates and local process metadata out of the source tree’s tracked files. Package public art and reader data explicitly. Respect the appearance and material locks in the parent project before preparing any new depiction.

@@ -1,0 +1,9 @@
+@page "/uploads"
+
+<PageTitle>My uploads · Numa</PageTitle>
+<UploadManager Result="@Result" Payout="@Payout" />
+
+@code {
+    [SupplyParameterFromQuery(Name = "result")] private string? Result { get; set; }
+    [SupplyParameterFromQuery(Name = "payout")] private string? Payout { get; set; }
+}

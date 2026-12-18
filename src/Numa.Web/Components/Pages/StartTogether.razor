@@ -1,0 +1,132 @@
+@page "/together/start/{BookId}"
+@inject SharedLibrary Shared
+@inject NavigationManager Navigation
+@implements IDisposable
+
+<PageTitle>Read together · Numa</PageTitle>
+<section class="pair-shell">
+    <a class="text-link" href="/bookshelf">← Bookshelf</a>
+    @if (error is not null) { <p class="feedback" role="alert">@error</p> }
+    @if (setup is { } menu)
+    {
+        <header class="reader-heading pair-intro">
+            <img src="@menu.Routes[0].Cover" alt="" />
+            <div><p class="edition">Read together</p>
+            <h1>@menu.Routes[0].Title</h1>
+            <p>@(menu.Routes[0].IsChapterReading
+                ? "Each reader chooses a different character from the opening page. Read the book together with your own lines highlighted."
+                : "Choose your role in a shared story.")</p></div>
+        </header>
+        <fieldset class="pair-roles">
+            <legend>Who will you play?</legend>
+            <div class="coverage-chart">
+                <label class="coverage-options"><input class="coverage-toggle" type="checkbox" /> Show chapter lists</label>
+                <CoverageAxis Label="@(menu.Roles[0].Coverage.Baseline ? "Baseline chapters" : "Solo chapters")"
+                    Chapters="@menu.Roles[0].Coverage.TotalChapters" Labels="@menu.Roles[0].Coverage.ChapterLabels" />
+                @foreach (var person in VisibleRoles(menu))
+                {
+                    <CoverageRow @key="person.ActionId" Person="@person" Selected="@(person.ActionId == roleId)"
+                        Busy="@busy" Choose="() => SelectRole(person.ActionId)" />
+                }
+            </div>
+            @if (menu.Roles.Length > 8)
+            {
+                <button class="button button-secondary" type="button" @onclick="() => expanded = !expanded">
+                    @(expanded ? "Show fewer characters" : $"Show all {menu.Roles.Length} characters")
+                </button>
+            }
+        </fieldset>
+        @if (MatchingRoutes.Length > 1)
+        {
+            <fieldset class="pair-select">
+                <legend>Choose a story</legend>
+                @foreach (var option in MatchingRoutes)
+                {
+                    <button @key="option.Fingerprint" type="button" aria-pressed="@((option == selectedRoute).ToString().ToLowerInvariant())"
+                            disabled="@busy" @onclick="() => selectedRoute = option">
+                        @option.Route<small>@OtherRoles(option)</small>
+                    </button>
+                }
+            </fieldset>
+        }
+        <fieldset class="pair-select">
+            <legend>Choose your pace</legend>
+            <button type="button" aria-pressed="@((!sync).ToString().ToLowerInvariant())" @onclick="() => sync = false">
+                At your pace<small>@(menu.Routes[0].IsChapterReading ? "Read independently and meet at the end of each chapter." : "Read independently and meet at each decision.")</small>
+            </button>
+            <button type="button" aria-pressed="@(sync.ToString().ToLowerInvariant())" @onclick="() => sync = true">
+                In sync<small>Everyone confirms each page turn.</small>
+            </button>
+        </fieldset>
+        @if (selectedRoute is { } story)
+        {
+            @if (story.IsChapterReading)
+            {
+                <p class="desk-note">Invite up to @(story.Roles.Length - 1) @(story.Roles.Length == 2 ? "friend" : "friends") to read as @OtherRoles(story).
+                    Everyone needs this book on their bookshelf.</p>
+            }
+            else
+            {
+                <p class="desk-note">@story.Route · @story.Roles.Length readers. Invite players for @OtherRoles(story). Everyone needs this book on their bookshelf.</p>
+            }
+            <button class="button button-primary" disabled="@busy" @onclick="Start">Create invitation</button>
+        }
+    }
+</section>
+
+@code {
+    [Parameter] public string BookId { get; set; } = "";
+    private readonly CancellationTokenSource lifetime = new();
+    private SharedSetup? setup;
+    private string? error;
+    private bool busy;
+    private bool sync;
+    private bool expanded;
+    private string? roleId;
+    private SharedBook? selectedRoute;
+    private SharedBook[] MatchingRoutes = [];
+
+    private IEnumerable<PersonaCard> VisibleRoles(SharedSetup menu) => expanded ? menu.Roles :
+        menu.Roles.Take(8).Concat(menu.Roles.Skip(8).Where(role => role.ActionId == roleId));
+
+    private void SelectRole(string role)
+    {
+        roleId = role;
+        MatchingRoutes = setup?.Routes.Where(route => route.RoleIds.Contains(role, StringComparer.Ordinal)).ToArray() ?? [];
+        selectedRoute = MatchingRoutes.FirstOrDefault();
+    }
+
+    private string OtherRoles(SharedBook route) => string.Join(", ", route.Roles.Where((_, seat) => route.RoleIds[seat] != roleId));
+
+    protected override async Task OnParametersSetAsync()
+    {
+        setup = null;
+        error = null;
+        try
+        {
+            setup = await Shared.SetupAsync(BookId);
+            expanded = false;
+            SelectRole(setup.Roles[0].ActionId);
+        }
+        catch (Exception) { error = "This shared story is unavailable. Check your bookshelf."; }
+    }
+
+    private async Task Start()
+    {
+        if (busy || selectedRoute is not { } route || roleId is null) return;
+        busy = true;
+        try
+        {
+            var id = await Shared.StartAsync(route, Array.IndexOf(route.RoleIds, roleId), sync, lifetime.Token);
+            Navigation.NavigateTo($"/together/{id:D}");
+        }
+        catch (Exception) { error = "Couldn’t create the invitation. Please try again."; }
+        finally { busy = false; }
+    }
+
+    public void Dispose()
+    {
+        lifetime.Cancel();
+        lifetime.Dispose();
+    }
+}

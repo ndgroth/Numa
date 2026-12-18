@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Numa.BookStudio/Numa.BookStudio.csproj" />
+    <PackageReference Include="Microsoft.ML" Version="6.0.0" />
+    <PackageReference Include="Microsoft.ML.AutoML" Version="0.24.0" Condition="'$(EnableNumaAutoML)' == 'true'" />
+    <Compile Include="../../tests/Numa.Checks/IntentCorpus.cs" Link="IntentCorpus.cs" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(EnableNumaAutoML)' == 'true'">
+    <DefineConstants>$(DefineConstants);NUMA_AUTOML</DefineConstants>
+  </PropertyGroup>
+</Project>

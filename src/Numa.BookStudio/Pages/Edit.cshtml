@@ -1,0 +1,54 @@
+@page "/manuscripts/{id:guid}/edit/{kind}/{index:int?}"
+@model EditModel
+@{ViewData["Title"]="Edit draft";}
+<div class="intro"><a asp-page="/Project" asp-route-id="@Model.Book.Id">← Back to manuscript</a><p class="kicker">@Model.Book.Title</p><h1>@(Model.Kind=="setting"?"Edit setting":Model.Kind=="cast"?"Edit character":"Edit scene")</h1></div>
+@if(Model.Error!=null){<p class="error" role="alert">@Model.Error</p>}
+<form method="post" class="paper"><input type="hidden" name="expected" value="@Model.Book.Draft"/>
+@if(Model.Kind=="setting"){var s=Model.Draft.Setting;<div class="pair"><label>Period<input name="period" value="@s.Period" required/></label><label>Place<input name="place" value="@s.Place" required/></label></div>
+<label>Historical and cultural constraints, one per line<textarea name="constraints">@string.Join("\n",s.Constraints)</textarea></label><label>Excluded terms, one per line<textarea name="excluded">@string.Join("\n",s.ExcludedTerms)</textarea></label>}
+else if(Model.Kind=="cast"){var c=Model.Draft.Cast[Model.Index];<h2>@c.Name</h2>
+<label>Role in the character picker<input name="pickerRole" value="@c.PickerRole" maxlength="110"/></label>
+<label>Visible description<textarea name="description" maxlength="600">@c.PublicDescription</textarea></label>
+<label class="inline"><input name="reviewedIntro" type="checkbox" checked/>Keep this introduction when revising the manuscript</label>
+@if (c.SuggestedIntroduction is { } alternative)
+{
+    <strong>Suggested from the revised text</strong>
+    <p>@alternative.Role</p><p>@alternative.Description</p>
+    <label class="inline"><input name="adoptIntro" type="checkbox"/>Use the suggestion in place of the two public fields above</label>
+}
+<label>Motivation<textarea name="motivation">@c.Motivation</textarea></label><label>Private psychological profile<textarea name="profile" rows="6">@c.PrivateProfile</textarea></label>
+@foreach(var e in c.Evidence){<blockquote>@e.Quote <small><a asp-page="/Source" asp-route-id="@Model.Book.Id" asp-route-paragraph="@e.ParagraphId" asp-fragment="@e.ParagraphId">@e.ParagraphId · View source</a></small></blockquote>}}
+else{var s=Model.Draft.Scenes[Model.Index];
+@if(s.ReviewFindings?.Count>0){<div class="notice"><strong>Editorial findings</strong><ul>@foreach(var problem in s.ReviewFindings){<li>@problem</li>}</ul><label class="inline"><input name="resolve" type="checkbox" value="yes"/> I reviewed and resolved these points in this scene.</label></div>}<div class="pair"><label>Scene title<input name="title" value="@s.Title" required/></label><label>Location<input name="location" value="@s.Location" required/></label></div><label>Passage<textarea name="passage" rows="5">@s.Passage</textarea></label>
+<label>Scene sound<select name="ambience"><option value="">Assess the scene</option>@foreach(var cue in Numa.Core.StorySound.Ambiences.Order()){<option value="@cue" selected="@(s.Ambience==cue)">@cue</option>}</select></label>
+<label>Character traits at this point, if relevant (one per line)<textarea name="traits">@string.Join("\n",s.Traits)</textarea></label>
+@if(Model.Draft.IncludesCompleteSource && s.Viewpoint!=FullBookCompiler.BaselineId){
+    <details><summary>Intervene from the original text</summary>
+    <label>Pause after source paragraph<input name="interventionAfter" value="@s.InterventionAfter" maxlength="160" placeholder="Paragraph ID"/></label>
+    <label>To pause within that paragraph, enter the exact words ending at the decision<textarea name="interventionQuote" maxlength="350">@s.InterventionQuote</textarea></label>
+    </details>
+}
+@foreach(var e in s.Evidence){<blockquote>@e.Quote <small><a asp-page="/Source" asp-route-id="@Model.Book.Id" asp-route-paragraph="@e.ParagraphId" asp-fragment="@e.ParagraphId">@e.ParagraphId · View source</a></small></blockquote>}
+<h2>World details</h2>@for(int i=0;i<s.Details.Count;i++){var d=s.Details[i];<fieldset><legend>@d.Kind</legend><label>Name<input name="@($"name{i}")" value="@d.Name"/></label><label>Description<textarea name="@($"detail{i}")">@d.Description</textarea></label><label>Basis<select name="@($"basis{i}")"><option value="source" selected="@(d.Basis=="source")">From source</option><option value="inferred" selected="@(d.Basis=="inferred")">Inferred for adaptation</option><option value="invented" selected="@(d.Basis=="invented")">Invented for this setting</option></select></label>@foreach(var e in d.Evidence){<blockquote>@e.Quote <small><a asp-page="/Source" asp-route-id="@Model.Book.Id" asp-route-paragraph="@e.ParagraphId" asp-fragment="@e.ParagraphId">@e.ParagraphId · View source</a></small></blockquote>}</fieldset>}
+<h2>Choices</h2>@for(int i=0;i<s.Choices.Count;i++){var c=s.Choices[i];<fieldset><legend>Choice @(i+1)</legend><label>Action<input name="@($"action{i}")" value="@c.Label"/></label><label>Outcome<textarea name="@($"outcome{i}")">@c.Outcome</textarea></label><label>Knowledge gained<input name="@($"knowledge{i}")" value="@c.Knowledge"/></label><div class="pair"><label>Relationship with<select name="@($"to{i}")"><option value="">No relationship change</option>@foreach(var person in Model.Draft.Cast.Where(a=>s.Present.Contains(a.Id) && a.Id!=s.Viewpoint)){<option value="@person.Id" selected="@(person.Id==c.RelationshipTo)">@person.Name</option>}</select></label><label>New attitude<input name="@($"stance{i}")" value="@c.RelationshipState"/></label></div><label>Later action<input name="@($"callback{i}")" value="@c.CallbackLabel"/></label><label>Later outcome<textarea name="@($"later{i}")">@c.CallbackOutcome</textarea></label>
+@if(c.ChoiceEvidence is { } proof){
+    <p><strong>Source · @proof.ParagraphId</strong> <q>@proof.Quote</q></p>
+}
+@if(c.CallbackTarget is { } callback){
+    var linked = Model.Draft.Scenes.FirstOrDefault(later => later.Viewpoint == s.Viewpoint && later.Order == callback.Order);
+    <p><strong>Later effect · @linked?.Title · @callback.Evidence.ParagraphId</strong> <q>@callback.Evidence.Quote</q></p>
+}
+@if(c.EmotionalReaction is {} reaction){
+    var effect=reaction.Effect;
+    <details><summary>@(Model.Draft.Cast.FirstOrDefault(p=>p.Id==effect.CharacterId)?.Name ?? effect.CharacterId)’s memory of this choice</summary>
+        <label>Direct contact in this outcome<textarea name="@($"contact{i}")" maxlength="350">@reaction.Contact</textarea></label>
+        <label>Feeling<input name="@($"emotion{i}")" value="@effect.Emotion" maxlength="80"/></label>
+        <label>Private memory<textarea name="@($"memory{i}")" maxlength="400">@effect.Memory</textarea></label>
+        <label>Observable response on meeting again<textarea name="@($"behavior{i}")" maxlength="400">@effect.LaterBehavior</textarea></label>
+        <label>Follow-up choice<input name="@($"follow{i}")" value="@effect.FollowupLabel" maxlength="160"/></label>
+        <label>Follow-up passage<textarea name="@($"followPassage{i}")" maxlength="900">@effect.FollowupPassage</textarea></label>
+        <blockquote>@reaction.Evidence.Quote <small><a asp-page="/Source" asp-route-id="@Model.Book.Id" asp-route-paragraph="@reaction.Evidence.ParagraphId" asp-fragment="@reaction.Evidence.ParagraphId">View source</a></small></blockquote>
+        <label class="inline"><input name="@($"removeReaction{i}")" type="checkbox" value="yes"/> Remove this emotional consequence</label>
+    </details>
+}</fieldset>}}
+<div class="actions"><button>Save and validate</button>@if(Model.Kind=="scene"){<button name="review" value="ai" class="secondary">Save and recheck with OpenRouter</button>}</div></form>

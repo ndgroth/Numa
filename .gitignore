@@ -1,0 +1,35 @@
+# Build outputs and per-user settings
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.pubxml
+TestResults/
+*.binlog
+*.log
+__pycache__/
+*.py[cod]
+.venv/
+node_modules/
+
+# Local Numa data, credentials and overrides
+local/
+App_Data/
+.env
+.env.*
+!.env.example
+secrets.json
+appsettings.Local.json
+appsettings.*.Local.json
+*.pfx
+*.p12
+*.key
+*.pem
+*.dump
+*.bak
+*.sqlite*
+*.db
+
+# Only the licensed runtime subset belongs in the repository
+streamline-streamline-duotone.zip

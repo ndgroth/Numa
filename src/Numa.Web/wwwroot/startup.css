@@ -1,0 +1,40 @@
+.splash {
+    position: fixed; inset: 0; z-index: 1100; display: grid; place-items: center;
+    padding: 20px; overflow: auto; background: #f7f9fc; color-scheme: light;
+    color: #17324f; font: 16px/1.45 "Segoe UI", Arial, sans-serif;
+}
+.splash .fullscreen-toggle {
+    --rr-icon-secondary-muted: color-mix(in srgb, currentColor 15%, transparent);
+    position: absolute; top: 16px; right: 16px; display: grid; place-items: center;
+    width: 44px; height: 44px; padding: 0; border: 0; border-radius: 8px;
+    background: transparent; color: inherit; font-size: 20px; cursor: pointer;
+}
+.splash .fullscreen-toggle:is(:hover, :focus-visible) { background: rgb(110 140 170 / 16%); }
+.splash [data-fullscreen-status] { position: absolute; top: 64px; right: 20px; max-width: min(320px, 85%); font-size: 14px; }
+.splash-card {
+    display: flex; flex-direction: column; align-items: center; text-align: center;
+    width: min(390px, 100%); box-sizing: border-box;
+}
+.splash-card img { display: block; height: auto; filter: none; }
+.splash-symbol { width: min(86px, 16vh); aspect-ratio: 240 / 272; }
+.splash-wordmark { width: min(252px, 78%); margin-top: 20px; }
+.splash-tagline { width: min(234px, 73%); margin-top: 8px; }
+.splash progress {
+    appearance: none; width: min(305px, 92%); height: 5px; margin: 42px 0 16px;
+    border: 0; border-radius: 6px; background: #d7e1eb; overflow: hidden;
+}
+.splash progress::-webkit-progress-bar { background: #d7e1eb; }
+.splash progress::-webkit-progress-value { background: #25649a; border-radius: 6px; transition: width .28s ease-out; }
+.splash progress::-moz-progress-bar { background: #25649a; border-radius: 6px; }
+.splash-card p { margin: 0; font-size: 15px; font-weight: 500; }
+.splash-card small { margin-top: 6px; min-height: 1.5em; font-size: 13px; font-variant-numeric: tabular-nums; }
+.splash .splash-card button[data-reload] { margin-top: 14px; padding: 9px 18px; border: 0; border-radius: 5px; background: #17324f; color: #fff !important; text-transform: none; font-size: 14px; cursor: pointer; }
+.splash [hidden], #startup-splash ~ * #shelf-splash { display: none; }
+#components-reconnect-modal { display: none; z-index: 2000; }
+#components-reconnect-modal:is(.components-reconnect-show, .components-reconnect-retrying, .components-reconnect-failed, .components-reconnect-rejected) {
+    display: grid;
+    body:has(&) .splash:not(#components-reconnect-modal) { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .splash progress::-webkit-progress-value { transition: none; }
+}

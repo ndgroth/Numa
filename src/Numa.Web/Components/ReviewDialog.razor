@@ -1,0 +1,96 @@
+@inject ReaderLibrary Library
+@inject IJSRuntime JS
+
+<dialog @ref="dialog" class="purchase-dialog review-dialog" aria-labelledby="review-heading" @onclose="Close">
+    <div class="purchase-content">
+        <div class="purchase-heading">
+            <div><p class="edition">@Book.Title</p><h2 id="review-heading">@(editing ? "Your review" : "Reader reviews")</h2></div>
+            <button type="button" class="icon-button" aria-label="Close reviews" @onclick="Close">×</button>
+        </div>
+        @if (error is not null) { <p class="feedback" role="alert">@error</p> }
+        @if (loading) { <p role="status">Loading reviews…</p> }
+        else if (editing)
+        {
+            <form @onsubmit="Save" @onsubmit:preventDefault>
+                <label class="review-label" for="review-text">Your review</label>
+                <textarea id="review-text" @bind="text" maxlength="4000" required rows="7" placeholder="Share your thoughts about this book"></textarea>
+                <div class="purchase-actions">
+                    <button class="button button-secondary" type="button" @onclick="Close">Cancel</button>
+                    <button class="button button-primary" type="submit" disabled="@(saving || ownLoadFailed)">Save review</button>
+                </div>
+            </form>
+        }
+        else
+        {
+            @if (reviews.Count == 0 && error is null) { <p>No reviews yet.</p> }
+            <ol class="review-list">
+                @foreach (var review in reviews)
+                {
+                    <li>
+                        <div class="review-byline"><strong>@review.Reviewer</strong><time datetime="@review.Updated.ToString("O")">@review.Updated.ToLocalTime().ToString("d")</time>@if (review.IsMine) { <span> · Your review</span> }</div>
+                        <p class="review-text">@review.Text</p>
+                    </li>
+                }
+            </ol>
+            <div class="review-pagination">
+                <button class="button button-secondary" type="button" disabled="@(page == 0 || loading)" @onclick="Previous">Previous</button>
+                <span>Page @(page + 1)</span>
+                <button class="button button-secondary" type="button" disabled="@(reviews.Count < 5 || (page + 1L) * 5 >= Count || loading)" @onclick="Next">Next</button>
+            </div>
+            <button class="text-link review-write" type="button" @onclick="Edit"><ReaderIcon Name="@ReaderIconName.Review" /> Write or edit your review</button>
+        }
+    </div>
+</dialog>
+
+@code {
+    [Parameter, EditorRequired] public BookCard Book { get; set; } = default!;
+    [Parameter] public bool StartEditing { get; set; }
+    [Parameter] public long Count { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnSaved { get; set; }
+    private ElementReference dialog;
+    private bool editing, loading = true, saving, ownLoadFailed;
+    private int page;
+    private string text = "";
+    private string? error;
+    private IReadOnlyList<BookReview> reviews = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        editing = StartEditing;
+        if (editing) await LoadOwn(); else await LoadPage();
+    }
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+            try { await JS.InvokeVoidAsync("numaStartup.showDialog", dialog); }
+            catch (JSDisconnectedException) { }
+    }
+    private async Task LoadOwn()
+    {
+        loading = true; error = null; ownLoadFailed = false;
+        try { text = (await Library.OwnReviewAsync(Book.Id))?.Text ?? ""; }
+        catch (Exception) { ownLoadFailed = true; error = "Your review could not be loaded. Close the window and try again."; }
+        finally { loading = false; }
+    }
+    private async Task LoadPage()
+    {
+        loading = true; error = null;
+        try { reviews = await Library.ReviewsAsync(Book.Id, page); }
+        catch (Exception) { error = "Reviews could not be loaded. Please try again."; }
+        finally { loading = false; }
+    }
+    private async Task Edit() { editing = true; await LoadOwn(); }
+    private async Task Previous() { if (page > 0) { page--; await LoadPage(); } }
+    private async Task Next() { page++; await LoadPage(); }
+    private async Task Save()
+    {
+        if (saving || ownLoadFailed) return;
+        saving = true; error = null;
+        try { await Library.SaveReviewAsync(Book.Id, text); await OnSaved.InvokeAsync(); editing = false; page = 0; await LoadPage(); }
+        catch (ArgumentException ex) { error = ex.Message; }
+        catch (Exception) { error = "Your review could not be saved. Please try again."; }
+        finally { saving = false; }
+    }
+    private Task Close() => OnClose.InvokeAsync();
+}

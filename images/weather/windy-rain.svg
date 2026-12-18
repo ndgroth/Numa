@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="Wind and rain">
+<title>Wind and rain</title>
+<defs>
+<linearGradient id="numa-windy-rain-sky" x1="0" x2=".10" y1="0" y2="1">
+<stop offset="0" stop-color="#8DE6FF"/>
+<stop offset=".52" stop-color="#50B9FA"/>
+<stop offset="1" stop-color="#2879DE"/>
+</linearGradient>
+<linearGradient id="numa-windy-rain-sea" x1="0" x2=".10" y1="0" y2="1">
+<stop offset="0" stop-color="#73DEFF"/>
+<stop offset=".52" stop-color="#25AAFA"/>
+<stop offset="1" stop-color="#1570D6"/>
+</linearGradient>
+</defs>
+<g transform="translate(-2 0) scale(0.88)">
+<path d="M17 37C9.3 37 4 32.4 4 25.8C4 19 9 14.3 15.8 14.2C18 7.7 23.8 4 30.8 4C39.2 4 45.1 9.8 46.4 16.3C54 15.9 60 20.1 60 26.7C60 32.6 55.2 37 48.8 37Z" fill="url(#numa-windy-rain-sky)" stroke="#2A82CB" stroke-width="0.55" stroke-linejoin="round"/>
+<path d="M16 14.5Q19.9 4.3 30.8 4.3Q41.9 4.8 46 16.6Q40.3 5.7 30.6 6Q21.3 5.9 16 14.5Z" fill="#fff" opacity=".24"/>
+</g>
+<g transform="translate(11 51) scale(0.9)">
+<path d="M0-7C-1.4-4.1-4.6-.6-4.6 2A4.6 4.6 0 0 0 4.6 2C4.6-.6 1.4-4.1 0-7Z" fill="url(#numa-windy-rain-sea)" stroke="#1875CF" stroke-width="0.6" stroke-linejoin="round"/>
+</g>
+<g transform="translate(23 43) scale(0.77)">
+<path d="M0-7C-1.4-4.1-4.6-.6-4.6 2A4.6 4.6 0 0 0 4.6 2C4.6-.6 1.4-4.1 0-7Z" fill="url(#numa-windy-rain-sea)" stroke="#1875CF" stroke-width="0.6" stroke-linejoin="round"/>
+</g>
+<path d="M34 41H54C60 41 61 35 58 33M27 51H46C52 51 52 59 46 60" fill="none" stroke="#3488BB" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M34 41H54C60 41 61 35 58 33M27 51H46C52 51 52 59 46 60" fill="none" stroke="#C6EBFF" stroke-width="3.9" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src 'self' file:">
+<title>Voice auditions</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;padding:2rem max(1rem, 3vw);max-width:70rem;background:#fbfaf7;color:#18334d;font:1rem/1.5 "Segoe UI",sans-serif}
+h1{font:normal clamp(2rem,4vw,3rem)/1.2 Georgia,serif;margin:0 0 .4rem}
+p{margin:.5rem 0}#edition{color:#8f2330;font-weight:600}
+header,li{border-bottom:1px solid #c8d1d9;display:flex;align-items:center;gap:1rem;flex-wrap:wrap;padding:1rem 0}
+header{position:sticky;top:0;background:#fbfaf7;z-index:1;justify-content:space-between}
+ul{list-style:none;padding:0;margin:0}
+strong{flex:1 1 11rem;overflow-wrap:anywhere}
+audio,.missing{width:min(20rem,100%);height:44px}
+.missing{display:flex;align-items:center;color:#5a6573}
+button,select{min-height:44px;font:inherit;border:1px solid #697a8c;border-radius:.4rem;padding:.45rem .75rem;background:white;color:inherit}
+button{color:white;background:#18334d;cursor:pointer}
+select{min-width:9rem}
+select[data-review=approved]{color:#14563a;background:#edf6ee}
+select[data-review=retake]{color:#842335;background:#fff2ee}
+:focus-visible{outline:3px solid #a7253b;outline-offset:3px}
+@media(max-width:45rem){header{position:static}li{display:grid;grid-template-columns:1fr auto}audio,.missing{grid-row:2;grid-column:span 2;width:100%}}
+</style>
+</head>
+<body>
+<main>
+<h1>Voice auditions</h1>
+<p id="edition"></p>
+<p id="help">Choose a decision for each take. Download the review to keep a permanent copy.</p>
+<header><span id="counts" role="status"></span><button id="save" type="button">Download review JSON</button></header>
+<ul id="auditions" aria-label="Cast recordings"></ul>
+<noscript>Enable JavaScript to review these local recordings.</noscript>
+</main>
+<script type="application/json" id="data"><!--payload--></script>
+<script>
+"use strict";
+const sheet = JSON.parse(document.getElementById("data").textContent);
+const {book, title, edition, chapter, rows} = sheet;
+document.title = title + " · Voice auditions";
+document.getElementById("edition").textContent = title + " · Edition " + edition + " · Chapter " + chapter;
+if (sheet.names) {
+    document.title = title + " · Pronunciation review";
+    document.querySelector("h1").textContent = "Pronunciation review";
+    document.getElementById("edition").textContent = title + " · Edition " + edition + " · Cast and glossary";
+    document.getElementById("help").textContent = "The narrator reads each name or term. Mark the ones to keep or retake, then download your decisions.";
+}
+const labels = {unreviewed:"Unreviewed", approved:"Approved", retake:"Retake"};
+const list = document.getElementById("auditions");
+const totals = () => {
+    const count = status => rows.filter(row => row.decision === status).length;
+    document.getElementById("counts").textContent = count("approved") + " approved · " + count("retake") +
+        " for retake · " + count("unreviewed") + " unreviewed · " + count("missing") + " missing";
+};
+const storageWarning = () => {
+    document.getElementById("help").textContent =
+        "This browser cannot save local decisions. Download the review before leaving this page.";
+};
+for (const row of rows) {
+    const item = document.createElement("li");
+    const name = document.createElement("strong");
+    name.textContent = row.name;
+    const player = document.createElement(row.sha256 ? "audio" : "span");
+    const choice = document.createElement("select");
+    choice.setAttribute("aria-label", "Decision for " + row.name);
+    row.decision = "missing";
+    if (row.sha256) {
+        player.controls = true;
+        player.preload = "none";
+        player.src = row.file;
+        player.setAttribute("aria-label", "Audition " + row.name);
+        player.addEventListener("play", () => {
+            for (const other of list.querySelectorAll("audio")) if (other !== player) other.pause();
+        });
+        const key = ["numa.audition.v1", book, row.role, row.sha256].join("/");
+        for (const [value, label] of Object.entries(labels)) choice.add(new Option(label, value));
+        const select = value => {
+            choice.dataset.review = choice.value = row.decision = Object.hasOwn(labels, value) ? value : "unreviewed";
+        };
+        select("unreviewed");
+        try { select(localStorage.getItem(key)); } catch { storageWarning(); }
+        choice.addEventListener("change", () => {
+            select(choice.value);
+            try { localStorage.setItem(key, row.decision); } catch { storageWarning(); }
+            totals();
+        });
+    } else {
+        player.className = "missing";
+        player.textContent = "Recording pending";
+        choice.add(new Option("Unavailable"));
+        choice.disabled = true;
+    }
+    item.append(name, player, choice);
+    list.append(item);
+}
+totals();
+document.getElementById("save").addEventListener("click", () => {
+    const review = {version:1, book, edition, chapter, exported:new Date().toISOString(), rows};
+    const url = URL.createObjectURL(new Blob([JSON.stringify(review, null, 2)], {type:"application/json"}));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = sheet.filename + "-review.json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,520 @@
+@page "/"
+@page "/bookshelf"
+@inject ReaderLibrary Library
+@inject SharedLibrary Shared
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@inject AccountView Accounts
+
+<PageTitle>Bookshelf · Numa</PageTitle>
+<ReadingStatus @ref="readingStatus" />
+@if (loading)
+{
+    <StartupSplash Id="shelf-splash" Message="Loading your bookshelf" Step="11" />
+}
+<div class="library-page">
+    <div class="page-heading">
+        <h1>Your bookshelf</h1>
+        @if (!loading && !loadFailed)
+        {
+            <div class="catalog-search">
+                <label for="book-search">Search books</label>
+                <input id="book-search" type="search" @bind="search" @bind:event="oninput" placeholder="Title, author, genre or path" />
+            </div>
+        }
+    </div>
+    @if (error is not null)
+    {
+        <p class="feedback" role="alert">@error</p>
+    }
+    @if (!loading && !loadFailed)
+    {
+        var filtered = FilteredBooks.ToList();
+        <div class="library-bar">
+            <div class="library-tabs" role="group" aria-label="Filter books">
+                @foreach (var filter in Enum.GetValues<LibraryFilter>())
+                {
+                    <button type="button" aria-pressed="@(filter == selection ? "true" : "false")" @onclick="() => selection = filter">@FilterText(filter)</button>
+                }
+            </div>
+            <div class="library-filters">
+                @if (collectionNames.Length > 0)
+                {
+                    <select @bind="collection" aria-label="Filter by collection">
+                        <option value="">All collections</option>
+                        @foreach (var name in collectionNames) { <option value="@name">@name</option> }
+                    </select>
+                }
+                <select @bind="sort" aria-label="Sort books">
+                    <option value="Title">Title A–Z</option>
+                    <option value="Recent">Recently opened</option>
+                    <option value="Author">Author</option>
+                </select>
+                <span class="quiet-count" role="status">@filtered.Count @(filtered.Count == 1 ? "book" : "books")</span>
+            </div>
+        </div>
+        @if (books.Count == 0)
+        {
+            <p class="desk-note">Your bookshelf is empty. <a class="text-link" href="/catalogue">Explore the catalogue</a></p>
+        }
+        else if (filtered.Count == 0)
+        {
+            <p class="desk-note">No books match these filters. <button type="button" class="text-link" @onclick="ClearFilters">Show all books</button></p>
+        }
+        <div class="library-grid">
+            @foreach (var book in filtered)
+            {
+                var bookRuns = byBook.GetValueOrDefault(book.Id) ?? [];
+                var together = sharedByBook.GetValueOrDefault(book.Id) ?? [];
+                var count = bookRuns.Length + together.Length;
+                var rating = RatingFor(book);
+                var badgeStyle = DisplayFor(book)?.BadgeStyle ?? "standard";
+                var personal = book.Private;
+                var info = FeedbackFor(book.Id);
+                var isOpen = expanded.Contains(book.Id);
+                var coverLabel = $"Open {book.Title} for a new reading";
+                var summary = string.IsNullOrWhiteSpace(book.Tagline) ? book.Description : book.Tagline;
+                <article class="shelf-book" @key="book.Id" aria-label="@book.Title">
+                    <div class="cover-stage">
+                        <button type="button" class="book-cover" disabled="@busy" @onclick="() => Start(book.Id)"
+                                aria-label="@(rating is null ? coverLabel : $"{coverLabel}, publisher age guidance {rating}")">
+                            <img src="@book.CoverUrl" alt="" loading="lazy" decoding="async" />
+                            <span class="jacket-type @(book.Title.Length > 20 ? "long-title" : "")"><span>@book.Title</span></span>
+                            <span class="cover-badges" aria-hidden="true">
+                                @if (personal) { <span class="private-badge">Private</span> }
+                                @if (rating is not null) { <span class="cover-age @badgeStyle">@rating</span> }
+                            </span>
+                        </button>
+                    </div>
+                    <div class="book-information">
+                        <div class="book-title-row">
+                            <div>
+                                <span class="edition">Edition @book.Edition</span>
+                                <h2>@book.Title</h2>
+                            </div>
+                            @if (!personal)
+                            {
+                                <button type="button" class="library-heart" disabled="@(!feedbackReady || favoriteBusy.Contains(book.Id))"
+                                        aria-pressed="@(info.IsFavorite ? "true" : "false")" @onclick="() => ToggleFavorite(book.Id)"
+                                        aria-label="@(info.IsFavorite ? $"Remove {book.Title} from favourites" : $"Add {book.Title} to favourites")">
+                                    <span aria-hidden="true">@(info.IsFavorite ? "♥" : "♡")</span>
+                                </button>
+                            }
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(book.Author)) { <p class="byline">@book.Author</p> }
+                        @if (!string.IsNullOrWhiteSpace(summary)) { <p class="shelf-excerpt">@summary</p> }
+                        <div class="book-actions">
+                            <button class="icon-button new-reading" type="button" title="New reading"
+                                    aria-label="@($"Start a new reading of {book.Title}")" data-observe="start-reading"
+                                    disabled="@busy" @onclick="() => Start(book.Id)">
+                                <ReaderIcon Name="ReaderIconName.BookOpen" />
+                                <span aria-hidden="true"><ReaderIcon Name="ReaderIconName.Add" /></span>
+                            </button>
+                            @if (!personal && Shared.Describe(book.Id, book.Edition) is not null)
+                            {
+                                <a class="icon-button read-together" href="@($"/together/start/{book.Id}")"
+                                   title="Read together" aria-label="@($"Read together — {book.Title}")">
+                                    <ReaderIcon Name="ReaderIconName.ReadTogether" />
+                                </a>
+                            }
+                            @if (personal) { <a class="text-link" href="/uploads">Manage upload</a> }
+                        </div>
+                    </div>
+                    <div class="library-options">
+                        <button type="button" class="text-link" data-observe="reading-list"
+                                aria-label="@($"{(isOpen ? "Collapse" : "Expand")} readings for {book.Title}")"
+                                aria-expanded="@(isOpen ? "true" : "false")" @onclick="() => ToggleExpanded(book.Id)">
+                            Your readings (@count) <ReaderIcon Name="@(isOpen ? ReaderIconName.Collapse : ReaderIconName.Expand)" />
+                        </button>
+                        <BookCollections Book="book" Names="collectionNames" Membership="@Membership(book.Id)" Busy="busy"
+                                         Change="change => UpdateCollection(book.Id, change)" />
+                        <details class="library-about">
+                            <summary>Book details</summary>
+                            <p class="book-metadata">
+                                @if (rating is not null) { <span class="age-rating @badgeStyle" aria-label="@($"Publisher age guidance {rating}")">@rating</span> }
+                                @if (book.Genres?.Count > 0) { <span>@string.Join(", ", book.Genres)</span> }
+                            </p>
+                            <p class="book-description">@book.Description</p>
+                            @if (!personal)
+                            {
+                                <div class="shelf-community">
+                                    <span class="catalogue-owners">@OwnerCount(book.Id) @(OwnerCount(book.Id) == 1 ? "owner" : "owners")</span>
+                                    @if (book.Shareable) { <ShareBook BookId="@book.Id" Title="@book.Title" /> }
+                                    <div class="shelf-rating">
+                                        <BookRating Title="@book.Title" Average="@info.AverageRating" Count="@info.RatingCount"
+                                                    MyRating="@info.MyRating" Disabled="@(!feedbackReady || favoriteBusy.Contains(book.Id))"
+                                                    OnRate="@(stars => Rate(book.Id, stars))" />
+                                    </div>
+                                </div>
+                            }
+                        </details>
+                    </div>
+                    @if (isOpen)
+                    {
+                        <section class="book-readings" aria-label="@($"Readings of {book.Title}")">
+                            @if (count == 0)
+                            {
+                                <p class="desk-note">Start reading to save your place here.</p>
+                            }
+                            @if (bookRuns.Length > 0)
+                            {
+                                <ul class="run-list">
+                                    @foreach (var run in bookRuns.Take(runLimits.GetValueOrDefault(book.Id, PageSize)))
+                                    {
+                                        var action = run.Ended ? "Open completed reading" : run.IsPicker ? "Choose viewpoint" : "Resume reading";
+                                        var description = DescribeReading(run);
+                                        <li @key="run.Id" class="reading-row">
+                                            <a class="library-run" href="@ReadingLink(run)" aria-label="@($"{action} {description}")">
+                                                <span class="run-action" title="@action"><ReaderIcon Name="@(run.Ended || run.IsPicker ? ReaderIconName.BookOpen : ReaderIconName.Play)" /></span>
+                                                <strong>@run.SceneTitle</strong>
+                                                <ReadingProgress Run="run" ShowPreview="true" />
+                                                <small>@(run.Ended ? "Completed" : run.IsPicker ? "Not started" : "In progress") ·
+                                                    <time datetime="@run.LastActive.ToString("O")">@run.LastActive.ToLocalTime().ToString("d MMM yyyy · HH:mm:ss")</time>
+                                                    @if (run.Edition is not null) { <text> · Edition @run.Edition</text> }
+                                                </small>
+                                            </a>
+                                            <button type="button" class="icon-button delete-reading" disabled="@busy" title="Delete reading"
+                                                    data-observe="delete-reading" aria-label="@($"Delete reading {description}")"
+                                                    aria-expanded="@(pendingDelete == run.Id ? "true" : "false")"
+                                                    @onclick="() => ToggleDelete(run.Id)">
+                                                <ReaderIcon Name="ReaderIconName.Delete" />
+                                            </button>
+                                            @if (pendingDelete == run.Id)
+                                            {
+                                                <div class="reading-confirm" role="group" aria-label="@($"Delete {description}")">
+                                                    @if (deleting)
+                                                    {
+                                                        <span role="status">Deleting…</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        @if (deleteError is not null)
+                                                        {
+                                                            <span role="alert">@deleteError</span>
+                                                        }
+                                                        else
+                                                        {
+                                                            <span>Delete this reading? This cannot be undone.</span>
+                                                        }
+                                                        <button type="button" class="button button-secondary" @onclick="() => ToggleDelete(run.Id)">Cancel</button>
+                                                        <button type="button" class="button confirm-delete" disabled="@busy"
+                                                                data-observe="confirm-delete" @onclick="() => Delete(run)">Delete</button>
+                                                    }
+                                                </div>
+                                            }
+                                        </li>
+                                    }
+                                </ul>
+                                @if (bookRuns.Length > runLimits.GetValueOrDefault(book.Id, PageSize))
+                                {
+                                    <button type="button" class="button button-secondary" @onclick="() => MoreReadings(book.Id)">More readings</button>
+                                }
+                            }
+                            @foreach (var session in together)
+                            {
+                                <a class="shared-resume" href="@($"/together/{session.Id:D}")">
+                                    <span>@session.Role · @session.Route</span>
+                                    <strong>@(session.Waiting ? "Open lobby" : session.Finished ? "Revisit ending" : "Resume together") →</strong>
+                                </a>
+                            }
+                        </section>
+                    }
+                    @if (book.Scenarios.Count > 0)
+                    {
+                        <details class="scenarios">
+                            <summary>Alternate starting points <span class="spoiler-label">Spoilers</span></summary>
+                            <p>These scenarios begin later in the story. Each opens a separate reading.</p>
+                            @foreach (var scenario in book.Scenarios)
+                            {
+                                <button class="scenario-link" disabled="@busy" @onclick="() => Start(book.Id, scenario.Id)">@scenario.Title <ReaderIcon Name="@ReaderIconName.Fork" /></button>
+                            }
+                        </details>
+                    }
+                </article>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private ReadingStatus readingStatus = null!;
+    private IReadOnlyList<BookCard> books = [];
+    private Dictionary<string, RunCard[]> byBook = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> runLimits = new(StringComparer.Ordinal);
+    private const int PageSize = 8;
+    private IReadOnlyDictionary<string, string[]> collections = new Dictionary<string, string[]>();
+    private string[] collectionNames = [];
+    private string collection = "";
+    private LibraryFilter selection;
+    private LibrarySort sort;
+    private enum LibraryFilter { All, Reading, Favourites, Finished }
+    private enum LibrarySort { Title, Recent, Author }
+    private static string FilterText(LibraryFilter value) => value switch
+    {
+        LibraryFilter.All => "All books",
+        LibraryFilter.Reading => "In progress",
+        _ => value.ToString()
+    };
+    private sealed record TogetherReading(Guid Id, string Role, string Route, bool Waiting, bool Finished);
+    private IReadOnlyDictionary<string, TogetherReading[]> sharedByBook = new Dictionary<string, TogetherReading[]>();
+    private readonly HashSet<string> expanded = new(StringComparer.Ordinal);
+    private IReadOnlyDictionary<string, BookFeedback> feedback = new Dictionary<string, BookFeedback>();
+    private IReadOnlyDictionary<string, long> ownerCounts = new Dictionary<string, long>();
+    private long OwnerCount(string id) => ownerCounts.GetValueOrDefault(id);
+    private readonly HashSet<string> favoriteBusy = new(StringComparer.Ordinal);
+    private bool preferencesInitialized;
+    private bool feedbackReady;
+    private bool startupDismissed;
+    private BookFeedback FeedbackFor(string bookId) =>
+        feedback.TryGetValue(bookId, out var value) ? value : new BookFeedback(bookId, false, 0, null, null, 0);
+    private string country = "";
+    private IReadOnlyDictionary<(string Country, int Age), RatingDisplay> ratingMatrix = new Dictionary<(string, int), RatingDisplay>();
+    private RatingDisplay? DisplayFor(BookCard book) =>
+        book.MinimumAge is int age && ratingMatrix.TryGetValue((country, age), out var display) ? display : null;
+    private string? RatingFor(BookCard book) =>
+        book.CountryRatings?.FirstOrDefault(pair => pair.Key.Equals(country, StringComparison.OrdinalIgnoreCase)).Value
+        ?? DisplayFor(book)?.Label
+        ?? (book.MinimumAge is int age ? $"{age}+" : null);
+    private Guid? pendingDelete;
+    private bool deleting;
+    private string? deleteError;
+    private bool busy;
+    private bool loading = true;
+    private bool loadFailed;
+    private string search = "";
+    private IEnumerable<BookCard> FilteredBooks
+    {
+        get
+        {
+            var term = search.Trim();
+            var filtered = books.Where(book => Matches(book) &&
+                (collection.Length == 0 || Membership(book.Id).Contains(collection)) &&
+                (term.Length == 0 || book.Title.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                 book.Author.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                 book.Genres?.Any(genre => genre.Contains(term, StringComparison.OrdinalIgnoreCase)) == true ||
+                 byBook.GetValueOrDefault(book.Id)?.Any(run => run.PathName?.Contains(term, StringComparison.OrdinalIgnoreCase) == true) == true));
+            return sort switch
+            {
+                LibrarySort.Recent => filtered.OrderByDescending(book => byBook.GetValueOrDefault(book.Id)?.FirstOrDefault()?.LastActive)
+                    .ThenBy(book => book.Title),
+                LibrarySort.Author => filtered.OrderBy(book => book.Author).ThenBy(book => book.Title),
+                _ => filtered.OrderBy(book => book.Title)
+            };
+        }
+    }
+
+    private bool Matches(BookCard book) => selection switch
+    {
+        LibraryFilter.Reading => byBook.GetValueOrDefault(book.Id)?.Any(r => !r.Ended && !r.IsPicker) == true ||
+            sharedByBook.GetValueOrDefault(book.Id)?.Any(s => !s.Finished) == true,
+        LibraryFilter.Finished => byBook.GetValueOrDefault(book.Id)?.Any(r => r.Ended) == true ||
+            sharedByBook.GetValueOrDefault(book.Id)?.Any(s => s.Finished) == true,
+        LibraryFilter.Favourites => FeedbackFor(book.Id).IsFavorite,
+        _ => true
+    };
+
+    private void ClearFilters()
+    {
+        selection = LibraryFilter.All;
+        search = collection = "";
+    }
+
+    private static string ReadingLink(RunCard run) => $"/read/{run.Id:D}";
+
+    private void MoreReadings(string id) => runLimits[id] = runLimits.GetValueOrDefault(id, PageSize) + PageSize;
+    private async Task RefreshRuns()
+    {
+        var runs = (await Library.RunsAsync()).OrderByDescending(r => r.LastActive).ToArray();
+        byBook = runs.GroupBy(r => r.BookId).ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.Ordinal);
+    }
+
+    private string[] Membership(string id) => collections.GetValueOrDefault(id) ?? [];
+    private async Task RefreshCollections()
+    {
+        collections = await Library.CollectionsAsync();
+        collectionNames = books.SelectMany(book => Membership(book.Id)).Distinct(StringComparer.Ordinal).Order().ToArray();
+        if (!collectionNames.Contains(collection)) collection = "";
+    }
+
+    private async Task UpdateCollection(string id, (string Name, bool Include) change)
+    {
+        if (busy) return;
+        busy = true;
+        error = null;
+        try
+        {
+            await Library.SetCollectionAsync(id, change.Name, change.Include);
+            await RefreshCollections();
+        }
+        catch (Exception) { error = "Your collection could not be saved. Please try again."; }
+        finally { busy = false; }
+    }
+    private string? error;
+
+    private async Task ShowProgress(int step, string message)
+    {
+        try { await JS.InvokeVoidAsync("numaStartup.stage", step, message); }
+        catch (JSException) { }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            books = await Library.BooksForReaderAsync();
+            await ShowProgress(11, "Restoring your saved readings");
+            await RefreshRuns();
+            await RefreshCollections();
+            ratingMatrix = (await Library.RatingMatrixAsync()).ToDictionary(r => (r.Country, r.MinimumAge));
+            feedback = (await Library.FeedbackAsync()).ToDictionary(f => f.BookId, StringComparer.Ordinal);
+            ownerCounts = await Library.BookOwnerCountsAsync();
+            var sessions = await Shared.ShelfAsync(CancellationToken.None);
+            sharedByBook = (from session in sessions
+                            let story = Shared.Describe(session.BookId, session.Edition, session.Fingerprint)
+                            where story is not null
+                            group new TogetherReading(session.Id, story.Roles[session.Seat], story.Route,
+                                session.Waiting, session.Finished) by session.BookId)
+                .ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.Ordinal);
+        }
+        catch (Exception)
+        {
+            loadFailed = true;
+            error = "Your bookshelf could not be loaded. Please reload the page to try again.";
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!loading)
+        {
+            try
+            {
+                if (!preferencesInitialized)
+                {
+                    preferencesInitialized = true;
+                    await ShowProgress(12, "Applying your reading preferences");
+                    await FavoriteMigration.ImportAsync(JS, Library);
+                    feedback = (await Library.FeedbackAsync()).ToDictionary(f => f.BookId, StringComparer.Ordinal);
+                    var storedCountry = await Accounts.CountryAsync() ?? await JS.InvokeAsync<string?>("localStorage.getItem", "numa.country");
+                    if (ReaderCountries.All.Any(item => item.Code == storedCountry)) country = storedCountry!;
+                }
+            }
+            catch (Exception) { error = "Your favourites could not be loaded. Please reload to try again."; }
+            finally
+            {
+                if (!feedbackReady)
+                {
+                    feedbackReady = true;
+                    StateHasChanged();
+                }
+            }
+            if (!startupDismissed)
+            {
+                startupDismissed = true;
+                try { await JS.InvokeVoidAsync("numaStartup.ready"); }
+                catch (JSException) { }
+            }
+        }
+    }
+
+    private void ToggleExpanded(string bookId)
+    {
+        if (!expanded.Add(bookId)) expanded.Remove(bookId);
+        if (!deleting) pendingDelete = null;
+    }
+
+    private async Task ToggleFavorite(string bookId)
+    {
+        if (!feedbackReady || !favoriteBusy.Add(bookId)) return;
+        try
+        {
+            await Library.SetFavoriteAsync(bookId, !FeedbackFor(bookId).IsFavorite);
+            feedback = (await Library.FeedbackAsync()).ToDictionary(f => f.BookId, StringComparer.Ordinal);
+            error = null;
+        }
+        catch (Exception) { error = "Your favourite could not be saved. Please try again."; }
+        finally { favoriteBusy.Remove(bookId); }
+    }
+
+    private async Task Rate(string bookId, int stars)
+    {
+        if (!feedbackReady || !favoriteBusy.Add(bookId)) return;
+        try
+        {
+            await Library.SetRatingAsync(bookId, stars);
+            feedback = (await Library.FeedbackAsync()).ToDictionary(f => f.BookId, StringComparer.Ordinal);
+            error = null;
+        }
+        catch (Exception) { error = "Your rating could not be saved. Please try again."; }
+        finally { favoriteBusy.Remove(bookId); }
+    }
+
+    private static string DescribeReading(RunCard run) =>
+        string.Join(", ", new[] { run.SceneTitle, run.PathName, run.Viewpoint, run.LastActive.ToLocalTime().ToString("G") }
+            .Where(value => !string.IsNullOrWhiteSpace(value)));
+
+    private void ToggleDelete(Guid id)
+    {
+        if (busy) return;
+        pendingDelete = pendingDelete == id ? null : id;
+        deleteError = null;
+    }
+
+    private async Task Delete(RunCard run)
+    {
+        if (busy || pendingDelete != run.Id) return;
+        busy = deleting = true;
+        deleteError = null;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        try
+        {
+            await Library.DeleteAsync(run.Id, timeout.Token);
+        }
+        catch (KeyNotFoundException)
+        {
+            // A second tab may already have removed this session.
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+        {
+            deleteError = "Deletion timed out. Try again or reload to check your readings.";
+            return;
+        }
+        catch (Exception)
+        {
+            deleteError = "Could not delete this reading. Please try again.";
+            return;
+        }
+        finally { busy = deleting = false; }
+
+        // The list, count and shelf filters all use the same session data.
+        byBook[run.BookId] = byBook[run.BookId].Where(item => item.Id != run.Id).ToArray();
+        if (byBook[run.BookId].Length == 0 && sharedByBook.GetValueOrDefault(run.BookId) is not { Length: > 0 })
+            expanded.Remove(run.BookId);
+        pendingDelete = null;
+    }
+
+    private async Task Start(string bookId, string? scenario = null)
+    {
+        if (busy) return;
+        busy = true;
+        error = null;
+        try
+        {
+            scenario ??= books.FirstOrDefault(book => book.Id == bookId)?.PickerScenario;
+            var reading = await readingStatus.RunAsync(reader => reader.StartAsync(bookId, scenario));
+            Navigation.NavigateTo($"/read/{reading.Id:D}");
+        }
+        catch (Exception ex) when (ex is KeyNotFoundException or InvalidOperationException)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

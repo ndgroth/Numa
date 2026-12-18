@@ -1,0 +1,525 @@
+# Shared interactive story format
+
+Numa uses the same edition model for different books. A story supplies its own
+world, characters, choices, style and ordinary-object policy; the engine does
+not need a new implementation for each genre.
+
+Publishing imports the edition into PostgreSQL. At startup the reader loads
+the published edition. Each saved reading records the edition and its digest.
+
+## Published edition
+
+An edition directory has:
+
+| Input | Purpose |
+| --- | --- |
+| book.json | Format version, stable book and edition IDs, title, author, writing style, ordinary-object policy, entry points, facts, scenes and reusable action rules. |
+| catalog.json | Reader-facing metadata such as genres, price, age guidance, cover credit and tagline. |
+| world.json | Source-linked world entries, including places, objects and knowledge. |
+| world/*.json | Optional modules with further world entries, characters, arcs, facts, scenes, scenarios and rules. |
+| assets/ | The cover and any approved scene images. |
+| Authoring files | Source references, arc, unreviewed research and proposals. These are not reader data. |
+
+Studio uses format 25 for [spoken requests and interrupting discoveries](autonomous-world.md#authoring-in-format-25), 24 for [reviewed character responses](character-responses.md#what-becomes-playable), 23 for [decisions under uncertainty](#decisions-under-uncertainty-in-format-23), 22 for [reasoning across chapters](#reasoning-across-chapters-in-format-22), 21 for [connected reasoning](#connected-reasoning-in-format-21), 20 for [inspections, resumable activities, purpose-specific replies, accountability and chained deductions](#practical-reasoning-in-format-20), 19 for [decision-dependent inquiries and named activities](#conversational-reasoning-and-conditional-waits-in-format-19), 18 for [answers, initiatives, carriers and shared work](#answers-initiatives-carriers-and-shared-work-in-format-18), 17 for [perception, schedules, correspondence and motives](#reasoning-and-communication-in-format-17), 16 for [episodes, learning, strategies, claims, documents and opportunities](#character-experience-in-format-16), 15 for the [decision and interaction rules](#decisions-conversations-and-physical-actions-in-format-15), 14 for described sounds, 12 for physical profiles, character perspectives, calendar data, event links, hints or music, 11 for world laws, social rules or adaptive media, 10 for development, plans or volume links, 9 for passage sound cues, 8 for scene world evidence, 7 for viewpoint capabilities or contextual item uses, 6 for character observations or communication, 5 for voice casting alone and 4 otherwise. The narrative style supplies perspective,
+tense, tone and short guidelines. The incidental policy supplies protected terms,
+common movable objects and named environments with objects that plausibly
+belong there. A scene opts into an environment by its ID; an ordinary object
+can also be specified directly on a scene. Containers are named by the scene,
+so a setting can use a pocket, tool belt or something else.
+
+A style can also supply short templates for picking up, storing and giving an
+incidental object. The engine fills in the item, container and recipient so
+the response can match a first-person or other voice without changing the
+resolved result.
+
+Protected terms identify story-critical objects whose existing actions and
+rules must govern them. A phrase may resolve to an authored action before
+incidental handling is considered. Version 1 books retain their original
+compatibility defaults.
+
+### Decisions under uncertainty in format 23
+
+The [Gold Rush proposal](../../NumaData/books/gold-rush/adaptations/2.5.4-format23.json) covers the weekly budget, the library copy and a gardener working against a deadline. The [Last Beacon proposal](../../NumaData/books/the-last-beacon/adaptations/1.2.1-format23.json) covers the ferry time, the space beneath the tin and an agreement to withhold a source’s name.
+
+**Estimates.** Set `range` to true on a calculation operand to read a bounded interval or an approximate amount. Arithmetic propagates the bounds. A comparison is settled only when every possible value gives the same answer. A rough “about” estimate alone cannot settle a threshold. A later exact clue can use `supersedesKey` to replace the earlier estimate. An exact observation made first also takes precedence. An estimated finding has no exact `Number` and cannot satisfy an action requiring confirmation. Division across zero and open-ended intervals are unsupported.
+
+**Investigations.** Each `world.reality.investigations` entry supplies a key, actor ID, topic, trigger clue and two to six alternatives. Give each alternative a key, text, lists of supporting and contrary clue keys in `supports` and `against`, a `test` clue linked to a local action, and a `counterexample`. The trigger must be observed. Support is relative to the competing explanations and counts independent origins. The result is a ranking, with ties allowed. “What else could explain this?”, “Which explanation is most likely?” and “What would prove me wrong?” examine the same evidence. “Which test would tell me the most?” checks current eligibility before naming an action. A deduction can add `alternativeContraryClues` alongside its original contrary clue.
+
+**Searches.** An `inspection.search` requires `minutes` and a distinct `incomplete` passage. Give the inspection a topic. Optional `lightFact`, `accessFact`, `distractionFact`, `ability`, `validForMinutes` and `accessActions` constrain the check. Readers can make a short attempt without learning a hidden outcome. Confirmed absence applies to the place and time examined. Only known access or expiry invalidates the remembered check.
+
+**Confidentiality.** Send an informational message with `confidence` set to `anonymous` or `private`. An answer referring to the original message can accept or decline. After acceptance an authorised anonymous relay keeps the writer's identity out of the copy. A named breach can be discovered from a returned copy. For a local decision, `discretion` names a `messageId`, a `kind` of `decide` or `inspect`, and the three possible observations in `honour`, `exploit` and `betray`. A decision weighs `temptation`, experience and standing. Keep inspection wording neutral when there is no evidence of a breach. A sender cannot infer compliance from silence.
+
+**Routes to a goal.** An action's `method` names a public `outcome`, exact `evidence` from its scene, `risk` and `social` implications. Optional `aliases` name the same goal. `resources` describe visible needs. Use normal action requirements for enforceable constraints. An `expense` must reference a visible balance actually debited by the action. The adviser searches declared local methods backwards through their fact prerequisites. It checks up to 48 expansions, five steps and three distinct first choices, including the total time and recorded cost for each. It never performs a proposed action. “How else can I save the clue?” compares taking a picture with making and checking a written copy.
+
+**Agendas.** Ask “What is my schedule?” or “Can I finish cleaning the steps and keep all my commitments?” The search compares up to six known timed commitments. Use `availableAfterMinutes`, `validForMinutes` and `priority` on a team offer to establish an appointment window. An `extend` response can accept or decline extra time. An extension, delegation or withdrawal requires an eligible action and a reader decision.
+
+**Interrupted work.** Add `rework` to a forecast's `schedule.execution`. Each entry specifies an `actionId` or `eventId` and the number of minutes to repeat. An optional `inspectActionId` provides a way to discover an unseen change. The optional `visible` wording describes the observed response. The worker keeps unaffected progress. Recheck later commitments before extending the booking.
+
+### Reasoning across chapters in format 22
+
+The [Gold Rush proposal](../../NumaData/books/gold-rush/adaptations/2.5.4-format22.json) follows a letter from the library to a failed attempt with a key. The [Last Beacon proposal](../../NumaData/books/the-last-beacon/adaptations/1.2.1-format22.json) lets the reader show the clerk one piece of evidence at a time and check how she understood a faint carbon copy. [Automatic chapter review](reanalysis.md#automatic-chapter-review-in-format-22) supplies additional questions for either book.
+
+**Evidence.** Put a stable `originId` on an original `clue` impression. Reuse it for transcriptions and reports from the same observation. Independent observers can have different origins even when the words match. Use `originLabel` for the public attribution. If a separate observation is required to identify the source, set `originKey` to that clue. The internal ID stays private.
+
+In another scene, add an impression with the same `observerId`, `key`, `kind` and exact `text`, plus `carryFrom` naming the original scene. Leave the action, sense and retention period on the original. A link can reference an earlier observation only if this character acquired it on this route. A new directly observed clue can set `supersedesKey` to retire an older one. Compatible calculations use the replacement value. Validation limits a correction chain to eight links and a clue to 32 dependent scenes. [Evidence tests](../tests/Numa.Checks/Cross22Checks.cs)
+
+**Questions.** Ask “When did the ferry really depart?” followed by “How did you work that out?” or “Could both statements be true?” Try “Who originally reported the landing was empty?” or “Are these independent sources?” An explicit subject can shift the conversation back to an older calculation. “What would happen if I waited until tomorrow?” treats tomorrow as the same time on the next story day and checks known commitments, evidence expiry and offers. A forecast spends no story time. Subject matching and follow-ups are bounded to supported English question forms and recent personal evidence. Uncertain references can require clarification.
+
+**Persuasion.** Add `persuasion` to a deduction's `discussion`. Provide `request`, `refusal`, optional `dispute`, `caution` and `interest` from 0 to 5, and up to eight `points`. A point has a unique key, label and topic, one to eight evidence keys, a conclusion and a reply. To quote a calculation, provide its `findingKey` and use `{value}` in the conclusion or reply. The first clue allows a partial presentation. A request for further evidence does not establish agreement. A listener can accept something privately and refuse to confirm it aloud. Use `beliefRequires` for choices the listener can make later.
+
+**Read-back.** Set `misunderstoodAs` on an informational send to model a different interpretation. A reply with `acknowledgement` set to `repeat` and `text` set to `{statement}` repeats the recipient's reading. A reply to a mistaken read-back can use `clarify` with that same placeholder to restate the originally transmitted text. Include the placeholder once in the passage and preserve the topic and message parent. An `accept`, `dispute` or `acted` reply needs corresponding evidence. Gate the sender's next choice with `messageRequires.acknowledgement` when needed. A private correction alone cannot assure the sender. [Dialogue tests](../tests/Numa.Checks/Dialogue22Checks.cs)
+
+**Autonomous work.** Opt a local character's event forecast into actual work by adding `execution` to `forecast.schedule`. A worker can start after a bounded `graceMinutes`, hand suitable impersonal work to a local `delegateId` or allow an urgent appointment to interrupt with `interruptible`. Use `visibleStart` and `visibleProgress` only for observable actions. Keep the final effect on the event. Without execution the schedule remains a forecast.
+
+**Reader plans.** Join up to six steps with “then”. For example, after accepting the gate duty, returning to the steps and sending the question, try “Keep working until Graham replies then return to the gate then hold the gate”. Opening and considering the reply can consume time while preserving the pending steps. Review the revised work interval and confirm the next step. Use “cancel plan” to clear the sequence. A viewpoint change never transfers the order. [Planning tests](../tests/Numa.Checks/Planning22Checks.cs)
+
+### Connected reasoning in format 21
+
+The [Last Beacon proposal](../../NumaData/books/the-last-beacon/adaptations/1.2.1-format21.json) lets the reader check a ferry time, challenge a log entry and correct a letter. The [Gold Rush proposal](../../NumaData/books/gold-rush/adaptations/2.5.4-format21.json) connects observations, work and commitments. Both run with generation disabled.
+
+**Calculations.** A scene's `world.reality.calculations` accepts up to 12 entries. Each operand names an observed `clue` impression or an earlier calculation by the same actor. Add an exact `quote` to isolate one value in a clue. Optional `requires` lists up to eight further observations or confirmed deductions. In this example the stamp reads 08:12 and the clock runs six minutes fast. Only after checking when fares are stamped can the reader establish 08:06.
+
+```json
+{
+  "key": "departure",
+  "actorId": "protagonist",
+  "operation": "subtract",
+  "left": { "clue": "read-fare-time", "unit": "clock" },
+  "right": { "clue": "check-clock", "unit": "minutes" },
+  "requires": ["check-fare-rule"],
+  "result": "The ferry departed at {value}.",
+  "queries": ["What time did the ferry actually leave?"]
+}
+```
+
+Use `add`, `subtract`, `multiply` or `divide` with compatible units. Time uses `clock`, `minutes`, `hours` and `days`. Other units are `quantity`, `cents`, `dollars`, `euros`, `centimetres`, `metres`, `kilometres` and `miles`. Rates include `dollars/hour`, `dollars/day`, `euros/hour`, `dollars/unit`, `euros/unit`, `metres/hour`, `metres/minute`, `kilometres/hour`, `miles/hour` and `units/hour`. Chain results in their output units, including minutes for durations, metres for metric distances and dollars for cents. Ambiguous values and division by zero cannot produce a finding. Include `{value}` once in `result`. Findings update as evidence changes. A local gate can require `{ "key": "departure", "state": "confirmed" }`.
+
+**Checking a statement.** Each of up to six `world.reality.claims` names a `key`, `actorId`, observed `source` and two to six `assertions`. Give each assertion a distinct `key` and quote its `text` from the source. All keys in a `supportedBy` or `contradictedBy` list must be available to count that side. To test a number, supply `calculation` and `comparison` (`by`, `at`, `before`, `after`, `at-most`, `at-least`, `equal`, `less-than` or `more-than`). Use `threshold` to isolate the relevant excerpt. The ferry could have left by 08:10 even if a photograph disproves the claim that the landing was empty.
+
+An assertion can be `supported`, `contradicted`, `unverified` or `disputed`. A statement can also be `partial`, `mixed` or `selective`. Set `omittedBy` to a separate abbreviated source retaining another assertion. Observing the omission leaves the truth of each clause open to independent checks. Calculations and claims each accept up to 12 authored `queries` per entry. Matching a question after normalisation takes no story time. [Calculation and claim checks](../tests/Numa.Checks/Claim21Checks.cs)
+
+**Observed changes.** Book-level `observations` accepts up to 256 rules with distinct `factId`, `topic` and `text`. Use a reader-visible fact or local fixture. Supply `absent` text for removal of a non-fixture fact. Give each fixture state its own rule. Optional `sense` defaults to sight and also accepts hearing, touch or smell. Optional `validForMinutes` runs from 1 to 5,256,000. Reuse an inspection topic to let a later observation revise it. The observer needs access and the required sense. For an action, a witness must actually see or hear it through the specified sense. On entry, the scene arrival’s `requires` can identify a fixture state the viewpoint discovers. The engine distinguishes `caused`, `witnessed` and `discovered` changes.
+
+Visible balances, item transfers, appointments and agreements also generate records for the people who know about them. Try “Why did I change my mind about the catch?” or “What has Graham promised to do?”
+
+**Discussing a conclusion.** Add `discussion` with `topic`, `listenerId`, `question` and `reply` to a viewpoint character's `world.reality.deductions` entry. “Why did I doubt the harbour log?” uses the evidence held then. “Ask Bea to explain the discrepancy” and “Show Bea the evidence” require a currently supported conclusion and an available listener. Sharing follows the actual proof, up to 12 direct clues and 600 characters, subject to language, perception and who can overhear. “Keep the conclusion to myself” withholds it until “Reconsider the conclusion”.
+
+**Corrections and receipts.** Set `message.corrects` on a fresh `send` to the ID of an earlier transmission with the same sender, recipient and topic. Both statements use `intent: "information"`. Correction, reply and forwarding links must be acyclic and at most 16 links deep. For a calculated statement set `findingKey` to the sender's current local calculation and put a single `{value}` in the message text and matching passage. The engine fills it at transmission. Keep this send free of speech spans, commitments and reply variants.
+
+Understanding a correction revises that recipient's account. A late older copy cannot reverse it. Forwarded copies retain the version sent and each further recipient needs their own update. Reminders use up to 128 recent receipts and 64 eligible earlier decisions to identify people the actor informed and actions based on superseded knowledge. A completed action with `beliefRequires` or a non-stale `knowledgeRequires` can leave a record of the version used. Correcting it leaves the action in the journal. [Dialogue and receipt checks](../tests/Numa.Checks/Dialogue21Checks.cs)
+
+**Future instructions.** Try “When Graham replies, open his message”, “When the delivery arrives, inspect the package”, “When I have enough money, pay the outstanding bill” or “If she mentions the letter again, ask where she found it”. Use one follow-up per condition, up to 200 characters and eight active instructions. A new reply, observed delivery, known funds sufficient for the cost or a heard mention can trigger a reminder. A reminder can precede the opportunity to act. Use `carry out N` to confirm one matching local step or `cancel intention N`. The engine rechecks availability at confirmation.
+
+**Time and commitments.** Ask “Can I finish cleaning the steps and still get back in time to hold the gate?” or “Can I inspect both inside and underneath the lunch tin and still get back to the landing within two minutes?” Estimates combine remaining work, known travel, interruptions and deadlines. A round trip can include one or two inspections at one site. Route search uses the last 128 turns, up to five edges and 48 expansions. Advice is available through 4,096 turns. Explicit time budgets span 1 to 1,440 minutes. Advice leaves the choice of working, returning or renegotiating to the reader.
+
+For a character's planned action or event, `forecast.schedule` requires positive `workMinutes`. Add nonnegative `travelMinutes`, `returnMinutes`, `preparationMinutes` and `reserveMinutes` as needed. The total and optional `withinMinutes` are bounded by 525,600 minutes. Optional `priority` ranges from 1 to 10 and defaults to 1. Omit `waitMinutes`. The character checks the full interval against commitments and the calendar. The estimate itself spends no time. [Planning checks](../tests/Numa.Checks/Planning21Checks.cs)
+
+**Verification.** [Virtual reader discovery](reanalysis.md) checks measurements, assertions, observations, conclusions, corrections, intentions and deadlines on reachable paths. For format 21, `discover` records at most one verification path per category, up to 18 in total. Use `replay` to reproduce a recorded example. A bounded search can miss an opportunity, so review coverage alongside the [connected reasoning checks](../tests/Numa.Checks/Connected21Checks.cs).
+
+### Practical reasoning in format 20
+
+The [Gold Rush proposal](../../NumaData/books/gold-rush/adaptations/1.17.17-format20.json) extends the gate and kitchen steps. The [Last Beacon proposal](../../NumaData/books/the-last-beacon/adaptations/1.2.1-format20.json) separates the journey, the ticket inside the tin and the envelope underneath it. Both work with generation disabled.
+
+**Inspection.** An action's `inspection` names a hidden `fact`, a `found` passage and an `absent` passage. Keep the action label and introductory passage neutral. Use `itemId` for a physical item, `sense` for the required perception, `topic` for a dated observation and `foundTo` for a destination on success. A private outcome fact cannot also guard the action. The reader can attempt the check when the object and required sense are available. The first turn of a return journey cannot disclose the answer. [Inspection and fork checks](../tests/Numa.Checks/Inspection20Checks.cs)
+
+**Interrupted work.** Format 20 named activities preserve the worker, location, elapsed minutes and next uncommitted phase. Optional `timing.work` fields are `resume` for alternate commands, `tools` and `materials` for stable item IDs, `resetBy` for local actions and `resetEvents` for witnessed setbacks. Use ordinary phase and completion effects for consumed resources. Inventory controls access to the actual tool. Reaching a phase exactly as work stops defers its effect until the next committed continuation. Completed work stays closed unless a specified setback undoes it.
+
+**Conditions.** Try “Keep working until Graham replies or someone arrives, whichever happens first.” Reading a reply consumes its own time. “Resume what I was doing” then spends just the remaining work time. “Wait ten minutes, unless the weather gets worse” combines an observation with a deadline. An instruction such as “If he refuses, ask when he’ll return” requires a recognised contact. An observed refusal prepares the follow-up for confirmation. The reader retains the decision to speak. [Activity checks](../tests/Numa.Checks/Activity20Checks.cs)
+
+**Messages and commitments.** A draft or revision can give an `intent` and topic. A reply can provide `replies` containing distinct intent and text pairs. An unrecognised purpose uses the original text. A `messageRequires.intent` guard applies when the recipient has understood the message. An optional `commitment` quotes the common `terms` and names a `resultFact` and `withinMinutes`. The sender incurs the commitment on transmission. The recipient learns the terms on understanding. Seeing the resulting condition alone does not establish who caused it.
+
+**Responsibility.** A team offer may set `validForMinutes`, a mutually visible `untilFact` or a `resultFact` that another method can achieve. Use `prevented`, `forgot`, `refuse`, `delegate` with `delegateId`, or `renew` with a fresh duration. The participants judge the evidence available to them, including disputed credit and false claims. Trust, suspicion, resentment and willingness to renegotiate can change. [Mail and accountability checks](../tests/Numa.Checks/Mail20Checks.cs)
+
+**Deduction.** A `world.reality.deductions` entry can use another conclusion by the same actor as a clue. Each `alternativeClues` array supplies an independent route. A `contraryClue` and `refutation` can overturn an inference. Cycles are rejected. The engine considers at most 64 proofs per conclusion and prevents two routes drawn from the same observation from counting as two witnesses. New findings, corrections and withdrawals of certainty appear only for the relevant viewpoint.
+
+**Source reliability.** Each observer learns from later verifications of a particular speaker's claims on a topic, separately for private and public exchanges. Up to eight independent checks from 128 relevant receipts affect that assessment. Evidence lost to the observer and private checks by someone else cannot supply confirmation. [Reasoning checks](../tests/Numa.Checks/Reasoning20Checks.cs)
+
+### Conversational reasoning and conditional waits in format 19
+
+The [Gold Rush proposal](../../NumaData/books/gold-rush/adaptations/1.17.15-format19.json) links the gate conversation, the gardener's assessment and work on the kitchen steps. The [Last Beacon proposal](../../NumaData/books/the-last-beacon/adaptations/1.2.1-format19.json) supports returning to a familiar counter and checking a carrier. Earlier packages continue to load. The reader can use the new language and planning features on supported earlier data.
+
+**Dialogue.** Give an authored binary question two distinct spoken answers and explanations. The listener can use the order in the question, synonyms, negation, corrections and qualifications. An uncertain reply carries less weight. A short ambiguous reply prompts clarification when the alternatives are recognisable. A sentence can also open a second question. Use an addressed conversation with a matching topic and reply form for its answer. Unanswered parts persist across saves. [Dialogue tests](../tests/Numa.Checks/Dialogue19Checks.cs)
+
+**Evidence.** A delayed report keeps both its observation and receipt dates. A decision weighs the observer's direct evidence, independent origins, assessed credibility and perceived interests. An unresolved tie leaves the belief requirement unmet. A challenge such as “How do you know?” concerns the most recent attributed testimony in the encounter. A speaker may explain, correct, defend or withhold it. A named source needs shared evidence that both participants could identify. [Evidence tests](../tests/Numa.Checks/Belief19Checks.cs)
+
+**Investigation.** An initiative's `inquiry.decision` contains a later `planId` and 2–8 possible `findings`. Each has a distinct `text` and a positive integer `likelihood`. Percentages sum to 100. The later alternatives share the same actor, site and trigger. Their forecasts can depend on the finding. The actor estimates the advantage of selecting a response after learning the answer over choosing a fixed response now. A test with no decision value is skipped. Actual knowledge still needs an accessible observation or source. Hypothetical findings stay private.
+
+**Route advice.** A question such as “How can I inspect the lunch tin?” can lead to advice about a return journey. The search uses up to 128 recent turns, five steps and 48 expansions. It preserves the reader's control over each step and rechecks local conditions on arrival. Hidden contents cannot change the route advice. [Planning tests](../tests/Numa.Checks/Planning19Checks.cs)
+
+**Conditional time.** Use “Wait for Graham’s reply” or “Wait until Graham replies, but no longer than ten minutes.” A wait without an explicit limit covers up to 60 story minutes. An explicit limit covers 1–1,440 minutes. An earlier observable interruption or deadline takes priority. Delivery leaves the reply unread. A second request while it is waiting offers the eligible opening action.
+
+“Tell me when the gate opens” sets a one-shot reminder. “If nobody calls by noon, remind me to leave” records a deadline and an absence condition. The reminder cannot make the reader leave. Use `cancel intention N` to withdraw a saved reminder. The reader can also use `Keep working until somebody arrives` where a local timed action has `timing.activity` set to `working`. Normal eligibility, phases and interruption text apply. Only completed phases earn their effects. [Watch tests](../tests/Numa.Checks/WatchChecks.cs)
+
+### Answers, initiatives, carriers and shared work in format 18
+
+The [Gold Rush proposal](../../NumaData/books/gold-rush/adaptations/1.17.15-interactions.json) gives a complete example at the gate. The [Last Beacon proposal](../../NumaData/books/the-last-beacon/adaptations/1.2.1-interactions.json) follows one object through two viewpoints. Both work with generation disabled.
+
+**Answers.** A conversation can specify up to 16 `answers` to an audible question. Each entry supplies `phrases` and an `outcome` of `answered`, `partial`, `refused`, `evaded` or `misleading`. A `signal` requires sight. An optional `explanation` identifies an existing competing motive. A `reply` names a local exchange on the same topic. Only that exchange runs. The reader retains control over the physical action that would ordinarily prompt it. A bare answer needs a unique live question and addressee. A later witnessed action can contradict an earlier answer. Older motive probes support conservative matches against the question and its explanations. [Answer checks](../tests/Numa.Checks/AnswerEvidenceChecks.cs)
+
+**Independent evidence.** Name an observation or account's `source` when several cues share an origin. Reports and forwards preserve the original source. A motive cue may give a visible `contextFact` whose change justifies reassessment. For an account requirement, `minimumSources` accepts 1–32 independent current sources. Repeating an observation during one visit, quoting a single report through several people or rereading a message cannot supply independent confirmation.
+
+**Knowledge over time.** Set `validForMinutes` on an account, send or answer. Time runs from observation or transmission, including time spent waiting for delivery. A local `knowledgeRequires` names a `topic`, an optional `text` and a `status` of `current`, `stale` or `changed`. A change requires a later conflicting observation or correction known to that character. Expiry alone says nothing about what replaced a condition. The reader can ask for an earlier observation with a request such as `recall catch position yesterday`. [Time and replay checks](../tests/Numa.Checks/HistoryDiscoveryChecks.cs)
+
+**Initiatives.** A delayed event can specify `initiative` with `value`, `cost`, `disclosureCost` and `graceMinutes`. Group alternatives under one `planId`. At the due minute, the actor weighs the feasible alternatives using forecast, relationship, evidence, availability and disclosure cost. A direct response needs the sending action as its trigger, a `messageId` and a local recipient `responseId`. Budget time for delivery and any required reading, understanding and answering. A missed call can prompt a separately authored call. Taking control of the actor at decision time leaves that choice with the reader.
+
+An `inquiry` names a `topic`, `question` and optional `maxAge`. An actor can check a cited `observation` through a specified `sense` or ask an available `sourceId`. The current scene must still support the observation. The actor can seek a missing, old, uncertain or disputed answer. A report remains subject to the source's knowledge, willingness to disclose, language and the listener's actual access. [Initiative checks](../tests/Numa.Checks/InitiativeChecks.cs)
+
+**Objects and enclosures.** Use `carrierId` to place a document or physical letter in an existing item. An electronic `attachmentId` names an accessible document to copy at transmission. A `carrier` action names the carrier, an `itemId` or `messageId`, an evidence excerpt and the operation `attach`, `inspect` or `detach`. An inspection has a neutral passage and a separate `found` line. The recipient discovers a hidden letter only on inspection. Physical item types can have a `capacity`. Each enclosing object needs access, and an item cannot contain an ancestor.
+
+**Cooperation.** Each `team` operation names a project, role, kind and evidence. An `offer` assigns the viewpoint's contribution with a `partnerId` and `task`. It can include a private `motive`, an immediate `response`, a `counterTask`, a `misunderstoodAs` interpretation or an existing accepted agreement via `fromAgreement`. Other operations include `counter`, `accept`, `decline`, `clarify`, `withdraw`, `contribute`, `shirk`, `sabotage`, `claim` and `inspect`. Each participant keeps a separate record. Gate a consequence with `teamRequires` using the project, role, observed status and optional `alsoCompleted` roles or `creditId`. [Carrier and cooperation checks](../tests/Numa.Checks/CarrierTeamChecks.cs)
+
+### Reasoning and communication in format 17
+
+The reader and Studio use the same local rules. Earlier editions also benefit from revised prediction feedback, elapsed-time recall and the comparison of previously recorded claims.
+
+**Statements and observation.** The claim comparator checks supported times, amounts, units, negations, intervals, qualifications and changes of period. Use mutually exclusive propositions on one topic. A partial answer can be compatible with an earlier one. A daily rate converts to weekly pay only with an evidenced `world.social.payPeriod` containing `paidDaysPerWeek` and an exact local `evidence` quote.
+
+An `attention` entry in `world.social` identifies an `observerId`, local `evidence` and optionally a `speakerId`. Set `distance` to `close`, `near` or `far`, and optionally add a `barrier` of `door`, `glass` or `wall`, a `distracted` flag and a `noise` array of weather conditions. In `fragments`, pair an exact `line` with the shorter `words` the observer can catch. A fragment supports partial recollection. Seeing people speak supplies only the visible interaction. Typed whispers and shouts use these same checks. [Statement and attention examples](../tests/Numa.Checks/MeaningAttentionChecks.cs)
+
+**Learning and interpretation.** Further witnessed actions within the original forecast window revise the same prediction. A `learning` test can also name `reminder`, `deliberateFailure` and `thirdPartyCorrection` triggers. The narrative scores for independent success, independent correction, prompted correction, another person's intervention and failure are 100, 90, 55, 20 and 0. Deliberate failure doubles the usual adjustment. A new interpretation always uses the original odds.
+
+For competing explanations, add `motives` to a witnessed choice. Each cue supplies `observerId`, `topic`, `evidence` and `weights` with an `explanation` and signed `delta` for each alternative. A conversation or forecast outcome can check a `motive` with `subjectId`, `topic`, `explanation`, `minimum` and `margin`. Use `probe: true` for a diagnostic question when multiple explanations still have similar support. Each observer learns only from the evidence that reached them. [Behaviour and motive examples](../tests/Numa.Checks/BehaviourMotiveChecks.cs)
+
+**Daily activities.** A `calendar.schedules` entry specifies an `actorId` and up to 48 non-overlapping `activities` in the book's day. Each has a `start` minute, `duration`, `sceneId`, `kind` and local `evidence`. Kinds are `work`, `sleep`, `free` and `travel`. Travel requires `to`. Adjacent activities must meet at the same place. Gaps are free time at the previous location. For an event `appointment`, specify `duration` and a `conflict` policy. Use `miss`, `postpone` with `graceMinutes`, `delegate` with an eligible `delegateId`, or `interrupt` for work marked `interruptible`. [Schedule examples](../tests/Numa.Checks/ScheduleChecks.cs)
+
+**Messages.** A choice's `message` contains an `id`, a `kind` and exact local `evidence`. A `draft` or direct `send` defines a `recipientId`, `channel` (text, email, letter or phone), `topic`, `text` and optional `language`. Cite the words exactly in the outcome. A draft can be revised with `revise`, abandoned with `abandon` or transmitted with `send` using its saved words. Outgoing operations accept `delay`, `readReceipt` and `replyWithin`. Times use story minutes.
+
+The recipient can `read`, `understand` or `ignore` a delivery. Opening a message can send a receipt. Understanding it requires the language and grants the content. Replies and forwards use `answer` or `forward`, a fresh ID, channel, recipient and `sourceId`. A forward preserves the original words. A reply closes the sender's request once its answer is understood. A `messageRequires` guard uses an ID and a `status` observable to the actor. A missed call and an unanswered request reveal only their outcomes. [Message and replay examples](../tests/Numa.Checks/ExperienceChecks.cs)
+
+### Character experience in format 16
+
+The following fields are optional. Older packages and saved readings load with their original edition. All effects use the same local checks in the reader and Studio.
+
+**Personal episodes.** Use **Plans and time → Recall a detail** or type `recall: photograph of the letter`. The current character can recall their own committed choices across the journal, including older saves. Elapsed story days, emotional significance, similar later experiences and spaced rehearsal affect retrieval. A routine episode can fade to a partial recollection. Format 17 also accepts `episode.importance` from 0 (routine) to 3 (defining). The reader can link up to four related events through an acquired item or a chain of copies. It checks which details the character can disclose, including the location, story minutes, known participants, outcome and consequences. A local action can supply `episode` with `purpose`, an optional `expectation` and an exact `evidence` excerpt. Expectations describe the actor's earlier understanding. A subsequent change of mind or loss of the object leaves the historical action in the journal. [Episode checks](../tests/Numa.Checks/EpisodeChecks.cs)
+
+**Learning and strategies.** Put a `learning` test on a forecast outcome. Supply `subjectId`, `task`, `context`, `withinMinutes`, and `success` and `failure` triggers with a scene ID and action ID. The two signals need distinguishable witness descriptions. A witnessed result adjusts later predictions by one quarter of the prediction error for that observer, subject, task and context. An unseen event or a result after the deadline contributes no feedback. A strategy on an independent event uses a stable `key`, stages `from` and `to`, a shared `budget` and optional `cost` and `minimumSpent`. Start at `start`. A successful last step reaches `finished`. Other steps reaching the budget lead to `abandoned`. A `delegateTo` step needs a scheduled request and an understood expression of support, followed by a step from `recruited` for the delegate. [Learning and strategy examples](../tests/Numa.Checks/LearningStrategyChecks.cs)
+
+**Claims and evidence.** Use a single proposition per topic. A spoken `account` with `basis` set to `cover` identifies the speaker, audience, exact claim and the speaker's known `truthFact`. A `disclosureRequires` condition checks the actor's own `asserted`, `heard`, `maintaining`, `verified` or `disputed` history. Optional fields are `subjectId`, `text` and `minimumCost`. Each distinct incompatible version still maintained with other listeners adds one to the base cost of one. Comparisons normalize case and punctuation. A witnessed correction updates its audience.
+
+A local action's `document` needs a `kind`, stable `id` and verbatim `evidence`. An `original` defines a name, topic and the words available on that route. A `copy` or `send` needs a fresh ID, name and `sourceId`. A transcription can specify a shorter exact excerpt. Sending creates a copy for `recipientId`. Moving transfers the existing item. A `hide` and `find` share a named surface, with a neutral search and a `found` line on discovery. A `verify` operation checks access, vision and comprehension before adding evidence. A `delete` removes only that copy. Pair these operations with existing item facts when those facts also govern choices. [Evidence examples](../tests/Numa.Checks/EvidenceChecks.cs)
+
+**Time and practical constraints.** Add `world.opportunities` and `world.contexts` entries with an `actionId`, an exact local `evidence` excerpt and up to four `alternatives`. Time windows have a `label` and use story minutes for `expiresAfter`, `deterioratesAfter`, `holdMinutes` and `reopensAfter`. The optional local controls are `reserveAction`, `withdrawAction` and `reopenAction`. With `untilWait`, an explicit wait withdraws the offer until it can be checked again. A context can require `needsSpeech`, a `listenerId`, or `secureFragile` for items marked `fragile`. The reader considers existing grip, tool, capacity and storage rules when suggesting an alternative. [Opportunity and context examples](../tests/Numa.Checks/OpportunityChecks.cs)
+
+### Decisions, conversations and physical actions in format 15
+
+The compiler selects format 15 for the fields below. The reader also accepts formats 1–14. All of these rules work with generation disabled. A Studio draft uses choice labels for local action references in cited world rules. A published edition uses stable action IDs.
+
+**Estimates and questions.** A spoken conversation beat can give its direct listener a private `inference` about the speaker. Each estimate has `subjectId`, `topic`, `text` and an optional `aspect` of `belief` (default), `knowledge`, `suspicion`, `desire`, `intention`, `heard` or `claim`. Set `aboutId` for what the subject believes about another participant. An actor can require these estimates in a conversation's `estimates` list or a forecast outcome's `estimate`. New evidence updates that observer's understanding. Hearing a claim and believing it are separate records.
+
+An ordinary `whenAddressed` rule matches the speaker and the subject of the question. Use an optional `reply` to specify `aliases`, a question `form` and an `outcome` of `answered`, `partial`, `deferred`, `evaded` or `refused`. Forms are `who`, `when`, `where`, `why`, `how`, `what`, `whether` and `request`. A follow-up can require `after` to be `pending`, `partial`, `deferred` or `evaded`. Questions left open can resume when the listener is available. The response is resolved when the reader asks. [Conversation examples](../tests/Numa.Checks/MindDialogueChecks.cs)
+
+**Competing priorities.** Add a `forecast` to a choice or to every alternative in an event plan. Cite the passage verbatim in `forecast.evidence` for a choice or in the event's `evidence` for a plan. The actor evaluates each supported outcome as weight × value × likelihood / 100. Costs have negative values. A priority has one weight across the alternatives. Optional `belief`, `estimate` and `situation` conditions use evidence available to that actor. A predicted `reaction` can adjust likelihood through the actor's current opinion of the other participant. An independent plan can have one effect-free option with `waitMinutes` for a single reconsideration. Predictions stay private. The reader retains control over the viewpoint's legal choices.
+
+```json
+{
+  "forecast": {
+    "evidence": "The last ferry leaves at noon.",
+    "outcomes": [
+      { "priority": "time", "weight": 4, "value": 5, "likelihood": 80 },
+      { "priority": "fare", "weight": 2, "value": -3 }
+    ]
+  }
+}
+```
+
+**Missed events.** Give an event a local trigger or entry, positive delay, exact local `evidence` and an `expectation` such as `{"sense":"hearing","words":"All aboard.","text":"The usual call never came."}`. Supply exactly one of `words`, `topic`, `eventId` or `itemId`. Use `speakerId` to specify whose words or report the observer expects. A watched event needs an unconditional local discovery and an eligible observer. An item check refers to its original surface. For other cues, `priorObservations` can require repetitions before the actor expects a routine. A missed cue can create an observer's memory or change their private facts. A subsequent choice can check the memory with `beliefRequires`. [Plan and expectation examples](../tests/Numa.Checks/StrategyChecks.cs)
+
+**Interruptions.** Give a timed choice a `timing` object with an authored `interrupted` outcome. Each optional phase has a `minute` offset and fact changes in `add` or `remove`. Offset zero starts the activity. Later phases occur strictly before its duration. Scheduled events resolve before a simultaneous checkpoint. When an interruption stops the choice, elapsed time and completed phases survive. Arrival, the success passage and completion effects require finishing the choice. [Timing examples](../tests/Numa.Checks/InterruptibleChecks.cs)
+
+**Interchangeable tools.** A physical item type can declare up to twelve `functions`. A function is usable while held outside storage. Set `inPlace` for a visible, reachable item on a local surface, `freeGrips` for extra support, and `disabledBy` for conditions that disable this use. A world law can gate a choice through `requiresFunction`. For an operation or adjustment, put `{tool}` in its prepared command. The reader offers distinct usable methods and remembers the chosen implement. Use `requiresTool` for a unique object.
+
+```json
+{
+  "physicalItems": [
+    { "name": "pencil", "functions": [{ "key": "mark", "disabledBy": ["broken"] }, { "key": "point" }] },
+    { "name": "pen", "functions": [{ "key": "mark", "disabledBy": ["dry"] }] }
+  ]
+}
+```
+
+**Recall across editions.** In a character scene, use **Plans and time → Recall a detail**, or enter `recall: the office`. The reader checks the active character's eligible memories and acquired knowledge, marks partial or conflicting evidence and acknowledges missing evidence. The answer is recorded in the journal at the same story minute. Earlier branches keep the accounts available at that point. [Tool and recall examples](../tests/Numa.Checks/FunctionRecallChecks.cs)
+
+### Personal perspectives, physical limits, time and music in format 12
+
+The optional [narrative rules and volume fields](narrative-depth.md) bind setups, costs, perception and payoff to eligible actions. [Social events](society.md) can include understood exchanges, contests and bounded recurrence. Both use format 12. Earlier packages remain readable. The [semantic index](semantic-world.md) is a private authoring report.
+
+- [Character perspectives](character-reality.md) cover observer-specific recognition, impressions, hypotheses, personal boundaries, groups and reports.
+- [Evolving concepts](evolving-concepts.md) describes the optional physical profile on a scene and chained events or sensory hints on an event rule.
+- [Plans and story time](reader-intentions.md) describes the optional calendar, shared encounters, routines, director events and time passages.
+- [Cinematic reading](cinematic-reading.md) covers an optional score and the Studio illustration register.
+
+Reading-specific concepts, instructions, historical corrections and study receipts are saved with the reading. No new fields are required for an earlier edition. [Import review](import-quality.md) keeps manuscript evidence separate from changes in an individual preview.
+
+### Rules, character interaction and media in format 11
+
+- [World laws](world-laws.md) bind local principles to grounded actions and consequences, including partial success and bounded quantities.
+- [Social dynamics](social-dynamics.md) link current capabilities, accounts, directed relationships, objectives and multi-person exchanges.
+- [Adaptive media](adaptive-media.md) supports expressive voices, moving sound sources and reviewed alternatives for different visual states.
+
+Each is optional. The shared reading format also retains [new locations, people, items and chapter commitments](living-world.md). An earlier edition keeps its original prepared content and can use those reading-specific additions. New citations belong to the Studio draft. Publish a new edition to use the reviewed rules.
+
+### Character development and linked volumes in format 10
+
+The [character development guide](character-development.md) describes the evidence, action labels and validation used by Studio. A published scene can declare `world.development` and an edition can group alternative `eventRules` by `planId`. Each reading keeps its own experience history and the reasons for any changes of plan. Provider input excludes private decisions and internal ratings.
+
+The [linked volumes guide](linked-volumes.md) describes reciprocal `volumes` declarations, shared identities and the separate information available to each character.
+
+### Reading-specific state
+
+An action sequence saves the pending requests with the current moment. An exact label such as "Wait and then listen" remains one action. Each submitted step must pass the same checks as a single request. A new passage with intervention points, a change of viewpoint, an ending or entry into a diversion stops the queue.
+
+Reviewed additions are limited to three per opening. The active viewpoint can recall up to twelve recent additions. An observation gives no automatic right to talk, take an object or travel. Only an explicit commitment leaves the original route. Each reviewed continuation supports up to eight choices across four levels, with an ending on every path. Readers can ask for further reviewed actions while a branch is active. Saved choices, including alternate endings, replay without a provider.
+
+### Passage sound cues in format 9
+
+A scene can carry `passageSounds` with `start`, `length` and `cue` for each entry.
+The positions count UTF-16 code units in the scene's passage. Each entry names a
+bundled ambience or effect and points to the words that establish it. The reader
+uses the cues as those words come into view. A scene can still supply an opening
+`ambience` and the sound director can respond to the reader's actions.
+
+### Described sounds in format 14
+
+A passage cue can carry a `design` with a physical `description`, a `mode`
+of `once`, `intermittent` or `continuous`, and optional `search` and `seconds`.
+Use the ordinary cue identifier when a bundled recording is suitable. The
+`custom` identifier accepts a design for a distinct sound outside the bundled
+collection. The offset and length still identify the exact audible evidence.
+Recording searches use generic physical terms. The listener’s visible passage
+determines when the cue can enter the mix.
+
+### Scene world rules in format 8
+
+A character scene can have a `world` object. The following example assumes the scene already contains the listed objects, participants and choices. Rules bind to existing entities. They create no new destinations.
+
+```json
+{
+  "senses": ["sight", "hearing", "echo"],
+  "witnessSenses": { "guide": ["sight"] },
+  "perceptions": [
+    { "sense": "echo", "text": "Two taps bounce back from the arch.", "blockedBy": ["storm"] }
+  ],
+  "outOfReach": ["bell"],
+  "exposures": [
+    { "itemId": "ledger", "environment": "rain", "condition": "wet", "observation": "The ink runs." }
+  ],
+  "routes": [
+    { "actionId": "cross", "minutes": 7, "distance": "fifty yards", "requiresFact": "gate-open", "blockedBy": ["fog"] }
+  ],
+  "requirements": [
+    { "actionId": "read", "itemId": "ledger", "sense": "sight", "blockedCondition": "wet" },
+    { "actionId": "dry", "restoreItemId": "ledger" }
+  ]
+}
+```
+
+A declared set of senses is exhaustive for that participant in this scene. Absence of a profile preserves ordinary perception. An empty set permits no sensory channel. The book may name additional channels. Witness access also requires the appropriate opportunity to observe or hear. A storm with rain activates rain exposure. An item carried away before the exposure retains its earlier condition. A saved change follows the item's stable identity until a subsequent change or restoration.
+
+A route is one directed journey between different places for the same actor. Its minutes specify the total duration, including any time already assigned to the action. An optional distance preserves the manuscript's words and units. A change of viewpoint never creates an inferred journey. A scene must retain an unguarded way forward when a conditional route or action becomes unavailable.
+
+In a Studio draft wrap each rule in `{ "rule": ..., "basis": "source", "evidence": { "paragraphId": "...", "quote": "..." } }`. A reviewed inference uses `"basis": "inferred"`. Bind each draft action to the exact choice label in `actionId`. The compiler resolves that label to the action ID after choices are ordered. Only a source-backed distance may be copied into an eligible route. Studio keeps the citations and excludes later observations from the current proposal. Older packages and cached world plans remain usable without adding rules.
+
+### Viewpoint capabilities and item uses in format 7
+
+A character scene can declare what the acting character can do at that point. The same role may have different capabilities later. The book supplies the vocabulary of abilities and limits. Three optional flags also constrain the engine's automatic carrying, storage and exchange actions. Unknown flags may be omitted. An example of scene fields follows.
+
+```json
+{
+  "capabilities": {
+    "abilities": ["Detects motion through the stone", "Absorbs moisture at the roots"],
+    "limits": ["Rooted to one stone"],
+    "canCarry": false,
+    "canUseStorage": false,
+    "canExchange": false
+  },
+  "surfaces": ["stone"],
+  "initialPlacements": [{"id":"dew","name":"morning dew","surface":"stone"}],
+  "itemUses": [{
+    "itemId": "dew",
+    "label": "Absorb the morning dew",
+    "aliases": ["Draw in the dew"],
+    "passage": "The last droplets vanish into the roots.",
+    "consumedOnUse": true
+  }]
+}
+```
+
+Studio records a citation and evidence basis for each proposal. A scene can have up to 16 uses. Each references a local placement or a particular possession by ID. The engine rechecks custody and access when resolving the action. An item belonging to someone else, on loan or missing from its location cannot be used through its old placement. Reusable objects stay available. A consumed object keeps its identity so revisiting the scene cannot restore it. A location claim can supply replacement wording when the object is absent.
+
+Matching accepts first-person English requests such as "I absorb the morning dew" and the book's own labels and aliases. The live reasoning check can match a paraphrase to an eligible choice. It cannot grant an unlisted effect. Novel local moments need visible support and an independent review of the proposed text and follow-ups.
+
+### Character observations and communication in format 6
+
+Studio stores each character detail as a label, a verbatim value and a source citation. The label can come from the story's own vocabulary. A later observation may change or contradict an earlier one. Private labels and source extracts remain in Studio. In a character scene, `characterDetails` can link a character ID to the start and length of a disclosed phrase in the passage. Offsets count UTF-16 code units. An alternate opening that omits the description does not create that memory.
+
+A cast profile can have a `communication` object. A scene may supply a complete override in its own `communication` dictionary keyed by a present character's ID. Studio applies observations in source order. A response specific to one encounter is limited to that encounter. Two example overrides follow.
+
+```json
+{
+  "communication": {
+    "guide": { "speaks": ["Harbor", "Echo"], "understands": ["Harbor"], "doesNotUnderstand": ["Echo"] },
+    "companion": { "speaks": [], "understands": ["Harbor"], "signal": "taps the glass twice." }
+  }
+}
+```
+
+- Language names are manuscript terms. Each list has a limit of 12 distinct names. A spoken language is presumed understood unless the profile supplies different receptive abilities. An explicit `doesNotUnderstand` entry excludes that language. Empty `speaks` or `understands` lists mean none.
+- A signal is a short observable verb phrase. A signal without any spoken language specification supports a nonverbal response. Unannotated participants keep the edition's ordinary dialogue behavior. Language and signal rules are independent of identity and reading voice.
+- Each spoken line requires a language understood by the speaker and the intended listener. A quoted command without a language uses the first compatible option. An unavailable language is rejected before a turn is committed. A participant who understands but cannot answer in words may give a signal. Signals are available as a separate interaction even without shared speech. A witness who cannot understand retains no words or topic.
+- An authored account may specify `language`. If omitted, the speaker uses the first declared language or the edition default. Reports and verbal requests select an available common language. Witnesses are checked against the actual language used.
+- A signal records an observation. It grants no automatic translation, agreement, ownership or story fact. Read-aloud playback treats it as narration.
+
+### Reading voices in format 5
+
+A character may have a `readingVoice` alongside its public description. The profile describes a performance. Each speech engine chooses its own voices for that performance.
+
+```json
+{
+  "range": "neutral",
+  "age": "teen",
+  "locale": "fr-CA",
+  "delivery": "measured"
+}
+```
+
+| Field | Accepted values | Default |
+| --- | --- | --- |
+| `range` | `neutral`, `masculine`, `feminine`, `unknown` | `unknown` |
+| `age` | `child`, `teen`, `adult`, `older`, `unknown` | `unknown` |
+| `delivery` | `neutral`, `calm`, `gentle`, `brisk`, `lively`, `measured`, `firm` | `neutral` |
+| `locale` | Language tag with optional script and region, such as `fr-CA` | Manuscript language |
+
+Studio keeps source quotations in the editorial draft. A regional accent needs evidence of how the character speaks. The reader ignores an accent that would change the language. Published characters have no provider-specific voice IDs. The reader derives an opaque key from the book and character IDs to keep dialogue consistent across perspectives, forks and rereads.
+
+Existing attributed speech spans mark the voiced words. A short attribution can share a displayed paragraph with a quotation. Only the quotation uses the speaker's voice. Pagination and source stops preserve the split without changing saved text, sound offsets or reading state.
+
+## Places, possessions and encounters
+
+A scene can declare a stable `placeId` and name the reachable shelves, tables or drawers in `surfaces`. Reuse the ID where two viewpoints can reach the same physical site. Different houses or rooms with similar names have distinct IDs. A saved item keeps its individual ID, its holder or physical placement, and any outstanding loan. Objects in drawers become visible when the reader searches the drawer.
+
+A particular possession has an `id`, a `name` and its initial `holderId`. In a Studio draft, include a source citation in `evidence`. A later scene may declare the same possession for another entry point. The first encounter establishes custody for that reading. For a two-way exchange, give the choice an `exchange` with `personId`, `giveId` and `receiveId`. Optional `lendGiven` or `borrowReceived` records that the named object is due back. Supply a choice readers can still take if either item has moved.
+
+Studio scenes can share an `encounterId` so a reader can change perspective during the same encounter. Identify the same physical place, put the characters in one another's presence and cite a common source paragraph. A participant can have evidence for seeing actions, hearing speech, accepting or declining an offer, or lending an item. A recollection can point to a later episode on the same character's route with `callbackTarget.order` and `callbackTarget.evidence`. The reader must have made the choice that earned the recollection.
+
+## Optional story developments
+
+The edition's `arcs` list can be empty. An arc can carry a free-form `kind` in the manuscript's terms. A beat identifies the scenes where it matters and can supply `requires` and `forbids` fact IDs. Multiple arcs can be active independently. Only stages marked for reader disclosure with viewpoint-visible conditions can enter a reader prompt.
+
+On upload, Studio samples passages throughout the book and keeps exact citations for the stages it identifies. Two ordered changes can occur in a single paragraph. The author sees their descriptions and sources under **Story threads**. A thread may connect an earlier action with a later opportunity. The compiler records whether that viewpoint took the earlier action. Different readings can therefore reach the same chapter with different options.
+
+An editorial thread connection can also carry an optional `alternative` with its own `opening` and `followup`. Each turn supplies a label, one to three aliases and a passage. Both paths use the same cited moments and participant. Choosing one opening closes both openings and earns just its own one-time follow-up. Skipping the decision earns neither. Studio checks for conflicting commands and duplicate outcomes. English analysis can propose this pattern when both options fit the source. Existing analyses and published editions keep their original choices until revised.
+
+A choice can carry an `emotionalEffect` when a present character experiences the act. The effect supplies a private memory and feeling for the recipient, a visible response at a later encounter and a one-time follow-up. Generated choices cite the source passage that supports the interaction in the editorial draft. Motives, trait changes, emotional effects and wider threads are all optional.
+
+Set a scene participant's `canConverse` when the viewpoint can address them, including through signals. Use `hearsSpeech` for nearby listeners and `observesActions` for witnesses of gestures. Only mutually experienced exchanges are eligible for shared dialogue recall.
+
+## Story logic
+
+- **Arcs and beats** organise scenes into named threads. An arc can be marked
+  reader-visible; only its current beat is supplied to the prose or menu model.
+  Arc labels describe structure and do not force a particular sequence of actions.
+- **Scenes** locate an event in time and place, identify the current viewpoint,
+  describe what is observable and list the people present.
+- **Facts** describe story state, including possessions, knowledge and events.
+  Their viewpoint scope prevents one character's private knowledge from
+  becoming another character's knowledge.
+- **Relationships** use facts of kind `relationship` with a `relationship`
+  object containing `from`, `to` and `aspect`. Both ends refer to character
+  profiles. For example, an action can add `chen-trusts-handover` with
+  `from: engineer-chen`, `to: protagonist` and `aspect: handover`. Adding
+  another state for the same three values replaces the old state. A later
+  action can require either state. A reader-visible relationship label voices
+  the holder's own judgment and is visible in that viewpoint. Describe its
+  outward consequences in the later action's passage. The reading and its
+  bookmarks preserve the relationship that held at each turn.
+- **Actions and rules** define eligible choices and their consequences. The
+  same rules apply to suggested and typed actions. World modules can add
+  reusable observations, scenes, facts and rules.
+- **Characters** can be defined once with an ID, name, aliases, a public
+  description and viewpoint traits. Scenes refer to those IDs and add
+  situation-specific information: who is present, what they call the viewpoint
+  character, what they observe and how they respond to a guarded object. The
+  prose model receives a character's private traits only in that character's
+  viewpoint. A response can supply its own belief and trait identifiers and
+  descriptions; these are not tied to a particular genre.
+- **Narrative style** describes how the prose model should write. It does not
+  grant access to private continuity or override an action's outcome. Style
+  guidelines and a character's public description must be safe to send with
+  any scene where they are used; keep undisclosed facts in scoped story data.
+
+Picking up, storing and placing incidental objects leaves the plot and clock alone. The engine records
+their holder and can suggest a handover to a person present. Characters can
+remember what they actually witness; authored responses can change their
+beliefs, traits and later observable behaviour. The [English and French
+action guide](extended-intents.md) covers pickup, placement, personal storage,
+inventory questions and confirmation. When AI is disabled, an
+object must match the edition's local data; when enabled, the configured
+reasoning model can also assess an unlisted object's plausibility.
+
+The state of a reading—facts, owned incidental objects, character memories,
+beliefs, traits, history and bookmarks—is separate from the shared edition.
+Each turn is saved with the reading. Forking restores the state at the chosen
+point, and an older save keeps its original edition.
+
+Readers can type �look around� to survey up to three observable details. A further look cycles through additional details. �Examine� followed by the name of a visible object can recall its public description. Authored inspections retain their own consequences. A discovery belongs to the character who makes it. For an inspection shared across viewpoints, the generated fact uses the usual `examined-<entry>` ID for the protagonist and `examined-<entry>-as-<viewpoint>` for another viewpoint. An object carried earlier can be put in a scene�s named container while keeping its identity.
+
+## Manuscript-derived situations
+
+Studio asks which circumstances can change a later observation or decision. Each situation has a stable key within the observer's route, a source-language label, a free-form kind and an exact paragraph citation. The engine treats the kind as descriptive information. Authors can use any vocabulary. Track independently changing dimensions separately, even when they belong to the same process.
+
+Analysis uses the character's local source excerpt and selected samples from the complete section for broader changes in the world. The preparation step proposes up to three observations per encounter. A separate review verifies the evidence, observer, units, bounds and links to outcomes. A quiet scene can yield none. Studio reuses verified checkpoints and can inspect previously prepared drafts for missing situation evidence when processing them again.
+
+Each observation can hold a signed decimal quantity or a named stage from the manuscript. A numeric value needs explicit evidence. When a number is spelled out, the reviewer independently reads the cited words with the proposed number withheld. The two readings must agree. Named stages use internal values for comparisons and display only their wording. An unknown value has no entry. Zero is a known value. A closed situation retains its history.
+
+Changes require evidence from the chosen outcome. A prerequisite can make a choice available only at the cited state. Numeric adjustments are checked together before any is applied. An independent time-based change can be authored with the existing story event rules. Elapsed time alone implies no particular progression. Each record belongs to a reading and carries its revision, story minute, source and observers. A fork recovers only the records through the selected revision.
+
+On a complete-text route, observations take effect through the selected source marker or chapter end. On a character route, an initial observation establishes a value once. A later source transition follows its previous state only while the reading agrees with it. When a branch diverges, a reviewed replacement can change the affected words while preserving the original text, speech, surrounding paragraphs and intervention positions.
+
+### Format 4 fields
+
+- `situations` defines each ID, subject, label, optional counterpart, unit, bounds, initial value and named levels. A level applies from its inclusive `from` threshold. Set `showValue` to false for descriptive stages. The subject can be the observer of a process in the surrounding world.
+- `knownTo` defaults to the subject. An empty list keeps a record private from every viewpoint. A new observation can tell particular characters. Other viewers retain their previous reports. A dialogue can use values known to both speakers.
+- `situationChanges` supports one operation per ID. `initialize` seeds an unseen situation, `set` assigns a state, `delta` adjusts a quantity, `observe` shares a reading and `close` retires it. Use `follows` on an entry assignment to state the earlier source value it expects. Scenario presets and first entries can establish values. Relative changes belong to actions or scheduled events.
+- `situationRequires` tests an active or closed situation and optional inclusive `atLeast` or `atMost` bounds. A reader-facing requirement must be known to the viewpoint. Supply a way onward when the requirement fails.
+- An event with `locationIndependent` can update situations when its delay or appointment comes due, even after the character moves. The engine checks its prerequisites again and cancels an unavailable group of effects.
+- `sourceSituations` stores ordered source observations with exact offsets. `situationClaims` associates source words with an expected state and reviewed alternative. The authoring draft retains the supporting quotations.
+
+## Continuity and story time
+
+A scene's `locationClaims` bind an exact source span to an object, a shared place and a surface. Each claim carries its paragraph ID and alternate wording. Studio can prepare `whenAbsent` during world preparation and check the wording during independent source review. It uses the cited object identity even if a later description or the complete chapter's broader setting has a different name. The substitution preserves the manuscript's language. An older draft can also supply a cited claim directly or use a conservative English continuity pattern. Ambiguous references, dialogue and spans crossing a source marker are excluded. Saved wording and offsets keep dialogue and intervention positions aligned on replay.
+
+A fact may have up to 12 alternative `assertions` describing the same state. Studio binds the reviewed observations from both encounters to their shared fixture state. Those extra phrases are comparison evidence for the local checker. Only the current visible state is supplied to the model. The same item rules work with the edition's pickup, placement, storage, retrieval and transfer templates. Free paraphrases use the independent language review. A few language-specific patterns also support older, unannotated prose.
+
+Choices can require an object to be visible or carried. A complementary condition can lead to another authored scene when the object is absent. A Studio choice with `targetOrder` goes to a later scene on the same viewpoint's route. A `local` choice resolves in place. Fact and visit prerequisites remain available for other routes.
+
+`eventRules` can start from a scene entry or a committed action. Give each rule a local actor, work site and intention. Use `delay` for relative timing or `atMinute` for an appointment on the story clock. Specify `repetitions` and `resetBy` for accumulated actions. A rule checks `maintain` while pending and checks `requires`, `forbids` and `actorKnows` before applying its effects. By default a committed choice changes its own state before the engine evaluates due work. Format 15 choices with `timing` resolve events during the choice. Paging and replay leave the clock alone. Use `permanent` for a one-time event whose added facts persist.
+
+`discoveries` name the scenes where someone can observe an effect. Each can check that the effect is still apparent. An explicit public `topic` lets a participant pass along an account in dialogue. Internal event IDs identify observations on replay. A heard account records the speaker and stays distinct from a firsthand observation. A later correction reaches its listeners. Use `refuseWhen` on a participant's agency for a refusal based on a fact that participant knows.
+
+`physicalItems` can specify portability, stock, size, value, freshness and a prepared use. A scene's `storageLimits` sets capacity for named containers or surfaces with contents. A used item keeps its identity in the reading's records, and a limited supply does not replenish itself. The typed prompt `wait 3 minutes` is a local action that lets time pass.
+
+`arcChanges` record progress, setback, resolution or abandonment. Changes may cite source evidence or derive from a turn in the reading. Dependencies name another arc and stage. `knownTo` scopes what characters can use, and a reader-visible arc can supply `readerLabel` for an observed stage. `topic` helps a choice follow the reader's recent interests, and `quiet` marks an action suited to exploration. Menus use eligible actions and reserve room for a way onward when one exists.
+
+## Examples
+
+The [starter book](../../NumaData/templates/starter-book/book.json) illustrates format 2
+in a contemporary setting. [Station at Dawn](../../NumaData/tests/Numa.Checks/Fixtures/station/book.json)
+is a small science-fiction fixture with a first-person voice, a flight-deck
+environment, a tool belt and its own character reaction. The shipped
+[Gold Rush](../../NumaData/books/gold-rush/2.5.6/AUTHORING.md) offers the complete 93-chapter manuscript and a separate interactive route.
+[The Last Beacon](../../NumaData/books/the-last-beacon/1.1.0/book.json) uses the same relationship and knowledge rules in a first-person mystery. Examining the old fare board opens a route to the waiting room. How Kit approaches Bea changes what the reader can do from Bea�s viewpoint.
+## Geographic maps for an edition
+
+An edition can supply one optional `geography` object in `world.json` or a world module. Its `version` is 1. It contributes to the edition digest. Existing editions keep the schematic map of visited places.
+
+- `places` gives stable IDs, reader-facing names, categories and WGS 84 `point` objects with `latitude` and `longitude`. Set `showWhenUnknown` to `true` when the point itself can be public before its identity is revealed. The reader receives only its coordinates and displays a question mark labelled **Unknown**. Use this flag for locations whose coordinates are safe to reveal. A named marker at the same coordinates takes precedence.
+- `scenes` binds a `sceneId` to a `placeId`. Optional `knownPlaces` lists public places the viewpoint can know from that passage.
+- `journeys` identifies an existing authored action by `sceneId` and `actionId`. The action travels to another mapped scene in the same viewpoint. The journey supplies `mode`, `metres` and an optional `path` of geographic points. Travel time comes from the action's effective duration.
+
+The Map tab distinguishes the current place, reachable places, places with a currently blocked journey and known places without a direct connection. A dashed marker marks a place this viewpoint has yet to visit. Add a destination to `knownPlaces` when the character should know its identity before the journey becomes eligible or after it closes. An otherwise undisclosed destination gets its name and any travel options when its authored journey becomes eligible. Give nearby rooms the same coordinates if they share an entrance. Their marker offers a choice of known places.
+
+Marker inspection leaves the reading unchanged. Travel commits a normal turn and advances time, using the same validation, receipts and saved outcomes as a choice in the passage. Use world opportunity windows for timed departures, regular action prerequisites for other restrictions, and timed events for obligations that can change while the character is away. Authors can attach return actions and scene-specific encounters to the destination. Published packages keep route snapshots for stable replays. OpenStreetMap supplies the basemap with attribution. A destination picker remains usable when tiles fail.
+
+During manuscript generation, Studio can match cited scene locations against a local [GeoNames city archive](https://www.geonames.org/export/). Place the [cities15000.zip download](https://download.geonames.org/export/dump/cities15000.zip) in `geography/cities15000.zip` under the external Numa data root. The analysis chooses among cities mentioned in the source and classifies supported venues. It records the source citation in the editorial draft and publishes approximate city-centre pins. Ambiguous or fictional places without a supported real-world anchor remain in Places. Authors can supply more precise points and playable journeys in an authored geography module.
+
+A Read Together role passage can supply `map` with a `placeId` and optional `knownPlaces` from the same edition. Its Map shows the reader’s own position, the other occupied roles they can hear at the same place, and occupied roles at separate places listed in their `knownPlaces`. Hover labels pair the character with the reader’s registration name. Guest seats use a numbered guest label. A shared-only map can leave the solo `scenes` array empty.

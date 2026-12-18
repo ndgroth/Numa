@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="Cloudy night">
+<title>Cloudy night</title>
+<defs>
+<linearGradient id="numa-partly-cloudy-night-sky" x1="0" x2=".10" y1="0" y2="1">
+<stop offset="0" stop-color="#8DE6FF"/>
+<stop offset=".52" stop-color="#50B9FA"/>
+<stop offset="1" stop-color="#2879DE"/>
+</linearGradient>
+<radialGradient id="numa-partly-cloudy-night-gold" cx=".38" cy=".35" r=".7">
+<stop offset="0" stop-color="#FFE66B"/>
+<stop offset=".52" stop-color="#FFBF31"/>
+<stop offset="1" stop-color="#F18512"/>
+</radialGradient>
+</defs>
+<g transform="translate(28 0) scale(0.56)">
+<path d="M28 6C11 9 3 26 9 41C16 60 43 65 56 41C36 47 19 27 28 6Z" fill="url(#numa-partly-cloudy-night-gold)" stroke="#EE941B" stroke-width="0.8" stroke-linejoin="round"/>
+</g>
+<g transform="translate(0 18) scale(0.91)">
+<path d="M17 37C9.3 37 4 32.4 4 25.8C4 19 9 14.3 15.8 14.2C18 7.7 23.8 4 30.8 4C39.2 4 45.1 9.8 46.4 16.3C54 15.9 60 20.1 60 26.7C60 32.6 55.2 37 48.8 37Z" fill="url(#numa-partly-cloudy-night-sky)" stroke="#2A82CB" stroke-width="0.55" stroke-linejoin="round"/>
+<path d="M16 14.5Q19.9 4.3 30.8 4.3Q41.9 4.8 46 16.6Q40.3 5.7 30.6 6Q21.3 5.9 16 14.5Z" fill="#fff" opacity=".24"/>
+</g>
+</svg>

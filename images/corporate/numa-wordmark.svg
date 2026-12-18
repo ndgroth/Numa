@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="645" height="92" viewBox="0 0 645 92" role="img" aria-labelledby="title">
+  <title id="title">NUMA</title>
+  <g fill="#17324F">
+    <path d="M0 0H17L93 68V0H110V92H93L17 24V92H0Z"/>
+    <path d="M179 0H196V49.2C196 68.5 209.6 76 228 76S260 68.5 260 49.2V0H277V49.75C277 81.5 254.65 92 228 92S179 81.5 179 49.75Z"/>
+    <path d="M350 0H368L411 63L455 0H473V92H456V26L419 80H403L367 26V92H350Z"/>
+    <path d="M529 92L579 0H596L645 92H626L587 20L548 92Z"/>
+  </g>
+</svg>

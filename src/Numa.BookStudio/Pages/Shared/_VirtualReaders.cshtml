@@ -1,0 +1,106 @@
+@model Numa.BookStudio.Pages.ReviewModel
+@{
+    var report = Model.Report!.VirtualReaders!;
+    var paths = report.Paths;
+    var selected = ViewContext.HttpContext.Request.Query["path"].FirstOrDefault();
+    var tested = paths.Where(p => p.Status != "skipped").ToArray();
+    string Turn(int n) => n == 0 ? "the opening" : $"turn {n}";
+}
+<section id="virtual-readers" class="virtual-readers" aria-labelledby="reader-checks">
+    <h3 id="reader-checks">Virtual readers</h3>
+    <p>@report.BookId · Edition @report.Edition</p>
+    <p>@VirtualReaderPresentation.Summary(report)</p>
+    <dl class="review-metrics">
+        <div><dt>Offline paths</dt><dd>@tested.Count(p => p.Mode == "offline")</dd></div>
+        <div><dt>Live model paths</dt><dd>@tested.Count(p => p.Mode == "live")</dd></div>
+        <div><dt>Recorded steps</dt><dd>@paths.Sum(p => p.Steps.Count).ToString("N0")</dd></div>
+        <div><dt>Paired branches</dt><dd>@report.Pairs.Count</dd></div>
+    </dl>
+    @if (report.Pairs.Count != 0)
+    {
+        <h4>Branch comparisons</h4>
+        @foreach (var pair in report.Pairs)
+        {
+            <div class="branch-comparison">
+                <strong>@(pair.Failure is null ? "Passed" : "Failed")</strong> · @pair.Comparison
+                <div>
+                    <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-path="@pair.Left" asp-fragment="@($"path-{pair.Left}")">@pair.Left</a>
+                    and
+                    <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-path="@pair.Right" asp-fragment="@($"path-{pair.Right}")">@pair.Right</a>
+                </div>
+                @if (pair.Impact is { } impact)
+                {
+                    <p>@impact.Describe()</p>
+                }
+                @foreach (var point in pair.Checkpoints ?? [])
+                {
+                    <div class="branch-checkpoint">
+                        <strong>After @point.After turns</strong> · @point.Alignment
+                        @if (point.LeftTurn is int a && point.RightTurn is int b)
+                        {
+                            <span> (@a / @b)</span>
+                            <div>Visible changes · @(point.VisibleDifferences.Length==0 ? "None" : string.Join(", ",point.VisibleDifferences))</div>
+                            <div>State changes · @(point.StateDifferences.Length==0 ? "None" : string.Join(", ",point.StateDifferences))</div>
+                        }
+                    </div>
+                }
+                @if (pair.Failure is { } problem)
+                {
+                    <p class="notice"><strong>@problem.Code · @Turn(problem.Turn)</strong> · @problem.SceneId<br/>@problem.Message</p>
+                }
+            </div>
+        }
+    }
+    @if (paths.Count > 0) { <h4>Reading paths</h4> }
+    @foreach (var path in paths.OrderBy(p => p.Failure == null))
+    {
+        var failure = path.Failure;
+        var showAll = selected == path.Id;
+        var end = showAll || failure == null ? path.Steps.Count : Math.Min(failure.Turn, path.Steps.Count);
+        var start = showAll ? 0 : Math.Max(0, end - 5);
+        var status = path.Status switch { "passed" => "Passed", "failed" => "Failed", "skipped" => "Skipped", _ => path.Status };
+        <details class="reader-path" id="path-@path.Id" open="@(showAll || failure != null)">
+            <summary>
+                <span class="path-status">@status</span> · @path.Strategy
+                <small> · @path.Mode@if (path.Steps.Count > 0) { <text> · @path.Steps.Count @(path.Steps.Count == 1 ? "step" : "steps")</text> }</small>
+            </summary>
+            @if (failure != null)
+            {
+                <p class="notice"><strong>@failure.Code · First failure at @Turn(failure.Turn)</strong> · @failure.SceneId<br/>@failure.Message</p>
+            }
+            @if (!string.IsNullOrWhiteSpace(path.Note)) { <p>@path.Note</p> }
+            <p class="hint">Path @path.Id · @(path.Scenario ?? "Default start") · @path.StartScene</p>
+            @if (end > start)
+            {
+                <ol class="path-sequence" start="@(start+1)">
+                    @for (int i = start; i < end; i++)
+                    {
+                        var step = path.Steps[i];
+                        <li>
+                            <span class="hint">@step.SceneId · @step.Kind
+                                @if (step.Target != null) { <text> · @step.Target</text> }
+                                @if (step.Mode != null) { <text> · @step.Mode</text> }
+                                @if (step.Offset != null) { <text> · Offset @step.Offset</text> }
+                            </span>
+                            <div class="review-value">@step.Input</div>
+                        </li>
+                    }
+                </ol>
+            }
+            @if (end - start < path.Steps.Count)
+            {
+                <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-path="@path.Id" asp-fragment="@($"path-{path.Id}")">Show all @path.Steps.Count steps</a>
+            }
+            @if (Model.ReplayCommand(path) is { } replay)
+            {
+                <div class="path-replay">
+                    <label>Replay in PowerShell from the Numa folder
+                        <textarea readonly rows="2" spellcheck="false">@replay</textarea>
+                    </label>
+                    <button class="secondary" type="button" aria-label="Copy replay command for @path.Id" hidden>Copy replay command</button>
+                    <small role="status"></small>
+                </div>
+            }
+        </details>
+    }
+</section>

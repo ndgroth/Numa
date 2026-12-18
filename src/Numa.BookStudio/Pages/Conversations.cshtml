@@ -1,0 +1,212 @@
+@page "/manuscripts/{id:guid}/conversations"
+@model ConversationsModel
+@{
+    var book = Model.Book;
+    ViewData["Title"] = $"Conversations · {book.Title}";
+}
+<div class="intro">
+    <a asp-page="/Project" asp-route-id="@book.Id">Back to manuscript</a>
+    <p class="kicker">Private editorial review · @book.Title</p>
+    <h1>Conversations between characters</h1>
+    <a asp-page="/ManuscriptDialogue" asp-route-id="@book.Id">Find dialogue across the manuscript</a>
+    <a asp-page="/Participation" asp-route-id="@book.Id">Check speakers, listeners and witnesses</a>
+    <p>@Model.Ready eligible pairs · @Model.Approved approved · @Model.Gaps scenes missing evidence · @Model.Suggested speaker suggestions</p>
+    <p>Review what two characters might say when the reader waits or moves away. The story decides who hears them.</p>
+    @if (book.Build != null)
+    {
+        <a asp-page="/Preview" asp-route-id="@book.Id">Play the current draft</a>
+    }
+</div>
+@if (Model.Saved is "confirm" or "approve" or "withdraw" or "pair")
+{
+    <p class="notice" role="status">@(Model.Saved switch {
+        "pair" => "Both speakers confirmed.", "confirm" => "Speaking role confirmed.", "approve" => "Conversation approved.", _ => "Conversation withdrawn."
+    }) Studio rebuilt the draft. The published edition is unchanged.</p>
+}
+<form method="get" class="review-filters">
+    <label>Character, scene, location or topic<input type="search" asp-for="Q" maxlength="160" /></label>
+    <label>Chapter<input type="number" asp-for="Chapter" min="1" /></label>
+    <label>Show
+        <select asp-for="Kind">
+            <option value="">All entries</option>
+            <option value="source">Attributed lines</option>
+            <option value="write">Needs dialogue</option>
+            <option value="evidence">Missing evidence</option>
+            <option value="approved">Approved</option>
+        </select>
+    </label>
+    <button>Filter</button>
+    <a asp-page="/Conversations" asp-route-id="@book.Id">Clear</a>
+</form>
+@if (Model.Total == 0)
+{
+    <p class="notice">@(Model.Ready + Model.Gaps == 0
+        ? "No character scene lists two other people together. Check the people present in your draft."
+        : "No conversations match these filters.")</p>
+}
+@foreach (var entry in Model.Entries)
+{
+    var scene = entry.Scene;
+    var failed = Model.Failed == entry.Key;
+    var prior = entry.Approval;
+    var selected = failed ? Model.Input : null;
+    var heading = entry.Site is { } pair ? $"{pair.First.Name} and {pair.Second.Name}" : scene.Title;
+    <details class="paper review-record" open="@(failed || Model.Total == 1)">
+        <summary>
+            <strong>@heading</strong> · Chapter @scene.Chapter · @Model.Names.GetValueOrDefault(scene.Viewpoint)
+            <span class="review-kind">@(entry.Kind switch {
+                "source" => "Attributed lines", "write" => "Needs dialogue", "approved" => "Approved", _ => "Missing evidence"
+            })</span>
+        </summary>
+        <p>@scene.Title · @scene.Location</p>
+        @if (failed) { <p class="error" role="alert">@Model.Error</p> }
+        @if (scene.Evidence.FirstOrDefault() is { } anchor)
+        {
+            <blockquote>@anchor.Quote
+                <a asp-page="/Source" asp-route-id="@book.Id" asp-route-paragraph="@anchor.ParagraphId"
+                   asp-fragment="@anchor.ParagraphId" target="_blank" rel="noopener">View @anchor.ParagraphId</a>
+            </blockquote>
+        }
+        <form method="post" asp-page="/Conversations" asp-route-id="@book.Id" asp-route-q="@Model.Q"
+              asp-route-chapter="@Model.Chapter" asp-route-kind="@Model.Kind" asp-route-number="@Model.Number">
+            <input type="hidden" name="expected" value="@book.Draft" />
+            <input type="hidden" name="key" value="@entry.Key" />
+            @if (entry.Gap is { } gap)
+            {
+                <p class="notice">@gap.Reason</p>
+                @if (gap.Unconfirmed != null && gap.Context != null)
+                {
+                    <h3>Check the local evidence</h3>
+                    @foreach (var excerpt in gap.Context)
+                    {
+                        <p class="review-value"><strong>@excerpt.ParagraphId</strong> @excerpt.Quote</p>
+                    }
+                    @if (gap.Suggestion is { } suggestion)
+                    {
+                        <p class="hint">Possible speaker · @Model.Names[suggestion.Actor] in @suggestion.Evidence.ParagraphId.
+                            Check who is present and whether these words are spoken in this scene.</p>
+                    }
+                    <label>Character
+                        <select name="Input.Actor" required>
+                            <option value="">Select a speaker</option>
+                            @foreach (var actor in gap.Unconfirmed)
+                            {
+                                <option value="@actor" selected="@((selected?.Actor ?? gap.Suggestion?.Actor) == actor)">@Model.Names[actor]</option>
+                            }
+                        </select>
+                    </label>
+                    <label>Exact words naming the speaker and showing they can converse here
+                        <textarea name="Input.Citation" rows="3" maxlength="500" required>@(failed ? selected?.Citation : gap.Suggestion?.Evidence.Quote)</textarea>
+                    </label>
+                    <p class="hint">A mention alone is insufficient. Confirming a role enables dialogue in this scene. The role remains if you later withdraw a conversation.</p>
+                    <label class="inline"><input name="Input.Confirmed" type="checkbox" required value="true" />
+                        I verified this character is present and able to speak here.</label>
+                    <button name="operation" value="confirm">Confirm speaker and rebuild draft</button>
+                }
+            }
+            else if (entry.Site is { } site)
+            {
+                <input type="hidden" name="fingerprint" value="@site.Fingerprint" />
+                @if (site.Lines is { } lines)
+                {
+                    <h3>Source context</h3>
+                    <p class="review-value">@lines.Excerpt</p>
+                    <p class="hint">Check that the speakers address each other. Edited lines are recorded as editorial wording.</p>
+                }
+                else
+                {
+                    <p class="notice">@(site.AlreadyVisible ? "These words already appear in the passage." :
+                        "No consecutive attributed exchange was found.") Write fresh dialogue for review.</p>
+                }
+                @foreach (var person in new[] { site.First, site.Second })
+                {
+                    <h3>@person.Name</h3>
+                    <dl class="review-fields">
+                        <dt>Speaking role</dt><dd>@person.Evidence.Quote <a asp-page="/Source" asp-route-id="@book.Id"
+                            asp-route-paragraph="@person.Evidence.ParagraphId" asp-fragment="@person.Evidence.ParagraphId"
+                            target="_blank" rel="noopener">@person.Evidence.ParagraphId</a></dd>
+                        @if (person.Context is { } context)
+                        {
+                            <dt>Private guidance</dt><dd>@context.Disposition <a asp-page="/Source" asp-route-id="@book.Id"
+                                asp-route-paragraph="@context.Evidence.ParagraphId" asp-fragment="@context.Evidence.ParagraphId"
+                                target="_blank" rel="noopener">Chapter @context.Chapter</a></dd>
+                            @if (context.Objective != null) { <dt>Objective</dt><dd>@context.Objective</dd> }
+                            @if (context.Intention != null) { <dt>Intention</dt><dd>@context.Intention</dd> }
+                            @if (context.Boundary != null) { <dt>Boundary</dt><dd>@context.Boundary</dd> }
+                            @if (context.Commitment != null) { <dt>Commitment</dt><dd>@context.Commitment</dd> }
+                        }
+                        else { <dt>Private guidance</dt><dd>No unambiguous profile at this point.</dd> }
+                    </dl>
+                }
+                var first = selected?.Actor ?? prior?.Opening.SpeakerId ?? site.First.Id;
+                var opening = failed ? selected?.Opening : prior?.Opening.Text ?? site.Lines?.Opening;
+                var reply = failed ? selected?.Reply : prior?.Reply.Text ?? site.Lines?.Reply;
+                var hints = ConversationReview.Hints(opening, reply);
+                @if (prior != null)
+                {
+                    <p class="notice">Approved · @(prior.SourceWording ? "Source wording" : "Editorial wording")</p>
+                }
+                @if (hints.Count > 0) { <p class="hint">Review cues · @string.Join(" · ", hints)</p> }
+                <div class="review-filters">
+                    <label>Topic<input name="Input.Topic" value="@(selected?.Topic ?? prior?.Topic)" required maxlength="80" /></label>
+                    <label>Minutes after entry<input name="Input.Minutes" type="number" min="1" max="1440"
+                        value="@(selected?.Minutes ?? prior?.Minutes ?? 2)" required /></label>
+                    <label>Speaks first<select name="Input.Actor">
+                        <option value="@site.First.Id" selected="@(first == site.First.Id)">@site.First.Name</option>
+                        <option value="@site.Second.Id" selected="@(first == site.Second.Id)">@site.Second.Name</option>
+                    </select></label>
+                </div>
+                <p class="hint">The other speaker replies. Use plain spoken words without quotation marks. Choose an intention only when the line supports it.</p>
+                @foreach (var start in new[] { true, false })
+                {
+                    var field = start ? "Input.Opening" : "Input.Reply";
+                    var line = start ? prior?.Opening : prior?.Reply;
+                    var delivery = failed ? (start ? selected?.OpeningDelivery : selected?.ReplyDelivery) : line?.Delivery;
+                    var intent = failed ? (start ? selected?.OpeningIntent : selected?.ReplyIntent) : line?.Intent;
+                    <label>@(start ? "Opening line" : "Reply")
+                        <textarea name="@field" rows="2" required maxlength="300">@(start ? opening : reply)</textarea>
+                    </label>
+                    <div class="review-filters">
+                        <label>Delivery<select name="@(field + "Delivery")">
+                            @foreach (var value in ConversationReview.Deliveries)
+                            {
+                                <option value="@value" selected="@(delivery == value)">@value</option>
+                            }
+                        </select></label>
+                        <label>Intention<select name="@(field + "Intent")">
+                            <option value="">Neutral</option>
+                            @foreach (var value in ConversationReview.Intentions)
+                            {
+                                <option value="@value" selected="@(intent == value)">@value</option>
+                            }
+                        </select></label>
+                    </div>
+                }
+                <p class="hint">This exchange can happen once. Delivery affects who hears it. Intentions can change trust, loyalty, suspicion or what listeners believe.</p>
+                <div class="actions">
+                    <button name="operation" value="approve">@(prior == null ? "Approve" : "Update") and rebuild draft</button>
+                    @if (prior != null)
+                    {
+                        <button class="secondary" name="operation" value="withdraw" formnovalidate>Withdraw and rebuild draft</button>
+                    }
+                </div>
+            }
+        </form>
+    </details>
+}
+@if (Model.Pages > 1)
+{
+    <nav class="actions" aria-label="Conversation pages">
+        @if (Model.Number > 1)
+        {
+            <a asp-page="/Conversations" asp-route-id="@book.Id" asp-route-q="@Model.Q" asp-route-chapter="@Model.Chapter"
+                asp-route-kind="@Model.Kind" asp-route-number="@(Model.Number - 1)">Previous</a>
+        }
+        <span>Page @Model.Number of @Model.Pages</span>
+        @if (Model.Number < Model.Pages)
+        {
+            <a asp-page="/Conversations" asp-route-id="@book.Id" asp-route-q="@Model.Q" asp-route-chapter="@Model.Chapter"
+                asp-route-kind="@Model.Kind" asp-route-number="@(Model.Number + 1)">Next</a>
+        }
+    </nav>
+}

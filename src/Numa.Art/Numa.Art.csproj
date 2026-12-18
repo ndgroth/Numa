@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UserSecretsId>e81a15b4-a511-4f33-bb47-618b31311dbe</UserSecretsId>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../Numa.Core/Numa.Core.csproj" />
+    <ProjectReference Include="../Numa.Infrastructure/Numa.Infrastructure.csproj" />
+    <ProjectReference Include="../Numa.Providers.OpenRouter/Numa.Providers.OpenRouter.csproj" />
+  </ItemGroup>
+</Project>

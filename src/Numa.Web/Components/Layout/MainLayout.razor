@@ -1,0 +1,204 @@
+@inherits LayoutComponentBase
+@using Microsoft.AspNetCore.Components.Sections
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@inject UploadService Uploads
+<MudThemeProvider ObserveSystemDarkModeChange="false" />
+<MudPopoverProvider />
+<a class="skip-link" href="@(new Uri(Navigation.Uri).GetLeftPart(UriPartial.Query) + "#main-content")">Skip to content</a>
+<header class="masthead">
+    <div class="page-width masthead-inner">
+        <a class="brand" href="/" aria-label="Numa Decision Systems bookshelf">
+            <img class="brand-symbol" src="@Assets["images/corporate/numa-symbol.svg"]" width="240" height="272" alt="" />
+        </a>
+        <nav aria-label="Main navigation">
+            <button type="button" class="shelf-link navigation-toggle" title="Menu" aria-label="Menu"
+                    aria-expanded="@(menuOpen ? "true" : "false")" aria-controls="site-links"
+                    @onclick="() => menuOpen = !menuOpen"><ReaderIcon Name="@ReaderIconName.Menu" /></button>
+            @if (menuOpen)
+            {
+                <button class="navigation-dismiss" type="button" aria-label="Close menu" tabindex="-1" @onclick="CloseMenu"></button>
+            }
+            <div id="site-links" class="site-links">
+                <div class="nav-library" role="group" aria-label="Library and book">
+                    <a class="shelf-link" href="/bookshelf" aria-label="Bookshelf" title="Bookshelf"><ReaderIcon Name="@ReaderIconName.Bookshelf" /></a>
+                    <a class="shelf-link" href="/catalogue" aria-label="Catalogue" title="Catalogue"><ReaderIcon Name="@ReaderIconName.Shop" /></a>
+                    <SectionOutlet SectionName="book-navigation" />
+                    <SectionOutlet SectionName="personal-notes" />
+                    <SectionOutlet SectionName="reader-gallery" />
+                </div>
+                <div class="nav-display" role="group" aria-label="Display and account">
+                    <SectionOutlet SectionName="prompt-options" />
+                    <a class="shelf-link" href="/settings" aria-label="Settings" title="Appearance settings"><ReaderIcon Name="@ReaderIconName.Settings" /></a>
+                    <FullscreenToggle />
+                    <button type="button" class="shelf-link text-size-toggle" popovertarget="reading-text-size"
+                            aria-label="Reading text size" title="Reading appearance and text size">
+                        <span aria-hidden="true"><small>A</small>A</span>
+                    </button>
+                    <button type="button" class="shelf-link account-toggle" popovertarget="numa-account"
+                            title="Account and tools" aria-label="Manage account"><ReaderIcon Name="@ReaderIconName.Account" /></button>
+                </div>
+            </div>
+            <div class="book-tools" role="group" aria-label="Reader controls">
+                <div id="reading-playback"></div>
+                <div id="reading-sound"></div>
+                <SectionOutlet SectionName="reading-actions" />
+            </div>
+            <div popover id="numa-account" class="tool-panel" role="group" aria-label="Account and tools">
+                <div class="mode-heading">
+                    <strong>Account and tools</strong>
+                    <button type="button" class="tool-close" aria-label="Close account menu" popovertarget="numa-account" popovertargetaction="hide">×</button>
+                </div>
+                <AuthorizeView>
+                    <Authorized Context="auth">
+                        @if (auth.User.HasClaim("numa.account", "true"))
+                        {
+                            <button type="button" popovertarget="numa-account" popovertargetaction="hide" @onclick="() => accountOpen = true">
+                                <ReaderIcon Name="@ReaderIconName.Account" /> Account details
+                            </button>
+                            <a href="/uploads"><ReaderIcon Name="@ReaderIconName.Upload" /> My uploads</a>
+                            <a href="/credits"><span aria-hidden="true">€</span> AI credits</a>
+                            @if (administrator)
+                            {
+                                <a href="/administration"><ReaderIcon Name="@ReaderIconName.ReviewUploads" /> Review uploads</a>
+                            }
+                            <a href="/account/sign-out" data-enhance-nav="false"><ReaderIcon Name="@ReaderIconName.ExitFullscreen" /> Sign out</a>
+                        }
+                        else { @SignIn }
+                    </Authorized>
+                    <NotAuthorized>@SignIn</NotAuthorized>
+                </AuthorizeView>
+                <a href="/settings"><ReaderIcon Name="@ReaderIconName.Settings" /> Appearance settings</a>
+                <button type="button" popovertarget="numa-account" popovertargetaction="hide" @onclick="() => feedbackOpen = true">
+                    <ReaderIcon Name="@ReaderIconName.Feedback" /> Give feedback on Numa
+                </button>
+            </div>
+            <div id="reading-text-size" class="text-size-panel" popover role="group" aria-label="Reading text size">
+                <div class="mode-heading">
+                    <strong>Reading appearance</strong>
+                    <button type="button" class="tool-close" popovertarget="reading-text-size" popovertargetaction="hide" aria-label="Close reading appearance">×</button>
+                </div>
+                <label class="mode-picker">Reading mode
+                    <select id="reader-mode">
+                        <option value="custom">Custom</option>
+                        <option value="classic">Classic</option>
+                        <option value="interactive">Interactive</option>
+                        <option value="cinematic">Cinematic</option>
+                        <option value="immersive">Immersive</option>
+                        <option value="investigation">Investigation</option>
+                        <option value="accessible">Accessibility</option>
+                    </select>
+                </label>
+                <p id="mode-help" class="desk-note" aria-live="polite"></p>
+                <button type="button" class="start-cinema" data-start-cinema hidden>Start cinematic playback</button>
+                <div class="size-steppers">
+                <strong>Text size</strong>
+                <button type="button" data-text-size-step="-1" aria-label="Decrease reading text size">−</button>
+                <output aria-label="Current reading text size">100%</output>
+                <button type="button" data-text-size-step="1" aria-label="Increase reading text size">+</button>
+                </div>
+                <div class="reading-settings">
+                    <label>Background audio
+                        <select data-audio-mode>
+                            <option value="effects">Sound effects only</option>
+                            <option value="music">Music only</option>
+                            <option value="both">Sound effects and music</option>
+                        </select>
+                    </label>
+                    <label>Layout
+                        <select data-appearance="layout">
+                            <option value="illustrated">Illustrated</option>
+                            <option value="text">Text only</option>
+                            <option value="wide">Full width</option>
+                            <option value="cinema">Cinematic</option>
+                            <option value="spread">Two pages</option>
+                        </select>
+                    </label>
+                    <label>Typeface
+                        <select data-appearance="face">
+                            <option value="classic">Georgia</option>
+                            <option value="book">Palatino</option>
+                            <option value="modern">Sans serif</option>
+                        </select>
+                    </label>
+                    <label>Line spacing
+                        <select data-appearance="spacing">
+                            <option value="regular">Regular</option>
+                            <option value="close">Compact</option>
+                            <option value="open">Generous</option>
+                        </select>
+                    </label>
+                    <label>Margins
+                        <select data-appearance="margins">
+                            <option value="standard">Standard</option>
+                            <option value="small">Narrow</option>
+                            <option value="large">Wide</option>
+                        </select>
+                    </label>
+                    <label>Transitions
+                        <select data-appearance="motion">
+                            <option value="soft">Gentle fade</option>
+                            <option value="instant">Instant</option>
+                        </select>
+                    </label>
+                    <label><input type="checkbox" data-appearance="hide" checked /> Hide navigation while reading</label>
+                    <label><input type="checkbox" data-appearance="hints" /> Underline interactive words</label>
+                    <label><input type="checkbox" data-appearance="changes" checked /> Show what changed after decisions</label>
+                    <label><input type="checkbox" data-appearance="clock" checked /> Show story time and surroundings</label>
+                    <label><input type="checkbox" data-appearance="duration" checked /> Show estimated story time for choices</label>
+                    <label><input type="checkbox" data-appearance="contrast" /> High contrast</label>
+                    <label><input type="checkbox" data-appearance="confirm" checked /> Confirm irreversible choices</label>
+                    <p>Select a person or object for details. Swipe or tap the edge of the text to turn a page.</p>
+                </div>
+                <div class="preset-tools">
+                    <label for="preset-name">Save these settings on this device</label>
+                    <div class="preset-row">
+                        <input id="preset-name" maxlength="40" type="text" autocomplete="off" placeholder="Name this mode" />
+                        <button type="button" data-save-preset>Save</button>
+                    </div>
+                    <div class="preset-row">
+                        <button class="restore-reading" type="button" data-reset-reading>Restore defaults</button>
+                        <button type="button" data-remove-preset hidden>Remove mode</button>
+                    </div>
+                    <p role="status" id="preset-status"></p>
+                </div>
+            </div>
+        </nav>
+    </div>
+</header>
+@if (accountOpen) { <AccountDialog OnClose="() => accountOpen = false" /> }
+@if (feedbackOpen) { <ExperienceFeedbackDialog OnClose="() => feedbackOpen = false" /> }
+<span class="fullscreen-status" data-fullscreen-status role="status" aria-live="polite"></span>
+<main id="main-content" class="page-width" tabindex="-1">
+    @Body
+</main>
+
+@code {
+    private static RenderFragment SignIn => @<a href="/account/sign-in" data-enhance-nav="false">
+        <ReaderIcon Name="@ReaderIconName.Account" /> Sign in or sign up
+    </a>;
+    private bool menuOpen;
+    private void CloseMenu() => menuOpen = false;
+    private bool accountOpen;
+    private bool feedbackOpen;
+    private bool administrator;
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!(await Authentication).User.HasClaim("numa.account", "true")) return;
+        try { administrator = await Uploads.IsAdministratorAsync(); }
+        catch (System.Data.Common.DbException) { administrator = false; }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var path = new Uri(Navigation.Uri).AbsolutePath.TrimEnd('/');
+        if (firstRender && path.Length > 0 && !path.Equals("/bookshelf", StringComparison.OrdinalIgnoreCase)
+            && !path.StartsWith("/read/", StringComparison.OrdinalIgnoreCase))
+        {
+            try { await JS.InvokeVoidAsync("numaStartup.ready"); }
+            catch (JSDisconnectedException) { }
+        }
+    }
+}

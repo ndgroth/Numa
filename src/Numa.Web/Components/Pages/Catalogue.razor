@@ -1,0 +1,339 @@
+@page "/catalogue"
+@implements IDisposable
+@using Microsoft.AspNetCore.Components.Forms
+@inject ReaderLibrary Library
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@inject AccountView Accounts
+@inject StripeMarketplace Payments
+
+<PageTitle>Catalogue · Numa</PageTitle>
+<ReadingStatus @ref="readingStatus" />
+<div class="page-heading"><h1>Catalogue</h1></div>
+@if (Payment == "complete")
+{
+    <p class="upload-notice" role="status">@(Payments.TestMode ? "Test purchase complete." : "Purchase complete.") <a class="text-link" href="/bookshelf">Open your bookshelf</a></p>
+}
+else if (PaymentNotice is { } paymentNotice)
+{
+    <p class="desk-note" role="status">@paymentNotice</p>
+}
+@if (Targeted)
+{
+    <p class="catalogue-intro"><a class="text-link" href="/catalogue">Browse all books</a></p>
+}
+@if (error is not null)
+{
+    <p class="feedback" role="alert">@error</p>
+}
+@if (loading)
+{
+    <p class="desk-note" role="status">Loading catalogue…</p>
+}
+else
+{
+@if (!Targeted)
+{
+    <div class="catalog-search">
+        <label for="catalogue-search">Search books</label>
+        <input id="catalogue-search" type="search" @bind="search" @bind:event="oninput" placeholder="Title, author or genre" />
+    </div>
+}
+@if (!FilteredBooks.Any())
+{
+    <p class="desk-note">@(Targeted ? "This book is unavailable in the catalogue." : "No books match your search.")</p>
+}
+<div class="@(Targeted ? "shared-entry" : "catalogue-grid")">
+    @foreach (var book in FilteredBooks)
+    {
+        var bookFeedback = FeedbackFor(book.Id);
+        var coverLabel = book.FreeToRead ? $"Read {book.Title}" : book.CatalogueOnly
+            ? $"View purchase options for {book.Title}" : $"Open {book.Title} on your bookshelf";
+        <article class="catalogue-card" @key="book.Id">
+            <div class="catalogue-artwork">
+            <button type="button" class="catalogue-cover" disabled="@(starting || redeeming)" @onclick="() => Open(book)"
+                    aria-label="@(book.MinimumAge.HasValue ? $"{coverLabel}, publisher age guidance {book.MinimumAge} plus" : coverLabel)">
+                <img src="@book.CoverUrl" alt="" />
+                <span class="catalogue-cover-title">@book.Title</span>
+                <span class="catalogue-badges" aria-hidden="true">
+                    @if (book.MinimumAge.HasValue) { <span class="catalogue-age @BadgeStyle(book)">@BadgeLabel(book)</span> }
+                    @if (book.CatalogueOnly && !book.FreeToRead) { <span class="catalogue-lock"><ReaderIcon Name="@ReaderIconName.Lock" /></span> }
+                </span>
+            </button>
+            <button type="button" class="catalogue-heart @(bookFeedback.IsFavorite ? "selected" : "")"
+                    disabled="@(!feedbackReady || feedbackBusy.Contains(book.Id))"
+                    aria-label="@(bookFeedback.IsFavorite ? $"Remove {book.Title} from favourites" : $"Add {book.Title} to favourites")"
+                    aria-pressed="@bookFeedback.IsFavorite" @onclick="() => ToggleFavorite(book.Id)">
+                <span aria-hidden="true">@(bookFeedback.IsFavorite ? "♥" : "♡")</span>
+            </button>
+            </div>
+            @if (!string.IsNullOrWhiteSpace(book.Author))
+            {
+                <p class="catalogue-author">@book.Author</p>
+            }
+            <div class="catalogue-card-body">
+                <h2>@book.Title</h2>
+                <BookRating Title="@book.Title" Average="@bookFeedback.AverageRating" Count="@bookFeedback.RatingCount"
+                            MyRating="@bookFeedback.MyRating" Disabled="@(!feedbackReady || feedbackBusy.Contains(book.Id))"
+                            OnRate="@(stars => Rate(book.Id, stars))" />
+                <p class="catalogue-tagline">@(string.IsNullOrWhiteSpace(book.Tagline) ? book.Description : book.Tagline)</p>
+                <p class="catalogue-genres">@string.Join(", ", book.Genres ?? [])</p>
+                <p class="catalogue-likes">@bookFeedback.FavoriteCount @(bookFeedback.FavoriteCount == 1 ? "favourite" : "favourites")</p>
+                <div class="catalogue-reviews">
+                    <button class="text-link" type="button" @onclick="() => OpenReviews(book, false)">Reviews (@ReviewCount(book.Id))</button>
+                    <button class="icon-button" type="button" aria-label="@($"Write or edit your review of {book.Title}")" title="Write or edit your review" @onclick="() => OpenReviews(book, true)"><ReaderIcon Name="@ReaderIconName.Review" /></button>
+                    @if (book.Shareable) { <ShareBook BookId="@book.Id" Title="@book.Title" /> }
+                </div>
+                <div class="catalogue-card-footer">
+                    <span class="catalogue-owners">@OwnerCount(book.Id) @(OwnerCount(book.Id) == 1 ? "owner" : "owners")</span>
+                    <div class="catalogue-footer-action">
+                        <span>@(book.FreeToRead ? "Free" : book.CatalogueOnly ? Price(book) : "In your bookshelf")</span>
+                        <button class="text-link catalogue-action" type="button" disabled="@(starting || redeeming)" @onclick="() => Open(book)">@(book.FreeToRead ? "Start reading" : book.CatalogueOnly ? "View purchase" : "Open bookshelf")</button>
+                    </div>
+                </div>
+            </div>
+        </article>
+    }
+</div>
+}
+
+@if (reviewBook is not null)
+{
+    <ReviewDialog Book="reviewBook" StartEditing="reviewEditing" Count="@ReviewCount(reviewBook.Id)" OnClose="CloseReviews" OnSaved="RefreshReviewCounts" />
+}
+
+@if (selected is not null)
+{
+    <dialog @ref="purchaseDialog" class="purchase-dialog" aria-labelledby="purchase-heading" @onclose="Close">
+        <div class="purchase-content">
+            <div class="purchase-heading">
+                <h2 id="purchase-heading">@selected.Title</h2>
+                <button type="button" class="icon-button" aria-label="Close purchase options" disabled="@redeeming" @onclick="Close">×</button>
+            </div>
+            <p class="purchase-total">@Price(selected)</p>
+            @if (!selected.Personal && selected.PriceCents is > 0)
+            {
+                <form @onsubmit="Redeem" @onsubmit:preventDefault>
+                    <div class="purchase-fields promotion-fields">
+                        <label>
+                            Promotion code
+                            <input type="text" autocomplete="off" spellcheck="false" maxlength="64" required
+                                   disabled="@redeeming" @bind="promotionCode" @bind:event="oninput" />
+                        </label>
+                        <button type="submit" class="button button-primary" disabled="@redeeming">Redeem code</button>
+                    </div>
+                    @if (promotionError is not null)
+                    {
+                        <p class="purchase-notice" role="alert">
+                            @promotionError
+                            @if (promotionRequiresAccount)
+                            {
+                                <a class="text-link" href="/account/sign-in" data-enhance-nav="false">Sign in</a>
+                            }
+                        </p>
+                    }
+                </form>
+            }
+            @if (Payments.Enabled && selected.PriceCents is > 0)
+            {
+                <AuthorizeView>
+                    <Authorized Context="auth">
+                        @if (auth.User.HasClaim("numa.account", "true"))
+                        {
+                            <form method="post" action="/payments/checkout" class="purchase-actions">
+                                <AntiforgeryToken />
+                                <input type="hidden" name="book" value="@selected.Id" />
+                                <button type="submit" class="button button-primary" disabled="@redeeming">@(Payments.TestMode ? "Open Stripe test checkout" : "Continue to Stripe Checkout")</button>
+                            </form>
+                        }
+                        else { <a class="button button-primary" href="/account/sign-in?next=catalogue" data-enhance-nav="false">Sign in to purchase</a> }
+                    </Authorized>
+                    <NotAuthorized><a class="button button-primary" href="/account/sign-in?next=catalogue" data-enhance-nav="false">Sign in to purchase</a></NotAuthorized>
+                </AuthorizeView>
+            }
+            else { <p class="purchase-notice">Checkout is currently unavailable.</p> }
+        </div>
+    </dialog>
+}
+
+@code {
+    private ReadingStatus readingStatus = null!;
+    [SupplyParameterFromQuery(Name = "book")] private string? SharedBook { get; set; }
+    [SupplyParameterFromQuery(Name = "payment")] private string? Payment { get; set; }
+    private string? PaymentNotice => Payment switch
+    {
+        "cancelled" => "Checkout was cancelled.",
+        "pending" => "Your payment is awaiting confirmation.",
+        "unavailable" => "Checkout could not be completed. Please try again.",
+        _ => null
+    };
+    private bool Targeted => !string.IsNullOrWhiteSpace(SharedBook);
+    private bool starting;
+    private IReadOnlyList<BookCard> books = [];
+    private BookCard? reviewBook;
+    private bool reviewEditing;
+    private IReadOnlyDictionary<string, long> reviewCounts = new Dictionary<string, long>();
+    private IReadOnlyDictionary<string, long> ownerCounts = new Dictionary<string, long>();
+    private long OwnerCount(string id) => ownerCounts.GetValueOrDefault(id);
+    private long ReviewCount(string id) => reviewCounts.GetValueOrDefault(id);
+    private void OpenReviews(BookCard book, bool editing) { reviewBook = book; reviewEditing = editing; }
+    private void CloseReviews() => reviewBook = null;
+    private async Task RefreshReviewCounts() => reviewCounts = await Library.ReviewCountsAsync();
+    private string search = "";
+    private BookCard? selected;
+    private string promotionCode = "";
+    private string? promotionError;
+    private bool promotionRequiresAccount;
+    private bool redeeming;
+    private readonly CancellationTokenSource lifetime = new();
+    private bool showDialog;
+    private string country = "";
+    private IReadOnlyDictionary<(string Country, int Age), RatingDisplay> ratings = new Dictionary<(string, int), RatingDisplay>();
+    private IReadOnlyDictionary<string, BookFeedback> feedback = new Dictionary<string, BookFeedback>();
+    private readonly HashSet<string> feedbackBusy = new(StringComparer.Ordinal);
+    private bool loading = true;
+    private bool preferencesInitialized;
+    private bool feedbackReady;
+    private string? error;
+    private ElementReference purchaseDialog;
+
+    private IEnumerable<BookCard> FilteredBooks => Targeted
+        ? books.Where(book => book.Shareable && book.Id == SharedBook)
+        : books.Where(book =>
+        string.IsNullOrWhiteSpace(search) ||
+        book.Title.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase) ||
+        book.Author.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase) ||
+        (book.Genres?.Any(genre => genre.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase)) ?? false));
+    private BookFeedback FeedbackFor(string bookId) =>
+        feedback.TryGetValue(bookId, out var value) ? value : new BookFeedback(bookId, false, 0, null, null, 0);
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            books = await Library.CatalogueForReaderAsync();
+            ratings = (await Library.RatingMatrixAsync()).ToDictionary(r => (r.Country, r.MinimumAge));
+            feedback = (await Library.FeedbackAsync()).ToDictionary(f => f.BookId, StringComparer.Ordinal);
+            ownerCounts = await Library.BookOwnerCountsAsync();
+            await RefreshReviewCounts();
+        }
+        catch (Exception) { error = "The catalogue could not be loaded. Please reload to try again."; }
+        finally { loading = false; }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!loading && !preferencesInitialized)
+        {
+            preferencesInitialized = true;
+            try
+            {
+                await FavoriteMigration.ImportAsync(JS, Library);
+                feedback = (await Library.FeedbackAsync()).ToDictionary(f => f.BookId, StringComparer.Ordinal);
+                country = await Accounts.CountryAsync() ?? await JS.InvokeAsync<string?>("localStorage.getItem", "numa.country") ?? "";
+            }
+            catch (Exception) { error = "Your favourites could not be loaded. Please reload to try again."; }
+            finally { feedbackReady = true; StateHasChanged(); }
+        }
+        if (!showDialog) return;
+        showDialog = false;
+        try { await JS.InvokeVoidAsync("numaStartup.showDialog", purchaseDialog); }
+        catch (JSDisconnectedException) { }
+    }
+
+    private async Task Open(BookCard book)
+    {
+        if (starting || redeeming) return;
+        if (book.FreeToRead)
+        {
+            starting = true;
+            try
+            {
+                var reading = await readingStatus.RunAsync(reader => reader.StartAsync(book.Id, book.PickerScenario));
+                Navigation.NavigateTo($"/read/{reading.Id:D}");
+            }
+            catch (Exception) { error = "This book could not be opened. Reload the catalogue and try again."; }
+            finally { starting = false; }
+            return;
+        }
+        if (!book.CatalogueOnly) { Navigation.NavigateTo("/bookshelf"); return; }
+        selected = book;
+        promotionCode = "";
+        promotionError = null;
+        promotionRequiresAccount = false;
+        showDialog = true;
+    }
+
+    private void Close() { selected = null; showDialog = false; }
+
+    private async Task Redeem()
+    {
+        if (redeeming || selected is not { } book) return;
+        redeeming = true;
+        promotionError = null;
+        promotionRequiresAccount = false;
+        var cancellationToken = lifetime.Token;
+        try
+        {
+            var result = await Library.RedeemPromotionAsync(book.Id, promotionCode, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (result == PromotionRedemption.Redeemed)
+            {
+                Close();
+                Navigation.NavigateTo("/bookshelf");
+                return;
+            }
+            promotionRequiresAccount = result == PromotionRedemption.AccountRequired;
+            promotionError = result switch
+            {
+                PromotionRedemption.InvalidCode => "This promotion code is invalid.",
+                PromotionRedemption.AccountRequired => "Sign in to add this book to your bookshelf.",
+                _ => "This book is unavailable for this promotion."
+            };
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is System.Data.Common.DbException or InvalidOperationException)
+        {
+            promotionError = "The promotion code could not be redeemed. Please try again.";
+        }
+        finally { redeeming = false; }
+    }
+
+    public void Dispose()
+    {
+        lifetime.Cancel();
+        lifetime.Dispose();
+    }
+
+    private async Task ToggleFavorite(string bookId)
+    {
+        if (!feedbackReady || !feedbackBusy.Add(bookId)) return;
+        try
+        {
+            await Library.SetFavoriteAsync(bookId, !FeedbackFor(bookId).IsFavorite);
+            feedback = (await Library.FeedbackAsync()).ToDictionary(f => f.BookId, StringComparer.Ordinal);
+            error = null;
+        }
+        catch (Exception) { error = "Your favourite could not be saved. Please try again."; }
+        finally { feedbackBusy.Remove(bookId); }
+    }
+
+    private async Task Rate(string bookId, int stars)
+    {
+        if (!feedbackReady || !feedbackBusy.Add(bookId)) return;
+        try
+        {
+            await Library.SetRatingAsync(bookId, stars);
+            feedback = (await Library.FeedbackAsync()).ToDictionary(f => f.BookId, StringComparer.Ordinal);
+            error = null;
+        }
+        catch (Exception) { error = "Your rating could not be saved. Please try again."; }
+        finally { feedbackBusy.Remove(bookId); }
+    }
+    private string BadgeStyle(BookCard book) =>
+        book.MinimumAge is int age && ratings.TryGetValue((country, age), out var rating) ? rating.BadgeStyle : "standard";
+    private string BadgeLabel(BookCard book) =>
+        book.MinimumAge is int age && ratings.TryGetValue((country, age), out var rating) ? rating.Label : $"{book.MinimumAge}+";
+    private static string Price(BookCard book) => book.PriceCents is int cents
+        ? $"{book.Currency} {cents / 100m:0.00}" : "Price unavailable";
+}

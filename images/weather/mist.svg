@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="Mist">
+<title>Mist</title>
+<defs>
+<linearGradient id="numa-mist-sky" x1="0" x2=".10" y1="0" y2="1">
+<stop offset="0" stop-color="#8DE6FF"/>
+<stop offset=".52" stop-color="#50B9FA"/>
+<stop offset="1" stop-color="#2879DE"/>
+</linearGradient>
+</defs>
+<g transform="translate(0 -1) scale(1)">
+<path d="M17 37C9.3 37 4 32.4 4 25.8C4 19 9 14.3 15.8 14.2C18 7.7 23.8 4 30.8 4C39.2 4 45.1 9.8 46.4 16.3C54 15.9 60 20.1 60 26.7C60 32.6 55.2 37 48.8 37Z" fill="url(#numa-mist-sky)" stroke="#2A82CB" stroke-width="0.55" stroke-linejoin="round"/>
+<path d="M16 14.5Q19.9 4.3 30.8 4.3Q41.9 4.8 46 16.6Q40.3 5.7 30.6 6Q21.3 5.9 16 14.5Z" fill="#fff" opacity=".24"/>
+</g>
+<path d="M13 42H51M20 50H44M28 58H36" fill="none" stroke="#49A8EA" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

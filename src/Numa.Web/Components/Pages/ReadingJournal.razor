@@ -1,0 +1,256 @@
+@inject ReaderLibrary Library
+
+<section class="reading-journal" aria-labelledby="journal-title">
+    <div class="journal-heading">
+        <h2 id="journal-title">Reading journal</h2>
+        <a class="text-link" href="@($"/readings/{View.Id:D}/export")" download data-enhance-nav="false">
+            <ReaderIcon Name="@ReaderIconName.Download" /> Export this reading
+        </a>
+    </div>
+    <div class="journal-tools">
+        <div class="journal-filter" role="group" aria-label="Show entries">
+            <button type="button" data-observe="journal-timeline" aria-pressed="@(tab == JournalTab.Timeline ? "true" : "false")" @onclick="() => Filter(JournalTab.Timeline)">
+                Timeline <span>@View.History.Count</span>
+            </button>
+            @if (View.Personas.Count == 0)
+            {
+                <button type="button" aria-pressed="@(tab == JournalTab.Decisions ? "true" : "false")"
+                        @onclick="() => Filter(JournalTab.Decisions)">Decisions</button>
+            }
+            <button type="button" data-observe="journal-bookmarks" aria-pressed="@(tab == JournalTab.Bookmarks ? "true" : "false")" @onclick="() => Filter(JournalTab.Bookmarks)">
+                Bookmarks <span>@View.Bookmarks.Count</span>
+            </button>
+            <button type="button" data-observe="journal-paths" aria-pressed="@(tab == JournalTab.Paths ? "true" : "false")" @onclick="() => Filter(JournalTab.Paths)">
+                <ReaderIcon Name="@ReaderIconName.Fork" /> Paths
+            </button>
+            @if (View.Personas.Count == 0)
+            {
+                <button type="button" aria-haspopup="dialog" data-personal-open="Saved">Notes</button>
+                <button type="button" aria-haspopup="dialog" data-personal-open="Search">Search</button>
+            }
+        </div>
+        @if (tab is JournalTab.Timeline or JournalTab.Bookmarks && PageCount > 1)
+        {
+            <nav class="journal-pager" aria-label="Journal pages">
+                <button type="button" disabled="@(page == 0)" @onclick="() => ShowPage(page - 1)">
+                    <ReaderIcon Name="@ReaderIconName.Previous" /> Newer
+                </button>
+                <span aria-live="polite">Page @(page + 1) of @PageCount</span>
+                <button type="button" disabled="@(page + 1 >= PageCount)" @onclick="() => ShowPage(page + 1)">
+                    Older <ReaderIcon Name="@ReaderIconName.Next" />
+                </button>
+            </nav>
+        }
+    </div>
+    @if (tab == JournalTab.Timeline)
+    {
+        <ChapterCheckpoints View="View" Revisit="Revisit" />
+    }
+    @if (tab == JournalTab.Decisions)
+    {
+        <JournalDecisions @key="(View.Id,View.Revision)" View="View" Busy="Busy" Revisit="Revisit" Fork="Fork" />
+    }
+    else if (tab == JournalTab.Paths)
+    {
+        <JournalPaths @key="(View.Id,View.Revision)" View="View" SourceSegment="SourceSegment" MediaToken="@MediaToken" Revisit="Revisit" />
+    }
+    else if (EntryCount == 0)
+    {
+        <p class="desk-note">@(bookmarksOnly ? "Bookmark a passage while reading to find it here." : "Your choices will appear here as you read.")</p>
+    }
+    else if (!bookmarksOnly && timeline.Count == 0)
+    {
+        <p class="desk-note" role="status">@(journalUnavailable ? "Refresh the reading to open this journal page." : "Loading journal page…")</p>
+        @if (journalUnavailable)
+        {
+            <button type="button" class="button button-secondary" @onclick="RetryPage">Try again</button>
+        }
+    }
+    else
+    {
+        <ol class="journal-list" aria-label="@(bookmarksOnly ? "Bookmarks" : "Timeline")">
+            @foreach (var (entry, slot) in PageEntries())
+            {
+                var turn = entry.Turn;
+                var latest = turn.Index == View.History.Count - 1;
+                var open = expanded == turn.Index;
+                var passageId = $"journal-passage-{turn.Index}";
+                <li @key="(turn.Index, slot)" class="journal-entry" aria-current="@(latest ? "step" : null)">
+                    <h3>
+                        <button @ref="summaries[slot]" class="journal-summary" type="button" aria-expanded="@(open ? "true" : "false")"
+                                aria-controls="@passageId" @onclick="() => Toggle(turn.Index)">
+                            <span class="journal-summary-copy">
+                                <span class="journal-meta">
+                                    @if (latest) { <strong>Current</strong> }
+                                    <span>@(turn.Index == 0 ? "Opening" : $"Turn {turn.Index}")</span>
+                                    @if (turn.Chapter > 0) { <span>Chapter @View.ChapterLabel(turn.Chapter)</span> }
+                                    @if (turn.Viewpoint is not null) { <span>@turn.Viewpoint</span> }
+                                    @if (!bookmarksOnly && View.Bookmarks.Any(mark => mark.Index == turn.Index))
+                                    {
+                                        <span class="journal-pin"><ReaderIcon Name="@ReaderIconName.Pin" /> Bookmarked</span>
+                                    }
+                                </span>
+                                <span class="journal-action">@turn.Title</span>
+                            </span>
+                            <span class="journal-toggle">
+                                @(open ? "Close" : "Reread")
+                                <ReaderIcon Name="@(open ? ReaderIconName.Collapse : ReaderIconName.Expand)" />
+                            </span>
+                        </button>
+                    </h3>
+                    @if (turn.EarlierChoiceTurn is int cause && cause > 0 && cause < turn.Index)
+                    {
+                        <button class="text-link" type="button" disabled="@Busy" @onclick="() => Revisit(cause)">
+                            <ReaderIcon Name="@ReaderIconName.Previous" /> Revisit the choice that led here (turn @cause)
+                        </button>
+                    }
+                    <div id="@passageId" hidden="@(!open)">
+                        @if (open)
+                        {
+                            <div class="journal-branch">
+                                <button class="button button-secondary" type="button" disabled="@Busy"
+                                        aria-describedby="journal-branch-note" @onclick="() => Fork.InvokeAsync(turn.Index)">
+                                    <ReaderIcon Name="@ReaderIconName.Fork" /> Start a new path
+                                </button>
+                                <span id="journal-branch-note">A separate reading starts here. Your current reading stays saved.</span>
+                            </div>
+                            <div class="journal-passage">
+                                <PassageText Blocks="@(latest ? ReadingPaths.VisiblePassage(View, turn.Index, SourceSegment) : entry.Passage.Value)" ReadingId="@View.Id" Turn="@turn.Index"
+                                             Source="@(latest ? MediaToken : null)" />
+                            </div>
+                            <button type="button" class="journal-close" @onclick="() => ClosePassage(slot)">
+                                <ReaderIcon Name="@ReaderIconName.Collapse" /> Close passage
+                            </button>
+                        }
+                    </div>
+                </li>
+            }
+        </ol>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public ReadingView View { get; set; } = null!;
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public int SourceSegment { get; set; }
+    [Parameter] public int? InitialTurn { get; set; }
+    [Parameter] public string? MediaToken { get; set; }
+    [Parameter, EditorRequired] public EventCallback<int> Fork { get; set; }
+
+    private const int PageSize = 12;
+    private readonly ElementReference[] summaries = new ElementReference[PageSize];
+    private enum JournalTab { Timeline, Decisions, Bookmarks, Paths }
+    private JournalTab tab;
+    private bool bookmarksOnly => tab == JournalTab.Bookmarks;
+    private int? focusSlot;
+    private int page;
+    private int? expanded;
+    private IReadOnlyList<JournalEntryView> timeline = [];
+    private (Guid Reading, int Revision, int Page)? requestedPage;
+    private bool journalUnavailable;
+    private int EntryCount => bookmarksOnly ? View.Bookmarks.Count : View.History.Count;
+    private int PageCount => (EntryCount + PageSize - 1) / PageSize;
+
+    protected override void OnInitialized()
+    {
+        if (InitialTurn is int turn) SelectTurn(turn);
+    }
+
+    protected override Task OnParametersSetAsync()
+    {
+        page = Math.Clamp(page, 0, Math.Max(0, PageCount - 1));
+        return LoadTimeline();
+    }
+
+    private IEnumerable<(JournalEntryView Entry, int Slot)> PageEntries()
+    {
+        if (!bookmarksOnly)
+        {
+            for (int i = timeline.Count - 1; i >= 0; i--)
+                yield return (timeline[i], timeline.Count - i - 1);
+            yield break;
+        }
+        // Both lists are saved in reading order. Walk backwards only over this page.
+        var end = EntryCount - page * PageSize;
+        var start = Math.Max(0, end - PageSize);
+        for (int i = end - 1; i >= start; i--)
+        {
+            var turn = View.Bookmarks[i].Index;
+            yield return (new(View.History[turn], View.Passages[turn]), end - i - 1);
+        }
+    }
+
+    private void SelectTurn(int turn)
+    {
+        if (turn < 0 || turn >= View.History.Count) return;
+        tab = JournalTab.Timeline;
+        var offset = View.History.Count - 1 - turn;
+        page = offset / PageSize;
+        focusSlot = offset % PageSize;
+        expanded = turn;
+    }
+
+    private async Task Revisit(int turn)
+    {
+        SelectTurn(turn);
+        await LoadTimeline();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (focusSlot is not int slot || timeline.Count <= slot) return;
+        focusSlot = null;
+        await summaries[slot].FocusAsync();
+    }
+
+    private void Toggle(int index) => expanded = expanded == index ? null : index;
+
+    private async Task ClosePassage(int slot)
+    {
+        expanded = null;
+        await summaries[slot].FocusAsync();
+    }
+
+    private Task Filter(JournalTab next)
+    {
+        if (tab == next) return Task.CompletedTask;
+        tab = next;
+        return ShowPage(0);
+    }
+
+    private Task ShowPage(int index)
+    {
+        page = Math.Clamp(index, 0, Math.Max(0, PageCount - 1));
+        expanded = null;
+        focusSlot = null;
+        return LoadTimeline();
+    }
+
+    private Task RetryPage()
+    {
+        requestedPage = null;
+        return LoadTimeline();
+    }
+
+    private async Task LoadTimeline()
+    {
+        if (tab != JournalTab.Timeline || EntryCount == 0) return;
+        var key = (View.Id, View.Revision, page);
+        if (requestedPage == key) return;
+        requestedPage = key;
+        timeline = [];
+        journalUnavailable = false;
+        int end = EntryCount - page * PageSize;
+        int start = Math.Max(0, end - PageSize);
+        try
+        {
+            var entries = await Library.JournalPageAsync(key.Id, key.Revision, start, end - start);
+            if (requestedPage == key) timeline = entries;
+        }
+        catch (Exception ex) when (ex is KeyNotFoundException or InvalidOperationException or
+            System.Data.Common.DbException or IOException or InvalidDataException)
+        {
+            if (requestedPage == key) journalUnavailable = true;
+        }
+    }
+}

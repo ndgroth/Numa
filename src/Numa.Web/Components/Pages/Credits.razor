@@ -1,0 +1,78 @@
+@page "/credits"
+@using Microsoft.AspNetCore.Components.Forms
+@inject PostgresReadingStore Store
+@inject StripeMarketplace Payments
+
+<PageTitle>AI credits · Numa</PageTitle>
+<section class="notice-page">
+    <h1>AI credits</h1>
+    @if (loading)
+    {
+        <p role="status">Loading your balance…</p>
+    }
+    else if (!registered)
+    {
+        <p>Sign in to add and use AI credits.</p>
+        <a class="button button-primary" href="/account/sign-in">Sign in</a>
+    }
+    else
+    {
+        @if (unavailable)
+        {
+            <p class="feedback" role="alert">Your credit balance could not be loaded. Reload to try again.</p>
+        }
+        else
+        {
+            <p>Available balance <strong>@Euros(balance)</strong></p>
+        }
+        @if (PaymentNotice is { } notice)
+        {
+            <p role="status">@notice</p>
+        }
+        <p>Use credits for live story prompts and private manuscript preparation. Purchased books and prepared choices use their usual checkout and reading controls. Credit packs are for Numa’s AI services.</p>
+        @if (Payments.CreditsEnabled && !unavailable)
+        {
+            <form method="post" action="/payments/credits">
+                <AntiforgeryToken />
+                <label for="credit-pack">Credit pack</label>
+                <select id="credit-pack" name="cents">
+                    @foreach (var amount in AiCreditAccess.Packs)
+                    {
+                        <option value="@amount">@Euros(amount)</option>
+                    }
+                </select>
+                <button class="button button-primary" type="submit">@(Payments.TestMode ? "Open Stripe test checkout" : "Add credits")</button>
+            </form>
+        }
+    }
+</section>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = default!;
+    [SupplyParameterFromQuery] public string? Payment { get; set; }
+    private bool loading = true;
+    private bool registered, unavailable;
+    private long balance;
+    private static string Euros(long cents) => $"€{cents / 100m:0.00}";
+    private string? PaymentNotice => Payment switch
+    {
+        "complete" => "Your credit payment was confirmed.",
+        "pending" => "Your payment is awaiting confirmation. Reload to check your balance.",
+        "cancelled" => "Checkout was cancelled.",
+        "unavailable" => "Credit checkout is unavailable. Try again later.",
+        _ => null
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var user = (await Authentication).User;
+            registered = user.HasClaim("numa.account","true");
+            if (registered && user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value is { } owner)
+                balance = await Store.AvailableAiCreditsAsync(owner);
+        }
+        catch (System.Data.Common.DbException) { unavailable = true; }
+        finally { loading = false; }
+    }
+}

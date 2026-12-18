@@ -1,0 +1,6 @@
+.intentions { margin-block: .8rem; }
+.tools { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; margin-block: .65rem; }
+.tools input, .tools select { min-width: 0; max-width: 100%; padding: .5rem; border-radius: .4rem; border: 1px solid currentColor; background: transparent; color: inherit; font: inherit; }
+.tools input[type=number] { width: 5.4rem; }
+.tools span { flex: 1 1 12rem; overflow-wrap: anywhere; }
+.intentions h3 { font: inherit; font-weight: 600; margin: 1rem 0 .4rem; }

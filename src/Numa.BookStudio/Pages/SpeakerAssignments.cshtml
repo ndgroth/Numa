@@ -1,0 +1,224 @@
+@page "/manuscripts/{id:guid}/speakers"
+@model SpeakerAssignmentsModel
+@{
+    var id = Model.Book.Id;
+    ViewData["Title"] = $"Check speakers · {Model.Book.Title}";
+}
+<div class="intro">
+    <a asp-page="/ManuscriptDialogue" asp-route-id="@id">Back to manuscript dialogue</a>
+    <p class="kicker">Private editorial review · @Model.Book.Title</p>
+    <h1>Check speakers</h1>
+    <p>These lines might belong to two people. Check who is present and whether the words were spoken aloud. Skip uncertain passages, thoughts and quotations read from a page.</p>
+    <p>Confirming the speakers saves a draft decision. You can then write an alternative and decide whether to make the reply playable.</p>
+</div>
+@if (!Model.Complete)
+{
+    <p class="notice">Speaker review for playable replies needs a complete manuscript route.</p>
+    return;
+}
+@if (Model.Removed) { <p class="notice" role="status">Speaker assignment withdrawn. The draft has been rebuilt.</p> }
+@if (Model.Accepted is >= 1 and <= 5)
+{
+    <p class="notice" role="status">Confirmed @Model.Accepted @(Model.Accepted == 1 ? "exchange" : "exchanges") and rebuilt the private draft.
+        <a asp-page="/ManuscriptDialogue" asp-route-id="@id" asp-route-kind="reviewed" asp-route-chapter="@Model.Chapter">Prepare replies</a>
+    </p>
+}
+@if (Model.Error != null) { <p class="error" role="alert">@Model.Error</p> }
+<form method="get" class="review-filters">
+    <label>Character or words<input asp-for="Q" type="search" maxlength="160" /></label>
+    <label>Chapter<input asp-for="Chapter" type="number" min="1" /></label>
+    <label>Show
+        <select asp-for="Kind">
+            <option value="">Awaiting review</option>
+            <option value="supported">Well supported (@Model.Supported)</option>
+            <option value="possible">Possible pair (@Model.Possible)</option>
+            <option value="conflict">Conflicting clues (@Model.Conflicts)</option>
+            <option value="second">Eligible for a second opinion (@Model.Eligible)</option>
+            <option value="manual">Manual review (@(Model.Pending - Model.Supported - Model.Possible - Model.Conflicts))</option>
+            <option value="question">Question and reply (@Model.Questions)</option>
+            <option value="one">One speaker named</option>
+            <option value="neither">Neither speaker named</option>
+            <option value="beat">Action between lines</option>
+            <option value="confirmed">Confirmed speakers</option>
+            <option value="all">All candidates</option>
+        </select>
+    </label>
+    <button>Filter</button>
+    <a asp-page="/SpeakerAssignments" asp-route-id="@id">Clear</a>
+</form>
+<p role="status">@Model.Total matches · @Model.Pending awaiting review · @Model.Confirmed confirmed</p>
+@if (Model.Total == 0)
+{
+    <p class="notice">No matching exchanges. Try another chapter or change the filter.</p>
+}
+@foreach (var row in Model.Rows)
+{
+    var pair = row.Pair;
+    var pos = row.Position;
+    var retry = row.Key == Model.Failed;
+    var locked = Model.Approved.Contains(pos.Id);
+    var prefill = row.Advice.Strength == SpeakerStrength.Supported;
+    <details class="paper review-record" id="exchange-@pos.Id" open="@(Model.Total == 1 || retry || Model.Requested == row.Key)">
+        <summary><strong>Chapter @pair.Chapter · @row.Summary</strong>
+            <span class="review-kind">@(row.Saved == null ? row.Advice.Label : "Confirmed")@(row.HasBeat ? " · Action between lines" : "")</span>
+        </summary>
+        <blockquote class="review-value">@row.Before<strong>@pos.Opening</strong>@row.Between<strong>@pos.Original</strong>@pos.Following</blockquote>
+        @if (row.Saved == null)
+        {
+            @if (row.Advice.First != null && row.Advice.Second != null)
+            {
+                <p>Suggested opening speaker · <strong>@Model.Names[row.Advice.First]</strong>. Suggested respondent · <strong>@Model.Names[row.Advice.Second]</strong>.</p>
+            }
+            <p class="hint">@row.Advice.Summary</p>
+            @if (row.Advice.Evidence.Count > 0)
+            {
+                <dl class="review-fields">
+                    @foreach (var clue in row.Advice.Evidence)
+                    {
+                        <dt>@Model.Names[clue.Actor]</dt>
+                        <dd>@clue.Reason <a asp-page="/Source" asp-route-id="@id" asp-route-paragraph="@clue.Paragraph"
+                               asp-fragment="@clue.Paragraph" target="_blank" rel="noopener">View @clue.Paragraph</a></dd>
+                    }
+                </dl>
+            }
+        }
+        @if (row.Saved != null)
+        {
+            <p>Confirmed for @Model.Names[row.Saved.Speaker] and @Model.Names[row.Saved.Respondent].
+                <a asp-page="/ManuscriptDialogue" asp-route-id="@id" asp-route-chapter="@pair.Chapter"
+                   asp-route-kind="reviewed" asp-route-exchange="@pos.Id">@(locked ? "Open approved reply" : "Prepare reply")</a>
+            </p>
+        }
+        @if (locked)
+        {
+            <p class="hint">Withdraw the approved reply before changing its speakers.</p>
+            continue;
+        }
+        @if (row.Saved == null && row.Advice.Review is { } review)
+        {
+            <section aria-label="AI second opinion">
+                <h3>AI second opinion</h3>
+                @if (!Model.Opinions.TryGetValue(row.Key, out var opinion))
+                {
+                    <p class="hint">Send the two turn types and @review.Input.Clues.Length numbered clues for this exchange.
+                        Names, manuscript text and notes stay here. Your provider may charge for one request.</p>
+                    <form method="post" asp-page-handler="Opinion" asp-route-id="@id" asp-route-chapter="@Model.Chapter"
+                          asp-route-q="@Model.Q" asp-route-kind="@Model.Kind" asp-route-number="@Model.Number"
+                          asp-route-exchange="@Model.Exchange" asp-fragment="exchange-@pos.Id">
+                        <input type="hidden" name="expected" value="@Model.Book.Draft" />
+                        <input type="hidden" name="key" value="@row.Key" />
+                        <button>Ask AI for a second opinion</button>
+                    </form>
+                }
+                else if (opinion.Suggestion is { First: { } actor, Second: { } respondent } suggestion)
+                {
+                    <p role="status">@(row.Advice.First == null || row.Advice.Second == null ? "The model suggests a pair." :
+                        row.Advice.First == actor && row.Advice.Second == respondent ? "The model agrees with the local suggestion." :
+                        "The model disagrees with the local suggestion.") Check both sources before deciding.</p>
+                    <dl class="review-fields">
+                        @foreach (var clue in suggestion.Evidence)
+                        {
+                            <dt>@(clue.Actor == actor ? "Opening speaker" : "Respondent") · @Model.Names[clue.Actor]</dt>
+                            <dd>@clue.Reason <a asp-page="/Source" asp-route-id="@id" asp-route-paragraph="@clue.Paragraph"
+                                asp-fragment="@clue.Paragraph" target="_blank" rel="noopener">View @clue.Paragraph</a></dd>
+                        }
+                    </dl>
+                    <form method="post" asp-page-handler="UseOpinion" asp-route-id="@id" asp-route-chapter="@Model.Chapter"
+                          asp-route-q="@Model.Q" asp-route-kind="@Model.Kind" asp-route-number="@Model.Number"
+                          asp-route-exchange="@Model.Exchange">
+                        <input type="hidden" name="expected" value="@Model.Book.Draft" />
+                        <input type="hidden" name="key" value="@row.Key" />
+                        <input type="hidden" name="decision" value="@opinion.Key" />
+                        <label class="inline"><input name="confirmed" type="checkbox" value="true" required />
+                            I checked both speakers against the manuscript.</label>
+                        <button>Confirm @Model.Names[actor] then @Model.Names[respondent]</button>
+                    </form>
+                }
+                else
+                {
+                    <p role="status">The model could not distinguish the speakers. Choose them below or leave this exchange open.</p>
+                }
+            </section>
+            <h3>Choose speakers yourself</h3>
+        }
+        <form method="post" asp-route-id="@id" asp-route-chapter="@Model.Chapter" asp-route-q="@Model.Q"
+              asp-route-kind="@Model.Kind" asp-route-number="@Model.Number" asp-route-exchange="@Model.Exchange">
+            <input type="hidden" name="expected" value="@Model.Book.Draft" />
+            <input type="hidden" name="key" value="@row.Key" />
+            <div class="pair">
+                @foreach (var (line, field, title, selected) in new[] {
+                    (pair.Opening, "speaker", "Opening speaker", retry ? Model.First : row.Saved?.Speaker ?? (prefill ? row.Advice.First : null)),
+                    (pair.Reply, "respondent", "Respondent", retry ? Model.Second : row.Saved?.Respondent ?? (prefill ? row.Advice.Second : null)) })
+                {
+                    <div>
+                        @if (line.Explicit)
+                        {
+                            <p><strong>@title · @Model.Names[line.Actor!]</strong></p>
+                            <input type="hidden" name="@field" value="@line.Actor" />
+                        }
+                        else
+                        {
+                            <label>@title
+                                <select name="@field" required>
+                                    <option value="">Choose a character</option>
+                                    @foreach (var actor in Model.Choices(pair.Chapter))
+                                    {
+                                        <option value="@actor" selected="@(selected == actor)">@Model.Names[actor]</option>
+                                    }
+                                </select>
+                            </label>
+                        }
+                        <p class="hint">@(line.Explicit ? line.Explanation : "Check the original words.")
+                            <a asp-page="/Source" asp-route-id="@id" asp-route-paragraph="@line.Evidence.ParagraphId"
+                               asp-fragment="@line.Evidence.ParagraphId" target="_blank" rel="noopener">View @line.Evidence.ParagraphId</a>
+                        </p>
+                    </div>
+                }
+            </div>
+            <label class="inline"><input name="confirmed" type="checkbox" value="true" required />
+                I checked this exchange against the manuscript.</label>
+            <div class="actions">
+                <button name="operation" value="confirm">@(row.Saved == null ? "Confirm speakers" : "Update speakers")</button>
+                @if (row.Saved != null) { <button name="operation" value="withdraw">Withdraw assignment</button> }
+            </div>
+        </form>
+    </details>
+}
+@if (Model.Rows.Any(row => row.CanSelect))
+{
+    <form method="post" class="paper review-record" asp-page-handler="Batch" asp-route-id="@id"
+          asp-route-chapter="@Model.Chapter" asp-route-q="@Model.Q" asp-route-kind="@Model.Kind"
+          asp-route-number="@Model.Number" asp-route-exchange="@Model.Exchange">
+        <input type="hidden" name="expected" value="@Model.Book.Draft" />
+        <h3>Confirm selected suggestions</h3>
+        <p>Check each passage above. Only the names printed below will be saved. For different names, use the individual form above.</p>
+        @foreach (var row in Model.Rows.Where(r => r.CanSelect))
+        {
+            <label class="inline">
+                <input type="checkbox" name="selections" value="@row.AdviceKey" />
+                <span>Chapter @row.Pair.Chapter · @row.Advice.Label<br />
+                    <strong>@Model.Names[row.Advice.First!]</strong> @row.Position.Opening<br />
+                    <strong>@Model.Names[row.Advice.Second!]</strong> @row.Position.Original</span>
+            </label>
+        }
+        <label class="inline"><input name="confirmed" type="checkbox" value="true" required />
+            I checked both speakers for each selected exchange against the manuscript.</label>
+        <button>Confirm selected pairs and rebuild</button>
+    </form>
+}
+@if (Model.Pages > 1)
+{
+    <nav class="actions" aria-label="Speaker review pages">
+        @if (Model.Number > 1)
+        {
+            <a asp-page="/SpeakerAssignments" asp-route-id="@id" asp-route-chapter="@Model.Chapter" asp-route-q="@Model.Q"
+               asp-route-kind="@Model.Kind" asp-route-number="@(Model.Number - 1)">Previous</a>
+        }
+        <span>Page @Model.Number of @Model.Pages</span>
+        @if (Model.Number < Model.Pages)
+        {
+            <a asp-page="/SpeakerAssignments" asp-route-id="@id" asp-route-chapter="@Model.Chapter" asp-route-q="@Model.Q"
+               asp-route-kind="@Model.Kind" asp-route-number="@(Model.Number + 1)">Next</a>
+        }
+    </nav>
+}

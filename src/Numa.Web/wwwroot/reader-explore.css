@@ -1,0 +1,137 @@
+.reader-explore {
+    max-width: 72rem;
+    margin-inline: auto;
+    overflow-wrap: anywhere;
+    container-type: inline-size;
+}
+
+.reader-explore .desk-heading { flex-wrap: wrap; gap: .25rem 1rem; }
+.reader-explore .explore-time { font-variant-numeric: tabular-nums; }
+.explore-before-arrival { display: none; }
+
+/* The preceding passage can still fill the visible page. Keep the entire
+   incoming scene out of view, including names in the discoveries list. */
+body:has([data-before-arrival], [data-paginate]:not([data-sound-end]) [data-arrival]) .reader-explore {
+    .explore-before-arrival { display: block; }
+    .explore-columns, .explore-time { display: none; }
+}
+
+.explore-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: clamp(2rem, 5vw, 4.5rem);
+    line-height: 1.55;
+    font-size: calc(1rem * var(--reading-text-scale, 1));
+}
+
+@container (width < 44rem) {
+    .explore-columns { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
+
+.reader-explore .explore-section {
+    margin: 0;
+    border-block-start: 1px solid var(--line);
+    padding-block: 1rem 1.25rem;
+}
+
+.explore-section h3 {
+    display: flex;
+    align-items: baseline;
+    gap: .6rem;
+    margin-block-end: .45rem;
+    color: var(--navy);
+    font: 400 1.4rem/1.3 var(--serif);
+    letter-spacing: -.025em;
+}
+
+.explore-section h4 {
+    font: 650 .9rem/1.4 var(--sans);
+    margin: 1rem 0 0;
+    color: var(--navy);
+}
+
+.explore-section :is(small, .quiet-count) { color: var(--muted); font-family: var(--sans); }
+.explore-location { font-family: var(--serif); font-size: 1.12em; }
+.explore-section p + p { margin-block-start: .4rem; }
+.explore-section .facts li { padding-block: .4em; border: 0; }
+.explore-section .facts li + li { border-top: 1px solid var(--line); }
+.explore-section .facts li:last-child { padding-bottom: 0; }
+.explore-section .facts li:first-child { padding-top: 0; }
+.explore-section p + div { margin-block-start: .5rem; }
+.explore-section h4 + div { margin-block-start: .3rem; }
+
+.explore-portraits, .explore-contacts {
+    margin: .75rem 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.explore-portraits {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(6rem, 100%), 1fr));
+    gap: 1rem .75rem;
+}
+
+.explore-portraits .explore-person {
+    background: transparent;
+    border: 0;
+    padding: 0;
+    text-align: start;
+    display: grid;
+    gap: .4rem;
+    width: fit-content;
+    font: 600 .85rem/1.35 var(--sans);
+    color: var(--navy);
+}
+
+.explore-portraits .explore-person:is(:hover, :focus-visible) { text-decoration: underline; text-underline-offset: .15em; }
+.explore-portraits .dialogue-portrait {
+    position: relative;
+    display: block;
+    width: min(5.25rem, 100%);
+    aspect-ratio: 7/8;
+    overflow: hidden;
+    border-radius: .4rem;
+    background: var(--tint);
+}
+
+.explore-contacts { color: var(--muted); font-size: .925em; }
+.explore-contacts li { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .8rem; }
+.explore-contacts .text-link {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: .35rem;
+    min-height: 44px;
+    padding: .5rem .75rem;
+}
+.explore-contacts li + li { margin-block-start: .25rem; }
+.explore-section summary {
+    padding-block: .65rem;
+    color: var(--navy);
+    font: 600 .93rem/1.5 var(--sans);
+    cursor: pointer;
+}
+
+.reader-explore details.explore-section { padding-block: .4rem; }
+.reader-explore details.explore-section[open] { padding-block-end: 1.25rem; }
+.explore-section summary:hover { text-decoration: underline; text-underline-offset: .2em; }
+.explore-section blockquote {
+    margin: .5rem 0;
+    border-inline-start: 2px solid var(--control-line);
+    padding-inline-start: 1rem;
+    font-family: var(--serif);
+}
+
+.explore-section .custom-form { margin-top: 1rem; }
+.explore-section .custom-form :is(select, input) {
+    display: block;
+    width: 100%;
+    min-height: 44px;
+    margin-block: .3rem .9rem;
+    padding: .6rem;
+    border: 1px solid var(--control-line);
+    border-radius: .3rem;
+    background: var(--surface);
+    color: var(--ink);
+    font: 400 1rem var(--sans);
+}

@@ -1,0 +1,12 @@
+:root {
+  --numa-map-available: #87346f;
+  --numa-map-muted: #737378;
+
+  --numa-map-available-light: color-mix(in srgb, var(--numa-map-available) 70%, white);
+  --numa-map-available-dark: color-mix(in srgb, var(--numa-map-available) 60%, black);
+  --numa-map-available-outline: color-mix(in srgb, var(--numa-map-available) 48%, black);
+
+  --numa-map-muted-light: color-mix(in srgb, var(--numa-map-muted) 78%, white);
+  --numa-map-muted-dark: color-mix(in srgb, var(--numa-map-muted) 72%, black);
+  --numa-map-muted-outline: color-mix(in srgb, var(--numa-map-muted) 57%, black);
+}

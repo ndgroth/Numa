@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src 'self' file:">
+<title>Speech review</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;padding:2rem max(1rem,3vw);max-width:70rem;background:#fbfaf7;color:#18334d;font:1rem/1.5 "Segoe UI",sans-serif}
+h1{font:normal clamp(2rem,4vw,3rem)/1.2 Georgia,serif;margin:0 0 .4rem}
+h2{font-size:1.04rem;margin:0}
+p,details{margin:.5rem 0}summary{cursor:pointer}
+#edition,.concern{color:#8f2330;font-weight:600}
+section,nav,.listen{display:flex;align-items:end;gap:.75rem;flex-wrap:wrap;margin:1rem 0}
+nav,.listen{justify-content:space-between;align-items:center}
+article{border-top:1px solid #c8d1d9;padding:1rem 0;overflow-wrap:anywhere}
+article .words{font:1.2rem/1.55 Georgia,serif}
+audio{max-width:100%}label{min-width:0}
+button,select,input{font:inherit;color:inherit;background:white;border:1px solid #697a8c;min-height:44px;border-radius:.4rem;padding:.45rem .7rem;max-width:100%}
+button{color:white;background:#18334d;cursor:pointer}button:disabled{opacity:.55}
+input,select{display:block}
+small{display:block;color:#4f6477;font-size:.94rem}
+code{user-select:all;word-break:break-all}
+:focus-visible{outline:3px solid #a7253b;outline-offset:3px}
+</style>
+</head>
+<body>
+<main>
+<h1>Speech review</h1>
+<p id="edition"></p>
+<p id="counts"></p>
+<details>
+<summary>How to read this report</summary>
+<p>Listen for missed syllables, audible breaks and changes of level. English phonemes show the model’s planned input. In a listening report, the transcript comes from an independent local English recognizer. It can misspell proper names, split words or mistake a homophone. A change in the transcript calls for listening.</p>
+<p>Candidate recordings keep the original take intact. A closer result has fewer substantial differences or resolves clipping. Confirm the performance by ear before using a candidate. The recognition score averages letter confidence and cannot certify a pronunciation.</p>
+<p>Levels are active speech RMS before playback effects. Comparisons use the same voice, register, language and delivery. A long pause or change of volume may be intentional. The displayed times are measurements of the stored recording.</p>
+<p>Decisions stay in this browser when local storage is available. Download your review before leaving. Run the audit again after changing recordings. A new recording hash starts a fresh review.</p>
+<p id="lexicon"></p>
+</details>
+<section aria-label="Filter recordings">
+<label>Queue<select id="filter"><option value="review">Needs listening</option><option value="ready">All recordings</option><option value="all">All expected takes</option></select></label>
+<label>Chapter<select id="chapter"><option value="">All chapters</option></select></label>
+<label>Search<input type="search" id="search" placeholder="Speaker, scene, word or key"></label>
+<button id="save" type="button">Download decisions</button>
+</section>
+<nav><button id="prev" type="button">Previous</button><span id="position" role="status"></span><button id="next" type="button">Next</button></nav>
+<div id="items"></div>
+</main>
+<script type="application/json" id="data"><!--payload--></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const report = JSON.parse($("data").textContent);
+const {book, edition, title, summary, takes, terms} = report;
+document.title = title + " · Speech review";
+$("edition").textContent = title + " · Edition " + edition + " · " + new Date(report.generated).toLocaleString();
+$("counts").textContent = summary.unique + " unique takes across " + summary.occurrences + " uses · " +
+    summary.ready + " ready · " + summary.review + " to review · " + summary.invalid + " invalid · " + summary.missing + " missing";
+if (report.recognizer) {
+    $("counts").append(document.createElement("br"),summary.recognized+" transcribed · "+summary.exact+
+        " normalized matches · "+summary.retakes+" alternative recordings · "+summary.improved+" closer results");
+    $("filter").add(new Option("All transcript differences","different"));
+    $("filter").add(new Option("With alternative recordings","alternatives"));
+}
+$("lexicon").textContent = "Unused respellings in this selection · " + (report.unused.join(", ") || "None") +
+    (report.alphabetChecked ? "" : " · Model vocabulary unavailable");
+const examples = new Map();
+for (const term of terms) if (term.example) {
+    if (!examples.has(term.example)) examples.set(term.example, []);
+    examples.get(term.example).push(term.word + " → " + term.spoken + (term.phones ? " · " + term.phones : ""));
+}
+for (const [issue, count] of Object.entries(summary.issues)) $("filter").add(new Option(issue + " (" + count + ")",issue));
+const chapters = [...new Set(takes.flatMap(t => t.uses.map(u => u.chapter)))].sort((a,b) => a-b);
+for (const c of chapters) $("chapter").add(new Option(c,c));
+if (!summary.review) $("filter").value = summary.ready ? "ready" : "all";
+function node(tag,parent,text,cls) {
+    const child=document.createElement(tag);
+    if(text !== undefined) child.textContent=text;
+    if(cls) child.className=cls;
+    parent.append(child);
+    return child;
+}
+function decision(take) {
+    try {return localStorage.getItem("numa.speech.check.1/"+take.key+"/"+take.sha256);} catch {return null;}
+}
+const decisions = new Map();
+for(const t of takes) if(t.file) {
+    const saved=decision(t);
+    if(saved==="checked" || saved==="retake") decisions.set(t.key,saved);
+}
+let page=0, queue=[];
+const size=16;
+function listen(parent,file,name) {
+    const player=node("audio",parent);
+    player.controls=true; player.preload="none"; player.src=file;
+    player.setAttribute("aria-label","Play "+name);
+    player.onplay=()=>{ for(const other of document.querySelectorAll("audio")) if(other!==player) other.pause(); };
+}
+function transcript(box,reading) {
+    node("p",box,"Recognized · "+(reading.heard.text||"No words"));
+    node("small",box,"Letter confidence "+Math.round(reading.heard.confidence*100)+"% · "+
+        reading.comparison.differences.length+" word edits in "+reading.comparison.words+" expected words");
+    for (const edit of reading.comparison.differences) {
+        node("small",box,"Word "+edit.word+" · "+edit.kind+" · "+(edit.expected||"∅")+" → "+(edit.heard||"∅"));
+    }
+}
+function card(t) {
+    const box=node("article",$("items"));
+    const use=t.uses.find(u=>String(u.chapter)===$("chapter").value) || t.uses[0];
+    const label=u=>"Chapter "+u.chapter+" · "+u.scene+" · "+u.block+"."+u.chunk+" · "+u.speaker;
+    node("h2",box,label(use)+" · "+t.delivery+(t.directedTake?" · take "+t.directedTake:""));
+    if(t.issues.length) node("p",box,t.issues.join(" · "),"concern");
+    node("p",box,t.text,"words");
+    if (examples.has(t.key)) node("small",box,examples.get(t.key).join(" / "));
+    if (t.listening) transcript(box,t.listening);
+    if(t.file) {
+        const bar=node("div",box,undefined,"listen");
+        listen(bar,t.file,label(use));
+        const select=node("select",bar);
+        select.setAttribute("aria-label","Decision for "+label(use));
+        for(const [id,title] of [["pending","Unreviewed"],["checked","Checked"],["retake","Retake"]]) select.add(new Option(title,id));
+        select.value=decisions.get(t.key) || "pending";
+        select.onchange=()=>{
+            if(select.value==="pending") decisions.delete(t.key); else decisions.set(t.key,select.value);
+            try {localStorage.setItem("numa.speech.check.1/"+t.key+"/"+t.sha256,select.value);} catch {}
+        };
+        const m=t.levels;
+        node("small",box,m.durationMs+" ms · lead "+m.leadMs+" ms · tail "+m.tailMs+" ms · longest gap "+m.gapMs+
+            " ms at "+m.gapAtMs+" ms · active "+m.activeDb+" dBFS"+(t.peerDb==null?"":" (peer median "+t.peerDb+")")+
+            " · peak "+m.peakDb+" dBFS · "+m.fullScaleSamples+" full-scale samples");
+        if(t.listening?.imported) node("small", box, "Imported recording · automatic retakes skipped");
+        for(const [index,c] of (t.listening?.candidates||[]).entries()) {
+            const other=node("details",box);
+            const heading="Candidate "+(index+1)+(c.improved?" · closer result":" · compare by ear");
+            node("summary",other,heading);
+            if(c.text!==t.text) node("p",other,c.text);
+            transcript(other,c);
+            listen(other,c.file,heading);
+            node("small",other,"Relative recording path");
+            node("code",other,c.file);
+        }
+    }
+    const detail=node("details",box);
+    node("summary",detail,"Take key and "+t.uses.length+" location"+(t.uses.length===1?"":"s"));
+    node("code",detail,t.key);
+    if(t.phones) node("p",detail,"Predicted input · "+t.phones);
+    if(t.phonesPerSecond) node("small",detail,t.phonesPerSecond+" predicted phones per active second"+
+        (t.peerPace==null?"":" · peer median "+t.peerPace));
+    for(const u of t.uses) node("small",detail,label(u));
+}
+function draw() {
+    for(const audio of document.querySelectorAll("audio")) audio.pause();
+    $("items").replaceChildren();
+    const start=page*size;
+    $("position").textContent=queue.length ? (start+1)+"–"+Math.min(queue.length,start+size)+" of "+queue.length : "No matching takes";
+    $("prev").disabled=!page; $("next").disabled=start+size>=queue.length;
+    for(const t of queue.slice(start,start+size)) card(t);
+}
+function filter() {
+    const mode=$("filter").value, chapter=$("chapter").value, word=$("search").value.trim().toLowerCase();
+    queue=takes.filter(t=>(mode==="all" || mode==="ready" && t.file || mode==="review" && t.file && t.issues.length ||
+        mode==="different" && t.listening?.comparison.differences.length || mode==="alternatives" && t.listening?.candidates.length ||
+        t.issues.includes(mode)) && (!chapter || t.uses.some(u=>String(u.chapter)===chapter)) &&
+        (!word || t.key.includes(word) || t.text.toLowerCase().includes(word) ||
+        t.listening?.heard.text.includes(word) ||
+        examples.get(t.key)?.some(x=>x.toLowerCase().includes(word)) ||
+        t.uses.some(u=>u.scene.toLowerCase().includes(word) || u.speaker.toLowerCase().includes(word))));
+    page=0; draw();
+}
+$("prev").onclick=()=>{page--;draw();}; $("next").onclick=()=>{page++;draw();};
+$("chapter").onchange=$("filter").onchange=$("search").oninput=filter;
+$("save").onclick=()=>{
+    const rows=takes.filter(t=>decisions.has(t.key)).map(t=>({key:t.key,sha256:t.sha256,uses:t.uses,decision:decisions.get(t.key)}));
+    const result={version:1,book,edition,exported:new Date().toISOString(),rows};
+    const url=URL.createObjectURL(new Blob([JSON.stringify(result,null,2)],{type:"application/json"}));
+    const a=document.createElement("a");
+    a.href=url; a.download=report.name+"-decisions.json"; a.click(); setTimeout(()=>URL.revokeObjectURL(url),10000);
+};
+filter();
+</script>
+</body>
+</html>

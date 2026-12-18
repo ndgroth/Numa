@@ -1,0 +1,8 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>@ViewData["Title"] · Numa Book Studio</title><link rel="stylesheet" href="~/studio.css" asp-append-version="true"/>
+<link rel="stylesheet" href="~/dialogue.css" asp-append-version="true"/></head>
+<body><header><nav><a class="brand" asp-page="/Index"><img src="~/images/corporate/numa-symbol.svg" asp-append-version="true" width="28" height="28" alt=""/> Numa <strong>Book Studio</strong></a>
+@await RenderSectionAsync("ReadingTools", required: false)
+<a asp-page="/Index">Manuscripts</a></nav></header>
+<main>@RenderBody()</main></body></html>

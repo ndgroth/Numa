@@ -1,0 +1,199 @@
+@page "/manuscripts/{id:guid}/relationships"
+@model RelationshipsModel
+@{
+    var book = Model.Book;
+    ViewData["Title"] = $"Imported relationships · {book.Title}";
+}
+<div class="intro">
+    <a asp-page="/Project" asp-route-id="@book.Id" asp-fragment="relationships">Back to manuscript</a>
+    <p class="kicker">Private cast review · @book.Title</p>
+    <h1>Imported relationships</h1>
+    <p>Each record describes one character’s attitude toward another. The reverse relationship may differ. These interpretations stay in Book Studio.</p>
+</div>
+<nav class="review-tabs" aria-label="Relationship review">
+    <a asp-page="/Relationships" asp-route-id="@book.Id" aria-current="@(!Model.ShowFindings && !Model.ShowIdentities ? "page" : null)">Relationships (@Model.RecordCount)</a>
+    @if (Model.Identities is { } review)
+    {
+        <a asp-page="/Relationships" asp-route-id="@book.Id" asp-route-identities="true" aria-current="@(Model.ShowIdentities ? "page" : null)">Role identities (@review.Roles.Count)</a>
+    }
+    <a asp-page="/Relationships" asp-route-id="@book.Id" asp-route-findings="true" aria-current="@(Model.ShowFindings ? "page" : null)">Conflicts and warnings (@Model.FindingCount)</a>
+</nav>
+@if (Model.ShowIdentities && Model.Identities is { } identities)
+{
+    <section class="paper review-entry">
+        <h2>Cast in this build</h2>
+        <p>@identities.People.Count source profiles · @string.Join(" · ", identities.Roles.GroupBy(r => r.Status).Select(g => $"{g.Count()} {g.Key}"))</p>
+        <p>Several routes can belong to one person. A chapter-specific match applies only in the listed chapters. Quarantined names need a source check before use.</p>
+        @if (identities.Disclosures.Count > 0)
+        {
+            <details>
+                <summary>Recognition and disclosure in the manuscript</summary>
+                <p class="hint">A reader on a different route still needs to encounter the relevant evidence.</p>
+                <ul class="sources">
+                    @foreach (var entry in identities.Disclosures)
+                    {
+                        <li>
+                            @if (entry.RecognitionChapter is int seen)
+                            {
+                                <span>@Model.NameOf(entry.ObserverId) privately recognises @Model.NameOf(entry.ActorId) in chapter @seen.</span>
+                            }
+                            @if (entry.AcknowledgementChapter is int told)
+                            {
+                                <span>@Model.NameOf(entry.ObserverId) tells @Model.NameOf(entry.ActorId) in chapter @told.</span>
+                            }
+                        </li>
+                    }
+                </ul>
+            </details>
+        }
+    </section>
+}
+<form method="get" class="review-filters">
+    @if (Model.ShowFindings) { <input type="hidden" name="findings" value="true" /> }
+    @if (Model.ShowIdentities) { <input type="hidden" name="identities" value="true" /> }
+    <label>@(Model.ShowFindings ? "Search conflicts and warnings" : Model.ShowIdentities ? "Find a name, role or status" : "Find either character by name")
+        <input type="search" name="q" value="@Model.Query" maxlength="160" />
+    </label>
+    <button type="submit">Search</button>
+    @if (Model.Query.Length > 0)
+    {
+        <a class="button secondary" asp-page="/Relationships" asp-route-id="@book.Id" asp-route-findings="@Model.ShowFindings" asp-route-identities="@Model.ShowIdentities">Clear search</a>
+    }
+</form>
+<section class="review-results">
+    <h2>@(Model.ShowFindings ? "Conflicts and warnings" : Model.ShowIdentities ? "Role identities" : "Relationships") (@Model.Matches)</h2>
+    @if (Model.Matches == 0)
+    {
+        <p>@(Model.Query.Length > 0 ? "No results match your search." : Model.ShowFindings ? "No conflicts or warnings were reported." : Model.ShowIdentities ? "No roles in this build." : "No relationships were identified in this import.")</p>
+    }
+    else if (Model.ShowFindings)
+    {
+        <ul class="review-findings">
+            @foreach (var finding in Model.Findings) { <li class="review-record notice">@finding</li> }
+        </ul>
+    }
+    else if (Model.ShowIdentities)
+    {
+        @foreach (var role in Model.Roles)
+        {
+            <article class="paper review-record">
+                <h3>@role.Name</h3>
+                <p class="review-kind">@role.Status</p>
+                <dl class="review-fields">
+                    <dt>Route</dt><dd><code>@role.RoleId</code></dd>
+                    @if (role.ActorId is { } actor)
+                    {
+                        <dt>Source profile</dt><dd>@Model.NameOf(actor) · <code>@actor</code></dd>
+                    }
+                    @if (role.ByChapter is { } bindings)
+                    {
+                        @foreach (var group in bindings.GroupBy(item => item.Value))
+                        {
+                            <dt>@Model.NameOf(group.Key)</dt><dd>Chapters @string.Join(", ", group.Select(item => item.Key).Order())</dd>
+                        }
+                    }
+                </dl>
+            </article>
+        }
+    }
+    else
+    {
+        @foreach (var (item, index) in Model.Records)
+        {
+            <article class="paper review-record" id="relationship-@index">
+                <h3>@item.Actor toward @item.Subject</h3>
+                @if (item.SubjectId is null)
+                {
+                    <p class="notice">The subject needs an identity check.</p>
+                }
+                <p class="review-kind">@item.Period</p>
+                <dl class="review-fields">
+                    @if (item.FromChapter.HasValue || item.ToChapter.HasValue)
+                    {
+                        <dt>Applies during</dt>
+                        <dd>@((item.FromChapter, item.ToChapter) switch
+                        {
+                            (int first, int last) when first == last => $"Chapter {first}",
+                            (int first, int last) => $"Chapters {first}–{last}",
+                            (int first, _) => $"From chapter {first}",
+                            (_, int last) => $"Through chapter {last}",
+                            _ => ""
+                        })</dd>
+                    }
+                    @if (item.MotiveAndLimits.Length > 0)
+                    {
+                        <dt>Motives and limits</dt><dd class="review-value">@item.MotiveAndLimits</dd>
+                    }
+                    @if (item.Response.Length > 0)
+                    {
+                        <dt>Response</dt><dd class="review-value">@item.Response</dd>
+                    }
+                    @foreach (var level in item.Levels)
+                    {
+                        <dt>@RelationshipsModel.TraitName(level.Key)</dt><dd>@level.Value</dd>
+                    }
+                    @if (item.CitedChapters.Count > 0)
+                    {
+                        <dt>Cited chapters</dt>
+                        <dd class="actions">
+                            @foreach (var chapter in item.CitedChapters)
+                            {
+                                @if (chapter > 0 && chapter <= book.Chapters)
+                                {
+                                    <a asp-page="/Source" asp-route-id="@book.Id" asp-route-section="@chapter" aria-label="Read chapter @chapter">@chapter</a>
+                                }
+                                else { <span>@chapter</span> }
+                            }
+                        </dd>
+                    }
+                </dl>
+                @if (item.ConflictingRegisterEntry is { } conflict)
+                {
+                    <details class="notice">
+                        <summary>The register differs from the profile</summary>
+                        <p>Compare the profile above with the register entry below.</p>
+                        <dl class="review-fields">
+                            <dt>Period</dt><dd>@conflict.Period</dd>
+                            <dt>Motives and limits</dt><dd class="review-value">@conflict.Motive</dd>
+                            <dt>Response</dt><dd class="review-value">@conflict.Response</dd>
+                            @foreach (var level in conflict.Levels)
+                            {
+                                <dt>@RelationshipsModel.TraitName(level.Key)</dt><dd>@level.Value</dd>
+                            }
+                        </dl>
+                    </details>
+                }
+                <details>
+                    <summary>Source and evidence</summary>
+                    <dl class="review-fields">
+                        <dt>Profile</dt><dd>@item.SourcePath</dd>
+                        <dt>Profile section</dt><dd>@item.Section</dd>
+                        @if (item.EvidenceSection is { } evidence) { <dt>Evidence section</dt><dd>@evidence</dd> }
+                        <dt>Profile SHA-256</dt><dd><code>@item.SourceSha256</code></dd>
+                        @if (item.RegisterPath is { } register) { <dt>Register</dt><dd>@register</dd> }
+                        @if (item.RegisterSha256 is { } hash) { <dt>Register SHA-256</dt><dd><code>@hash</code></dd> }
+                    </dl>
+                </details>
+                @if (book.Draft != null && item.SubjectId != null && item.SubjectId != item.ActorId && item.ConflictingRegisterEntry == null)
+                {
+                    <a class="button secondary" asp-page="/Response" asp-route-id="@book.Id" asp-route-entry="@index"
+                       asp-route-batch="@Model.Batch" asp-route-q="@Model.Query">Review story responses</a>
+                }
+            </article>
+        }
+    }
+    @if (Model.Batches > 1)
+    {
+        <div class="actions" role="group" aria-label="Result pages">
+            @if (Model.Batch > 1)
+            {
+                <a class="button secondary" asp-page="/Relationships" asp-route-id="@book.Id" asp-route-findings="@Model.ShowFindings" asp-route-identities="@Model.ShowIdentities" asp-route-q="@Model.Query" asp-route-batch="@(Model.Batch - 1)">Previous</a>
+            }
+            <span>Page @Model.Batch of @Model.Batches</span>
+            @if (Model.Batch < Model.Batches)
+            {
+                <a class="button secondary" asp-page="/Relationships" asp-route-id="@book.Id" asp-route-findings="@Model.ShowFindings" asp-route-identities="@Model.ShowIdentities" asp-route-q="@Model.Query" asp-route-batch="@(Model.Batch + 1)">Next</a>
+            }
+        </div>
+    }
+</section>

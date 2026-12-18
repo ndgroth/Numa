@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="Starry night">
+<title>Starry night</title>
+<defs>
+<radialGradient id="numa-starry-night-gold" cx=".38" cy=".35" r=".7">
+<stop offset="0" stop-color="#FFE66B"/>
+<stop offset=".52" stop-color="#FFBF31"/>
+<stop offset="1" stop-color="#F18512"/>
+</radialGradient>
+<linearGradient id="numa-starry-night-bolt" x1="0" x2=".10" y1="0" y2="1">
+<stop offset="0" stop-color="#FFEF77"/>
+<stop offset=".52" stop-color="#FFD13B"/>
+<stop offset="1" stop-color="#FF9615"/>
+</linearGradient>
+</defs>
+<g transform="translate(0 3) scale(0.9)">
+<path d="M28 6C11 9 3 26 9 41C16 60 43 65 56 41C36 47 19 27 28 6Z" fill="url(#numa-starry-night-gold)" stroke="#EE941B" stroke-width="0.8" stroke-linejoin="round"/>
+</g>
+<g transform="translate(40 14) scale(1.04)">
+<path d="M0-8Q1.5-1.6 7 0Q1.4 1.7 0 8Q-1.4 1.7-7 0Q-1.5-1.6 0-8Z" fill="url(#numa-starry-night-bolt)" stroke="#F49A1B" stroke-width="0.85" stroke-linejoin="round"/>
+</g>
+<g transform="translate(54 27) scale(0.7)">
+<path d="M0-8Q1.5-1.6 7 0Q1.4 1.7 0 8Q-1.4 1.7-7 0Q-1.5-1.6 0-8Z" fill="url(#numa-starry-night-bolt)" stroke="#F49A1B" stroke-width="0.85" stroke-linejoin="round"/>
+</g>
+<g transform="translate(53 5) scale(0.43)">
+<path d="M0-8Q1.5-1.6 7 0Q1.4 1.7 0 8Q-1.4 1.7-7 0Q-1.5-1.6 0-8Z" fill="url(#numa-starry-night-bolt)" stroke="#F49A1B" stroke-width="0.85" stroke-linejoin="round"/>
+</g>
+</svg>

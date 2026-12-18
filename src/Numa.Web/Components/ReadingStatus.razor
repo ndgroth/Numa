@@ -1,0 +1,36 @@
+@implements IDisposable
+@inject ReaderLibrary Library
+
+<numa-reading-status data-reading="@ReadingId" data-stage="@Message" data-completed="@Completed"></numa-reading-status>
+
+@code {
+    [Parameter] public Guid? ReadingId { get; set; }
+    [Parameter] public bool Loading { get; set; }
+    [Parameter] public int? Completed { get; set; }
+
+    private ReadingStage? stage;
+    private bool disposed;
+    private string? Message => Loading ? ReadingStageText.Label(ReadingStage.Loading) :
+        stage is { } current ? ReadingStageText.Label(current) : null;
+
+    public async Task<ReadingView> RunAsync(Func<ReaderLibrary, Task<ReadingView>> operation)
+    {
+        try
+        {
+            return await operation(Library.WithProgress(next => Report(next)));
+        }
+        finally
+        {
+            Report(null);
+        }
+    }
+
+    private void Report(ReadingStage? next)
+    {
+        if (disposed || stage == next) return;
+        stage = next;
+        StateHasChanged();
+    }
+
+    public void Dispose() => disposed = true;
+}

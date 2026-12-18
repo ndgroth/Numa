@@ -1,0 +1,87 @@
+@using Numa.Core
+<section class="conversation" aria-label="Conversation with @Person.Name">
+    <div class="conversation-head">
+        <button type="button" class="reader-contact" aria-pressed="true" disabled="@Busy" title="End conversation"
+                @onclick="End">
+            <span class="dialogue-portrait" data-full-length="@(Photo?.EndsWith("-full-length.png", StringComparison.Ordinal) == true ? "true" : "false")">
+                @if (Photo is { } photo) { <img src="@(MediaToken is null ? photo : $"{photo}?source={MediaToken}")" alt="" /> }
+                else { @System.Globalization.StringInfo.GetNextTextElement(Person.Name) }
+            </span>
+            <span><small>In conversation</small>@Person.Name</span>
+        </button>
+        <button type="button" class="text-link" @onclick="End" disabled="@Busy">End conversation</button>
+    </div>
+    @if (View.History.Count > Start)
+    {
+        <div class="exchanges" role="log" aria-label="Recent exchanges" aria-live="polite">
+            @for (int turn = Math.Max(Start,View.History.Count - 4); turn < View.History.Count; turn++)
+            {
+                var index = turn;
+                var last = index == View.History.Count - 1;
+                <div @key="index" class="exchange">
+                    @if (last)
+                    {
+                        <PassageText Blocks="@ReadingPaths.VisiblePassage(View,index,SourceSegment)" ReadingId="@View.Id"
+                                     Turn="@index" Source="@MediaToken" />
+                    }
+                    else
+                    {
+                        <details>
+                            <summary>@View.History[index].Title</summary>
+                            <PassageText Blocks="@ReadingPaths.VisiblePassage(View,index)" ReadingId="@View.Id" Turn="@index" />
+                        </details>
+                    }
+                </div>
+            }
+        </div>
+    }
+    <div class="conversation-controls">
+        @if (View.Plans is not null)
+        {
+            <button type="button" class="button button-secondary" data-scene-request disabled="@Busy"
+                    @onclick='() => Run.InvokeAsync("stay silent")'>Stay silent</button>
+        }
+        <button type="button" class="button button-secondary" disabled="@Busy" @onclick="ToggleAction">
+            @(Acting ? "Return to conversation" : "Do something else")
+        </button>
+    </div>
+    @if (!Acting && Suggestions.Count > 0)
+    {
+        <div class="choice-list" aria-label="Conversation choices">
+            @for (int i = 0; i < Suggestions.Count; i++)
+            {
+                var choice = Suggestions[i];
+                <DecisionButton Number="@(i+1)" Label="@choice.Label" Busy="Busy" Hint="@View.DecisionHints.GetValueOrDefault(choice.Id)"
+                                Select="() => Choose.InvokeAsync(choice)" />
+            }
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public ReadingView View { get; set; } = null!;
+    [Parameter, EditorRequired] public DialoguePartner Person { get; set; } = null!;
+    [Parameter] public int Start { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public bool Acting { get; set; }
+    [Parameter] public int SourceSegment { get; set; }
+    [Parameter] public string? MediaToken { get; set; }
+    [Parameter, EditorRequired] public EventCallback End { get; set; }
+    [Parameter, EditorRequired] public EventCallback ToggleAction { get; set; }
+    [Parameter, EditorRequired] public EventCallback<ChoiceCard> Choose { get; set; }
+    [Parameter, EditorRequired] public EventCallback<string> Run { get; set; }
+
+    private IReadOnlyList<ChoiceCard> Suggestions { get; set; } = [];
+    private string? Photo { get; set; }
+    private (Guid Id,int Revision,string Person,int Segment)? selected;
+
+    protected override void OnParametersSet()
+    {
+        if (selected == (View.Id,View.Revision,Person.Id,SourceSegment)) return;
+        selected = (View.Id,View.Revision,Person.Id,SourceSegment);
+        var photos = View.Portraits.Where(p => p.Name == Person.Name).Take(2).ToArray();
+        Photo = photos.Length == 1 && !Person.Id.StartsWith("alias:", StringComparison.Ordinal) &&
+            View.Contacts.Count(c => c.Name == Person.Name) == 1 ? photos[0].Url : null;
+        Suggestions = ReaderSubjects.ConversationChoices(View, Person, SourceSegment);
+    }
+}

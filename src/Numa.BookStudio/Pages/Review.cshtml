@@ -1,0 +1,410 @@
+@page "/manuscripts/{id}/review"
+@model ReviewModel
+@{
+    ViewData["Title"] = $"Book Review · {Model.Title}";
+}
+<div class="intro review-intro">
+    <div>
+        @if (Model.Project is { } project)
+        {
+            <a asp-page="/Project" asp-route-id="@project.Id">← Back to manuscript</a>
+        }
+        else
+        {
+            <a asp-page="/Index">← All manuscripts</a>
+        }
+        <p class="kicker">Book Review · Edition @Model.Edition</p>
+        <h1>@Model.Title</h1>
+    </div>
+    @if (Model.CanPlay)
+    {
+        <a class="button secondary" asp-page="/Preview" asp-route-id="@Model.Id">Play edition</a>
+    }
+</div>
+<nav class="review-tabs" aria-label="Book review sections">
+    @foreach (var tab in ReviewModel.Tabs)
+    {
+        if (tab.Id is "quality" or "paired" && Model.Project==null) continue;
+        <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="@tab.Id"
+           aria-current="@(tab.Id == Model.Tab && !Model.SourceChapter.HasValue ? "page" : null)">@tab.Title</a>
+    }
+</nav>
+@if (Model.SuppliedNames.Count > 0)
+{
+    <details class="paper" open="@(Model.SuppliedProfile != null)">
+        <summary>Author profiles (@Model.SuppliedNames.Count)</summary>
+        <form method="get">
+            <input type="hidden" name="tab" value="characters" />
+            <label>Character
+                <select name="q">
+                    @foreach (var name in Model.SuppliedNames)
+                    {
+                        <option selected="@(name == Model.Query)">@name</option>
+                    }
+                </select>
+            </label>
+            <button type="submit">Read profile</button>
+        </form>
+        @if (Model.SuppliedProfile is { } profile)
+        {
+            <p class="review-value">@profile</p>
+        }
+    </details>
+}
+@if (Model.Findings.Count > 0)
+{
+    <ul class="review-findings notice" aria-label="Review findings">
+        @foreach (var finding in Model.Findings) { <li>@finding</li> }
+    </ul>
+}
+@if (Model.SourceChapter is int chapter)
+{
+    <section class="paper review-source">
+        <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="progression" asp-route-chapter="@chapter">Back to chapter @Model.ChapterLabel(chapter) progression</a>
+        @if (Model.SourceText is { } source)
+        {
+            <h2>Chapter @Model.ChapterLabel(chapter) · @source.Title</h2>
+            <p class="review-value">@source.Text</p>
+        }
+        else
+        {
+            <h2>Chapter @Model.ChapterLabel(chapter)</h2>
+            <p>The referenced source text is unavailable.</p>
+        }
+    </section>
+}
+else if (Model.Tab == "paired")
+{
+    <section class="paper review-overview">
+        <h2>Read together proposals</h2>
+        <div asp-validation-summary="ModelOnly" class="error"></div>
+        @if (Model.PairedRoutes.Count == 0)
+        {
+            <p>No shared encounters are ready for review.</p>
+        }
+        @for (var index = 0; index < Model.PairedRoutes.Count; index++)
+        {
+            var proposal = Model.PairedRoutes[index];
+            var story = proposal.Story;
+            <details>
+                <summary>@story.Title · @string.Join(", ", story.Roles.Select(role => Model.PairedNames.GetValueOrDefault(role, role)))</summary>
+                <blockquote>@proposal.Evidence.Quote</blockquote>
+                @for (var sectionIndex = 0; sectionIndex < story.Sections.Length; sectionIndex++)
+                {
+                    var section = story.Sections[sectionIndex];
+                    <h3>@(sectionIndex + 1). @(section.Title)</h3>
+                    @for (var seat = 0; seat < section.Views.Length; seat++)
+                    {
+                        var view = section.Views[seat];
+                        <h4>@Model.PairedNames.GetValueOrDefault(story.Roles[seat], story.Roles[seat])</h4>
+                        @foreach (var paragraph in view.Pages) { <p>@paragraph</p> }
+                        @if (view.Choices.Length > 0) { <ol>@foreach (var choice in view.Choices) { <li>@choice</li> }</ol> }
+                    }
+                    @if (section.Next.Length > 0)
+                    {
+                        <table aria-label="Outcome section for each choice combination">
+                            <caption>Outcome section by choice combination</caption>
+                            <thead><tr><th scope="col">First player</th>
+                                @for (var column = 0; column < section.Next[0].Length; column++) { <th scope="col">Second player @(column + 1)</th> }
+                            </tr></thead>
+                            <tbody>
+                                @for (var row = 0; row < section.Next.Length; row++)
+                                {
+                                    <tr><th scope="row">Choice @(row + 1)</th>
+                                        @foreach (var destination in section.Next[row]) { <td>@(destination + 1)</td> }
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+                    @if (section.Rules is { Length: > 0 } rules)
+                    {
+                        @if (section.Conversations is { } conversations)
+                        {
+                            <p>In earshot · @string.Join(" / ", conversations.Select(group => string.Join(", ", group.Select(seat => Model.PairedNames.GetValueOrDefault(story.Roles[seat], story.Roles[seat])))))</p>
+                        }
+                        <ol aria-label="Outcome rules in order of precedence">
+                            @foreach (var rule in rules)
+                            {
+                                var requirements = (rule.Choices ?? []).Select(choice =>
+                                    $"{Model.PairedNames.GetValueOrDefault(story.Roles[choice.Seat], story.Roles[choice.Seat])} chooses {section.Views[choice.Seat].Choices[choice.Choice]}")
+                                    .Concat((rule.Requires ?? []).Select(fact => $"requires {fact}"))
+                                    .Concat((rule.Forbids ?? []).Select(fact => $"forbids {fact}"));
+                                <li>
+                                    @(rule.Fallback ? "Otherwise" : string.Join(" and ", requirements)) → Section @(rule.To + 1)
+                                    @if (rule.Add is { Length: > 0 }) { <span> · Add @string.Join(", ", rule.Add)</span> }
+                                    @if (rule.Remove is { Length: > 0 }) { <span> · Remove @string.Join(", ", rule.Remove)</span> }
+                                </li>
+                            }
+                        </ol>
+                    }
+                }
+                @if (Model.Project is { Draft: not null } pairedProject)
+                {
+                    <form method="post" asp-page-handler="Paired" asp-route-id="@pairedProject.Id">
+                        <input type="hidden" name="expected" value="@pairedProject.Draft" />
+                        <input type="hidden" name="proposal" value="@index" />
+                        <input type="hidden" name="approved" value="@((!proposal.Approved).ToString().ToLowerInvariant())" />
+                        <button class="button secondary" type="submit">@(proposal.Approved ? "Remove from edition" : "Include in edition")</button>
+                    </form>
+                }
+            </details>
+        }
+    </section>
+}
+else if (Model.Tab == "overview")
+{
+    <section class="paper review-overview">
+        <h2>Validation</h2>
+        @if (Model.BuildError is { } error)
+        {
+            <p class="error" role="alert">Edition could not be loaded. @error</p>
+        }
+        else if (Model.CanPlay)
+        {
+            <p><strong>Package checks passed.</strong> Numa loaded the playable edition and validated its story data and referenced assets.</p>
+        }
+        else
+        {
+            <p>Package checks are available after Studio compiles a playable edition.</p>
+        }
+        @if (Model.ManuscriptMatches)
+        {
+            <p>The current manuscript matches the source SHA-256 recorded in the edition’s reference manifest.</p>
+        }
+        @if (Model.Status is { } status)
+        {
+            <p><strong>@status.Stage</strong>@if (status.Total > 0) { <text> · @status.Completed / @status.Total</text> }</p>
+            <p class="review-value">@status.Detail</p>
+            @if (Model.Project is { } book)
+            {
+                <a asp-page="/Source" asp-route-id="@book.Id">Read imported source</a>
+            }
+        }
+        @if (Model.Counts.Count > 0)
+        {
+            <dl class="review-metrics">
+                @foreach (var metric in Model.Counts)
+                {
+                    <div><dt>@metric.Label</dt><dd>@metric.Value.ToString("N0")</dd></div>
+                }
+            </dl>
+        }
+        @if (Model.Project!=null && Model.HasDraft)
+        {
+            <h3>Import quality</h3>
+            @if (Model.Quality is { } quality)
+            {
+                <p>@quality.Issues.Values.Sum() checks for editorial review · @quality.Profiles profiles · @quality.CharacterScenes character scenes</p>
+            }
+            <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="quality">Review cast, relationships, setting and sources</a>
+        }
+        @if (Model.Report is { } report)
+        {
+            <h3>Saved playtest</h3>
+            <p>@report.RoutesCompleted routes reached an ending. The playtest visited @report.ScenesVisited scenes.</p>
+            <dl class="review-metrics">
+                <div><dt>Item pickups</dt><dd>@report.PickupsPlayed</dd></div>
+                <div><dt>Storage actions</dt><dd>@report.StorageActionsPlayed</dd></div>
+                <div><dt>Handoffs</dt><dd>@report.TransfersPlayed</dd></div>
+                <div><dt>Physical changes</dt><dd>@report.FixtureChangesPlayed</dd></div>
+                <div><dt>Emotional responses</dt><dd>@report.EmotionalResponsesPlayed</dd></div>
+                <div><dt>Later choices</dt><dd>@report.LaterChoicesPlayed</dd></div>
+                <div><dt>Source handoffs</dt><dd>@report.SourceHandoffsPlayed</dd></div>
+                <div><dt>Responses on reunion</dt><dd>@report.ReunionBehaviorsObserved</dd></div>
+            </dl>
+            @if (report.VirtualReaders != null)
+            {
+                <partial name="_VirtualReaders" model="Model" />
+                <script type="module" src="~/virtual-readers.js" asp-append-version="true"></script>
+            }
+        }
+        else if (Model.CanPlay)
+        {
+            <p class="hint">No saved Studio playtest report is available for this edition.</p>
+        }
+    </section>
+}
+else
+{
+    <section class="review-results" aria-labelledby="review-heading">
+        <h2 id="review-heading">@Model.TabTitle</h2>
+        @if (Model.Tab == "routes")
+        {
+            <partial name="_RouteComparison" model="Model" />
+        }
+        @if (Model.Tab == "speech")
+        {
+            <p class="hint">
+                @if (Model.CanPlay)
+                {
+                    <text>Check whether each quotation is spoken and whether the passage identifies a speaker.
+                        @(Model.UsesSpeechModel ? "Ordered by the configured review model." : "Ordered by nearby speech cues.")
+                        The list shows up to 1,000 findings for the selected scope.</text>
+                }
+                else
+                {
+                    <text>Compile an edition to review its unassigned quotations.</text>
+                }
+            </p>
+        }
+        @if (Model.Tab=="quality" && Model.Quality is { } quality)
+        {
+            <div class="paper">
+                <h3>Evidence and confidence</h3>
+                @if (quality.PriorityCount>0)
+                {
+                    <p><a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="quality" asp-route-q="Priority review">
+                        Priority review (@quality.PriorityCount.ToString("N0"))</a>
+                        Check identities, what each character can know, route exits and conflicting motives first.</p>
+                    @if (quality.Issues.ContainsKey("Motive conflicts") || quality.Issues.ContainsKey("Unresolved subjects"))
+                    {
+                        <a asp-page="/Relationships" asp-route-id="@Model.Id">Compare the profile and register in Review relationships</a>
+                    }
+                }
+                <p>These counts cover @quality.Profiles profiles and @quality.CharacterScenes character scenes.
+                    Select a category to inspect examples.</p>
+                <dl class="review-metrics">
+                    @foreach (var metric in quality.Origins)
+                    {
+                        <div>
+                            <dt><a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="quality" asp-route-q="@metric.Key">@metric.Key</a></dt>
+                            <dd>@metric.Value.ToString("N0")</dd>
+                        </div>
+                    }
+                </dl>
+                <p class="hint">Manuscript entries have a matching source citation. Inferences interpret that evidence.
+                    Uncertain proposals include possible omissions, unresolved links and invented details.
+                    Reader changes count turns with recorded effects in this browser’s current preview.</p>
+                <h3>Follow-up by topic</h3>
+                @if (quality.Issues.Count==0)
+                {
+                    <p>No issues were flagged by the automatic checks.</p>
+                }
+                else
+                {
+                    <ul>
+                        @foreach (var area in quality.Issues)
+                        {
+                            <li><a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="quality" asp-route-q="@area.Key">@area.Key</a> · @area.Value.ToString("N0")</li>
+                        }
+                    </ul>
+                }
+                <p class="hint">The name scan uses speech and action patterns and can miss people or mistake a place for a person.
+                    Check the source before changing a record. The report keeps up to 48 findings per topic and priority level,
+                    four examples per topic and evidence category, and 12 recent preview examples.</p>
+            </div>
+        }
+        @if (Model.BuildError is { } error)
+        {
+            <p class="error" role="alert">Playable records are unavailable. @error</p>
+        }
+        <form method="get" class="review-filters">
+            <input type="hidden" name="tab" value="@Model.Tab" />
+            <label>Search records<input type="search" name="q" value="@Model.Query" maxlength="160" /></label>
+            @if (Model.ChapterLabels is { } labels)
+            {
+                <label>Chapter<select name="chapter"><option value="">All chapters</option>
+                @for (int n=1;n<=labels.Count;n++){<option value="@n" selected="@(Model.Chapter == n)">@labels[n-1]</option>}
+                </select></label>
+            }
+            else
+            {
+                <label>@(Model.Project is null ? "Chapter" : "Source section")<input type="number" min="0" name="chapter" value="@Model.Chapter" /></label>
+            }
+            <button type="submit" class="secondary">Filter</button>
+            @if (Model.Query.Length > 0 || Model.Chapter.HasValue)
+            {
+                <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="@Model.Tab">Clear filters</a>
+            }
+        </form>
+        @if (Model.Total == 0)
+        {
+            <p class="paper">
+                @if (Model.Query.Length > 0 || Model.Chapter.HasValue) { <text>No records match these filters.</text> }
+                else if (Model.Tab == "analysis" && Model.Project is null) { <text>No saved AI analysis is available for this authored edition.</text> }
+                else if (Model.Project is not null && !Model.HasDraft) { <text>No draft has been generated for this manuscript yet.</text> }
+                else { <text>No records are available in this section.</text> }
+            </p>
+        }
+        else
+        {
+            <p class="hint">@Model.Total.ToString("N0") @(Model.Total == 1 ? "record" : "records")</p>
+            @foreach (var entry in Model.Records)
+            {
+                var chapters = entry.Chapters.Distinct().Order().ToArray();
+                var fields = entry.Fields.Where(field => !string.IsNullOrWhiteSpace(field.Value)).ToArray();
+                var evidence = entry.Evidence.Distinct().ToArray();
+                <article class="paper review-record">
+                    <div>
+                        <p class="review-kind">@entry.Kind</p>
+                        <h3>@entry.Title</h3>
+                        @if (!string.IsNullOrWhiteSpace(entry.Summary)) { <p>@entry.Summary</p> }
+                        @if (entry.CompareRoute)
+                        {
+                            <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="routes"
+                               asp-route-q="@Model.Query" asp-route-batch="@Model.Batch" asp-route-chapter="@Model.Chapter"
+                               asp-route-compareRole="@entry.Id" asp-fragment="compare-choices">Compare choices<span class="review-visually-hidden"> for @entry.Title</span></a>
+                        }
+                    </div>
+                    @if (chapters.Length > 0)
+                    {
+                        <p class="hint">@(Model.Project is null ? "Chapter" : "Section")@(chapters.Length > 1 ? "s" : "") @string.Join(", ", chapters.Take(8).Select(Model.ChapterLabel))@(chapters.Length > 8 ? $" + {chapters.Length - 8} more" : "")</p>
+                    }
+                    @if (entry.Id is not null || fields.Length > 0 || evidence.Length > 0 || entry.Edit is not null || chapters.Length > 8)
+                    {
+                        <details>
+                            <summary>@(evidence.Length > 0 ? "Details and source evidence" : "Details")<span class="review-visually-hidden"> for @entry.Title</span></summary>
+                            <dl class="review-fields">
+                                @if (entry.Id is { } id) { <dt>Record ID</dt><dd><code>@id</code></dd> }
+                                @if (chapters.Length > 8) { <dt>All @(Model.Project is null ? "chapters" : "sections")</dt><dd>@string.Join(", ", chapters.Select(Model.ChapterLabel))</dd> }
+                                @foreach (var field in fields)
+                                {
+                                    <dt>@field.Label</dt><dd class="review-value">@field.Value</dd>
+                                }
+                            </dl>
+                            @if (entry.Edit is { } edit && Model.Project is { } owner)
+                            {
+                                <a asp-page="/Edit" asp-route-id="@owner.Id" asp-route-kind="@edit.Kind" asp-route-index="@edit.Index">Edit in manuscript</a>
+                            }
+                            @foreach (var citation in evidence)
+                            {
+                                <blockquote>
+                                    @if (!string.IsNullOrWhiteSpace(citation.Quote)) { <p class="review-value">@citation.Quote</p> }
+                                    @if (citation.Paragraph is { } paragraph && Model.Project is { } imported && Model.SectionFor(paragraph) is int section)
+                                    {
+                                        <a asp-page="/Source" asp-route-id="@imported.Id" asp-route-paragraph="@paragraph" asp-fragment="@paragraph">@citation.Label · Section @(section) · @paragraph</a>
+                                    }
+                                    else if (citation.Chapter is int cited && Model.HasManuscript)
+                                    {
+                                        <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-sourceChapter="@cited">Read manuscript chapter @Model.ChapterLabel(cited)</a>
+                                    }
+                                    else if (citation.Paragraph is { } missing)
+                                    {
+                                        <small>@missing · Paragraph unavailable</small>
+                                    }
+                                </blockquote>
+                            }
+                        </details>
+                    }
+                </article>
+            }
+            @if (Model.Batches > 1)
+            {
+                <div class="review-pager" aria-label="Record pages">
+                    @if (Model.Batch > 1)
+                    {
+                        <a class="button secondary" asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="@Model.Tab"
+                           asp-route-q="@Model.Query" asp-route-chapter="@Model.Chapter" asp-route-batch="@(Model.Batch-1)">Previous</a>
+                    }
+                    <span>Page @Model.Batch of @Model.Batches</span>
+                    @if (Model.Batch < Model.Batches)
+                    {
+                        <a class="button secondary" asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="@Model.Tab"
+                           asp-route-q="@Model.Query" asp-route-chapter="@Model.Chapter" asp-route-batch="@(Model.Batch+1)">Next</a>
+                    }
+                </div>
+            }
+        }
+    </section>
+}

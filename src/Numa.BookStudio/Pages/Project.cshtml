@@ -1,0 +1,495 @@
+@page "/manuscripts/{id:guid}"
+@model ProjectModel
+@functions {
+    private static string ChapterList(IReadOnlyList<int> chapters)
+    {
+        var ranges = new List<string>();
+        for (var i = 0; i < chapters.Count; i++)
+        {
+            var start = chapters[i];
+            while (i + 1 < chapters.Count && chapters[i + 1] == chapters[i] + 1) i++;
+            ranges.Add(chapters[i] == start ? start.ToString() : $"{start}–{chapters[i]}");
+        }
+        return string.Join(", ", ranges);
+    }
+}
+@{ var p=Model.Book; var status=Model.Status; ViewData["Title"]=p.Title; }
+<div class="intro"><p class="kicker">Manuscript</p><h1>@p.Title</h1><p>@if(p.Pages > 0){<text>@p.Pages.ToString("N0") pages · </text>}@p.Chapters sections <span>·</span> @p.Paragraphs.ToString("N0") source paragraphs</p></div>
+<div class="actions review-entry">
+    <a class="button secondary" asp-page="/Review" asp-route-id="@p.Id">Book Review</a>
+    @if (p.Draft != null)
+    {
+        <a class="button secondary" asp-page="/Participation" asp-route-id="@p.Id">Review participation</a>
+        <a class="button secondary" asp-page="/ManuscriptDialogue" asp-route-id="@p.Id">Manuscript dialogue</a>
+        <a class="button secondary" asp-page="/Conversations" asp-route-id="@p.Id">Review conversations</a>
+    }
+</div>
+@if(Model.Error!=null){<p role="alert" class="error">@Model.Error</p>}
+@if (TempData["ShelfReceipt"] is string receipt) { <p class="notice" role="status">@receipt</p> }
+@foreach(var warning in Model.Source.Warnings){<p class="notice">@warning</p>}
+@if (Model.Revision is { } revision)
+{
+    <section class="paper">
+        <h2>Changes since Studio edition @revision.Edition</h2>
+        <dl>
+            @if (revision.ChangedChapters.Count > 0) { <dt>Manuscript edits</dt><dd>@ChapterList(revision.ChangedChapters)</dd> }
+            @if (revision.AddedChapters.Count > 0) { <dt>Sections added</dt><dd>@ChapterList(revision.AddedChapters)</dd> }
+            @if (revision.RemovedChapters.Count > 0) { <dt>Sections removed</dt><dd>@ChapterList(revision.RemovedChapters)</dd> }
+            @if (revision.WorldChapters.Count > 0) { <dt>World reference changes</dt><dd>@ChapterList(revision.WorldChapters)</dd> }
+            @if (revision.Profiles.Count > 0) { <dt>Cast profile changes</dt><dd>@string.Join(", ", revision.Profiles)</dd> }
+            @if (revision.Portraits.Count > 0) { <dt>Portrait changes</dt><dd>@string.Join(", ", revision.Portraits)</dd> }
+            <dt>Sections marked for reanalysis</dt><dd>@(revision.ReviewChapters.Count == 0 ? "No section changes detected" : ChapterList(revision.ReviewChapters))</dd>
+        </dl>
+        @if (revision.References.Count > 0)
+        {
+            <details><summary>Changed reference files (@revision.References.Count)</summary><ul>
+                @foreach (var path in revision.References) { <li>@path</li> }
+            </ul></details>
+        }
+        <p>Studio reuses validated results where the analysis inputs still match. Changes to shared context can affect other sections. The finished edition is checked as a complete book.</p>
+    </section>
+}
+else if(p.PreviousCastCount > 0){<p class="notice">This import starts with @p.PreviousCastCount earlier cast profiles. Generation checks them against the new manuscript.</p>}
+@if(Model.ProjectImport is { } imported)
+{
+    <details class="paper">
+        <summary>Imported project references</summary>
+        <p>@imported.Manuscript</p>
+        @if (imported.MissingArchiveReports.Count > 0)
+        {
+            <p class="notice">The import continued without these missing historical reports.</p>
+            <ul class="sources">
+                @foreach (var report in imported.MissingArchiveReports)
+                {
+                    <li>@report</li>
+                }
+            </ul>
+        }
+        <p>@imported.CastProfiles cast profiles · @imported.WorldRecords world records · @imported.WorldEvidence passage matches · @imported.ArtworkPlacements artwork placements · @imported.Recordings recordings</p>
+        <ul class="sources">
+            @foreach(var document in imported.References)
+            {
+                <li><a asp-page-handler="Reference" asp-route-id="@p.Id" asp-route-document="@document.Path" target="_blank" rel="noopener">@document.Path</a></li>
+            }
+        </ul>
+    </details>
+}
+else if(p.CastDigest != null){<p class="notice">The cast ZIP is saved with this manuscript. Profiles stay in Book Studio. Approved portraits appear in the reader.</p>}
+@if (Model.Relationships is { } relationships)
+{
+    <section class="paper review-entry" id="relationships" aria-labelledby="relationships-heading">
+        <h2 id="relationships-heading">Imported relationships</h2>
+        <p>These interpretations are private to Book Studio. Review how each character responds to others before generating the edition.</p>
+        <div class="actions">
+            <a class="button secondary" asp-page="/Relationships" asp-route-id="@p.Id">Review relationships (@relationships.Records.Count)</a>
+            @if (relationships.Findings.Count > 0)
+            {
+                <a asp-page="/Relationships" asp-route-id="@p.Id" asp-route-findings="true">Check conflicts and warnings (@relationships.Findings.Count)</a>
+            }
+        </div>
+    </section>
+}
+<div class="columns"><section class="paper"><h2>Edition settings</h2>
+<form method="post"><div class="pair"><label>Title<input name="title" value="@p.Title" maxlength="200" required/></label><label>Author<input name="author" value="@p.Author" maxlength="160" required/></label></div>
+<label>Featured characters<input name="viewpoints" value="@p.Viewpoints" maxlength="1000" placeholder="Optional names to feature first. Other characters with source-backed routes remain playable."/></label>
+<label>Setting and period<textarea name="period" maxlength="1200" placeholder="Optional. Add a date, region or material constraint the adaptation should respect.">@p.Period</textarea></label>
+@if (Model.Revision is null) { <label>Source sections<input name="sections" value="@p.Sections" maxlength="700" placeholder="Entire manuscript, or section numbers such as 4, 9, 11–14"/></label> }
+<label class="inline"><input name="keyScenesOnly" type="checkbox" value="true" checked="@p.KeyScenesOnly"/> Adapt one key scene per character per source section</label>
+<details><summary>Publication details</summary><div class="pair"><label>Book ID<input name="bookId" value="@p.BookId" pattern="[a-z0-9][a-z0-9\-]{0,63}" required/></label><label>Edition<input name="edition" value="@p.Edition" required/></label></div></details>
+<p class="hint">The complete build uses all @p.Chapters source sections and prepares voiced choices, optional explorations, portraits, illustrations and sound cues. OpenRouter text and image requests are billed to your account. Completed work is cached for resuming.</p>
+<div class="actions"><button asp-page-handler="Complete" disabled="@status.Busy">@(Model.Revision is null ? "Generate complete illustrated book" : "Build revised edition")</button>
+@if (Model.Revision is null) { <button class="secondary" asp-page-handler="Generate" disabled="@status.Busy">Adapt selected sections</button> }
+<button class="secondary" asp-page-handler="Save" disabled="@status.Busy">Save settings</button></div></form></section>
+<aside class="paper summary"><h2>Adaptation</h2><div id="progress" data-url="@Url.Page("/Project","Progress",new{id=p.Id})" data-busy="@status.Busy.ToString().ToLowerInvariant()"><strong id="stage">@status.Stage</strong><p id="detail">@status.Detail</p><small id="counts">@(status.Total>0 ? $"{status.Completed} / {status.Total}" : "")</small></div>
+@if(status.Busy){<form method="post" asp-page-handler="Pause"><button class="secondary">Pause</button></form>}
+@if(Model.ResumeToken is {} token){<form method="post" asp-page-handler="Resume"><input type="hidden" name="expected" value="@token"/><input type="hidden" name="expectedDraft" value="@p.Draft"/><button class="secondary">Resume import</button></form>}
+else if(p.Draft!=null && p.Build==null && !status.Busy){<form method="post" asp-page-handler="Compile"><input type="hidden" name="expected" value="@p.Draft"/><button class="secondary">Prepare saved draft</button></form>}
+@if(p.Build!=null){<a class="button" asp-page="/Preview" asp-route-id="@p.Id">Play draft</a><div><a asp-page-handler="Export" asp-route-id="@p.Id">Download playable edition</a></div>}
+@if(p.Build!=null && p.Published!=p.Build)
+{
+    <h3>Publication review</h3>
+    var review = Model.Publication;
+    @if (review is null)
+    {
+        <p class="notice">This build has no matching review. You can still play the draft.</p>
+    }
+    else
+    {
+        @if (review.HasFindings)
+        {
+            <p class="notice">Check these findings before approving the edition.</p>
+            <ul>
+                @if (review.Priority > 0)
+                {
+                    <li><a asp-page="/Review" asp-route-id="@p.Id" asp-route-tab="quality">Priority findings (@review.Priority)</a></li>
+                }
+                @if (review.UnresolvedArtwork > 0)
+                {
+                    <li><a href="#artwork-review">Unresolved artwork (@review.UnresolvedArtwork)</a></li>
+                }
+            </ul>
+        }
+        else
+        {
+            <p>The playtest found no priority issues or unresolved artwork.</p>
+        }
+        <p class="hint">Publishing checks the text, world, catalogue and media against the saved review.</p>
+    }
+    @if ((review is null || Model.Error != null) && p.Draft != null)
+    {
+        <form method="post" asp-page-handler="Compile">
+            <input type="hidden" name="expected" value="@p.Draft"/>
+            <button class="secondary" disabled="@status.Busy">Rebuild saved draft for review</button>
+        </form>
+    }
+}
+@if(p.Published!=null){<p>This project was published as edition @p.Edition.</p>}
+@if (p.Build != null && Model.Publication != null)
+{
+    @if (await Model.CanPublishAsync())
+    {
+        <form method="post" asp-page-handler="CompareShelf">
+            <input type="hidden" name="build" value="@p.Build"/>
+            <button class="secondary" disabled="@status.Busy">Compare with shelf</button>
+        </form>
+        @if (Model.Shelf is { } shelf && shelf.Build == p.Build)
+        {
+            var delta = shelf.Changes;
+            <h3>Shelf comparison</h3>
+            <p>Current edition <strong>@(shelf.Edition ?? "none")</strong> · Project edition <strong>@p.Edition</strong></p>
+            <details>
+                <summary>Source and reading hashes (SHA-256)</summary>
+                @if (shelf.Edition != null)
+                {
+                    <p>Shelf manuscript<br/><code>@(shelf.ManuscriptSha256 ?? "Unavailable")</code></p>
+                    <p>Shelf adaptation source<br/><code>@(shelf.SourceSha256 ?? "Unavailable")</code></p>
+                    <p>Shelf reading<br/><code>@shelf.Digest</code></p>
+                }
+                <p>Project source<br/><code>@Model.Source.Sha256</code></p>
+                <p>Project reading<br/><code>@shelf.ProposedDigest</code></p>
+            </details>
+            @if ((shelf.ManuscriptSha256 ?? shelf.SourceSha256) is { } sourceHash &&
+                !string.Equals(sourceHash, Model.Source.Sha256, StringComparison.OrdinalIgnoreCase))
+            {
+                <p class="notice">The shelf and project record different source hashes. Check the manuscript revision.</p>
+            }
+            <p>Authored decisions · @delta.Preserved unchanged, @delta.Modified revised, @delta.Removed removed, @delta.Added added.</p>
+            <p>Viewpoint routes with changed scenes or linked rules · @delta.ChangedRoutes.Count</p>
+            @if (delta.ChangedRoutes.Count > 0)
+            {
+                <p class="hint">@string.Join(", ", delta.ChangedRoutes.Take(20))@(delta.ChangedRoutes.Count > 20 ? $" and {delta.ChangedRoutes.Count - 20} more" : "")</p>
+            }
+            <p class="hint">The comparison checks authored actions, scenes, character responses and events. Play the draft to check which decisions a reader can reach.</p>
+            @if (p.Published != p.Build && shelf.CanPublish)
+            {
+                <form method="post" asp-page-handler="Publish">
+                    <input type="hidden" name="build" value="@p.Build"/>
+                    <input type="hidden" name="shelfEdition" value="@shelf.Edition"/>
+                    <input type="hidden" name="shelfDigest" value="@shelf.Digest"/>
+                    <button class="secondary" disabled="@status.Busy">Approve and publish editorial edition</button>
+                </form>
+            }
+            else if (p.Published != p.Build)
+            {
+                <p class="notice">Choose an edition newer than @shelf.Edition, then rebuild and review the draft.</p>
+            }
+        }
+    }
+    else if (p.Published != p.Build)
+    {
+        <p class="hint">A Numa administrator can review and publish this editorial draft.</p>
+    }
+}
+@if(Model.Playtest is {} test){
+<details><summary>Import playtest</summary>
+    @if (test.Behavior is { } behavior)
+    {
+        <h3>Character behaviour in this edition</h3>
+        <p>Of @behavior.Scenes story scenes, @behavior.WithAgency give characters their own goals and
+            @behavior.WithDevelopment track change through experience.</p>
+        <p>@behavior.Responses approved reactions, including @behavior.DelayedResponses tied to an earlier choice.
+            @behavior.EventRules event rules, including @behavior.Initiatives character initiatives.
+            @behavior.ScheduledCharacters characters have daily schedules.</p>
+        <p class="hint">These counts describe the compiled rules. The playtest below reports what actually happened.</p>
+    }
+    <p><a asp-page="/Review" asp-route-id="@p.Id" asp-route-tab="routes">Explore all character routes</a></p>
+    @if (test.Requests is { } requests)
+    {
+        <details>
+            <summary>Spoken requests (@requests.Trials.Count of @requests.RequestTriggers tested)</summary>
+            <p>Studio tries up to 16 spoken requests on the main routes and in nearby scenes.
+                It reloads each reading and waits up to one day for the decision. An interruption can end a wait early.</p>
+            @if (requests.Trials.Count < requests.RequestTriggers)
+            {
+                <p>Still untested (@(requests.RequestTriggers - requests.Trials.Count))
+                    <a asp-page="/Review" asp-route-id="@p.Id" asp-route-tab="events" asp-route-q="Words the listener must hear">Review the requests</a></p>
+            }
+            <ul>
+            @foreach (var trial in requests.Trials)
+            {
+                <li>
+                    <a asp-page="/Review" asp-route-id="@p.Id" asp-route-tab="events" asp-route-q="@trial.ActionId">Chapter @trial.Chapter · @trial.Label</a>
+                    @if (trial.Scheduled == 0)
+                    {
+                        <p>No new decision was scheduled. Check whether the listener could hear the request.</p>
+                    }
+                    else
+                    {
+                        <p>Decisions scheduled @trial.Scheduled · Applied @trial.Applied · Cancelled @trial.Cancelled · Pending @trial.Pending</p>
+                        @if (trial.Comparison is { } comparison)
+                        {
+                            <p>Compared with waiting in silence until minute @comparison.Minute</p>
+                            <p>New observations @comparison.NewObservations · Choices gained @comparison.ChoicesGained · Choices lost @comparison.ChoicesLost</p>
+                        }
+                        else
+                        {
+                            <p>The readings did not reach the same place and time for comparison.</p>
+                        }
+                    }
+                </li>
+            }
+            </ul>
+        </details>
+    }
+    @if (test.RouteReview is { Examples.Count: > 0 } routes)
+    {
+        <details>
+            <summary>Review character routes</summary>
+            <p>Of @routes.Viewpoints viewpoints, @routes.SingleScene have a single scene,
+                @routes.WithoutChoices have no scene-specific choices and @routes.RepeatedMenus
+                repeat the same choices throughout.</p>
+            <p class="hint">A short appearance can be intentional. Check whether each person has a reason to act.
+                Counts exclude reading controls, shared rules and typed requests. A route can appear in more than one count.</p>
+            <ul>
+            @foreach (var example in routes.Examples)
+            {
+                <li>@example.Name · Chapter @example.Chapter · Scenes @example.Scenes · Distinct choices @example.DistinctChoices</li>
+            }
+            </ul>
+        </details>
+    }
+    @if (test.Artwork is { } artwork)
+    {
+        <p>@artwork.Count(item => item.Scene is not null && item.Reason is null) of @artwork.Count approved artwork placements matched.</p>
+        @if (artwork.Any(item => item.Scene is null || item.Reason is not null))
+        {
+            <details><summary id="artwork-review">Artwork awaiting review</summary><ul>
+            @foreach (var item in artwork.Where(item => item.Scene is null || item.Reason is not null))
+            {
+                <li>@item.File · Chapter @item.Chapter · @item.TargetLabel · @item.Reason</li>
+            }
+            </ul></details>
+        }
+    }
+    @if (test.Quality is { } quality)
+    {
+        <p><strong>Import quality</strong> · @quality.Issues.Values.Sum() checks for editorial review across @quality.Sections sections.</p>
+        <a asp-page="/Review" asp-route-id="@p.Id" asp-route-tab="quality">Check evidence and follow up in the manuscript</a>
+    }
+    @if (test.VirtualReaders is { } readers)
+    {
+        <p><strong>Virtual readers</strong><br/>@VirtualReaderPresentation.Summary(readers)</p>
+        <a asp-page="/Review" asp-route-id="@p.Id" asp-fragment="virtual-readers">Review paths and comparisons</a>
+    }
+    <p>@test.RoutesCompleted routes reached an ending. The playtest visited @test.ScenesVisited scenes.</p>
+    @if (test.WorldFallbackScenes > 0) { <p>@test.WorldFallbackScenes scenes retained their existing world details after review.</p> }
+    @if (test.PartialWorldScenes > 0) { <p>@test.PartialWorldScenes scenes kept independently reviewed additions after some details failed validation.</p> }
+    @if (test.ChoiceComparisons.Count > 0)
+    {
+        <details>
+            <summary>Compared two choices at @test.ChoiceComparisons.Count decisions</summary>
+            <p>Each pair followed the same subsequent actions for up to eight steps. The first observed difference ends the comparison.</p>
+            <ul>
+            @foreach (var group in test.ChoiceComparisons.GroupBy(pair => pair.Effect))
+            {
+                <li>@group.Count() · @group.Key</li>
+            }
+            </ul>
+        </details>
+    }
+    @if (test.SourceScenesWithReviewedChoices > 0) { <p>@test.SourceScenesWithReviewedChoices original character passages gained independently reviewed choices.</p> }
+    <p>World preparation reviewed @test.WorldScenesPrepared scenes. Social preparation reviewed @test.SocialScenesPrepared character scenes. @test.ScenesWithWitnesses scenes have witnesses and @test.ScenesWithConversation allow conversation.</p>
+    <p>Of @test.CharacterScenes character scenes, @test.ScenesWithPortableProps have portable props and @test.ScenesWithStorage have storage. The edition defines @test.NamedPossessions named possessions, @test.StoryArcs story arcs and @test.EmotionalResponses emotional responses to choices.</p>
+    <p>Played @test.PickupsPlayed pickups, @test.StorageActionsPlayed storage actions, @test.TransfersPlayed handoffs, @test.EmotionalResponsesPlayed emotional responses, @test.FixtureChangesPlayed physical changes and @test.LaterChoicesPlayed earned follow-ups.</p>
+    @if (test.SourceHandoffsPlayed > 0) { <p>@test.SourceHandoffsPlayed handoffs from the original manuscript were also verified on the complete reading route.</p> }
+    @if (test.ReunionBehaviorsObserved > 0) { <p>Later encounters showed a response to an earlier choice in @test.ReunionBehaviorsObserved tested branches.</p> }
+    @if(test.DetailsByOrigin.Count>0){<p>Scene details · @string.Join(" · ",test.DetailsByOrigin.Select(pair=>$"{pair.Value} {pair.Key}"))</p>}
+    @if(test.SocialNotesByKind.Count>0){<p>Character notes · @string.Join(" · ",test.SocialNotesByKind.Select(pair=>$"{pair.Value} {pair.Key}"))</p>}
+</details>}
+<details>
+    <summary>Source sections</summary>
+    <a asp-page="/Source" asp-route-id="@p.Id">Read source text</a> ·
+    @if (p.Pages > 0) { <a asp-page-handler="Pdf" asp-route-id="@p.Id" target="_blank" rel="noopener">Open original PDF</a> }
+    else { <a asp-page-handler="Original" asp-route-id="@p.Id">Download original</a> }
+    <ol class="sources">@foreach(var c in Model.Source.Chapters){<li><a asp-page="/Source" asp-route-id="@p.Id" asp-route-section="@c.Number">@c.Title</a> @if(p.Pages > 0){<small>p. @c.Paragraphs.FirstOrDefault()?.Page</small>}</li>}</ol>
+</details>
+</aside></div>
+@if (p.Build is null)
+{
+    <section class="paper">
+        <h2>Approved artwork</h2>
+        @if (p.HasApprovedArtwork) { <p>The artwork ZIP is saved for this import.</p> }
+        <form method="post" asp-page-handler="Artwork" enctype="multipart/form-data">
+            <label>Artwork ZIP<input name="artwork" type="file" accept=".zip,application/zip" required /></label>
+            <button class="secondary" disabled="@status.Busy">Save artwork ZIP</button>
+        </form>
+    </section>
+}
+<section class="paper">
+    <h2>Sound files</h2>
+    <form method="post" asp-page-handler="SoundFiles" enctype="multipart/form-data">
+        <input type="hidden" name="expectedSounds" value="@p.SoundRevision"/>
+        <input type="hidden" name="expectedBuild" value="@p.Build"/>
+        @foreach(var file in Model.SoundFiles)
+        {
+            <label class="inline"><input type="checkbox" name="removeSoundFiles" value="@file"/> Remove @file</label>
+        }
+        <partial name="_SoundFileInput" />
+        <p class="hint">Uploading a recording for an existing cue replaces it. If this build was published, saving audio prepares the next edition for review.</p>
+        <button class="secondary" disabled="@status.Busy">Save sound files</button>
+    </form>
+</section>
+@if(Model.Draft is {} d){
+@if(d.WorldVariations.Count > 0){
+    <details class="paper"><summary>World changes (@d.WorldVariations.Count)</summary>
+    @foreach(var change in d.WorldVariations){
+        <h3>@change.Subject</h3>
+        <p><a asp-page="/Source" asp-route-id="@p.Id" asp-route-paragraph="@change.FirstEvidence.ParagraphId" asp-fragment="@change.FirstEvidence.ParagraphId">First encounter</a> ·
+        <a asp-page="/Source" asp-route-id="@p.Id" asp-route-paragraph="@change.ReturnEvidence.ParagraphId" asp-fragment="@change.ReturnEvidence.ParagraphId">Later encounter</a></p>
+        @foreach(var state in change.States){<p><strong>@(state.Change?.Label ?? state.Description)</strong> · @state.AtReturn</p>}
+    }</details>
+}
+@if(d.Threads.Count > 0){
+    <details class="paper"><summary>Story threads (@d.Threads.Count)</summary>
+    @foreach(var thread in d.Threads){
+        <h3>@thread.Title</h3><p>@thread.Kind</p>
+        <ol>@foreach(var beat in thread.Beats){<li>@beat.Description
+            <a asp-page="/Source" asp-route-id="@p.Id" asp-route-paragraph="@beat.Evidence.ParagraphId" asp-fragment="@beat.Evidence.ParagraphId">Section @beat.Chapter</a>
+        </li>}</ol>
+    }</details>
+}
+<section class="review"><p class="kicker">Editorial review</p><h2>@d.Setting?.Place</h2><p>@d.Setting?.Period</p>
+@if(d.Voice is { } voice){
+    <details class="paper"><summary>Manuscript voice · @voice.Language</summary>
+    <dl><dt>Narration</dt><dd>@voice.NarrativeStance</dd><dt>Rhythm</dt><dd>@voice.Rhythm</dd>
+    <dt>Diction</dt><dd>@voice.Diction</dd><dt>Dialogue</dt><dd>@voice.Dialogue</dd>
+    <dt>Imagery</dt><dd>@voice.Imagery</dd>
+    @if(d.VoiceAnalysis is { } analysis){<dt>Analysis method</dt><dd>@analysis.Method</dd>}</dl>
+    @if(d.VoiceAnalysis?.Evidence is { Count: > 0 } evidence){
+        <ul>@foreach(var item in evidence){<li>@item.Aspect · <a asp-page="/Source" asp-route-id="@p.Id" asp-route-paragraph="@item.Source.ParagraphId" asp-fragment="@item.Source.ParagraphId">Section @item.Chapter · @item.Source.ParagraphId</a></li>}</ul>
+    }</details>
+}
+<a asp-page="/Edit" asp-route-id="@p.Id" asp-route-kind="setting">Edit setting and period</a><ul>@foreach(var rule in d.Setting?.Constraints ?? []){<li>@rule</li>}</ul>
+@{
+    var sourceOrder = Model.Source.Chapters.SelectMany(ch => ch.Paragraphs.Select(par => (par.Id, ch.Number)))
+        .Select((par, i) => (par.Id, par.Number, Order:i)).ToDictionary(par => par.Id);
+    var castNames = (d.Cast ?? []).DistinctBy(c=>c.Id).ToDictionary(c=>c.Id,c=>c.Name);
+}
+<h2>Cast</h2>
+@if (d.CastReview is { } check)
+{
+    <div class="paper">
+        <p>@check.Added.Count new · @check.Changed.Count reassessed · @check.Retained.Count retained · @check.Reused passages reused</p>
+        @if (check.Changed.Count > 0){<p>Reassessed · @string.Join(", ",check.Changed)</p>}
+        @if (check.Missing.Count > 0){<p>Earlier characters without a match in this selection · @string.Join(", ",check.Missing)</p>}
+        @if (check.LocalOnly > 0){<p class="notice">Local attribution supplied @check.LocalOnly passages where model evidence could not be verified.</p>}
+    </div>
+}
+<div class="cards">@foreach(var c in d.Cast ?? []){<details class="paper"><summary>@c.Name</summary>
+@if(c.PickerRole != null){<strong>@c.PickerRole</strong>}
+<p>@c.PublicDescription</p>
+@if(c.IntroductionReviewed){<p class="hint">Reviewed introduction retained. Check the wording against the current source.</p>}
+@if(c.SuggestedIntroduction != null){<p class="hint">A revised introduction is available under Edit profile.</p>}
+@if(c.CastObservations.Count > 0){<details><summary>Cast observations (@c.CastObservations.Count)</summary>
+@foreach(var cite in c.CastObservations){<blockquote>@cite.Quote <a asp-page="/Source" asp-route-id="@p.Id" asp-route-paragraph="@cite.ParagraphId" asp-fragment="@cite.ParagraphId">View source</a></blockquote>}
+</details>}
+@if(!string.IsNullOrWhiteSpace(c.Motivation)){<p><strong>Motivation</strong> @c.Motivation</p>}
+@if(!string.IsNullOrWhiteSpace(c.PrivateProfile)){<p>@c.PrivateProfile</p>}
+@if(c.CharacterDetails.Count > 0) {
+    <h3>Character details</h3>
+    <ol class="profile-timeline">
+    @foreach(var detail in c.CharacterDetails.OrderBy(item => sourceOrder.GetValueOrDefault(item.Evidence.ParagraphId).Order)){
+        var anchor = detail.Evidence.ParagraphId;
+        <li><strong>@detail.Label</strong> · @detail.Value
+            <a asp-page="/Source" asp-route-id="@p.Id" asp-route-paragraph="@anchor" asp-fragment="@anchor">Section @sourceOrder.GetValueOrDefault(anchor).Number · View source</a></li>
+    }
+    </ol>
+}
+@if(c.Communication.Count > 0) {
+    <h3>Communication</h3>
+    <ol class="profile-timeline">
+    @foreach(var observation in c.Communication.OrderBy(item => sourceOrder.GetValueOrDefault(item.Evidence.ParagraphId).Order)){
+        var anchor = observation.Evidence.ParagraphId;
+        <li>
+            @if(observation.Profile.Speaks is { } speaking){<div><strong>Speaks</strong> · @(speaking.Count == 0 ? "No spoken language" : string.Join(", ",speaking))</div>}
+            @if(observation.Profile.Understands is { } receiving){<div><strong>Understands</strong> · @(receiving.Count == 0 ? "No spoken language" : string.Join(", ",receiving))</div>}
+            @if(observation.Profile.DoesNotUnderstand is { } unfamiliar){<div><strong>Does not understand</strong> · @string.Join(", ",unfamiliar)</div>}
+            @if(observation.Profile.Signal is { } signal){<div><strong>@(observation.EncounterOnly ? "Signal in this encounter" : "Signal")</strong> · @signal</div>}
+            <a asp-page="/Source" asp-route-id="@p.Id" asp-route-paragraph="@anchor" asp-fragment="@anchor">Section @sourceOrder.GetValueOrDefault(anchor).Number · View source</a>
+        </li>
+    }
+    </ol>
+}
+@if(c.ReadingVoice is { Profile: { } reading, Evidence: { } citation }){
+    <p><strong>Suggested reading voice</strong>
+        @string.Join(" · ", new[] { reading.Range, reading.Age, reading.Delivery, reading.Locale }.Where(v => v is not null and not "unknown"))
+        <a asp-page="/Source" asp-route-id="@p.Id" asp-route-paragraph="@citation.ParagraphId" asp-fragment="@citation.ParagraphId">View source</a>
+    </p>
+}
+@if(c.Phases.Count>0){<ol class="profile-timeline">@foreach(var phase in c.Phases.OrderBy(x=>x.Chapter)){<li><strong>Section @phase.Chapter</strong> @phase.Disposition
+<a asp-page="/Source" asp-route-id="@Model.Book.Id" asp-route-paragraph="@phase.Evidence.ParagraphId" asp-fragment="@phase.Evidence.ParagraphId">View source</a></li>}</ol>}<a asp-page="/Edit" asp-route-id="@p.Id" asp-route-kind="cast" asp-route-index="@d.Cast!.IndexOf(c)">Edit profile</a>@foreach(var e in c.Evidence??[]){<blockquote>@e.Quote <small><a asp-page="/Source" asp-route-id="@Model.Book.Id" asp-route-paragraph="@e.ParagraphId" asp-fragment="@e.ParagraphId">@e.ParagraphId · View source</a></small></blockquote>}</details>}</div>
+<h2 id="scenes">Scenes</h2><form method="get" action="#scenes" class="role-filter"><label>Follow a character<select name="role"><option value="">All viewpoints</option>@foreach(var role in (d.Cast??[]).Where(c=>(d.Scenes??[]).Any(s=>s.Viewpoint==c.Id))){<option value="@role.Id" selected="@(role.Id==Model.Role)">@role.Name</option>}</select></label><button class="secondary">Show scenes</button></form>
+@foreach(var s in Model.Scenes.Skip((Model.ScenePage-1)*10).Take(10)){<details class="scene"><summary>@s.Title @if(s.ReviewFindings?.Count>0){<strong> · Needs review</strong>} <small>Section @s.Chapter · @(d.Cast?.FirstOrDefault(c=>c.Id==s.Viewpoint)?.Name ?? s.Viewpoint)</small></summary><a asp-page="/Edit" asp-route-id="@p.Id" asp-route-kind="scene" asp-route-index="@d.Scenes!.IndexOf(s)">Edit scene and details</a>@foreach(var finding in s.ReviewFindings??[]){<p class="notice">@finding</p>}<p>@s.Passage</p><p>@string.Join(" · ",s.Traits??[])</p>@foreach(var detail in s.Details??[]){<p><b>@detail.Name</b> <small>@detail.Basis</small><br/>@detail.Description</p>}
+@if(s.Capabilities is { } capability){
+    <h3>What this character can do</h3>
+    <ul>
+        @foreach(var ability in capability.Profile.Abilities){<li>@ability</li>}
+        @foreach(var limit in capability.Profile.Limits){<li>Limit · @limit</li>}
+        @if(capability.Profile.CanCarry is bool carry){<li>Carry items · @(carry ? "Yes" : "No")</li>}
+        @if(capability.Profile.CanUseStorage is bool store){<li>Personal storage · @(store ? "Yes" : "No")</li>}
+        @if(capability.Profile.CanExchange is bool exchange){<li>Exchange items · @(exchange ? "Yes" : "No")</li>}
+    </ul>
+    <small>@capability.Basis · <a asp-page="/Source" asp-route-id="@p.Id" asp-route-paragraph="@capability.Evidence.ParagraphId" asp-fragment="@capability.Evidence.ParagraphId">View source</a></small>
+}
+@if(s.ItemUses is { Count: > 0 } uses){
+    <h3>Item actions</h3>
+    @foreach(var entry in uses){
+        <p><strong>@entry.Use.Label</strong> · @(entry.Use.ConsumedOnUse ? "Uses up the item" : "Leaves the item in place")<br/>@entry.Use.Passage</p>
+        <small>@entry.Basis · <a asp-page="/Source" asp-route-id="@p.Id" asp-route-paragraph="@entry.Evidence.ParagraphId" asp-fragment="@entry.Evidence.ParagraphId">View source</a></small>
+    }
+}
+@if(s.World is { } world){
+    <h3>Perception, exposure and travel</h3>
+    @foreach(var entry in world.ReviewDetails(s, castNames)){
+        <p><strong>@entry.Label</strong> · @entry.Description<br/>
+            <small>@entry.Basis · <a asp-page="/Source" asp-route-id="@p.Id" asp-route-paragraph="@entry.Evidence.ParagraphId"
+                asp-fragment="@entry.Evidence.ParagraphId">View source</a></small>
+        </p>
+    }
+}
+@if(s.SituationEvidence is { Count: > 0 } observed){
+    <h3>Tracked situations</h3>
+    @foreach(var entry in observed){
+        <p><strong>@entry.Label</strong> — @(entry.Stage ?? entry.Value?.ToString()) @entry.Unit
+            <small>@entry.Kind</small></p>
+        <blockquote>@entry.Evidence.Quote
+            <small><a asp-page="/Source" asp-route-id="@p.Id" asp-route-paragraph="@entry.Evidence.ParagraphId"
+                asp-fragment="@entry.Evidence.ParagraphId">View source</a></small>
+        </blockquote>
+        @foreach(var update in entry.Updates ?? []){
+            var decision = s.Choices?.ElementAtOrDefault(update.Choice);
+            if (decision is null) { continue; }
+            var effect = update.RequireCurrent ? "Requires this state" : update.Close ? "Resolved" :
+                update.Stage ?? (update.Delta > 0 ? "+" : "") + update.Delta;
+            <p>@decision.Label — @effect @(update.Delta.HasValue ? entry.Unit : null)</p>
+        }
+    }
+}
+@foreach(var choice in s.Choices??[]){<p><b>@choice.Label</b> — @choice.Outcome</p>}
+@if(s.Exploration is { } branch){<p><b>@branch.Opening.Label</b> — @branch.Opening.Passage</p><p><b>@branch.Followup.Label</b> — @branch.Followup.Passage</p>}
+@foreach(var e in s.Evidence??[]){<blockquote>@e.Quote <small><a asp-page="/Source" asp-route-id="@Model.Book.Id" asp-route-paragraph="@e.ParagraphId" asp-fragment="@e.ParagraphId">@e.ParagraphId · View source</a></small></blockquote>}</details>}
+<div class="actions">@if(Model.ScenePage>1){<a asp-page="/Project" asp-route-id="@p.Id" asp-route-role="@Model.Role" asp-fragment="scenes" asp-route-scenePage="@(Model.ScenePage-1)">Earlier scenes</a>}@if(Model.ScenePage*10<Model.Scenes.Count){<a asp-page="/Project" asp-route-id="@p.Id" asp-route-role="@Model.Role" asp-fragment="scenes" asp-route-scenePage="@(Model.ScenePage+1)">More scenes</a>}</div></section>}
+<section class="paper revision"><h2>Revise a draft</h2>@if(p.Draft!=null){<a asp-page-handler="Draft" asp-route-id="@p.Id">Download draft JSON</a>}
+<form method="post" asp-page-handler="Revise" enctype="multipart/form-data"><label>Edited draft JSON<input type="file" name="file" accept=".json" required/></label><input type="hidden" name="expected" value="@p.Draft"/><button class="secondary" disabled="@status.Busy">Check and prepare</button></form></section>
+<script src="~/progress.js" defer></script>
+

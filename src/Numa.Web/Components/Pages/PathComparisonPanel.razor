@@ -1,0 +1,128 @@
+@inject IJSRuntime JS
+
+<nav aria-label="Compare decisions" class="journal-pager">
+    <button type="button" disabled="@(Comparison.Turn <= 0)" @onclick="() => Select(Comparison.Turn - 1)">
+        <ReaderIcon Name="@ReaderIconName.Previous" /> Earlier
+    </button>
+    <span aria-live="polite">@Point(Comparison.Turn)</span>
+    <button type="button" disabled="@(Comparison.Turn >= Comparison.LastTurn)" @onclick="() => Select(Comparison.Turn + 1)">
+        Later <ReaderIcon Name="@ReaderIconName.Next" />
+    </button>
+</nav>
+@if (Comparison.LastTurn > 0)
+{
+    <input type="range" min="0" max="@Comparison.LastTurn" @bind:get="Comparison.Turn" @bind:set="Select"
+           aria-label="Turn to compare" aria-valuetext="@Point(Comparison.Turn)" />
+}
+<nav class="path-search" aria-label="Find changes between paths">
+    <button type="button" class="path-link" @onclick="() => Find(PathSearch.FirstDifference)">First difference</button>
+    <button type="button" class="path-link" disabled="@(Comparison.Turn <= Comparison.FirstTurn)"
+            @onclick="() => Find(PathSearch.EarlierDifference)">Previous difference</button>
+    <button type="button" class="path-link" disabled="@(Comparison.Turn >= Comparison.LastTurn)"
+            @onclick="() => Find(PathSearch.LaterDifference)">Next difference</button>
+    @if (Comparison.Turn != Comparison.OtherTurn)
+    {
+        <button type="button" class="path-link" @onclick="() => Select(Comparison.Turn)">Compare same turn</button>
+    }
+    else if (Comparison.Current is { Chapter: > 0, Viewpoint.Length: > 0 })
+    {
+        <button type="button" class="path-link" @onclick="() => Find(PathSearch.MatchChapter)">Match chapter and viewpoint</button>
+    }
+</nav>
+<div role="status" class="desk-note path-search-result">
+    @Comparison.Status
+    @if (Comparison.Pending != null)
+    {
+        <button type="button" class="path-link" @onclick="Continue">Continue search</button>
+    }
+    @if (Comparison.Current?.ElapsedMinutes is int left && Comparison.Other?.ElapsedMinutes is int right && left != right)
+    {
+        <span>@(left > right ? CurrentName : OtherName) took @(Math.Abs(left - right)) min longer since the split.</span>
+    }
+</div>
+<div class="path-pair" @key="(Comparison.Turn,Comparison.OtherTurn)">
+    @foreach (var active in new[] { true, false })
+    {
+        var reading = active ? View : Other;
+        var label = active ? CurrentName : OtherName;
+        var entry = active ? Comparison.Current : Comparison.Other;
+        <article>
+            <h4>@label @(active ? "· Current" : "")</h4>
+            @if (entry != null)
+            {
+                var latest = entry.Turn == reading.History.Count - 1;
+                var blocks = Comparison.Passage(active, SourceSegment, seenThrough);
+                <div class="journal-meta">
+                    <span>@Point(entry.Turn)</span>
+                    @if (entry.Chapter > 0) { <span>Chapter @reading.ChapterLabel(entry.Chapter)</span> }
+                    @if (entry.Viewpoint is not null) { <span>@entry.Viewpoint</span> }
+                    @if (entry.ElapsedMinutes is int minutes) { <span>@minutes min since split</span> }
+                    else { <span>Story minute @entry.Minute</span> }
+                </div>
+                <p class="path-choice">@entry.Title</p>
+                @if (entry.EarlierChoiceTurn is int origin)
+                {
+                    var open = expanded == reading.Id;
+                    <button class="path-link" type="button" aria-expanded="@(open ? "true" : "false")"
+                            @onclick="() => expanded = open ? null : reading.Id">
+                        @(open ? "Hide earlier choice" : $"Revisit the choice that led here (turn {origin})")
+                    </button>
+                    @if (open && Comparison.Cause(active) is { } cause)
+                    {
+                        <div class="path-cause">
+                            <strong>@cause.Title</strong>
+                            <div class="path-outcome" tabindex="0" role="region" aria-label="@($"{label} earlier passage")">
+                                <PassageText Blocks="@Comparison.Passage(active, SourceSegment, seenThrough, cause: true)"
+                                             ReadingId="reading.Id" Turn="cause.Turn" />
+                            </div>
+                        </div>
+                    }
+                }
+                @if (blocks.Count > 0)
+                {
+                    <div class="path-outcome" tabindex="0" role="region" aria-label="@($"{label} passage")">
+                        <PassageText Blocks="blocks" ReadingId="reading.Id" Turn="entry.Turn"
+                                     Source="@(active && latest ? MediaToken : null)" />
+                    </div>
+                }
+                else if (latest)
+                {
+                    <p class="desk-note">@(active ? "Read a complete paragraph to see it here." :
+                        "Open this path to read its latest passage.")</p>
+                }
+            }
+            else
+            {
+                <p class="desk-note">@(reading.Ended ? "This path has ended." : "No decision saved here yet.")</p>
+            }
+        </article>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ReadingView View { get; set; } = null!;
+    [Parameter, EditorRequired] public ReadingView Other { get; set; } = null!;
+    [Parameter, EditorRequired] public PathComparison Comparison { get; set; } = null!;
+    [Parameter, EditorRequired] public string CurrentName { get; set; } = "";
+    [Parameter, EditorRequired] public string OtherName { get; set; } = "";
+    [Parameter] public int SourceSegment { get; set; }
+    [Parameter] public string? MediaToken { get; set; }
+
+    private int seenThrough;
+    private Guid? expanded;
+    private static string Point(int turn) => turn == 0 ? "Opening" : $"Turn {turn}";
+    private void Select(int turn) { expanded = null; Comparison.Select(turn); }
+    private void Find(PathSearch kind) { expanded = null; Comparison.Find(kind); }
+    private void Continue() { expanded = null; Comparison.Continue(); }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            seenThrough = await JS.InvokeAsync<int>("numaPages.seenThrough", $"{View.Id:N}/{View.Revision}/{SourceSegment}");
+            if (seenThrough > 0) StateHasChanged();
+        }
+        catch (JSDisconnectedException) { }
+    }
+}

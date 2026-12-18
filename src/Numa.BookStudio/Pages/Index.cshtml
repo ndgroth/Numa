@@ -1,0 +1,99 @@
+@page
+@model IndexModel
+@{ ViewData["Title"]="Manuscripts"; }
+@inject IConfiguration Configuration
+@{ var reader = (Configuration["Numa:ReaderUrl"] ?? "http://127.0.0.1:5088").TrimEnd('/'); }
+<div class="intro"><p class="kicker">Author workspace</p><h1>Manuscripts</h1>
+    <p>For a private book on your own shelf, use <a href="@(reader + "/uploads")">My uploads in Numa</a>. You can submit it for catalogue review after reading it.</p>
+</div>
+@if (Model.Featured is { } edition)
+{
+    <section class="paper playtest-book" aria-label="Primary playtest">
+        <img src="@Url.Page("/Index", "Cover", new { version = edition.Digest })" alt="" />
+        <div>
+            <p class="kicker">Primary playtest · Edition @edition.Book.Edition</p>
+            <h2>@edition.Book.Title</h2>
+            <p>@(edition.Metadata.Author ?? edition.Book.Author) · @edition.Book.Scenes.Select(s => s.Chapter).Distinct().Count() chapters</p>
+            <div class="actions">
+                <a class="button" asp-page="/Preview" asp-route-id="@edition.Book.Id">Play @edition.Book.Title</a>
+                <a class="button secondary" asp-page="/Review" asp-route-id="@edition.Book.Id">Book Review</a>
+            </div>
+        </div>
+    </section>
+}
+else if (Model.FeaturedId is { } reviewBook)
+{
+    <p class="notice">The primary playtest could not be loaded. <a asp-page="/Review" asp-route-id="@reviewBook">See validation in Book Review</a>.</p>
+}
+<section class="paper upload">
+    <div>
+        <h2>Import an editorial draft</h2>
+        <p>Prepare character routes, sound cues and illustrations from a manuscript or a structured book project.</p>
+        <p class="hint">A complete build sends passages and illustration briefs to paid OpenRouter models. Import for review keeps the manuscript local.</p>
+    </div>
+    <form method="post" enctype="multipart/form-data">
+        <p class="hint">Choose one manuscript or book project. To update the cast or world on its own, select the current Studio project and upload the corresponding ZIP.</p>
+        <label>Manuscript · PDF, DOCX or Markdown
+            <input name="manuscript" type="file" accept=".pdf,.docx,.md"/>
+        </label>
+        <details>
+            <summary>Advanced import · Book project</summary>
+            <p class="hint">Studio follows the project’s index.json to its manuscript, cast, world references and approved artwork.</p>
+            <label>Project ZIP<input name="projectZip" type="file" accept=".zip,application/zip"/></label>
+            <label>Local project folder<input name="projectFolder" maxlength="1024" placeholder="Absolute path to the folder containing index.json"/></label>
+        </details>
+        <label>Cast ZIP (optional)
+            <input type="file" name="castPackage" accept=".zip,application/zip" />
+            <small>Use one folder per updated character with profile.md and an optional headshot.jpg. Add cast.json for aliases and chapter-specific portraits.</small>
+        </label>
+        <label>World ZIP (optional)
+            <input type="file" name="worldZip" accept=".zip,application/zip" />
+            <small>Include the world index as index.json and its linked registers and documents. Select the Studio project it updates.</small>
+        </label>
+        <label>Approved artwork ZIP (optional)
+            <input name="artwork" type="file" accept=".zip,application/zip" />
+        </label>
+        <p class="hint">Name plates cover.jpg or chapter-01.jpg. For insets, include an artwork.json manifest with chapter, viewpoint and text anchors.</p>
+        <label>Revise a Studio project or start with a published cast
+            <select name="previous">
+                <option value="">New manuscript</option>
+                @if (Model.Featured is { } current)
+                {
+                    <option value="edition-@current.Digest">@current.Book.Title · Published @current.Book.Edition</option>
+                }
+                @foreach (var prior in Model.Projects)
+                {
+                    <option value="@(prior.Id + "/" + (prior.Draft ?? "source"))">@prior.Title · Studio @prior.Edition</option>
+                }
+            </select>
+        </label>
+        <p class="hint">A Studio revision replaces the active project and opens a change review before generation.</p>
+        <label class="inline"><input type="checkbox" name="useOcr" value="true" checked/> Read scanned pages with Windows OCR</label>
+        <details>
+            <summary>Sound files</summary>
+            <partial name="_SoundFileInput" />
+        </details>
+        <details>
+            <summary>Book details and featured characters</summary>
+            <p class="hint">Studio uses source metadata when available. A missing author credit appears as “Author not listed”.</p>
+            <div class="pair">
+                <label>Title<input name="title" maxlength="200" placeholder="Use manuscript title or filename"/></label>
+                <label>Author<input name="author" maxlength="160" placeholder="Use manuscript author credit"/></label>
+            </div>
+            <label>Featured characters<input name="viewpoints" maxlength="1000" placeholder="Up to eight names, separated by commas; blank for automatic casting"/></label>
+            <label>Setting and period<textarea name="period" maxlength="1200" placeholder="Optional setting or period guidance"></textarea></label>
+        </details>
+        <div class="actions">
+            <button type="submit" name="operation" value="build">Upload and generate playable book</button>
+            <button type="submit" class="secondary" name="operation" value="review">Import for review</button>
+        </div>
+    </form>
+</section>
+@if(Model.Error is not null)
+{
+    <div class="error" role="alert">@Model.Error
+        @if(Model.Imported is Guid id){<a asp-page="/Project" asp-route-id="@id">Open the imported manuscript</a>}
+    </div>
+}
+<h2>In your workspace</h2>
+@foreach(var p in Model.Projects){ <a class="row" asp-page="/Project" asp-route-id="@p.Id"><div><strong>@p.Title</strong><small>@p.Pages.ToString("N0") pages · @p.Chapters sections</small></div><span>@(p.Published!=null ? "Published" : p.Build!=null ? "Playable draft" : "Open manuscript") →</span></a> }

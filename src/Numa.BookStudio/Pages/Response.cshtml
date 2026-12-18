@@ -1,0 +1,185 @@
+@page "/manuscripts/{id:guid}/relationships/{entry:int}/response"
+@model ResponseModel
+@{
+    var book = Model.Book;
+    var profile = Model.Profile;
+    var evidenceHash = ResponseReview.Hash(profile);
+    ViewData["Title"] = $"Review story responses · {book.Title}";
+}
+<div class="intro">
+    <a asp-page="/Relationships" asp-route-id="@book.Id" asp-route-q="@Model.Q" asp-route-batch="@Model.Batch"
+       asp-fragment="@("relationship-" + Model.Entry)">Back to relationship review</a>
+    <p class="kicker">Private cast review · @book.Title</p>
+    <h1>@profile.Actor toward @profile.Subject</h1>
+    <p>@profile.Period</p>
+</div>
+@if (Model.Error != null) { <p class="error" role="alert">@Model.Error</p> }
+<section class="paper review-record">
+    <h2>Private evidence</h2>
+    <dl class="review-fields">
+        <dt>Motive and limits</dt><dd class="review-value">@profile.MotiveAndLimits</dd>
+        <dt>Suggested behaviour</dt><dd class="review-value">@profile.Response</dd>
+        <dt>Profile</dt><dd>@profile.SourcePath · @profile.Section</dd>
+        <dt>Source chapters</dt>
+        <dd class="actions">
+            @foreach (var chapter in profile.CitedChapters.Take(32))
+            {
+                <a asp-page="/Source" asp-route-id="@book.Id" asp-route-section="@chapter" target="_blank" rel="noopener">Chapter @chapter</a>
+            }
+            @if (profile.CitedChapters.Count > 32)
+            {
+                <span>See the relationship review for the full list.</span>
+            }
+        </dd>
+    </dl>
+</section>
+@if (Model.Approvals.Count > 0)
+{
+    <h2>Approved responses</h2>
+    @foreach (var approved in Model.Approvals)
+    {
+        <article class="paper review-record">
+            <h3>Chapter @approved.Effect.Chapter · @approved.EffectLabel</h3>
+            <p class="hint">After “@approved.CauseLabel” in chapter @approved.Cause.Chapter · @RelationshipsModel.TraitName(approved.Trait)</p>
+            <blockquote>@approved.Passage</blockquote>
+            @if (approved.Observation is { } observation)
+            {
+                <p class="hint">Evidence for this observation</p>
+                <blockquote>@observation.Quote</blockquote>
+            }
+            @if (approved.Opportunity is { } offer)
+            {
+                <p>Opens “@offer.Label” in chapter @offer.Chapter.</p>
+            }
+            @if (approved.Repair is { } repair)
+            {
+                <p>“@repair.Label” in chapter @repair.Chapter repairs this consequence.</p>
+            }
+            @if (approved.ExpiresMinutes is int minutes)
+            {
+                <p>Expires after @minutes story minutes.</p>
+            }
+            <form method="post">
+                <input type="hidden" name="expected" value="@book.Draft" />
+                <input type="hidden" name="sourceHash" value="@evidenceHash" />
+                <input type="hidden" name="pageNumber" value="@Model.PageNumber" />
+                <input type="hidden" name="responseId" value="@approved.Id" />
+                <button class="secondary" name="operation" value="withdraw">Withdraw and rebuild draft</button>
+            </form>
+        </article>
+    }
+    @if (Model.ApprovalPages > 1)
+    {
+        <div class="actions" role="group" aria-label="Approved response pages">
+            @if (Model.PageNumber > 1)
+            {
+                <a asp-page="/Response" asp-route-id="@book.Id" asp-route-entry="@Model.Entry" asp-route-q="@Model.Q"
+                   asp-route-batch="@Model.Batch" asp-route-chapters="@Model.Chapters" asp-route-effect="@Model.Effect"
+                   asp-route-pageNumber="@(Model.PageNumber - 1)">Previous</a>
+            }
+            <span>Page @Model.PageNumber of @Model.ApprovalPages</span>
+            @if (Model.PageNumber < Model.ApprovalPages)
+            {
+                <a asp-page="/Response" asp-route-id="@book.Id" asp-route-entry="@Model.Entry" asp-route-q="@Model.Q"
+                   asp-route-batch="@Model.Batch" asp-route-chapters="@Model.Chapters" asp-route-effect="@Model.Effect"
+                   asp-route-pageNumber="@(Model.PageNumber + 1)">Next</a>
+            }
+        </div>
+    }
+}
+<h2>Review a response</h2>
+@if (Model.Traits.Count == 0)
+{
+    <p class="notice">This profile has no rated trait to guide a response during this period.</p>
+}
+else
+{
+    @if (Model.Limited || !string.IsNullOrEmpty(Model.Chapters))
+    {
+        <form method="get" class="review-filters">
+            <input type="hidden" name="q" value="@Model.Q" />
+            <input type="hidden" name="batch" value="@Model.Batch" />
+            <label>Limit the lists to these chapter numbers, separated by commas
+                <input asp-for="Chapters" maxlength="160" placeholder="1, 4, 9" />
+            </label>
+            <button type="submit">Show chapters</button>
+        </form>
+        @if (Model.Limited) { <p class="hint">Each list shows up to 160 choices. Include chapters for both the earlier action and the response.</p> }
+    }
+    @if (Model.Effect == null)
+    {
+        <p class="notice">No eligible choices here. Check that the viewpoint and the responding character share a scene in this period.</p>
+    }
+    else
+    {
+        <form method="get" class="review-filters">
+            <input type="hidden" name="q" value="@Model.Q" />
+            <input type="hidden" name="batch" value="@Model.Batch" />
+            <input type="hidden" name="chapters" value="@Model.Chapters" />
+            <label>When should @profile.Actor respond?
+                <select asp-for="Effect" asp-items="Model.Effects"></select>
+            </label>
+            <button type="submit">Review choice</button>
+        </form>
+        <form method="post" class="paper review-record">
+            <input type="hidden" name="expected" value="@book.Draft" />
+            <input type="hidden" name="sourceHash" value="@evidenceHash" />
+            <input type="hidden" name="effect" value="@Model.Effect" />
+            <h3>@Model.Effects.First(e => e.Selected).Text</h3>
+            <p>@Model.Excerpt</p>
+            <blockquote>@Model.Outcome</blockquote>
+            <div class="pair">
+                <label>Which trait motivates the response?
+                    <select asp-for="Trait" asp-items="Model.Traits" required><option value="">Select a rated trait</option></select>
+                </label>
+                <label>What must @profile.Actor witness?
+                    <select asp-for="Cause" asp-items="Model.Causes" required="@(!Model.CanSee && Model.Observations.Count == 0)">
+                        <option value="">@(Model.CanSee || Model.Observations.Count > 0 ? "The selected choice itself" : "Choose an earlier witnessed action")</option>
+                    </select>
+                </label>
+            </div>
+            @if (Model.Observations.Count > 0)
+            {
+                <label>Which passage establishes that @profile.Actor can see this action?
+                    <select asp-for="Observation">
+                        <option value="">No confirmed sightline for this choice</option>
+                        @for (int i = 0; i < Model.Observations.Count; i++)
+                        {
+                            <option value="@i">@Model.Observations[i].Quote</option>
+                        }
+                    </select>
+                </label>
+                <p class="hint">Choose a passage only for a visible act in this scene. Leave it blank if you selected an earlier witness. This approval covers one action.</p>
+            }
+            <label>Visible response
+                <textarea asp-for="Passage" maxlength="500" rows="3" required aria-describedby="response-hint"></textarea>
+            </label>
+            <p id="response-hint" class="hint">Write a single line of up to 500 characters. Show what @profile.Subject can observe. Keep private motives and future discoveries out of the passage.</p>
+            @if (Model.CanSpeak)
+            {
+                <label><input type="checkbox" asp-for="Spoken" style="width:auto;display:inline" /> The response includes spoken words</label>
+            }
+            <label><input type="checkbox" asp-for="FavorsTrust" style="width:auto;display:inline" /> Give more weight to trust and promises owed to @profile.Subject</label>
+            <div class="pair">
+                <label>Which action repairs the situation?
+                    <select asp-for="Repair" asp-items="Model.Repairs"><option value="">No repair</option></select>
+                </label>
+                <label>Which choice should only open after this response?
+                    <select asp-for="Opportunity" asp-items="Model.Opportunities"><option value="">No additional opportunity</option></select>
+                </label>
+            </div>
+            <label>Time limit in story minutes (optional)
+                <input type="number" asp-for="ExpiresMinutes" min="1" max="525600" step="1" />
+            </label>
+            <p class="hint">Approval rebuilds the draft. The edition stays unpublished. The configured models may charge for new generation work.</p>
+            @if (Model.CanSee || Model.Causes.Count > 0 || Model.Observations.Count > 0)
+            {
+                <button name="operation" value="approve">Approve and rebuild draft</button>
+            }
+            else
+            {
+                <p class="notice">No action in this selection can be witnessed by @profile.Actor. Choose another scene or include an earlier chapter.</p>
+            }
+        </form>
+    }
+}

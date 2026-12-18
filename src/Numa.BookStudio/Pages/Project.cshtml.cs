@@ -1,0 +1,156 @@
+using System.Text.Json;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+using Numa.Core;
+using Numa.Web.Services;
+using System.Security.Claims;
+
+namespace Numa.BookStudio.Pages;
+
+public sealed class ProjectModel(StudioWorkspace workspace, PostgresReadingStore store, PlaytestEdition playtest) : PageModel
+{
+    public async Task<bool> CanPublishAsync() =>
+        User.HasClaim("numa.account","true") && User.FindFirstValue(ClaimTypes.NameIdentifier) is { } account &&
+        await store.IsAdministratorAsync(account);
+    public StudioProject Book { get; private set; } = null!;
+    public StudioStatus Status { get; private set; } = null!;
+    public StudioDraft? Draft { get; private set; }
+    public EditionPlaytestReport? Playtest { get; private set; }
+    internal PublicationReadiness.Summary? Publication => PublicationReadiness.Summarize(Book, Playtest);
+    internal ShelfComparison? Shelf { get; private set; }
+    public string? ResumeToken { get; private set; }
+    public ImportedBook Source { get; private set; } = null!;
+    internal BookProjectReceipt? ProjectImport { get; private set; }
+    internal SourceRevision? Revision { get; private set; }
+    internal CastRelationshipReport? Relationships { get; private set; }
+    public string? Error { get; private set; }
+    public int ScenePage { get; private set; }
+    public string? Role { get; private set; }
+    public IReadOnlyList<AdaptedScene> Scenes { get; private set; } = [];
+    public IReadOnlyList<string> SoundFiles => workspace.SoundFiles(Book);
+    public IActionResult OnGet(Guid id, int scenePage = 1, string? role = null)
+    {
+        if (!System.IO.File.Exists(Path.Combine(workspace.Folder(id), "project.json"))) return NotFound();
+        Book = workspace.Project(id); Source = workspace.Source(id); Status = workspace.Status(id);
+        ProjectImport = workspace.ProjectImport(id);
+        Revision = workspace.Revision(id);
+        Relationships = workspace.Relationships(id);
+        if (Book.Draft != null) Draft = workspace.Draft(Book);
+        ResumeToken = workspace.ResumeToken(Book, Source, Draft, Status);
+        try { Playtest = workspace.PlaytestReport(Book); }
+        catch (Exception ex) when (StudioEditionCache.IsPackageError(ex))
+        {
+            Playtest = null;
+            Error ??= "Could not verify the saved playtest. Rebuild the saved draft to review it again.";
+        }
+        Role = role;
+        Scenes = (Draft?.Scenes ?? []).Where(s => string.IsNullOrEmpty(role) || s.Viewpoint == role).OrderBy(s => s.Order).ToList();
+        ScenePage = Math.Clamp(scenePage, 1, Math.Max(1, (Scenes.Count + 9) / 10));
+        return Page();
+    }
+    public IActionResult OnGetProgress(Guid id) => new JsonResult(workspace.Status(id));
+    public IActionResult OnGetPdf(Guid id)
+    {
+        var path = Path.Combine(workspace.Folder(id), "original.pdf");
+        return System.IO.File.Exists(path) ? new PhysicalFileResult(path, "application/pdf") { EnableRangeProcessing = true } : NotFound();
+    }
+    public IActionResult OnGetOriginal(Guid id)
+    {
+        if (!System.IO.File.Exists(Path.Combine(workspace.Folder(id), "project.json"))) return NotFound();
+        var source = workspace.Source(id);
+        var extension = Path.GetExtension(source.FileName).ToLowerInvariant();
+        var type = extension switch
+        {
+            ".docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            ".md" => "text/markdown; charset=utf-8",
+            _ => null
+        };
+        var path = Path.Combine(workspace.Folder(id), "original" + extension);
+        return type is not null && System.IO.File.Exists(path) ? PhysicalFile(path, type, source.FileName) : NotFound();
+    }
+
+    public IActionResult OnGetReference(Guid id, string? document)
+    {
+        var reference = workspace.ProjectImport(id)?.References.FirstOrDefault(item => item.Path == document);
+        if (reference is null) return NotFound();
+        BookProjectFiles.CheckPath(reference.Path);
+        var path = Path.Combine(workspace.Folder(id), "project-input", reference.Path);
+        return System.IO.File.Exists(path) ? PhysicalFile(path, "text/plain; charset=utf-8") : NotFound();
+    }
+    public IActionResult OnGetDraft(Guid id)
+    {
+        var p = workspace.Project(id);
+        return p.Draft is null ? NotFound() : PhysicalFile(workspace.DraftPath(p), "application/json", $"{p.BookId}-draft.json");
+    }
+    public IActionResult OnGetExport(Guid id)
+    {
+        var p = workspace.Project(id);
+        if (p.Build is null) return NotFound();
+        var directory = workspace.BuildPath(p);
+        var bytes = new MemoryStream();
+        using (var zip = new System.IO.Compression.ZipArchive(bytes, System.IO.Compression.ZipArchiveMode.Create, true))
+        {
+            foreach (var file in Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories))
+            {
+                var name = Path.GetRelativePath(directory, file).Replace(Path.DirectorySeparatorChar, '/');
+                if (name.StartsWith("authoring/", StringComparison.Ordinal)) continue;
+                using var contents = System.IO.File.OpenRead(file);
+                using var entry = zip.CreateEntry(name).Open();
+                contents.CopyTo(entry);
+            }
+        }
+        bytes.Position = 0;
+        return File(bytes, "application/zip", $"{p.BookId}-{p.Edition}.zip");
+    }
+    public Task<IActionResult> OnPostCompleteAsync(Guid id, string title, string author, string bookId, string edition, string? period, string? viewpoints, string? sections, bool keyScenesOnly) =>
+        Change(id, () => workspace.GenerateAsync(id, title ?? "", author ?? "", bookId ?? "", edition ?? "", period ?? "", viewpoints ?? "", sections ?? "", keyScenesOnly, completeBook: true));
+    public Task<IActionResult> OnPostGenerateAsync(Guid id, string title, string author, string bookId, string edition, string? period, string? viewpoints, string? sections, bool keyScenesOnly) =>
+        Change(id, () => workspace.GenerateAsync(id, title ?? "", author ?? "", bookId ?? "", edition ?? "", period ?? "", viewpoints ?? "", sections ?? "", keyScenesOnly));
+    public Task<IActionResult> OnPostSaveAsync(Guid id, string title, string author, string bookId, string edition, string? period, string? viewpoints, string? sections, bool keyScenesOnly) =>
+        Change(id, () => workspace.SaveSetupAsync(id, title ?? "", author ?? "", bookId ?? "", edition ?? "", period ?? "", viewpoints ?? "", sections ?? "", keyScenesOnly));
+    public Task<IActionResult> OnPostPauseAsync(Guid id) => Change(id, () => workspace.CancelAsync(id));
+    public Task<IActionResult> OnPostResumeAsync(Guid id, string expected, string? expectedDraft) =>
+        Change(id, () => workspace.ResumeGenerationAsync(id, expected, expectedDraft));
+    public Task<IActionResult> OnPostCompileAsync(Guid id, string expected, CancellationToken token) =>
+        Change(id, () => workspace.EditAsync(id, expected, draft => draft, token));
+    public async Task<IActionResult> OnPostCompareShelfAsync(Guid id, string build, CancellationToken token)
+    {
+        if (!await CanPublishAsync()) return StatusCode(StatusCodes.Status403Forbidden);
+        return await Change(id, async () => { Shelf = await workspace.CompareShelfAsync(id, build, token); }, redisplay: true);
+    }
+
+    public async Task<IActionResult> OnPostPublishAsync(Guid id, string build, string? shelfEdition,
+        string? shelfDigest, CancellationToken token)
+    {
+        if (!await CanPublishAsync()) return StatusCode(StatusCodes.Status403Forbidden);
+        return await Change(id, async () =>
+        {
+            var published = await workspace.PublishAsync(id, build, shelfEdition, shelfDigest, token);
+            var rows = await store.LoadTitleAsync(published.BookId, token: token);
+            var served = ShelfComparison.ReadCurrent(rows);
+            if (playtest.BookId == published.BookId) playtest.Load(rows);
+            if (served == null || served.Book.Edition != published.Edition ||
+                served.PublicationFingerprint() != published.Review?.Fingerprint)
+                throw new InvalidOperationException($"Publication committed, but the shelf returned {served?.Book.Edition ?? "no edition"} instead of the reviewed build. Check the shelf again.");
+            TempData["ShelfReceipt"] = served.Metadata.Unlisted
+                ? $"Verified edition {served.Book.Edition} in the catalogue. It is unlisted."
+                : $"Verified the shelf is serving edition {served.Book.Edition}. Its contents match the reviewed build.";
+        });
+    }
+    public Task<IActionResult> OnPostReviseAsync(Guid id, IFormFile? file, string? expected, CancellationToken token) =>
+        Change(id, () => file is null ? throw new InvalidDataException("Choose a draft JSON file.") : workspace.UpdateDraftAsync(id, file, expected, token));
+    public Task<IActionResult> OnPostSoundFilesAsync(Guid id, List<IFormFile> soundFiles, List<string> removeSoundFiles,
+        Guid? expectedSounds, string? expectedBuild, CancellationToken token) =>
+        Change(id, () => workspace.UpdateSoundFilesAsync(id,soundFiles,removeSoundFiles,expectedSounds,expectedBuild,token));
+    public Task<IActionResult> OnPostArtworkAsync(Guid id, IFormFile? artwork, CancellationToken token) =>
+        Change(id, () => workspace.SetApprovedArtworkAsync(id,
+            artwork ?? throw new InvalidDataException("Choose an artwork ZIP."), token));
+    private async Task<IActionResult> Change(Guid id, Func<Task> change, bool redisplay = false)
+    {
+        if (!System.IO.File.Exists(Path.Combine(workspace.Folder(id), "project.json"))) return NotFound();
+        try { await change(); return redisplay ? OnGet(id) : RedirectToPage(new { id }); }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or FormatException or JsonException or InvalidDataException or
+            ArgumentException or System.Data.Common.DbException or BookValidationException)
+        { Error = ex.Message; return OnGet(id); }
+    }
+}

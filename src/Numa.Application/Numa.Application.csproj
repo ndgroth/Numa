@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" />
+    <PackageReference Include="MisakiSharp" Version="2.2.0" />
+    <EmbeddedResource Include="SoundAssets/*" LogicalName="Numa.Sound.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../images/corporate/*.svg" LogicalName="Numa.Images.corporate.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../images/weather/*.svg" LogicalName="Numa.Images.weather.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../images/controls/*.svg" LogicalName="Numa.Images.controls.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="AuditionTemplate.html" LogicalName="Numa.AuditionTemplate" />
+    <EmbeddedResource Include="SpeechAuditTemplate.html" LogicalName="Numa.SpeechAuditTemplate" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../Numa.Core/Numa.Core.csproj" />
+  </ItemGroup>
+</Project>

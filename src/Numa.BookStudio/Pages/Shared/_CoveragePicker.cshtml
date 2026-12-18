@@ -1,0 +1,52 @@
+@using Numa.Web.Services
+@model Numa.BookStudio.Pages.PreviewModel
+@{
+    var roles = Model.PickingRole ? Model.CastChoices : Model.SectionRoles;
+    var chapters = Model.Coverage(roles[0].Person.Id).TotalChapters;
+    var portraits = Model.Portraits.Select(p => p.File).ToHashSet(StringComparer.Ordinal);
+}
+<form method="post" class="coverage-chart">
+    <input type="hidden" name="build" value="@Model.Build" />
+    <input type="hidden" name="revision" value="@Model.Run.Revision" />
+    @if (chapters > 0)
+    {
+        <label class="coverage-options"><input class="coverage-toggle" type="checkbox" /> Show chapter lists</label>
+        <div class="coverage-axis" aria-hidden="true">
+            <span>Playable chapters</span>
+            <span class="coverage-ruler" style="--chapters:@chapters">
+                @foreach (var chapter in ViewpointCoverage.Ticks(chapters))
+                {
+                    <span style="--chapter:@chapter">@Model.ChapterLabel(chapter)</span>
+                }
+            </span>
+        </div>
+    }
+    @foreach (var role in roles)
+    {
+        var coverage = Model.Coverage(role.Person.Id);
+        var intro = Model.Introduction(role.Person);
+        <div class="coverage-row">
+            <button type="button" class="coverage-info" aria-haspopup="dialog" aria-label="About @role.Person.Name" data-profile="@intro.Description">
+                @{ var photo = Numa.Core.PovChoices.OpeningPortrait(Model.Edition, role.Person, role.Action); }
+                @if (photo is {} portrait && portraits.Contains(portrait))
+                {
+                    <img alt="" loading="lazy" src="@Url.Page("/Preview", "Art", new { id = Model.Id, build = Model.Build, name = portrait })" />
+                }
+                <span><span class="profile-name">@role.Person.Name</span><small>@intro.Role</small></span>
+            </button>
+            <button class="choice coverage-choose" name="action" value="@role.Action.Id" aria-label="@role.Person.Name">
+                @if (chapters > 0)
+                {
+                    <span class="coverage-track" style="--chapters:@chapters" aria-hidden="true" title="@coverage.Detail">
+                        @foreach (var run in coverage.Runs)
+                        {
+                            <span style="--start:@(run.First - 1);--length:@run.Length" title="@run.Label"></span>
+                        }
+                    </span>
+                }
+                <span class="coverage-meta"><small>@coverage.Summary</small><span>Choose</span></span>
+                @if (chapters > 0) { <span class="coverage-detail">@coverage.Detail</span> }
+            </button>
+        </div>
+    }
+</form>

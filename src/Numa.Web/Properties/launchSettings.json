@@ -1,0 +1,23 @@
+{
+  "profiles": {
+    "Numa.Web": {
+      "commandName": "Project",
+      "launchBrowser": false,
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "Numa__OpenBookshelf": "true",
+        "Numa__Diagnostics__Directory": "../../local/visual-studio-reader"
+      },
+      "applicationUrl": "https://localhost:54179;http://localhost:54180"
+    },
+    "Numa.Web (manual browser)": {
+      "commandName": "Project",
+      "launchBrowser": false,
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "Numa__Diagnostics__Directory": "../../local/visual-studio-reader"
+      },
+      "applicationUrl": "https://localhost:54179;http://localhost:54180"
+    }
+  }
+}

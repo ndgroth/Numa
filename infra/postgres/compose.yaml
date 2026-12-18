@@ -1,0 +1,41 @@
+name: numa_reader_local
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg18
+    environment:
+      POSTGRES_DB: numa_reader_dev
+      POSTGRES_USER: numa_bootstrap
+      POSTGRES_PASSWORD: ${NUMA_PG_ADMIN_PASSWORD:?Set NUMA_PG_ADMIN_PASSWORD for the dedicated bootstrap login}
+      NUMA_PG_APP_PASSWORD: ${NUMA_PG_APP_PASSWORD:?Set a separate NUMA_PG_APP_PASSWORD for the Numa app}
+      POSTGRES_INITDB_ARGS: --auth-local=scram-sha-256 --auth-host=scram-sha-256
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - data:/var/lib/postgresql
+    configs:
+      - source: create_numa_role
+        target: /docker-entrypoint-initdb.d/10-numa-reader.sql
+      - source: enable_story_vectors
+        target: /docker-entrypoint-initdb.d/20-numa-vectors.sql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "numa_reader_app", "-d", "numa_reader_dev"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+configs:
+  enable_story_vectors:
+    file: ./memory-vectors.sql
+  create_numa_role:
+    content: |
+      \getenv app_password NUMA_PG_APP_PASSWORD
+      CREATE ROLE numa_reader_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'app_password';
+      REVOKE ALL ON DATABASE numa_reader_dev FROM PUBLIC;
+      GRANT CONNECT ON DATABASE numa_reader_dev TO numa_reader_app;
+      REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+      CREATE SCHEMA numa_reader AUTHORIZATION numa_reader_app;
+
+volumes:
+  data:
+    name: numa_reader_local_pg18_data

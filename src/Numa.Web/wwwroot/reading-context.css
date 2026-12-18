@@ -1,0 +1,162 @@
+.viewpoint-context {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: .3rem;
+    width: 100%;
+    min-width: 0;
+    justify-items: center;
+    margin: 0;
+}
+.viewpoint-face {
+    position: relative;
+    display: flex;
+    justify-content: center;
+    width: 100%;
+    min-width: 0;
+}
+.changes-toggle {
+    position: absolute;
+    top: -.5rem;
+    left: calc(50% + var(--face-width) / 2 - 1rem);
+    display: grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--red-ink);
+}
+.changes-toggle svg {
+    width: 1.4rem;
+    height: 1.4rem;
+    padding: .2rem;
+    background: var(--surface);
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px var(--line);
+}
+.changes-toggle:hover svg, .changes-toggle:focus-visible svg { box-shadow: 0 0 0 2px var(--red); }
+.story-clock {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 100%;
+    min-width: 0;
+    color: var(--muted);
+}
+.story-clock button, .recap-toggle, .chapter-checkpoints button {
+    background: transparent;
+    border: 0;
+    color: var(--navy);
+    font: 600 .87rem/1.35 var(--sans);
+    padding: .35rem;
+    overflow-wrap: anywhere;
+}
+.story-clock button {
+    padding: .2rem .4rem;
+    font-weight: 400;
+    color: inherit;
+    font-variant-numeric: tabular-nums;
+    max-width: 100%;
+    min-height: 28px;
+}
+.story-clock button:hover, .recap-toggle:hover { text-decoration: underline; text-underline-offset: .22em; }
+.story-moment, .reading-room button.story-weather { display:inline-flex; align-items:center; justify-content:center; }
+.story-moment { flex-wrap:wrap; max-width:100%; }
+.reading-room button.story-weather {
+    font: 1.24rem/1 var(--sans);
+    background:transparent; color:var(--ink); padding:.18rem .35rem;
+    gap:.3rem; min-height:32px; border:0; border-radius:.4rem;
+}
+.reading-room button.story-weather:is(:hover,:focus-visible) { text-decoration:none; background:var(--tint); }
+.weather-divider { color:var(--muted); font:400 .94rem/1 var(--sans); }
+.weather-details {
+    width:min(19rem,calc(100vw - 2rem)); margin:auto; padding:.75rem 1rem 1rem;
+    text-align:left; color:var(--ink); background:var(--surface);
+    border:1px solid var(--line); border-radius:.6rem;
+    font: .94rem/1.5 var(--sans);
+}
+.weather-details dl { display:grid; grid-template-columns: auto 1fr; gap:.4rem 1rem; margin:0; }
+.weather-details dt { color:var(--muted); }
+.weather-details dd { margin:0; text-align:right; }
+.weather-details p { margin-top:.6rem; }
+html[data-clock=false] .story-weather, body:has([data-before-arrival], [data-paginate]:not([data-sound-end]) [data-arrival]) .story-weather { display:none; }
+html[data-clock="false"] .story-clock, html[data-changes="false"] .changes-toggle { display: none; }
+[data-layout=text] .viewpoint-face { align-items: center; gap: .35rem; }
+[data-layout=text] .changes-toggle { position: static; }
+[data-layout=text] .story-clock { flex-flow: row wrap; justify-content: center; }
+
+.reading-room .reader-nav:has(.recap-toggle) { flex-wrap: wrap; }
+.recap-toggle { min-height: 40px; }
+.recap-toggle small { color: var(--muted); font-weight: 400; display: block; }
+.recap-returning::before {
+    content: "";
+    display: inline-block;
+    width: .43rem;
+    height: .43rem;
+    border-radius: 50%;
+    background: var(--red);
+    margin-right: .4rem;
+    vertical-align: .1rem;
+}
+body:has([data-before-arrival], [data-paginate]:not([data-sound-end]) [data-arrival]) .recap-toggle { visibility: hidden; }
+body:has(.reading-recap[open]) { overflow: hidden; }
+.reading-recap { text-align: left; }
+.reading-recap .viewpoint-profile-head { grid-template-columns: minmax(0, 1fr) auto; }
+.reading-recap .recap-time, .reading-recap small { font: .85rem/1.4 var(--sans); color: var(--muted); }
+.reading-recap .recap-decisions { list-style: none; padding: 0; margin: 0; }
+.reading-recap .recap-decisions li {
+    border-inline-start: 2px solid var(--line);
+    padding-inline-start: .9rem;
+    margin-top: .8rem;
+}
+.recap-decisions strong { display: block; font-weight: 600; }
+.recap-decisions p { margin: .25rem 0 0; font: 1.06em/1.55 var(--serif); }
+.reading-recap .viewpoint-body > button { margin: .8rem 0; }
+
+.chapter-checkpoints { margin-bottom: 1rem; border-bottom: 1px solid var(--line); }
+.chapter-checkpoints summary {
+    padding: .7rem .5rem;
+    cursor: pointer;
+    font-weight: 650;
+    color: var(--navy);
+}
+.chapter-checkpoints summary span { margin-left: .35rem; font-size: .86rem; font-weight: 400; }
+.chapter-checkpoints ol {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    gap: .45rem;
+    margin: .75rem 0;
+    padding: 0;
+    list-style: none;
+}
+.chapter-checkpoints li button {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    width: 100%;
+    text-align: left;
+    padding: .7rem;
+    border: 1px solid var(--line);
+    border-radius: .35rem;
+    background: var(--surface);
+}
+.chapter-checkpoints .reader-icon { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+.chapter-checkpoints small { color: var(--muted); font-size: .82rem; font-weight: 400; }
+.chapter-checkpoints :is(button:enabled,summary):hover { background: var(--tint); }
+.chapter-checkpoints .journal-pager { justify-content: space-between; margin-bottom: .5rem; }
+.chapter-checkpoints .journal-pager button { min-height: 44px; }
+
+@media (max-width: 760px) {
+    /* Put the links across the page, below the portrait and its name. */
+    html:not([data-layout=text]) .reading-room .scene-grid:not([hidden]) .scene-rail:has(.viewpoint-context),
+    html:not([data-layout=text]) .reading-room .viewpoint-context { display: contents; }
+    html:not([data-layout=text]) .reading-room:has(.scene-grid:not([hidden]) .viewpoint-context) {
+        .scene-plate { grid-column: 1; grid-row: 1; align-self: end; margin-top: .65rem; }
+        .viewpoint-face { grid-column: 1; grid-row: 2; align-self: start; padding-top: .5rem; }
+        .changes-toggle { top: 0; }
+        .reader-heading { grid-row: 1 / span 2; }
+        .story-clock { grid-column: 1 / -1; grid-row: 3; flex-flow: row wrap; justify-content: center; padding: .35rem 0; }
+        .story-clock button { min-height: 36px; }
+    }
+}

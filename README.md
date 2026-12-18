@@ -1,0 +1,541 @@
+# Numa interactive reader
+
+[Asking for the right action](docs/request-clarity.md) covers French requests, inventory transfers, precise commands and numbered replies to the choices on screen.
+
+[Trying another choice](docs/decision-review.md) explains how to browse available actions, confirm typed requests, revisit decisions and compare saved paths.
+
+[Finding evidence and rereading passages](docs/reader-recall.md) covers the four batches for checking accounts, following correspondence, searching a reading and reopening discoveries. It includes example questions and offline verification commands.
+
+**Current work** · [Character decisions and consequences](docs/character-decisions.md) describes the next 20 improvements, how to compare two readings in Studio and what the tests show. The [first assessment](docs/reader-assessment.md) covers the preceding four batches.
+
+**Development plan** · [Milestones 211–240](docs/next-development-plan.md) cover character motivations, lasting consequences and independent action. The plan includes the offline `--story-baseline` check, playable examples and acceptance tests for all seven priorities.
+
+[Character responses and consequences](docs/character-responses.md) explains how to review identities, approve a witnessed response, unlock a later opportunity and compare both readings in Book Studio.
+
+[Independent actions and story time](docs/autonomous-world.md) covers heard requests, competing duties, discovery on return, interrupted waits and bilingual request capture.
+
+The [story engine development plan](docs/story-engine-development-plan.md) tracks milestones and acceptance tests. Format 23 adds [uncertainty, confidentiality, competing goals and work in progress](docs/story-format.md#decisions-under-uncertainty-in-format-23) and [review of alternative histories](docs/reanalysis.md#reviewing-alternative-histories-in-format-23). Format 22 adds [reasoning across chapters, persuasion, clarification and persistent work](docs/story-format.md#reasoning-across-chapters-in-format-22) and [automatic chapter review](docs/reanalysis.md#automatic-chapter-review-in-format-22). Format 21 connects [calculations, evidence, corrections and future actions](docs/story-format.md#connected-reasoning-in-format-21) with [offline checks across systems](docs/reanalysis.md#checking-connected-decisions-in-format-21). Format 20 adds [inspections, resumable work, accountability and deductions](docs/story-format.md#practical-reasoning-in-format-20) and [consequence tests](docs/reanalysis.md#checking-consequences-in-format-20). Format 19 adds [conversational reasoning, investigations, route advice and conditional waits](docs/story-format.md#conversational-reasoning-and-conditional-waits-in-format-19). Format 18 adds [answers, dated evidence, independent investigations and cooperative work](docs/story-format.md#answers-initiatives-carriers-and-shared-work-in-format-18). Authors can [search for contradictions and replay a failing route](docs/reanalysis.md#finding-contradictions). Related work covers [semantic connections](docs/semantic-world.md), [goal planning and playtests](docs/decision-planning.md), [negotiation and community change](docs/society.md), and [narrative threads and chronology](docs/narrative-depth.md). Earlier improvements include [manuscript reanalysis](docs/reanalysis.md), [reader objectives and branch comparisons](docs/agency-evaluation.md), [evolving world rules](docs/evolving-world.md) and [incremental saves](docs/incremental-saves.md). See [edition upgrades](docs/edition-upgrades.md), [English and French actions](docs/extended-intents.md), [long reading checks](docs/long-run-evaluation.md), [storage measurements](docs/storage-benchmark.md) and [live trials and anonymous ratings](docs/reader-benchmarks.md).
+
+Numa lets a reader direct a story and return to the consequences of their choices. The author supplies the main path, the people and places around it, and which details can change what happens later. Each reading records what its characters have learned, how they feel about each other and what they carry. The reader can follow a different character, explore a clue or spend a turn on an everyday action.
+
+Numa uses C#, .NET 11, Blazor, MudBlazor, and PostgreSQL. The local catalogue starts empty. The development editions, including the authored [Gold Rush 2.5.9 playtest](../NumaData/books/gold-rush/2.5.9/AUTHORING.md), are stored in the separate `NumaData` folder and can be imported explicitly.
+
+In the viewpoint picker, open a name or portrait to read the character’s introduction. Choose a character from the profile or the chapter chart. Authors can add a public `characterProfiles` dictionary to `catalog.json`, keyed by cast ID. Each entry has a short `role` (up to 110 characters) and a spoiler-free `description` (up to 1,200 characters). Earlier editions use their public cast descriptions.
+
+### Revising a Studio project
+
+Use **Import for review** and open [Review relationships](docs/import-quality.md#private-relationship-review) to inspect private cast motives, trait ratings and cited chapters before building. Studio flags ambiguous names and differences between the Markdown profile and the structured register.
+
+Select the current Studio project in the import form. Supply a revised PDF, DOCX or Markdown manuscript, a structured book project, a cast ZIP, or a world ZIP. A cast ZIP updates the profiles it contains, matched by character name. Use a structured book project to replace the full cast register. A world ZIP uses the existing world-index format, with `index.json` at the archive root and paths to the linked registers and documents. When the register includes a manuscript checksum, it must match the imported source.
+
+A successful revision replaces the active Studio project and proposes the next edition number. Its change review lists edited, added and removed sections, cast and world changes, and sections marked for reanalysis. Studio keeps validated checkpoints for unchanged inputs and rechecks linked sections when their dependencies change. Choose **Build revised edition** to prepare and playtest the complete book.
+
+During generation, Numa uses the configured reasoning model to read bounded passages for attributed actions and dialogue. Each proposed cast appearance needs a name and a verbatim quotation from the supplied paragraph. Local attribution remains available if a reply fails validation. **Import for review** keeps the manuscript local until you start generation.
+
+Studio compares earlier observations with the current text, reuses unchanged passages and checks citations at their new locations. The **Cast** section shows new, reassessed, retained and unmatched characters. Open **Edit profile** to review the role and introduction or adopt a suggested revision. The picker receives only public text. Private motivations, citations and character development stay in the editorial draft. Coverage is computed from playable scenes.
+
+Publishing makes the approved edition the current reader version. PostgreSQL reuses identical scene and file bytes and retires superseded packages when no saved or shared reading needs them. A reading already attached to an older edition continues with that edition's story and assets. Selecting a published book as an import seed supplies its public cast. Hand-authored branches and shared stories still require editorial review when preparing a new build.
+
+## Read together
+
+On the bookshelf, choose **Read together** for *The Adventures of Tom Sawyer* 1.4.1, *The Last Beacon* 1.2.1 or *Gold Rush* 1.17.0. In *The last garden round*, Max and Graham follow a clue from the side gate to the old room numbers, with four possible endings. Choose a character and pace, create an invitation and send its private link to one friend. Each reader needs the book on their shelf. The second reader takes the other role when they accept. Return to the same browser profile or account to resume.
+
+**At your pace** lets each person turn pages independently. **In sync** waits for everyone on page turns. At a decision, the readers with choices can change their answers until those roles are ready. Each journal holds the reader’s own passages and choices. Character dialogue is limited to who can hear it, and friends’ chat stays separate. On a group invitation, each reader claims an open role.
+
+The host can start with open roles. The cast shows which roles are taken, and an invitation can be used to claim an open role during the reading. New readers join the current scene. Until a role is claimed, its first authored choice takes effect by default. An author can supply a different `unclaimedChoice` index in a version 2 view. Automatic choices resolve the story without appearing in the journal as reader submissions.
+
+In the picker, choose your character first. Numa puts characters with more compatible partners first and offers the shared stories available from that role. The baseline chart uses chapter participation from the original manuscript when the edition supplies it. Older editions show solo coverage with that label. Coverage never determines which pairs are playable.
+
+Book Studio proposes short two- and three-reader stories from cited encounters in full manuscripts. Open **Review → Read together** to read each perspective, choice and outcome, then include the stories you approve. Once published, a shared story works with generation disabled.
+
+The invitation uses the current reader origin. On localhost, test with a separate browser profile. For invitations between devices, both readers need access to the same hosted reader over HTTPS.
+
+To author paired routes, put version 1 story objects in `pairedStories` in `catalog.json`. The older `readTogether` object in [The Last Beacon](../NumaData/books/the-last-beacon/1.2.1/catalog.json) uses the same story format. In each section, supply equally many logical pages for each role and up to four choices per role. Each row of `next` represents the first role’s choice and each column represents the second’s. Values are zero-based forward section indices. Give an ending one page per role, empty choices and an empty matrix. Set `together` to false for scenes out of earshot. Supply `baselineCastChapters` as a map from character IDs to sorted, distinct chapter numbers for their participation in the baseline manuscript. Publish a new edition when changing the routes or that coverage.
+
+Version 2 in `pairedStories` supports up to 12 roles. Give each section a view per role and an empty `next` array. Use `rules` in order of precedence with zero-based `to` section indices and optional `choices` conditions containing a `seat` and `choice`. A rule can check `requires` and `forbids` or change `add` and `remove` flags declared in the story’s `groupFacts`. The last rule is unconditional. A view with empty choices observes that decision. Sections where nobody has a choice use a Continue step, and endings omit rules. Use `conversations` to list disjoint groups of zero-based seats that can hear one another. Each seat needs a consequential choice somewhere in the story.
+
+Studio checks version 2 stories from the opening, carrying forward only the fact states actual choices can produce. It checks that sections and non-default rules are reachable and that each role can change a scene or the outcome of a later choice. A change to a flag that never affects play is insufficient.
+
+## Run locally
+
+Published books, media, and saved readings load from PostgreSQL. During development, authoring workspaces and optional test data live in the sibling `NumaData` directory. Set `Numa__Data__Path` to use another external directory. The offline checks can also use `NUMA_TEST_BOOKS` and `NUMA_TEST_FIXTURES` to select their inputs.
+
+Start a [Gold Rush playtest](http://127.0.0.1:5094/manuscripts/gold-rush/play) from the top of Book Studio. The development setting `Numa:Studio:PlaytestBook` selects the latest published edition of the configured title from the local catalogue. The preview uses its existing choices, artwork and disclosure rules. Its session is separate from the readings on your bookshelf. For a memory check, try the gardener’s gate lesson, switch viewpoints, then return to Max.
+
+From `Numa`, with .NET 11 and PostgreSQL 18 installed on Windows:
+
+```powershell
+pwsh -File scripts/Start-Local.ps1 -Background
+```
+
+In Visual Studio, open `Numa.slnx` and run the `Numa.Web` startup project. The solution and projects target x64. On a local Windows development launch, the reader starts the dedicated Numa database if necessary. Visual Studio may retain an earlier startup-project choice; select `Numa.Web` in the run dropdown if it still shows another project.
+
+With **Numa.Web** selected, **F5** opens the [Visual Studio bookshelf](https://localhost:54179/bookshelf) in the default Windows browser as soon as the web server listens. Closing the browser leaves the reader running. Use **Shift+F5** to stop debugging. The startup screen reports database, edition and reading progress. A tab that loses its connection watches for the restarted reader and reopens its saved URL. If you have unsaved input, the tab offers a reload button. Both Visual Studio profiles write local diagnostics to `local/visual-studio-reader/reader.jsonl`. A `host-ready` event means the catalogue and reader settings are loaded. The public `/_numa/startup` status endpoint returns the current step, readiness, failure flag and an opaque identifier for this host.
+
+To open the browser yourself, choose **Numa.Web (manual browser)** beside the Run button. The x64 solution build uses the SDK's platform-specific reader output so the background launcher can keep its own reader running. Use the same browser profile and hostname to resume a reading.
+
+Open [the local bookshelf](http://127.0.0.1:5088). The launcher provisions `numa_reader_dev`, the `numa_reader_app` role and the `numa_reader` schema in its own cluster in `local/postgres`. It selects a free loopback port on first setup and records it for reuse. This workstation uses **15432**. The launcher verifies ownership before using or stopping its processes. To stop the local reader and its cluster, run `pwsh -File scripts/Stop-Local.ps1`. The [PostgreSQL guide](docs/postgres.md) covers the optional dedicated container and server connection settings. Red Rock has a separate instance and its own data.
+
+The browser’s signed local profile owns its readings. **Continue reading** returns to the most recently opened story in progress. **Your readings** lists the separate paths through a book. Use the heart to keep a favourite or **Collections** to give books your own labels. A new reading offers the main role, the complete manuscript when available, and a searchable cast with starting chapters and a coverage chart.
+
+On **Choose a character**, search by name or alias and select a route. When the edition links a character's excerpt to the original narration, the reader starts at the paragraph that first mentions them in their opening playable section. The character keeps their own actions and knowledge. Pages turn without making a decision. A chapter link may jump to the next chapter where the selected character appears. Choose **Read the novel** for uninterrupted chapter order. Separately written character scenes retain their own introductions.
+
+The character list uses the available page width. Story text and portraits scale with the window, and **Reading text size** adjusts the type from that starting size.
+
+The top bar groups book tools on the left, listening and focus controls in the middle, and display and account tools on the right. On smaller screens, **Menu** opens the book and account tools. Use **AI** to opt into Live AI for one prompt. Review the text and spending limit before sending. The account menu includes uploads, feedback and AI credits.
+
+Open **Aa** to choose Classic, Interactive, Cinematic, Immersive, Investigation or Accessibility. Adjust typeface, size, spacing, margins, layout and transitions, then save up to 20 named combinations in this browser. **Two pages** returns to a single page when the window is too narrow. **Cinematic** changes the layout. Start playback separately. The navigation can fade as you read. Moving the pointer, tapping or pressing a key brings it back.
+
+Drag the divider beside an illustration or use its arrow keys to resize the column. Double-click to reset. Select the picture to enlarge it, then use the wheel to zoom and drag to pan. **Illustration gallery** shows published scenes and character appearances already displayed in this browser for this reading. Gallery history starts with the first viewing after this feature is installed.
+
+In a solo reading, switch between the following views without taking a turn.
+
+- **Read** shows the chapter and your page within the passage. Use **Previous**, **Next** or the left and right arrow keys to turn pages. **Reread** returns to the first page of the passage. **Focus** keeps playback controls in the top bar and hides the reading tabs. Use **Show choices** to act or Esc to restore the full view. Text messages, emails and letters appear in indented italics in the passage and journal.
+- The portrait and name below the chapter picture show who you are following. Select them to see that character’s progress, knowledge, possessions, relationships and plans. The progress bar counts chapters visited from that viewpoint. An edition can use different portraits as the story progresses. Initials stand in where no portrait is available. The complete manuscript has no single viewpoint.
+- Select the time or location below the portrait to open the calendar or map. The weather symbols show current conditions and, after a slash, the following story day. Select the symbols for their names. Only weather established by the book or a player change is shown. A dash in the first position means only tomorrow is known. Books without a calendar use the relative story day and time. **What changed** appears beside the portrait when a decision changes something the character can observe. **Previously…** reviews recent decisions and unfinished plans. Use **Aa** to hide the clock or change indicator.
+- Swipe or tap the edge of the text to turn pages. Select a linked person, object or location to see relevant details and available actions. Opening the panel costs no turn. A decision requires a separate selection.
+- Use **Reading as** in the heading to continue to the next chapter, change to a character available in this section or rejoin the complete book at its next section. A chapter arrow appears when there is a direct route onward. A passage with a mandatory decision waits for your choice.
+- **Remember this page** saves the visible text or selection to your private bookmarks. **Recall saved passages** opens them without making a decision. In Read Together, the pin saves the current page for you, and the character dropdown lists only unclaimed roles on your shared route. Withdraw a ready signal before switching.
+- **Act** opens the choices for the current passage. Select a portrait to address someone, then choose a language or signal where available. Your draft stays separate for each person and communication method. During a conversation, use **Do something else** to take an action. **Stay silent** takes a story turn. **End conversation** closes the exchange without taking one.
+- Press **1–4** to select a visible numbered choice outside a text field. Minutes beside a choice estimate story time where known. **Aa** lets you hide durations or turn off confirmation for marked branches and endings. Reloading the tab recovers unsent text for the same turn when browser storage is available. Spending consent never carries over.
+- **Explore** opens a directory of known people, correspondence, belongings, the calendar, discoveries and a schematic of visited places. The map shows recorded journeys from this viewpoint. Its positions and door symbols do not establish the physical dimensions of rooms. Correspondence is grouped into sets of twelve visits. The reader labels memories from other viewpoints separately.
+- **Journal** lists the newest decisions first. Expand an entry to reread it, or use **Bookmarks** to find a saved passage. **Start a new path** creates a separate reading at that point and keeps the original. **Paths** shows up to 160 saved readings of this edition. Choose one to compare the two paths at the split, then step through their consequences.
+- Use **Reconsider last decision** in the top bar to open a separate reading one turn earlier. **Chapter checkpoints** in the journal take you to chapter arrivals. Name a reading under **Paths** to recognise it on the bookshelf.
+- Select words in the passage to highlight them or attach a note. **Personal notes** also supports paragraph bookmarks, theories, notes about people, places and objects, and a search of previously read prose. Notes are private to that reading and stay separate from the character’s knowledge.
+
+Choices reflect the character’s knowledge, possessions, previous visits and situation. Photographing the letter, for example, makes new actions possible at the shelves. The custom prompt uses the same eligibility rules as the suggestions.
+
+Numa requests full screen as soon as the startup screen appears and again when the reader opens. If your browser requires a click, use the full-screen button in the upper-right corner of the splash screen or in the reader header. You can also use **F11** in Firefox on Windows to keep browser full screen across the transition. Press **F11** again to leave browser full screen, or **Esc** to leave full screen requested by Numa.
+
+See [offline English and French requests](docs/offline-phrasing.md) and [inspecting visible details](docs/offline-observations.md). After a discovery or change in conditions, **Follow-up actions** beside the choices reveals [available responses](docs/consequence-actions.md) that did not fit in the saved menu.
+
+Readers can leave a carried object on a visible surface, come back for it or find it from another viewpoint. For example, try “put the book on the hall table” and later “look at the hall table.” An edition can give two people distinct possessions, a negotiated exchange or a reason to decline a request. Each reading keeps its own item locations, loans and memories.
+
+### Characters and communication
+
+Open **Cast** in Book Studio and expand a profile. **Character details** lists source-backed descriptions in story order. This can include a species, ethnicity, age, self-description or a category unique to the book. Follow **View source** to check the wording. **Communication** shows evidence for spoken languages, comprehension, language barriers and signals. A character's identity does not determine those abilities.
+
+Select **Speak to** and use **How to communicate** to choose a language both participants understand. If there is no shared language, only **Signal to** is available. You can describe a gesture or sound separately. Language selection represents the language used in the story. Numa keeps your words without automatically translating them.
+
+An incompatible spoken request creates no turn, reaction or memory. A character who understands a question can answer with a signal if they cannot give an intelligible spoken reply. A witness can hear an exchange without learning the words. Learning the language later does not change those memories.
+
+The editorial record can include details beyond a particular reading. Only descriptions actually disclosed in a playable character's narration enter that viewpoint's memories. Existing editions keep their original dialogue assumptions until reprocessed with communication evidence.
+
+### Acting from a different viewpoint
+
+Use **Follow character** where the book offers a change of viewpoint. A role can belong to any agent in the manuscript. Studio uses source evidence for what each character can do at that moment, including their senses, reach, skills, equipment and limitations. A story may establish abilities that would be unusual elsewhere.
+
+Studio can offer a viewpoint from one cited encounter. An action, a firsthand observation or direct participation in an exchange can establish an entry point. The opening and section pickers use the resulting routes. Chapter coverage describes how much is available to play.
+
+Enter an action in the first person or use the corresponding choice. An object can be usable where it lies even if this character cannot carry it. Consuming it removes it from the shared scene for the rest of that reading. Replaying a saved choice keeps the original outcome.
+
+Prepared actions and object uses work offline. For a new request in a scene with capability evidence, the reasoning model checks the whole intention against the current actor, actual objects and circumstances. A request can match an eligible action or lead to a reviewed, temporary interaction. Unsupported actions leave the reading unchanged. A lasting change needs an engine action.
+
+Studio can trace any development supported by the manuscript, such as a tool becoming common or a changing custom. A story may have zero, one or several threads. In Studio, expand **Story threads** to see the source stages. Where there is a playable connection between stages, an observation at an earlier stage can unlock a later response for that viewpoint.
+
+During import, Studio looks for circumstances that can affect later decisions and uses the manuscript’s own names, units and stages. Open a scene under **Editorial review** to see its **Tracked situations**, source quotations and linked decisions. **Current situation** in the reader’s Inventory and Studio preview shows what the active viewpoint has learned. A change in one reading can alter the available choices and the wording of a later passage. The [story format](docs/story-format.md) describes the evidence, timing and visibility rules.
+
+Identified dialogue shows the speaker’s portrait and name beside the spoken line. A known speaker with no portrait uses an initial. Uncertain voices stay in the narrative. Studio checks speaker assignments against the local cast and source text during import. The reading journal uses the same scene-specific portraits as the reading itself.
+
+On the complete-text route, **Act here** opens the options available at a marked source passage. **Keep reading** continues with the original wording. Studio can prepare these stops at a paragraph boundary or a phrase before a decision. An optional physical change in a character scene can affect later openings and actions. The world change belongs to that reading, and a later observer can discover it without knowing who caused it. Authors can inspect each prepared pair and its source passages under **World changes**.
+
+### Read aloud
+
+Numa defaults to sound effects. In **Reading appearance** or **Listening options**, use **Background audio** to add music or switch to music only. The setting is remembered on this device and also applies in Cinematic mode.
+
+**Voice control** is optional on localhost with the English recognizer installed. Select **Device**, enable the microphone in **Listening options**, then say “Choose two” or “Action check the door” at a decision. Listen to the read-back and say “Confirm” or “Cancel”. The [voice control guide](docs/cinematic-reading.md#voice-control) covers privacy, playback commands and branch warnings.
+
+For continuous local listening, choose **Device** and enable **Prepare locally** in **Listening options**. This prepares the next clip within the authorized passage and allows short interruptions between characters. **Previous sentence** replays a line. **Read choices aloud** announces available choices using a local voice and waits for your decision. **Background playback** lets supported devices keep playing when the tab is hidden. Operating systems can still suspend a locked device.
+
+In the reader or Studio preview, use the headphones in the top bar for **Read aloud**, the clapperboard for **Cinematic** and the sliders for **Listening options**. On a narrow screen, **Menu** opens the remaining site controls. **Pause**, **Resume** and **Stop** control the performance. The reader follows the visible pages up to the next decision and leaves the choice to you. Reading aloud works independently of the background sound control.
+
+**Device** starts with a calm, gender-neutral blend for narration. Dialogue uses a consistent voice for each identified speaker. Studio looks for evidence of vocal range, age, speaking style and regional pronunciation during import. Review **Suggested reading voice** on a cast profile and follow **View source** to its evidence. Earlier editions use their public character descriptions and stable voice assignments. Unattributed words and speech tags use the narrator.
+
+To install local neural voices on another workstation, run `pwsh -File scripts/Install-ReadingVoices.ps1` once from Numa. It checks the [Kokoro model and voices](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX) against pinned hashes and saves them in `../NumaData/local/reading-voices`. Local synthesis needs no API key. English has US and British voices. The pack also supports French, Spanish, Italian, Brazilian Portuguese, Hindi and Japanese. A missing regional voice falls back to an installed voice or the base language. The browser uses only local speech services for Device playback.
+
+When enabled, **OpenRouter** appears in the voice source menu. Choosing it sends the spoken text in short chunks with performance directions and uses API credits. Cloud speech waits for actual playback. **Prepare locally** allows one local voice chunk ahead. The choice lasts for the browser tab session. The server keeps the key and selects voices from the current model’s catalogue. If that model is unavailable the player tries local voices. Both server speech routes are limited to local connections.
+
+For Gold Rush 2.5.9, choose **Device** and **Cinematic**. Stereo is the default. **Listening options → Headphone spatial audio** enables binaural positioning. Music and room sounds recede under dialogue, including quieter voices. Chapter 16 demonstrates timed thunder, Chapter 33 moving steps and Chapter 45 a three-voice consultation.
+
+The [offline speech guide](docs/prepared-speech.md) covers cast auditions, preparing a scene once, reviewing recordings and replacing an individual take. The [cinematic guide](docs/cinematic-reading.md) explains cue timing, acoustic transitions and the instrumental score.
+
+### Change the environment
+
+In the reader or Studio preview, select **Change environment** under **Prompt** and describe a change to the surroundings. Try “Thunder starts rolling and it begins to rain.” The change takes its own turn without moving the character, adding possessions or advancing the clock. It works even when the current viewpoint cannot speak.
+
+The condition stays with that reading when you change scenes or viewpoints. Later passages can reflect its effect on visibility, surfaces and sound. A storm outside sounds more distant after you go indoors. Use **Reset environment** to return to the book’s baseline. A journal fork recovers the condition at the selected turn. The original book and complete source text remain intact.
+
+Common weather, darkness and quiet directions work offline in English and French. An unfamiliar direction can use the configured prose and reasoning models to propose and check a bounded environmental change. Mixed requests that also change a character or an object are rejected. Offline prose changes are limited to specific physical descriptions and short contextual details.
+
+### Sound while reading
+
+Sound is enabled at 25% on a new browser. If the browser requires a click, tap or key press before playing audio, sound starts with that interaction. Select the speaker in the lower-right corner of a reading or Studio preview to toggle sound. Hover, focus or tap it to reach the volume slider and recording credits. The browser remembers the setting. The player pauses in the journal and inventory, when the tab is hidden, and when leaving the reading.
+
+A scene can specify a baseline `ambience`, including `silence`. Book Studio and personal manuscript uploads analyze the playable text, review sound coverage by chapter and revisit uncertain excerpts. The importer saves evidence at the sound’s location in the text. When the scene calls for a sound beyond the bundled collection, the analysis can save a physical description and a generic recording search. An offline pass recognizes sounds on the page and in resolved actions.
+
+Cinematic follows the spoken words. Native speech supplies word boundaries when available. For neural clips, the player estimates each onset from the audio, word lengths and punctuation. It can look up a licensed recording using a prepared cue’s generic search. Use `dotnet run --project src/Numa.Author -- review-sound <editionDirectory> <newEdition>` to review an existing title. It prepares a separate candidate, a chapter report under `authoring/sound-review.json` and an evidence register under `authoring/sound-cues.json`.
+
+The mixer allows up to ten simultaneous sounds, including fading recordings. Compatible sources continue across turns. Others fade out over a few seconds as new sounds enter. Rain can replace birdsong while a nearby stream continues. A storm can bring intermittent thunder, while a door closing plays once. The player staggers overlapping effects, varies the intervals between recurring sounds and lowers the background during prominent effects. The bundled audio works without an external audio account. [Recording sources and licenses](src/Numa.Application/SoundAssets/credits.html)
+
+In Book Studio, expand **Sound files** when importing a PDF, or use **Sound files** on a manuscript project to add, replace or remove recordings. Use the cue as the filename, such as `rain.mp3` or `footsteps.wav`. Prefix the cue with a chapter number, such as `chapter-39-footsteps.mp3`, to override it only in that chapter. A file plays when the reader selects its cue. Upload up to 64 MP3 or WAV recordings, with a limit of 8 MiB per recording and 64 MiB total. Sound files travel with the playable edition. Updating the sound of a published Studio build prepares the next edition for review.
+
+For a directory-authored book such as Gold Rush, put the recordings in their own folder and create a sibling edition for review. The command keeps the source edition intact.
+
+```powershell
+dotnet run --project src/Numa.Author -- attach-sounds ../NumaData/books/gold-rush/2.5.9 2.5.10 "C:\path\to\recordings"
+```
+
+From format 13 onward, `book.json` lists the recording filenames in `soundFiles`, and the recordings live in `assets`. Format 14 also stores passage-anchored descriptions and recording searches. The catalogue includes the referenced audio bytes in the edition digest.
+
+### Generated sound effects
+
+The primary `SoundEffects` setting defaults to ElevenLabs Sound Effects v3. Chapter and edition recordings take precedence. Cloud effects require the separate `Numa__Ai__Tasks__SoundEffects__Enabled=true` setting. Setting a model alone never enables generation.
+
+- ElevenLabs uses `ELEVENLABS_API_KEY` or `Numa:Ai:Tasks:SoundEffects:ApiKey`.
+- In unmetered Studio, [Seed Audio 1.5](https://openrouter.ai/bytedance-seed/seed-audio-1-5/) uses the existing OpenRouter key. When configured as the alternate, it can supply the clip directly if ElevenLabs has no key. An explicit OpenRouter disablement is respected. The metered web reader does not automatically use OpenRouter for background audio.
+- The effects service receives a short sound description and timing. For example, it can distinguish rain against glass from rain on a metal roof. A live clip can incur provider charges. See [audio routing and replay](docs/adaptive-routing.md#audio).
+
+The sound director derives each layer from audible evidence in the visible passage or resolved action. Its playback profiles work across cues. A sustained bed can have a steady loop with a separate texture fading in and out. Intermittent sounds can vary in timing, pitch and level. A sharp brief event keeps its attack. A completed event plays once, while an ongoing scene can bring back small movements at irregular intervals. When enabled, the action-selection model can describe an audible sound beyond the bundled vocabulary and supply its physical detail to the sound-effects model.
+
+An audible outdoor layer can keep playing as the reader moves under cover or into a room. A stated exterior door or window opening changes how much of that sound comes through. Room tone can fade in beneath the continuing outdoor sound. Roof rain and equipment heard through a panel get separate treatments when the passage establishes them. In Cinematic mode, the change follows the narrated words. A later reading screen carries forward the audible sources and barriers already established.
+
+```powershell
+pwsh -File scripts/Set-ModelTask.ps1 -Task SoundEffects -Model eleven_text_to_sound_v3
+```
+
+PostgreSQL stores the editable prompt in `numa_reader.generated_sound_prompts` and the rendered MP3, exact rendering prompt and model in `numa_reader.generated_sounds`. Edit the prompt in the first table. PostgreSQL advances the prompt revision, and the next eligible playback request renders it once and reuses the new MP3 thereafter. Earlier prompt revisions and clips remain available under their original recording IDs. If a render is unavailable, the reader uses its bundled clip.
+
+```sql
+SELECT encode(context_hash, 'hex') AS context, revision, prompt
+FROM numa_reader.generated_sound_prompts;
+
+UPDATE numa_reader.generated_sound_prompts
+SET prompt = 'Four distinct stiletto heel taps on polished marble with a short indoor echo. Isolated Foley.'
+WHERE context_hash = decode('<context from the query above>', 'hex');
+```
+
+When a passage establishes an unusual audible detail, the model can request a short physical sound such as “clock ticking.” Numa checks its quoted evidence locally, then searches Openverse for CC0 Freesound recordings. Only generic sound descriptors go to the library. Matching short MP3 previews are validated, cached and played from the local server. Their creator, source and license appear under recording credits. An unavailable library leaves the bundled sound plan in place.
+
+### OpenRouter
+
+Opening a book and choosing a prepared action use the edition and local story rules. PostgreSQL saves the menu and passage for each turn. Reopening a reading restores both. Custom prompts can affect later options without requiring another model call on each click. [How choices are prepared and saved](docs/menu-generation.md)
+
+To enable OpenRouter for custom requests, set `Numa__Ai__Enabled=true` and supply `OPENROUTER_API_KEY` through your local secret manager or process environment before launching. The credit-based reader requires a separate opt-in for each live prompt.
+
+The Development reader and Studio playtest can ask Ollama at `127.0.0.1:11434` to interpret a short action that the existing parser could not resolve. This works with Live AI off. The default local model is `phi4-mini:latest`. Use `Numa:Ai:LocalInterpretation:Model` to select another installed model and `Numa:Ai:LocalInterpretation:Enabled` to override the Development default. A suggestion must be an eligible choice, and the reader confirms it before the turn is saved. If Ollama is unavailable, the normal reader fallback applies.
+
+See [local action scoring and speaker review](docs/local-models.md) for the opt-in ML.NET scorer, offline comparison with the parser and Ollama, and Book Studio's source-linked speaker review.
+
+For local development, the reader, Book Studio and the art tool share the .NET user-secrets store outside the project. Store the API key as `Numa:Ai:ApiKey` and enable the reader with `Numa:Ai:Enabled`. A blank key keeps generation disabled. The reader and Book Studio load their model settings from `numa_reader.model_task_settings` at startup and refresh the snapshot on demand after 30 seconds. The image tool reads the same table when it starts.
+
+The initial task settings are GPT-6.2 Sol with low effort for action selection, GPT-6.2 Astra with medium effort for custom-action reasoning, Claude Opus 4.6 with low effort for prose, GPT Image 2.6 Sunburst at high quality for images, Claude Opus 5.5 with high effort for literary voice analysis, and Gemini 2.5 Flash TTS for read-aloud audio. On upgrade, the app adds the speech row and preserves existing database choices.
+
+`TextToSpeech` uses OpenRouter’s [speech API](https://openrouter.ai/docs/guides/overview/multimodal/tts). Set `Numa__Ai__Tasks__TextToSpeech__Enabled=true` or `false` to control it independently. Otherwise it follows `Numa__Ai__Enabled`. It uses the same server-side key and accepts speech models with named voices and WAV or MP3 audio. Voice choices, accents and support for delivery instructions vary by model.
+
+Update the dedicated local database with the following command. It checks the current OpenRouter catalogue before updating the selected task. Text tasks accept `-ReasoningEffort` and the image task accepts `-ImageQuality`. Use `default` to clear the respective setting.
+
+```powershell
+pwsh -File scripts/Set-ModelTask.ps1 -Task Prose -Model anthropic/claude-opus-4.6 -ReasoningEffort low
+pwsh -File scripts/Set-ModelTask.ps1 -Task VoiceAnalysis -Model anthropic/claude-opus-5.5 -ReasoningEffort high
+pwsh -File scripts/Set-ModelTask.ps1 -Task TextToSpeech -Model google/gemini-2.5-flash-tts
+```
+
+### Alternate models for adult fiction
+
+Use `pwsh -File scripts/Set-ModelTask.ps1 -List` to see primary and alternate settings together. Numa stores `adult_model`, `adult_reasoning_effort` and `adult_image_quality` alongside the primary fields in PostgreSQL. The settings cover interactive text, illustrations, read-aloud voices and sound effects. Fresh installations leave the alternate fields empty.
+
+| Task | Alternate selected for the local reader | Reasoning effort or image quality |
+| --- | --- | --- |
+| Prose | [Cydonia 24B v4.1](https://openrouter.ai/thedrummer/cydonia-24b-v4.1) | Provider default |
+| Reasoning | [Hermes 4 405B](https://openrouter.ai/nousresearch/hermes-4-405b) | Medium |
+| Action selection | Hermes 4 405B | Low |
+| Reader image | [Seedream 5.5](https://openrouter.ai/bytedance-seed/seedream-5-5) | Provider default |
+| Text to speech | [Kokoro 82M](https://openrouter.ai/hexgrad/kokoro-82m?output_modalities=speech) | N/A |
+| Sound effects | [Seed Audio 1.5](https://openrouter.ai/bytedance-seed/seed-audio-1-5/) | N/A |
+
+```powershell
+pwsh -File scripts/Set-ModelTask.ps1 -Task Prose -Adult -Model thedrummer/cydonia-24b-v4.1 -ReasoningEffort default
+pwsh -File scripts/Set-ModelTask.ps1 -Task Reasoning -Adult -Model nousresearch/hermes-4-405b -ReasoningEffort medium
+pwsh -File scripts/Set-ModelTask.ps1 -Task ActionSelection -Adult -Model nousresearch/hermes-4-405b -ReasoningEffort low
+pwsh -File scripts/Set-ModelTask.ps1 -Task Image -Adult -Model bytedance-seed/seedream-5-5 -ImageQuality default
+pwsh -File scripts/Set-ModelTask.ps1 -Task TextToSpeech -Adult -Model hexgrad/kokoro-82m
+pwsh -File scripts/Set-ModelTask.ps1 -Task SoundEffects -Adult -Model bytedance-seed/seed-audio-1-5
+```
+
+To remove one alternate, use `pwsh -File scripts/Set-ModelTask.ps1 -Task Prose -Adult -Clear`. Changes refresh on the next settings lookup after the 30-second cache expires. Only builds with the new routing support can use the alternates. See [eligibility and costs](docs/adaptive-routing.md#adult-fiction).
+
+### Reader illustrations
+
+For a recognized model refusal, the reader can try [one alternate illustration](docs/adaptive-routing.md#reader-illustrations) with the same OpenRouter account, visible evidence and portrait reference. If no replacement succeeds, the reader keeps the last successfully loaded image for the same reading and viewpoint. A new picture replaces it only after the browser decodes the download. An ordinary scene can still use its edition artwork. A change of viewpoint, visibility or source disclosure clears the previous picture.
+
+Approved images are supplied in the edition. For a setting that needs a picture, the art CLI can prepare a brief or request the database-configured OpenRouter image model. It reads the API key from shared user secrets or `OPENROUTER_API_KEY`. It connects to the dedicated local database, or uses `Numa__Database__ConnectionString` when configured. Candidates are saved under `../NumaData/local/art-candidates` for editorial review.
+
+Use a published `book-id@edition` to read its illustration plan from PostgreSQL. Pass a directory when working on an unpublished package. The database retains generated candidates, and the CLI exports a copy for review.
+
+```powershell
+dotnet run --project src/Numa.Art -- brief ../NumaData/books/gold-rush/2.5.9 rain-service-steps
+dotnet run --project src/Numa.Art -- model ../NumaData/books/gold-rush/2.5.9
+dotnet run --project src/Numa.Art -- render ../NumaData/books/gold-rush/2.5.9 rain-service-steps
+```
+
+## Numa feedback
+
+The feedback icon in the reader header opens a form for an experience rating, general feedback, a complaint or a question. Numa saves submissions in PostgreSQL. It queues complaints and questions for email delivery and lets the reader provide an optional reply address.
+
+Configure the mail relay with the server-only settings `Numa:FeedbackMail:Recipient`, `Host`, `Port`, `From`, and the relay’s `Username` and `Password` if it requires them. The port defaults to 587 with STARTTLS. Port 465 uses implicit TLS by default, which can also be selected with `Numa:FeedbackMail:ImplicitTls`. Keep the recipient and relay credentials in server secrets. Queued messages are retried when the relay is available.
+
+## Personal books and catalogue review
+
+Sign in to the [reader](http://127.0.0.1:5088/account/sign-in) and open [My uploads](http://127.0.0.1:5088/uploads). A PDF becomes a private book on the uploader’s shelf when generation finishes. The reader runs the shared Book Studio processor in the background. Interrupted work continues from saved checkpoints.
+
+Choose **Submit for catalogue review** to let another account with administrator access read the book. Administrators open [Review uploads](http://127.0.0.1:5088/administration) from the shield icon. A decline shows the author the reviewer’s feedback and allows resubmission. Approval lists the book and enables its catalogue link, email and device sharing. A link uses the reader’s current host. Loopback links open on the computer running the prototype.
+
+The local operator can create a separate administrator with `dotnet run --project src/Numa.Web -- --create-administrator administrator@numa.example`. The command saves the email and generated password in `local/credentials/numa-administrator-sign-in.txt` and refuses to replace an existing credentials file or take over an existing email address.
+
+### Marketplace payments
+
+Readers can register and import for private play without billing or payout details. The **Private** badge appears on an unpublished book’s cover. Buyers enter their card details in Stripe Checkout. Authors can choose payout setup at registration or from **My uploads**. Once Stripe confirms payout readiness, an author can submit a EUR price for admin approval or leave it blank for a free listing. Stripe collects identity and payout details. Numa stores provider references and order status.
+
+A sale of another user’s book allocates 70% to its author and 30% to Numa, rounded to cents. A sale of a Numa book allocates 100% to Numa. The server uses the recorded seller and grants access once Stripe confirms the payment. Existing approved uploads are free. Stripe destination charges deduct processor fees from the platform balance. The tax and refund policies are pending. [Stripe destination charges](https://docs.stripe.com/connect/destination-charges)
+
+The Development reader enables test checkout when its server secrets contain `Numa:Stripe:SecretKey` for Stripe test mode. Set `Numa:Stripe:Enabled=false` to hide test payments. `Numa:Stripe:PublicBaseUrl` defaults to `http://127.0.0.1:5088`. Use the same origin when signing in and testing Stripe’s return flow. Add `Numa:Stripe:WebhookSecret` for signed `checkout.session.completed` and `checkout.session.expired` events at `/payments/stripe-webhook`. A successful return to Numa also checks the session directly with Stripe. [Stripe Checkout fulfilment](https://docs.stripe.com/checkout/fulfillment)
+
+Seller onboarding requires Connect on the Stripe account for the selected environment. Production checkout is off by default. It requires the production Numa database, an HTTPS origin, a live Stripe key, a signing secret for the production webhook and `Numa:Stripe:Enabled=true`. [Set up a Connect platform](https://docs.stripe.com/connect/marketplace)
+
+### Prepaid AI credits
+
+The reader’s **AI credits** page shows the available balance and offers €5, €10, €25 and €50 packs when credit checkout is enabled. Book checkout and the 70/30 marketplace split remain separate from this balance. Credit packs fund Numa’s AI services. A live prompt is opt-in and can spend up to €1. Prepared choices, journal replay, device voices and bundled sound are available without model charges. Cloud voices and automatic live sound direction are unavailable in the metered reader. Private manuscript jobs use the bundled cover.
+
+An upload has a user-approved total AI limit. The limit covers work across retries, including a retry after adding credits. The worker pauses when it cannot reserve a call, and a retry reuses completed checkpoints. The same PDF and artwork submitted again by the same account open the existing upload workflow. Revised manuscripts or artwork can be submitted as new uploads with their own limit.
+
+Each text call reserves credits before dispatch. Settlement uses the provider’s `usage.cost`, records its generation ID, and releases the rest of the reservation. The credit price divides the loaded provider cost by 0.70 and rounds up to whole cents. `Numa:Credits:LoadedEuroPerUsd` defaults to 1.20 to allow for currency conversion and OpenRouter’s credit purchase fee. Review that rate against actual funding costs before enabling live packs. OpenRouter routing caps are $2/$10 per million input/output tokens for action selection, $8/$40 for reasoning and $5/$25 for prose and voice analysis.
+
+Set `Numa:Credits:AllowTestPayments=true` to try packs with local Stripe test checkout. Test credits can run the configured provider, so use a stub endpoint or omit the paid key when testing checkout only. `Numa:Credits:AllowLivePayments=true` is a separate production opt-in. The credit webhook uses the same checkout events and also handles `charge.refunded` and `charge.dispute.created`. Refunds reverse the corresponding credit funding. A disputed balance is frozen for reconciliation. The future withdrawable marketplace wallet depends on a provider agreement and is outside this rollout.
+
+## Playtest with virtual readers
+
+The [local live test guide](docs/live-playtests.md) explains how to use an installed Ollama model as the reader, or as both reader and writer, with separate budgets and results. These commands are opt-in. Studio's automatic playtest remains offline. The [English and French comparison](docs/model-comparison.md) separates offline matching, model interpretation and prose review.
+
+After an import, open **Import playtest** in the project and select **Review paths and comparisons**. Each path lists the starting scenario, commands and first failure if one occurred. The author can copy the PowerShell replay command from that path. The upload summary shows aggregate results only. Previously compiled projects keep their existing reports until rebuilt.
+
+The automatic pass follows the principal route for up to 384 commands and uses up to 24 commands per targeted probe. Paired paths compare leaving an object alone with interacting with it, or keeping the original environment with introducing a storm. Each can continue for up to eight further shared choices. The report distinguishes reaching an ending, reaching a limit and skipping an unavailable opportunity. These runs use the offline reader and spend no AI credits.
+
+For an existing edition, run the following from the Numa directory. Choose a new report filename on each run. These commands leave the published edition untouched.
+
+```powershell
+dotnet run --project src/Numa.Author -- playtest ../NumaData/books/gold-rush/2.5.9 ../NumaData/local/playtests/edition.json
+dotnet run --project src/Numa.Author -- replay ../NumaData/books/gold-rush/2.5.9 adversary ../NumaData/local/playtests/edition.json
+dotnet run --project src/Numa.Author -- sample ../NumaData/books/gold-rush/2.5.9 1000 ../NumaData/local/playtests/sample.json
+dotnet run --project src/Numa.Author -- stress ../NumaData/books/gold-rush/2.5.9 ../NumaData/local/playtests/stress.json
+dotnet run --project src/Numa.Author -- replay ../NumaData/books/gold-rush/2.5.9 source-stress ../NumaData/local/playtests/stress.json
+```
+
+The sample command runs 1 to 10,000 seeded readers for up to 24 commands each. It reports totals and retains up to 16 replayable examples, prioritising failures. Replay checks the edition content digest and the results of each command. A changed package requires a fresh test. The checks can flag recorded inconsistencies, missed events, invalid actions, disclosure, repetition and dead ends. A pass covers the paths actually exercised.
+
+The automatic adversarial probe checks rejected commands and the next valid turn after reload. The explicit `stress` command explores up to four pairs of starting routes, with 384 commands on each control path and up to 768 on the altered path. It challenges access, timing, dialogue and custody while retaining the original fork.
+
+## What a book can teach the engine
+
+Studio can propose [world laws](docs/world-laws.md) and [social rules](docs/social-dynamics.md) with local citations. A character can learn a skill, lose access to a tool or change another person's plans. A new method can use a reviewed world rule even if the exact action was never written. The reader checks the proposed effect and saves the outcome. Some attempts can partly succeed.
+
+See [discoveries and new chapters](docs/living-world.md) for movement and dialogue beyond the prepared route. [Adaptive media](docs/adaptive-media.md) covers delivery, spatial sound and the selection of approved artwork. Optional [model routing](docs/adaptive-routing.md) is configured on the server.
+
+## New discoveries, instructions and corrections
+
+The [reader guide](docs/reader-intentions.md) covers standing instructions, simultaneous goals, director events, calendars, narrative freedom and interruptions. Use **Study:** followed by something in the visible passage to investigate it. Use **Track:** in Free mode to propose a previously unknown mechanism from the passage. This last operation requires a live review. Open **Explore** to correct an eligible detail for this reading.
+
+See [evolving concepts and constraints](docs/evolving-concepts.md) for physical limits and causal links, [character perspectives](docs/character-reality.md) for recognition and group behaviour, and [import quality](docs/import-quality.md) for the author checks.
+
+## Make a plan or follow a new route
+
+In **Write your own action**, separate up to six steps with “then”. Each step gets its own outcome. Choose **Next step** to attempt the next action, or do something else to leave the remaining steps behind. Reopening the reading or forking at that moment restores the pending step. A change of viewpoint clears the queue.
+
+A reviewed side scene can introduce a person, place or object. Look for an action marked **(new branch)** before committing to a route that cannot return to the book. Its saved choices work offline. To follow the original route again, open the journal and fork before that decision.
+
+An eligible ending in a linked edition offers **Continue in** followed by the title. This starts a separate reading and keeps the first volume intact. See [linked volumes](docs/linked-volumes.md) and [character development and plans](docs/character-development.md) for authoring.
+
+## What this character can perceive and reach
+
+Try **What do I notice?**, **Listen**, **What can I smell?** or **Use** followed by the name of a sense in the book. A scene can give different viewpoints different cues, hide details under particular conditions and prevent a witness from hearing or seeing an exchange. A visible object can still be out of reach.
+
+Where the manuscript supports it, a storm can close a route or change the condition of an exposed item. Clearing the storm can reopen the route while the item stays wet. A suitable action can restore the item. Available journeys can show the original distance and travel time. Scheduled events continue while the character travels.
+
+See the [scene world rules](docs/story-format.md#scene-world-rules-in-format-8) for the draft and published fields.
+
+## Import a book in Book Studio
+
+Open **Book Review** from a manuscript or the [Gold Rush playtest card](http://127.0.0.1:5094/manuscripts/gold-rush/review) to inspect validation, saved AI analysis, characters, events, items, story arcs, progression, tracked situations and environments. Search each section, narrow it by chapter or source section, and expand a record to follow its citations. The review uses the existing draft and playable package.
+
+Open **Numa.BookStudio** as its own startup project in Visual Studio, or run `dotnet run --project src/Numa.BookStudio` from the Numa directory. Book Studio opens at [localhost:5094](http://127.0.0.1:5094/). It shares the reader's OpenRouter key and PostgreSQL model settings. Import, source review, editing and draft play run locally. Generation sends the selected source passages to OpenRouter and uses the reasoning and prose models. The Windows development launcher starts the Numa database when needed.
+
+1. Choose **Basic import** for a PDF or DOCX up to 512 MiB. Word documents use chapter headings and paragraph citations. Windows OCR can recover scanned PDF pages using an installed recognition language. Choose **Advanced import** for a project ZIP or the absolute path to its local folder. **Import for review** lets you inspect the manuscript and project references. **Upload and generate playable book** starts background generation.
+2. Specify featured characters if you like. A complete edition retains every source section in order and also builds routes for other people with identifiable actions or speech. The opening character picker supports names and aliases. From the complete-text route, you can step into a person’s perspective when they participate in a section and return to the book. **Adapt selected sections** is the shorter editorial workflow.
+3. Studio samples the manuscript across its length to describe language, narrative distance, rhythm, diction, dialogue and imagery. It uses this profile alongside each local passage to write chapter choices, character encounters and optional two-turn explorations. Each exploration has prompt aliases and a follow-up that becomes available after its opening. The edition also includes the cover, portraits and scene illustrations. Completed requests are cached.
+4. Review the manuscript voice, cast, scenes and source citations. **Play draft** opens the reading experience. Prepared choices and matching chat requests use the stored prose. For an unforeseen direction, the prose model receives the public voice profile and the local viewpoint’s passage and context. A signed-in administrator can choose **Approve and publish editorial edition** in this local editorial workspace. Use a new edition number for changes to a published story.
+5. Use the speaker in the top bar of the reader or preview to turn sound on or off. The mixer fades each recording independently, leaves intervals of silence and lowers the background beneath an effect. It picks a random matching recording from the bundled library. For an unusual audible detail it can also look up a short CC0 Freesound recording through [Openverse](https://api.openverse.org/v1/), using a sound description rather than manuscript text. It considers the currently visible text, the location and resolved actions, including reader-created side scenes. Closing the reader or muting it stops playback. [Recording credits](http://127.0.0.1:5094/sound-library/credits.html)
+
+A plausible custom request can open a local side scene. Its location, options and outcomes are saved with that reading. The reader can return to the main story at the same point. With suitable recent choices, the engine can also offer a follow-up that the reader may accept.
+
+Basic manuscript generation can create an interactive map from cited settings and classify venues. It uses a local GeoNames city archive and marks the resulting points as approximate city centres. See the [edition map format and gazetteer setup](docs/story-format.md#geographic-maps-for-an-edition).
+
+### Advanced project import
+
+Point Studio at the folder containing `index.json`. A ZIP up to 4 GiB can have the same structure at the archive root or inside one enclosing folder. The Gold Rush authoring folder can be imported directly. Book Studio follows the index and reads the registered files, so an archive can omit working exports and unreferenced assets.
+
+```json
+{
+  "schema": "numa.project-index",
+  "version": 2,
+  "pathBase": "project-root",
+  "bookId": "my-book",
+  "title": "My Book",
+  "author": "Author Name",
+  "source": { "path": "manuscript/book.md" },
+  "registers": {
+    "world": "world/index.json",
+    "cast": "cast/index.json",
+    "artwork": "artwork/index.json"
+  },
+  "soundFiles": ["audio/chapter-1-rain.mp3"]
+}
+```
+
+Only `schema`, `version` and `source.path` are required. The source can be Markdown, PDF or DOCX. For Markdown, use chapter headings, a contents section headed **Contents**, and normal inline links for cast and other references. Add `source.sha256` to pin the manuscript revision. The index and its referenced registers use project-root paths, except the image paths in the inset placement register, which are relative to that register.
+
+- The world index links chapter numbers to documents and structured world records. Book Studio checks declared source fingerprints and finds matching evidence for places, weather, local routines, physical limits and consequences. During generation, only the matching passage and the review topic go to the world and sound analysers. Maps, world notes, and editorial instructions stay in Studio.
+- The cast index links group registers to profiles and mugshots. Studio checks names against the manuscript. A scene-dependent look only supplies a portrait in an explicitly listed, unambiguous chapter.
+- The artwork index can supply a `cover`, chapter plates and an inset register. Insets require a unique text anchor on the intended chapter and viewpoint. An inset for an authored alternate can identify its exact `sceneIds`. A manuscript inset with a `sourceLine` follows its chapter and anchor across editions. After generation, the import playtest lists placements that need review. When approved artwork is supplied, Studio uses that artwork and the default cover if the project has no approved cover.
+- `soundFiles` uses the same cue-based names and recording limits as the **Sound files** upload. Separate cast, artwork or sound uploads on the form can supply replacements.
+
+**Imported project references** on the manuscript page lists the snapshotted documents and the counts of linked assets and passage matches. The snapshot is stored in the external Studio workspace.
+
+**Cast ZIP** is optional in Book Studio and personal uploads. Give each character a folder with a UTF-8 `profile.md` starting with `# Character name`. The app imports the private dossier and looks for a motivation section. It stores JPEG and PNG references with the edition. With no portrait list, the first available `headshot.jpg`, `casting-headshot.jpg`, `mugshot.jpg`, `portrait.jpg`, `headshot.png` or `portrait.png` is the public portrait. Use `"portraits":[]` to keep all supplied images private. The ZIP limit is 128 MiB, with up to 512 profiles of 128 KiB each and 8 MiB per photo.
+
+An optional root `cast.json` can specify public aliases, an approved introduction and inclusive chapter ranges. Use only public, unambiguous aliases. A full import checks names against the manuscript before combining routes. Use `viewpointNamesByChapter` to match a local role label to a portrait without revealing the character’s name in that role.
+
+```json
+{
+  "version": 1,
+  "characters": [{
+    "profile": "mara/profile.md",
+    "aliases": ["Mara"],
+    "introduction": "Mara tends the west lock.",
+    "viewpointNamesByChapter": { "The keeper": [2] },
+    "portraits": [
+      { "file": "mara/early.jpg", "toChapter": 4 },
+      { "file": "mara/later.jpg", "fromChapter": 5 }
+    ]
+  }]
+}
+```
+
+During manuscript generation, Studio prepares the physical setting and the characters’ knowledge before planning later consequences. Details carry a source quotation and are marked as stated in the manuscript, inferred, or invented for the setting. Prepared props can have an initial surface or owner. A handoff changes who holds the item in that reading. A witnessed interaction can give its recipient a private memory and change a later meeting. Quiet scenes can have no interpersonal change.
+
+New imports review each viewpoint scene independently. Numa limits character evidence to the current moment, checks proposed details and their dependencies, and requests a separate rule analysis when the passage supports one. The reasoning model gets one targeted correction. A reduced plan must pass independent review. Import playtests report partial approvals and full fallbacks separately. Resuming a previous import reuses its saved decisions.
+
+An operator can enable a second, more capable correction model with `Numa:Ai:Adaptive:WorldRepair` and `Numa:Ai:Adaptive:Enabled`. Both default to false. Set a positive per-request `TargetUsd` under `Numa:Ai:Adaptive` and configure `Reasoning:Deep` there with a distinct `Model`, `InputPerMillion`, `OutputPerMillion` and `ExpectedMs`. The app checks the estimated request cost and latency before dispatch. The cost limit applies to each escalation. An import can contain many scenes.
+
+**Import playtest** in the project or personal upload shows how many routes reached an ending, which scenes have usable objects and storage, and which actions the engine exercised. It samples up to sixteen branches of each tested kind and checks later opportunities within twelve turns. Completed model requests are cached so generation can resume after an interruption.
+
+The playtest also compares pairs of choices at up to 64 decisions, with up to four per route. It follows common actions for up to eight steps and records the first difference in scene, eligible actions or observable conditions. A pair that reaches the same ending can still have different prose.
+
+Use **Resume import** on an interrupted Studio project to continue with the same manuscript and settings. Social review can keep a witnessed action and its later visible reaction when a proposed follow-up lacks evidence. During generation, a temporary OpenRouter credit reservation makes concurrent requests wait and retry. A billing refusal that requires an account change appears in the project status.
+
+Book Studio prepares the complete-route chapter choices alongside the world pass. It also reviews independent social encounters and identifies speakers across multiple chapters in parallel. `Numa:Studio:ImportConcurrency` controls these worker limits from 1 to 8, with a default of 6. The world pass follows chapter order because later scenes reuse earlier object identities and viewpoint knowledge.
+
+Book Studio keeps source manuscripts, project references, extracted paragraphs, model checkpoints, and unpublished drafts in the external data directory under `local/book-studio/<project-id>/`. Personal uploads use `local/personal-uploads` as their working directory and restore their source inputs from PostgreSQL when needed. The downloadable reader ZIP excludes editorial dossiers and source quotes.
+
+Personal PDF uploads prepare scene sound, choices, a cover, cast portraits and scene illustrations before opening on the private bookshelf. The import counts image sheets against the same AI spending limit as manuscript analysis. It uses OpenRouter's fixed-price Seedream 4.5 endpoint for personal artwork. If the limit is reached, retry with more available credit or a higher limit to reuse the completed sheets and choices.
+
+For artwork you already have, attach an **Approved artwork ZIP** in Book Studio or My uploads. Place the JPEG or PNG files at the root of the ZIP. Names such as `cover.jpg` and `chapter-01.jpg` place images on the cover and the complete-book route. For insets or character-specific plates, include an `artwork.json` manifest with the files. A manifest can reuse a file across placements and can include a `sha256` checksum for each file.
+
+```json
+{
+  "version": 1,
+  "pictures": [
+    { "file": "cover.jpg" },
+    { "file": "harbour.jpg", "chapter": 1 },
+    {
+      "file": "gate.jpg",
+      "chapter": 1,
+      "viewpoint": "Graham",
+      "afterText": "The gate was still ajar.",
+      "alt": "An open wooden gate above the harbour",
+      "side": "right"
+    }
+  ]
+}
+```
+
+Omit `viewpoint` to place an illustration on the complete-book route. Numa uses the compiled chapter, viewpoint and text to place each inset. **Import playtest** lists placements that need review. The uploaded ZIP supplies the artwork while the normal import still prepares viewpoints, choices, sound and world details.
+
+The local *War and Peace* example uses the English translation by Louise and Aylmer Maude from [Project Gutenberg](https://www.gutenberg.org/ebooks/2600). The complete illustrated edition and the short editorial examples have separate workspaces and book IDs. A featured name affects the opening order. The searchable cast includes other source-backed viewpoints, with a scene count for each.
+
+## Share continuity with the novel
+
+Gold Rush keeps its public world modules and private authoring references in the current package. World modules can supply observed details, additional scenes, facts and rules. They contribute to the edition digest. The author-only baseline index maps passages to their manuscript sources. The reader loads the published edition from PostgreSQL.
+
+Edition 1.3.0 adds incidental items and witnessed interactions. Ordinary objects can be carried and offered to people actually present in a scene; ownership, character memories and beliefs are saved with the reading and restored by forks. Known everyday items work without AI; when enabled, the reasoning model can judge a further unlisted object against the current scene. Scene authors must identify present people and any guarded items and responses. The separate Chapter 22 interaction demonstrates a witnessed pen attempt and a later response; it does not extend the continuous baseline beyond Chapter 3.
+
+| File | Purpose |
+| --- | --- |
+| [book.json](../NumaData/books/gold-rush/2.5.9/book.json) | Playable passages, scenarios, facts and rules |
+| [arc.json](../NumaData/books/gold-rush/2.5.9/arc.json) | The events across all 93 chapters, Max’s viewpoint and possible variations |
+| [world.json](../NumaData/books/gold-rush/2.5.9/world.json) | Source-linked locations, objects, events, obligations and knowledge. Approved public detail can also supply actions such as examining the labels on the keys. |
+| [references.json](../NumaData/books/gold-rush/2.5.9/references.json) | Private source, cast and artwork references |
+
+When a reading suggests a useful detail, export that reading from its journal. Note the chapter, the source paragraph and what the idea changes, such as a sightline, a prop’s whereabouts or what Max could have learned. Compare it with the world guide. A confirmed detail can be used in a chapter brief. A proposal remains an idea until you review it and mark it `accepted` in a copy of the changes file.
+
+```powershell
+dotnet run --project src/Numa.Author -- brief ../NumaData/books/gold-rush/2.5.9 3 --author
+dotnet run --project src/Numa.Author -- draft ../NumaData/books/gold-rush/2.5.9 '../../Prv/Gold Rush/output/Gold Rush - Master Manuscript.md' '../NumaData/local/reviewed-changes.json'
+```
+
+The draft command verifies the master’s SHA-256 and exact chapter paragraph, then writes a new Markdown candidate under `../NumaData/local/drafts`. [Gold Rush authoring guide](../NumaData/books/gold-rush/2.5.9/AUTHORING.md)
+
+## Build another book
+
+The [shared story format](docs/story-format.md) describes the versioned inputs and reading state used across genres and styles.
+
+Copy the [starter edition](templates/README.md) to a new book and edition directory. Use stable IDs, add your cover and narrative rules, and publish the validated directory into the existing Numa database:
+
+```powershell
+dotnet run --project src/Numa.Web --no-build -- --publish-book "C:\path\to\book\1.0.0"
+```
+
+The reader and featured Book Studio playtest load published editions, world modules, metadata, and referenced images and recordings from PostgreSQL. To import the external development library into a local database, run `dotnet run --project src/Numa.Web -- --import-books ../NumaData/books` explicitly. The reader picks up published editions within 15 seconds. Publish a new edition when story content changes so existing readings retain their original digest.
+
+Publishing stores the edition's editorial reports separately from its reader assets. To snapshot an existing manuscript and cast index for Book Studio, run `dotnet run --project src/Numa.Web -- --store-editorial ../NumaData/books/gold-rush/2.5.9 '../../Prv/Gold Rush'` from Numa. That explicit command reads the source once and keeps its SHA-256 reference for review. New personal uploads save their PDF and extracted input in the database on acceptance and restore missing inputs before preparing a book. Book Studio uses a working directory for draft editing and intermediate generation checkpoints.
+
+The image generator checks PostgreSQL before calling OpenRouter. A matching request within an edition or Studio project reuses the saved image, including across server restarts. The key covers the model, quality, aspect ratio, exact prompt and ordered reference images. Matching requests in flight share one stored result. Studio also imports an exact matching legacy render cache entry when first used. Images attached to published scenes stay in their edition so readers on that route receive the same illustration.
+
+The Web reader also prepares an illustration in the background when a saved action has a substantial visible result. In Development it follows `Numa:Ai:Enabled` and uses the configured Image task and OpenRouter key. Set `Numa:Ai:Tasks:Image:ReaderEnabled` to override it explicitly. Outside Development, enable it explicitly to use the server's image allowance. The reader keeps the current picture while the new image prepares. An exact replay by that reader in the same edition reuses the saved render even after the image model changes. The sound mixer starts with the edition and bundled recordings, then adds a scene-specific layer when available. Completed generated recordings and their mix are retained in PostgreSQL.
+
+World entries have a PostgreSQL full-text index of their names and public descriptions. For an unsupported custom action, search is restricted to entries the current viewpoint can already observe in the scene. The action must still resolve to an eligible story action. Generated recollections and dialogue use the viewpoint's eligible memories, with pgvector available in the dedicated PostgreSQL database for semantic ranking. [Story memory vectors](docs/postgres.md#story-memory-vectors)
+
+- `src/Numa.Core` defines the package, state transitions, eligibility and disclosure.
+- `src/Numa.Application` coordinates the reader, catalogue, saved-reading contracts and story generation.
+- `src/Numa.Infrastructure` provides the PostgreSQL reading store.
+- `src/Numa.Providers.OpenRouter` handles OpenRouter requests and responses.
+- `src/Numa.Web` hosts the bookshelf, reader UI and application configuration.
+- `src/Numa.Author` validates packages and prepares novel revision briefs and drafts.
+- `src/Numa.Art` prepares setting briefs and illustration candidates.
+- `tests/Numa.Checks` exercises the real edition, mocked providers and stored-reading behavior.
+
+```powershell
+dotnet build Numa.slnx -warnaserror
+dotnet run --project tests/Numa.Checks
+dotnet run --project src/Numa.Author -- validate ../NumaData/books/gold-rush/2.5.9
+```
+
+### Isolated builds
+
+Reuse Debug and Release for normal development. To verify the solution without replacing a running reader's binaries, run `pwsh -File scripts/Test-Isolated.ps1`. Use `-BuildOnly` to skip the checks, or call `./scripts/Test-Isolated.ps1 -CheckArguments @('--reading-context')` in PowerShell for a focused run.
+
+The script uses an exclusive lock, rejects nested build output and clears its own `local/isolated-checks/artifacts` tree on exit and before the next run. Keep anything you want to retain outside that directory. Other directories in `local` can contain irreplaceable data. Avoid creating a configuration or output directory for each task.
+
+Run `& ./scripts/Test-Release.ps1` before deploying reader changes or publishing an edition that requires a new reader build. [Release compatibility and rollback](docs/release-gate.md)
+
+When NuGet is unreachable, use `-Offline` to restore from the existing package cache and skip the online vulnerability audit for that run. Use the default online build for release verification.
+
+The local prototype uses anonymous browser profiles. Public release still needs account and entitlement management, publisher review of art rights, and operational work for provider usage and save storage. Once a reading reaches sixteen turns, the PostgreSQL store appends journal records and keeps a separate active snapshot. Upgrade reader instances sharing a database together before serving new writes. See [storage compatibility and measured costs](docs/incremental-saves.md). [Mandatory engineering rules](AGENTS.md)

@@ -1,0 +1,10 @@
+@{
+    var asset = ReaderIcons.Get(Name);
+}
+<svg class="reader-icon" xmlns="http://www.w3.org/2000/svg" viewBox="@asset.ViewBox" width="1em" height="1em" aria-hidden="true" focusable="false">
+    @((MarkupString)asset.Markup)
+</svg>
+
+@code {
+    [Parameter, EditorRequired] public ReaderIconName Name { get; set; }
+}

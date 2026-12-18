@@ -1,0 +1,79 @@
+<div class="mail-filters">
+    <label class="note-search">Search conversations
+        <input type="search" placeholder="Spoken words or name" maxlength="100"
+               @bind="query" @bind:event="oninput" @bind:after="Reset" />
+    </label>
+    <label class="note-search">Speaker
+        <select @bind="speaker" @bind:after="Reset">
+            <option value="">All speakers</option>
+            @if (speaker.Length > 0 && !history.Speakers.Contains(speaker))
+            {
+                <option value="@speaker">@speaker</option>
+            }
+            @foreach (var person in history.Speakers)
+            {
+                <option value="@person">@person</option>
+            }
+        </select>
+    </label>
+</div>
+@{
+    var matches = history.Search(query, speaker).ToArray();
+    int last = Math.Max(0, (matches.Length - 1) / PageSize);
+}
+<div class="mail-pages">
+    <button class="text-link" type="button" disabled="@(page == 0)" @onclick="() => Page(page - 1)">Newer</button>
+    <span role="status">@matches.Length @(matches.Length == 1 ? "line" : "lines") · Page @(page+1) of @(last+1)</span>
+    <button class="text-link" type="button" disabled="@(page == last)" @onclick="() => Page(page + 1)">Older</button>
+</div>
+@if (matches.Length == 0)
+{
+    <p class="desk-note">No matching spoken lines in the passages loaded for this viewpoint.</p>
+}
+@foreach (var line in matches.Skip(page * PageSize).Take(PageSize))
+{
+    var visit = line.Visit;
+    <article class="note-letter conversation-excerpt" @key="line">
+        <strong>@line.Speaker</strong>
+        <small>Chapter @View.ChapterLabel(visit.Chapter) · @visit.Location · Turn @visit.Turn</small>
+        <p>@line.Words</p>
+        <button type="button" class="text-link" aria-expanded="@(expanded == line ? "true" : "false")"
+                @onclick="() => expanded = expanded == line ? null : line">
+            @(expanded == line ? "Hide passage" : "Read in context")
+        </button>
+        @if (expanded == line)
+        {
+            <div class="journal-passage">
+                <PassageText Blocks="history.Context(line)" ReadingId="@View.Id" Turn="visit.Turn"
+                             Source="@(visit.Turn == View.History.Count - 1 ? MediaToken : null)" />
+            </div>
+        }
+    </article>
+}
+@if (history.HasOlder)
+{
+    <button type="button" class="button button-secondary mail-more" @onclick="history.LoadOlder">Include older passages</button>
+}
+
+@code {
+    [Parameter, EditorRequired] public ReadingView View { get; set; } = null!;
+    [Parameter] public int Segment { get; set; }
+    [Parameter] public int SeenThrough { get; set; }
+    [Parameter] public string? MediaToken { get; set; }
+    [Parameter] public string InitialSpeaker { get; set; } = "";
+
+    private const int PageSize = 10;
+    private ConversationHistory history = null!;
+    private SpokenExcerpt? expanded;
+    private int page;
+    private string query = "", speaker = "";
+
+    protected override void OnInitialized()
+    {
+        history = new(View, Segment, SeenThrough);
+        speaker = InitialSpeaker;
+    }
+
+    private void Reset() => Page(0);
+    private void Page(int number) { page = number; expanded = null; }
+}

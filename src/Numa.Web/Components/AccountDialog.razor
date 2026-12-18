@@ -1,0 +1,48 @@
+@inject AccountView Accounts
+@inject IJSRuntime JS
+@inject StripeMarketplace Payments
+
+<dialog @ref="dialog" class="purchase-dialog" aria-labelledby="account-heading" @onclose="Close">
+    <div class="purchase-content">
+        <div class="purchase-heading"><h2 id="account-heading">Your account</h2><button class="icon-button" type="button" aria-label="Close account" @onclick="Close">×</button></div>
+        <p><a class="text-link" href="/settings" @onclick="Close">Appearance settings</a></p>
+        @if (loading) { <p>Loading account…</p> }
+        else if (account is null) { <p class="feedback" role="alert">Your account could not be loaded. Please reload.</p> }
+        else
+        {
+            <dl class="account-details"><dt>Name</dt><dd>@account.Name</dd><dt>Email</dt><dd>@account.Email</dd><dt>Country</dt><dd>@account.Country</dd><dt>Member since</dt><dd>@account.Created.ToLocalTime().ToString("d")</dd><dt>@(account.TestPurchases ? "Test spending" : "Spending")</dt><dd>@Spending(account.Purchases)</dd></dl>
+            <h3>Owned books</h3>
+            @if (account.AvailableBooks.Count == 0) { <p>No books available yet.</p> }
+            else { <ul>@foreach (var book in account.AvailableBooks) { <li>@book.Title</li> }</ul> }
+            @if (account.Purchases.Count > 0)
+            {
+                <h3>Purchase history</h3>
+                <ul>@foreach (var purchase in account.Purchases) { <li>@purchase.Title — @purchase.Currency @((purchase.PriceCents / 100m).ToString("0.00")) · @purchase.PurchasedAt.ToLocalTime().ToString("d")</li> }</ul>
+            }
+            @if (!Payments.Enabled) { <p class="desk-note">Checkout is currently unavailable.</p> }
+            <div class="purchase-actions"><a class="button button-secondary" href="/account/sign-out" data-enhance-nav="false">Sign out</a><a class="button button-secondary" href="/account/delete" data-enhance-nav="false">Delete account</a></div>
+        }
+    </div>
+</dialog>
+
+@code {
+    [Parameter] public EventCallback OnClose { get; set; }
+    private ElementReference dialog;
+    private AccountSummary? account;
+    private bool loading = true;
+    private static string Spending(IReadOnlyList<BookPurchase> purchases) => purchases.Count == 0 ? "No purchases" :
+        string.Join(" · ", purchases.GroupBy(p => p.Currency).Select(g => $"{g.Key} {g.Sum(p => (long)p.PriceCents) / 100m:0.00}"));
+    protected override async Task OnInitializedAsync()
+    {
+        try { account = await Accounts.GetAsync(); }
+        catch (Exception) { account = null; }
+        finally { loading = false; }
+    }
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+            try { await JS.InvokeVoidAsync("numaStartup.showDialog", dialog); }
+            catch (JSDisconnectedException) { }
+    }
+    private Task Close() => OnClose.InvokeAsync();
+}
