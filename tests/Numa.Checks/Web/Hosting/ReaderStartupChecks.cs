@@ -1,0 +1,359 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Components.Endpoints;
+using Microsoft.AspNetCore.Components.Server.Circuits;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Numa.Web.Components;
+using Numa.Web.Services;
+
+namespace Numa.Checks;
+
+internal static class ReaderStartupChecks
+{
+    private sealed class Clock : TimeProvider
+    {
+        internal TimeSpan Elapsed { get; set; }
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => Elapsed.Ticks;
+    }
+
+    private sealed class TabClock : TimeProvider
+    {
+        internal sealed class Alarm(Action fire) : ITimer
+        {
+            public bool Cancelled { get; private set; }
+            public void Fire() => fire(); // A cancelled callback may already be queued.
+            public bool Change(TimeSpan dueTime, TimeSpan period) => throw new NotSupportedException();
+            public void Dispose() => Cancelled = true;
+            public ValueTask DisposeAsync() { Dispose(); return ValueTask.CompletedTask; }
+        }
+
+        internal List<Alarm> Alarms { get; } = [];
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Check.That(dueTime == TimeSpan.FromSeconds(30) && period == Timeout.InfiniteTimeSpan,
+                "local shutdown waits for a full reconnect window");
+            Alarms.Add(new(() => callback(state)));
+            return Alarms[^1];
+        }
+    }
+
+    private static async Task LocalTabsAsync()
+    {
+        static WebApplication Host(TabClock clock, string environment, string urls, bool enabled = true)
+        {
+            var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = environment });
+            builder.Logging.ClearProviders();
+            builder.Configuration.Sources.Clear();
+            builder.Configuration.AddInMemoryCollection();
+            builder.Configuration["urls"] = urls;
+            builder.Configuration["Numa:StopAfterLastTab"] = enabled.ToString();
+            builder.Services.AddSingleton<TimeProvider>(clock);
+            LocalReaderLifetime.Register(builder);
+            return builder.Build();
+        }
+
+        const string loopback = "http://127.0.0.1:5088";
+        var clock = new TabClock();
+        await using var production = Host(clock, Environments.Production, loopback);
+        await using var shared = Host(clock, Environments.Development, loopback + ";http://0.0.0.0:5091");
+        await using var manual = Host(clock, Environments.Development, loopback, false);
+        Check.That(new[] { production, shared, manual }.All(h => h.Services.GetService<LocalReaderLifetime>() is null),
+            "only explicitly configured local development readers follow browser lifetime");
+
+        await using var app = Host(clock, Environments.Development, "https://localhost:54179;http://localhost:54180");
+        var tabs = app.Services.GetRequiredService<LocalReaderLifetime>();
+        Check.That(ReferenceEquals(tabs, app.Services.GetRequiredService<CircuitHandler>()), "all tabs share one lifetime");
+        var context = new DefaultHttpContext();
+        context.Connection.RemoteIpAddress = IPAddress.Loopback;
+        context.Request.Host = new HostString("localhost");
+        context.Request.Method = "GET";
+        context.Request.Path = "/bookshelf";
+        tabs.ObserveBrowser(context);
+        Check.That(clock.Alarms.Count == 0, "a launcher readiness probe cannot close a reader waiting for its first tab");
+        context.Request.Headers["Sec-Fetch-Dest"] = "document";
+        tabs.ObserveBrowser(context);
+        var splash = clock.Alarms.Single();
+        tabs.Connected("one");
+        tabs.Connected("two");
+        tabs.Disconnected("one");
+        splash.Fire();
+        Check.That(splash.Cancelled && clock.Alarms.Count == 1 && !app.Lifetime.ApplicationStopping.IsCancellationRequested,
+            "the first connection cancels splash shutdown and another tab keeps the reader open");
+        tabs.Disconnected("two");
+        tabs.Disconnected("two");
+        Check.That(clock.Alarms.Count == 2, "circuit disposal after disconnect cannot arm a second shutdown");
+        var disconnect = clock.Alarms[^1];
+        tabs.Connected("two");
+        tabs.Disconnected("two");
+        disconnect.Fire();
+        Check.That(disconnect.Cancelled && !app.Lifetime.ApplicationStopping.IsCancellationRequested,
+            "a stale callback cannot shorten a new grace period after reconnect");
+
+        var stopping = app.Lifetime.ApplicationStopping;
+        var polls = 0;
+        Task Poll() { polls++; return Task.CompletedTask; }
+        var interval = TimeSpan.FromHours(1);
+        var queue = ReaderPolling.RunAsync(interval, stopping, Poll, immediately: true);
+        var heartbeat = ReaderPolling.RunAsync(interval, stopping, Poll, immediately: false);
+        Check.That(polls == 1 && !queue.IsCompleted && !heartbeat.IsCompleted,
+            "queues check immediately while heartbeats wait for the first tick");
+        clock.Alarms[^1].Fire();
+        Check.That(stopping.IsCancellationRequested, "closing the final tab stops the reader host");
+        await Task.WhenAll(queue, heartbeat).WaitAsync(TimeSpan.FromSeconds(5));
+        await ReaderPolling.RunAsync(interval, stopping, Poll, immediately: true).WaitAsync(TimeSpan.FromSeconds(5));
+        Check.That(polls == 1, "idle polls finish normally and a late worker cannot start new work during shutdown");
+
+        await Check.ThrowsAsync<InvalidOperationException>(() => ReaderPolling.RunAsync(interval, CancellationToken.None,
+            () => throw new InvalidOperationException("poll failed"), immediately: true),
+            "a failed poll remains visible to the host");
+        await Check.ThrowsAsync<OperationCanceledException>(() => ReaderPolling.RunAsync(interval, CancellationToken.None,
+            () => Task.FromCanceled(new CancellationToken(true)), immediately: true),
+            "a cancellation unrelated to shutdown remains visible to the host");
+    }
+
+    private static async Task StopWorkersAsync(WebApplication app)
+    {
+        var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
+        var services = builder.Services;
+        // The upload worker is still waiting for startup. Run the other two
+        // services directly so their idle waits also see the host stop.
+        services.AddSingleton(app.Services.GetRequiredService<ReaderStartup>());
+        services.AddReaderWorker<UploadProcessor>();
+        services.AddSingleton(app.Environment);
+        services.AddSingleton(_ => new PostgresReadingStore("Host=127.0.0.1;Port=1;Database=numa_reader_test;Username=numa_reader_app"));
+        services.AddSingleton<IModelTaskSettings>(sp => sp.GetRequiredService<PostgresReadingStore>());
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton(new BookCatalog());
+        services.AddHostedService<CatalogRefreshService>();
+        services.AddHostedService<ReaderImages>();
+        using var host = builder.Build();
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        await host.StartAsync(limit.Token);
+        await host.StopAsync(limit.Token);
+        var workers = host.Services.GetServices<IHostedService>().OfType<BackgroundService>().ToArray();
+        Check.That(workers.Length == 3 && workers.All(worker => worker.ExecuteTask is { IsCompletedSuccessfully: true }),
+            "workers awaiting startup, a catalogue tick or an image job finish normally when the host stops");
+    }
+
+    private static async Task HostingAsync()
+    {
+        var clock = new Clock();
+        var health = new CatalogHeartbeat(clock);
+        Check.That(!health.Fresh, "a replica needs a verified catalogue before receiving traffic");
+        health.MarkCurrent();
+        clock.Elapsed += CatalogHeartbeat.Interval * 2;
+        Check.That(health.Fresh, "a single slow poll does not pull the replica from service");
+        clock.Elapsed += CatalogHeartbeat.Interval;
+        Check.That(!health.Fresh, "a stale replica cannot continue passing readiness");
+        health.MarkCurrent();
+        Check.That(health.Fresh, "a successful poll restores readiness");
+
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Production });
+        builder.Logging.ClearProviders();
+        builder.Configuration.Sources.Clear();
+        var config = builder.Configuration;
+        config.AddInMemoryCollection();
+        const string connection = "Numa:Database:ConnectionString";
+        const string proxy = "Numa:Hosting:KnownProxies:0";
+        IReadOnlyList<string> Problems(bool replicas = false, bool sales = false) =>
+            ReaderHosting.Problems(config, builder.Environment, replicas, sales);
+
+        config["AllowedHosts"] = "*";
+        config[connection] = "Host=db.example.test;Database=numa_reader_dev;Username=numa_reader_app;MaxPoolSize=1";
+        config[proxy] = "0.0.0.0";
+        Check.That(Problems().Count >= 5, "production rejects broad hosts, invalid proxies, a development database, weak TLS and pool starvation");
+        config["AllowedHosts"] = "reader.example.test";
+        config[connection] = "Host=db.example.test;Database=numa_reader_prod;Username=numa_reader_app;SSL Mode=VerifyFull";
+        config[proxy] = "192.0.2.1";
+        Check.That(Problems().Count == 0 && Problems(replicas:true).Count >= 3 && Problems(sales:true).Count > 0,
+            "replicated hosts need protected shared keys and sales need configured live checkout");
+        config["ForwardedHeaders_Enabled"] = "true";
+        Check.That(Problems().Count > 0, "automatic proxy trust is rejected");
+        config["ForwardedHeaders_Enabled"] = "false";
+        config["Numa:Stripe:Enabled"] = "invalid";
+        Check.That(Problems().Count > 0, "deployment reports invalid settings without echoing their values");
+        config["Numa:Stripe:Enabled"] = "false";
+        var db = config[connection];
+        config[connection] = db + ";Include Error Detail=true;Log Parameters=true";
+        Check.That(Problems().Count > 0, "production database diagnostics cannot log sensitive values");
+        config[connection] = db;
+        builder.ConfigureReaderHost();
+        await using var app = builder.Build();
+        app.UseReaderHost();
+        app.Run(ctx => { ctx.Response.StatusCode = 204; return Task.CompletedTask; });
+        var pipeline = ((IApplicationBuilder)app).Build();
+        async Task<HttpContext> Forward(string peer, bool includeClient = true)
+        {
+            var ctx = new DefaultHttpContext { RequestServices = app.Services };
+            ctx.Connection.RemoteIpAddress = IPAddress.Parse(peer);
+            ctx.Request.Scheme = "http";
+            ctx.Request.Host = new HostString("reader.example.test");
+            ctx.Request.Path = "/bookshelf";
+            ctx.Request.Headers["X-Forwarded-Proto"] = "https";
+            if (includeClient) ctx.Request.Headers["X-Forwarded-For"] = "198.51.100.10";
+            await pipeline(ctx);
+            return ctx;
+        }
+        var trusted = await Forward("192.0.2.1");
+        Check.That(trusted.Response.StatusCode == 204 && trusted.Request.IsHttps &&
+            trusted.Connection.RemoteIpAddress!.Equals(IPAddress.Parse("198.51.100.10")) &&
+            trusted.Response.Headers.ContainsKey("Strict-Transport-Security"), "trusted TLS termination preserves the client IP for throttling");
+        Check.That((await Forward("192.0.2.2")).Response.StatusCode == 400 &&
+            (await Forward("192.0.2.1", false)).Response.StatusCode == 400, "unknown or incomplete forwarding cannot impersonate HTTPS");
+    }
+
+    private static async Task ReplicatedKeysAsync()
+    {
+        var directory = Directory.CreateTempSubdirectory("numa-keyring-check-");
+        WebApplication Replica(string name)
+        {
+            var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Staging });
+            builder.Logging.ClearProviders();
+            builder.Configuration.Sources.Clear();
+            builder.Configuration.AddInMemoryCollection();
+            builder.Configuration["Numa:Hosting:KeyRingPath"] = directory.FullName;
+            builder.Configuration["Numa:ReaderCookieApplication"] = name;
+            builder.ConfigureReaderHost();
+            return builder.Build();
+        }
+
+        static IDataProtector Ticket(WebApplication app) =>
+            app.Services.GetRequiredService<IDataProtectionProvider>().CreateProtector("fixture-reader-ticket");
+
+        try
+        {
+            await using var first = Replica("reader-fixture");
+            var ticket = Ticket(first).Protect("fixture");
+            await using var second = Replica("reader-fixture");
+            Check.That(Ticket(second).Unprotect(ticket) == "fixture", "a new replica can open an existing reader ticket");
+            await using var distinct = Replica("other-fixture");
+            Check.Throws<System.Security.Cryptography.CryptographicException>(() => Ticket(distinct).Unprotect(ticket),
+                "tickets remain scoped to the configured reader application");
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    internal static async Task RunAsync()
+    {
+        await LocalTabsAsync();
+        await HostingAsync();
+        await ReplicatedKeysAsync();
+        // Production mode prevents the test from starting a local cluster.
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Production });
+        builder.Logging.ClearProviders();
+        builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
+        builder.Services.AddRazorComponents().AddInteractiveServerComponents();
+        builder.Services.AddSingleton<ReaderStartup>();
+        builder.Services.AddSingleton<PostgresReadingStore>(_ => throw new InvalidOperationException("private diagnostic"));
+        await using var app = builder.Build();
+        app.UseReaderStartup();
+        app.Run(_ => throw new InvalidOperationException("A request reached the reader before initialization."));
+        var pipeline = ((IApplicationBuilder)app).Build();
+
+        async Task<(int Code, string Body)> Request(string method, string path, bool page = false,
+            CancellationToken aborted = default, RequestDelegate? handler = null)
+        {
+            await using var scope = app.Services.CreateAsyncScope();
+            using var body = new MemoryStream();
+            var ctx = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+            ctx.Request.Scheme = "https";
+            ctx.Request.Host = new HostString("localhost");
+            ctx.Request.Method = method;
+            ctx.Request.Path = path;
+            ctx.RequestAborted = aborted;
+            ctx.Response.Body = body;
+            if (page)
+                ctx.SetEndpoint(new Endpoint(null, new EndpointMetadataCollection(new ComponentTypeMetadata(typeof(App))), "reader"));
+            await (handler ?? pipeline)(ctx);
+            if (ctx.Response.StatusCode != 204)
+                Check.That(ctx.Response.GetTypedHeaders().CacheControl?.NoStore == true, "startup responses cannot outlive this host");
+            if (ctx.Response.StatusCode == 503 && !ReaderHosting.IsProbe(path))
+                Check.That(ctx.Response.Headers.RetryAfter == "2", $"a blocked request to {path} includes the retry interval");
+            if (ctx.Response.StatusCode == 503 && ctx.Request.Path.StartsWithSegments("/_numa/session"))
+                Check.That(ctx.Response.Headers.SetCookie.Count == 0, "a blocked session never issues a cookie");
+            return (ctx.Response.StatusCode, Encoding.UTF8.GetString(body.ToArray()));
+        }
+
+        Check.That(await Request("GET", "/health/live") == (200, "") && await Request("HEAD", "/health/ready") == (503, "") &&
+            (await Request("POST", "/health/live")).Code == 405, "cold probes distinguish process health from reader readiness");
+        var cold = await Request("GET", "/bookshelf", page: true);
+        Check.That(cold.Code == 200 && cold.Body.Contains("<progress") && cold.Body.Contains("data-starting=\"true\"") &&
+            cold.Body.Contains("data-blazor=") && cold.Body.Contains("<!--Blazor:") && !cold.Body.Contains("src=\"/_framework/blazor.web.js"),
+            "the first document shows real startup progress without opening a circuit");
+        Check.That(cold.Body.Contains("fullscreen.js\"") && cold.Body.Contains("data-fullscreen-toggle"),
+            "the startup screen requests full screen and offers a manual toggle before the database is ready");
+        Check.That((await Request("POST", "/readings")).Code == 503, "writes wait for a ready reader");
+        Check.That((await Request("GET", "/_numa/session")).Code == 503, "reader sessions wait for the database");
+        await Request("GET", "/_numa/startup", aborted: new CancellationToken(canceled: true));
+        var poll = await Request("GET", "/_numa/startup");
+        Check.That(poll.Code == 200 && JsonSerializer.Deserialize<StartupProgress>(poll.Body, JsonSerializerOptions.Web) is { Failed: false },
+            "an abandoned progress request leaves the next poll available");
+        var startup = app.Services.GetRequiredService<ReaderStartup>();
+        var initialized = startup.Current with { Ready = true, Step = 9, Message = "Opening the reader" };
+        var clock = new Clock();
+        var heartbeat = new CatalogHeartbeat(clock);
+        static Task Next(HttpContext context)
+        {
+            context.Response.StatusCode = 204;
+            return Task.CompletedTask;
+        }
+
+        Task<(int Code, string Body)> Initialized(string method, string path, bool page = false, bool stopping = false) =>
+            Request(method, path, page, handler: context =>
+                ReaderStartupExtensions.ServeAsync(context, Next, initialized, heartbeat.Fresh, stopping));
+
+        async Task CheckWaiting(bool stopping)
+        {
+            Check.That(await Initialized("GET", "/health/live", stopping: stopping) == (200, "") &&
+                await Initialized("HEAD", "/health/ready", stopping: stopping) == (503, ""),
+                "an initialized reader stays live but unavailable when stale or draining");
+            var response = await Initialized("GET", "/_numa/startup", stopping: stopping);
+            var progress = JsonSerializer.Deserialize<StartupProgress>(response.Body, JsonSerializerOptions.Web)!;
+            Check.That(response.Code == 200 && progress is { Ready: false, Failed: false, Step: 8 } &&
+                progress.Instance == initialized.Instance && progress.Message.Contains(stopping ? "available" : "reconnect"),
+                "the same host reports a temporary wait with a distinct reason for shutdown");
+            Check.That(await Initialized("GET", "/_numa/session", stopping: stopping) == (503, "") &&
+                await Initialized("GET", "/_numa/session/", stopping: stopping) == (503, ""),
+                "neither session path may issue a new reader cookie while waiting");
+            var shell = await Initialized("GET", "/bookshelf", page: true, stopping: stopping);
+            Check.That(shell.Code == 503 && shell.Body.Contains("data-starting=\"true\"") &&
+                shell.Body.Contains(progress.Message) && shell.Body.Contains(initialized.Instance),
+                "an unavailable document renders the waiting shell for this host");
+            Check.That(await Initialized("POST", "/payments/stripe-webhook", stopping: stopping) == (204, "") &&
+                await Initialized("GET", "/_blazor", stopping: stopping) == (204, "") &&
+                await Initialized("POST", "/_blazor/negotiate", stopping: stopping) == (204, "") &&
+                await Initialized("GET", "/readings/00000000-0000-0000-0000-000000000001/media/0/image", stopping: stopping) == (204, ""),
+                "payment callbacks, circuit transport and reading media reach their handlers while stale or draining");
+        }
+
+        heartbeat.MarkCurrent();
+        clock.Elapsed += CatalogHeartbeat.Interval * 3;
+        await CheckWaiting(stopping: false);
+        heartbeat.MarkCurrent();
+        var resumed = await Initialized("GET", "/_numa/startup");
+        Check.That(resumed.Code == 200 && JsonSerializer.Deserialize<StartupProgress>(resumed.Body, JsonSerializerOptions.Web) == initialized &&
+            await Initialized("GET", "/health/ready") == (200, "") &&
+            await Initialized("GET", "/_numa/session") == (204, "") && await Initialized("GET", "/bookshelf", page: true) == (204, ""),
+            "a successful catalogue poll restores readiness, sessions and pages on the original instance");
+        await CheckWaiting(stopping: true);
+
+        await startup.StartAsync(default);
+        await startup.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(5));
+        var failed = await Request("GET", "/_numa/startup");
+        var state = JsonSerializer.Deserialize<StartupProgress>(failed.Body, JsonSerializerOptions.Web)!;
+        Check.That(state.Failed && !state.Ready && !startup.Ready.IsCompleted && !failed.Body.Contains("private diagnostic"),
+            "a failed database check keeps workers blocked and only publishes the failed step");
+        await StopWorkersAsync(app);
+        Check.That(await Request("GET", "/health/live") == (503, "") && await Request("GET", "/health/ready") == (503, ""),
+            "unrecoverable startup failures fail both probes without diagnostics");
+        Console.WriteLine("Passed production settings, proxy trust, health, startup failure, catalogue recovery and worker shutdown checks.");
+    }
+}

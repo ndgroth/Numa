@@ -1,0 +1,19 @@
+@namespace Numa.Web.Components
+@if (Chapters > 0)
+{
+    <div class="coverage-axis" aria-hidden="true">
+        <span>@Label</span>
+        <span class="coverage-ruler" style="--chapters:@Chapters">
+            @foreach (var chapter in ViewpointCoverage.Ticks(Chapters))
+            {
+                <span style="--chapter:@chapter">@(Labels?[chapter-1] ?? chapter.ToString())</span>
+            }
+        </span>
+    </div>
+}
+
+@code {
+    [Parameter] public int Chapters { get; set; }
+    [Parameter] public IReadOnlyList<string>? Labels { get; set; }
+    [Parameter] public string Label { get; set; } = "Playable chapters";
+}

@@ -1,0 +1,272 @@
+{
+  "version": 1,
+  "objects": [
+    "clock", "watch", "bell", "chime", "chain", "latch", "hinge", "key", "lock", "wheel", "cart",
+    "carriage", "wagon", "sail", "rope", "mast", "rigging", "flag", "canvas", "shutter", "window",
+    "floorboard", "board", "stair", "plank", "pottery", "ceramic", "porcelain", "bottle", "spoon",
+    "fork", "kettle", "pan", "teapot", "pot", "pestle", "mortar", "needle", "loom", "shuttle",
+    "spindle", "cloth", "silk", "wool", "leather", "fabric", "buckle", "button", "zipper",
+    "brush", "quill", "pen", "pencil", "chalk", "slate", "typewriter", "keyboard", "printer",
+    "switch", "relay", "motor", "fan", "pump", "piston", "gear", "gears", "ratchet", "pulley",
+    "press", "telegraph", "radio", "valve", "gauge", "engine", "wheelbarrow", "elevator", "lift",
+    "tram", "train", "locomotive", "railway", "tracks", "bicycle", "spokes", "boat", "oar",
+    "paddle", "buoy", "anchor", "dock", "hull", "ice", "snow", "gravel", "sand", "pebbles",
+    "stone", "cave", "drops", "tap", "faucet", "drain", "fountain", "pond", "reeds", "marsh",
+    "frogs", "crickets", "cicadas", "bees", "insects", "owl", "raven", "crow", "seagull", "dove",
+    "pigeon", "dog", "cat", "sheep", "cattle", "cricket", "grass", "shells", "shell", "coins",
+    "coin", "compass", "glasses", "lens", "metronome", "scissors", "sewing", "machine", "windmill",
+    "mill", "waterwheel", "branches", "blinds", "bamboo", "ticking"
+  ],
+  "sounds": [
+    "ticking", "ticks", "tolling", "ringing", "chime", "chiming", "creak", "creaking", "clicking",
+    "click", "clacking", "rattling", "rustling", "fluttering", "flapping", "swishing", "brushing",
+    "scraping", "scratching", "squeaking", "rubbing", "tapping", "pattering", "pinging", "dripping",
+    "splashing", "sloshing", "humming", "whirring", "buzzing", "hissing", "steaming", "bubbling",
+    "boiling", "clinking", "grinding", "rolling", "crunching", "padding", "rumbling", "crackling",
+    "snapping", "plopping", "croaking", "chirping", "cooing", "hooting", "howling", "barking",
+    "purring", "bleating", "lapping", "knocking", "thudding", "clattering", "rippling"
+  ],
+  "modifiers": [
+    "soft", "quiet", "distant", "gentle", "wooden", "wood", "metal", "iron", "brass", "copper",
+    "stone", "ceramic", "glass", "cloth", "mechanical", "small", "old", "slow", "light", "hollow",
+    "steady", "single", "hand"
+  ],
+  "materials": ["wooden", "wood", "metal", "glass", "brass", "iron", "copper", "stone", "ceramic"],
+  "pairs": [
+    {
+      "query": "keyboard typing",
+      "clip": "typing",
+      "maxDurationMs": 5500,
+      "variants": ["keyboard typing", "typing keyboard", "keyboard type"]
+    },
+    {
+      "query": "phone ringing",
+      "clip": "phonering",
+      "aliases": ["telephone ringing", "ringing phone"],
+      "maxDurationMs": 5500,
+      "variants": ["phone ringing", "telephone ring", "cellphone ringing"]
+    },
+    {
+      "query": "elevator chime",
+      "clip": "liftchime",
+      "maxDurationMs": 3200,
+      "variants": ["elevator chime", "lift chime", "elevator chiming"]
+    },
+    {
+      "query": "switch clicking",
+      "clip": "switchclick",
+      "aliases": ["switch click"],
+      "maxDurationMs": 1400,
+      "variants": ["switch clicking", "switch click", "light switch"]
+    },
+    {
+      "query": "wooden mallet knocking",
+      "clip": "mallet",
+      "maxDurationMs": 3200
+    },
+    {
+      "query": "ceramic clinking",
+      "clip": "ceramic",
+      "maxDurationMs": 3200,
+      "variants": ["ceramic clinking", "porcelain clink", "china clinking"]
+    },
+    {
+      "query": "glass breaking",
+      "clip": "glassbreak",
+      "aliases": ["glass shattering"],
+      "maxDurationMs": 5500,
+      "variants": ["glass breaking", "glass shattering", "breaking glass"]
+    },
+    {
+      "query": "paper rustling",
+      "clip": "receipt"
+    },
+    {
+      "query": "cutlery clinking",
+      "clip": "cutlery",
+      "maxDurationMs": 3200,
+      "variants": ["cutlery clinking", "silverware clink", "flatware clinking"]
+    },
+    {
+      "query": "car passing",
+      "clip": "passingcar",
+      "maxDurationMs": 5500
+    },
+    {
+      "query": "vacuum cleaner",
+      "clip": "vacuum",
+      "variants": ["vacuum cleaner", "vacuum"]
+    },
+    {
+      "query": "handbell ringing",
+      "clip": "handbell",
+      "maxDurationMs": 3200
+    },
+    {
+      "query": "window tapping",
+      "clip": "windowtap",
+      "maxDurationMs": 1400
+    },
+    {
+      "query": "single table tap",
+      "clip": "tabletap",
+      "maxDurationMs": 1400,
+      "variants": ["single table tap", "single table tapping", "table tap"]
+    },
+    {
+      "query": "door knocking",
+      "clip": "doorknock",
+      "aliases": ["door knock"],
+      "maxDurationMs": 3200,
+      "variants": ["door knocking", "door knock", "knock on door"]
+    },
+    {
+      "query": "leather creaking",
+      "clip": "leather",
+      "maxDurationMs": 3200
+    },
+    {
+      "query": "water dripping",
+      "clip": "dripping",
+      "maxDurationMs": 5500
+    },
+    {
+      "query": "pencil tapping",
+      "clip": "penciltap",
+      "maxDurationMs": 1400
+    },
+    {
+      "query": "clock chiming",
+      "clip": "clockchime"
+    },
+    {
+      "query": "crowd applause",
+      "clip": "applause",
+      "variants": ["crowd applause", "crowd clapping"]
+    },
+    {
+      "query": "rubber squeaking",
+      "clip": "squeak",
+      "maxDurationMs": 3200,
+      "variants": ["rubber squeaking", "rubber squeak", "latex squeak"]
+    },
+    {
+      "query": "paper tapping",
+      "clip": "papertap",
+      "maxDurationMs": 1400
+    },
+    {
+      "query": "metal tapping",
+      "clip": "metaltap",
+      "maxDurationMs": 1400
+    },
+    {
+      "query": "electrical hum",
+      "clip": "lamp",
+      "variants": ["electrical hum", "electric humming"]
+    },
+    {
+      "query": "truck driving away",
+      "clip": "departure",
+      "variants": ["truck driving away", "truck drives away", "truck driving"]
+    },
+    {
+      "query": "tires crunching gravel",
+      "clip": "gravel",
+      "aliases": ["tyres crunching gravel"],
+      "variants": ["tires crunching gravel", "tyres crunching gravel", "tires gravel"]
+    },
+    {
+      "query": "rain on plastic",
+      "clip": "raindrops",
+      "variants": ["rain on plastic", "raindrops plastic", "rain plastic"]
+    },
+    {
+      "query": "downpipe water rushing",
+      "clip": "downpipe",
+      "variants": ["downpipe water rushing", "water rushing downspout", "downpipe water"]
+    },
+    {
+      "query": "telephone busy tone",
+      "clip": "busytone",
+      "variants": ["telephone busy tone", "phone busy tone", "busy tone"]
+    },
+    {
+      "query": "air whoosh",
+      "clip": "hotair",
+      "maxDurationMs": 1400,
+      "variants": ["air whoosh", "air swoosh", "rushing air"]
+    },
+    {
+      "query": "handset clicking",
+      "description": "handset click",
+      "maxDurationMs": 1400,
+      "variants": ["handset clicking", "handset click", "receiver click"]
+    },
+    {
+      "query": "latch clicking",
+      "description": "latch click",
+      "maxDurationMs": 1400
+    },
+    {
+      "query": "mechanical click",
+      "description": "mechanical click",
+      "maxDurationMs": 1400,
+      "variants": ["mechanical click", "mechanical clicking"]
+    },
+    {
+      "query": "wood knocking",
+      "description": "intermittent knocking on wood",
+      "maxDurationMs": 3200
+    },
+    {
+      "query": "slow stiletto marble footsteps",
+      "aliases": ["stiletto heels walking slowly across marble", "slow stiletto heels on marble"],
+      "variants": [
+        "stiletto marble footsteps", "high heels stone floor", "heels hard floor walking", "high heel footsteps",
+        "heel clicks"
+      ],
+      "require": ["footstep", "heel"],
+      "oneOf": ["stone", "hard floor"],
+      "exclude": ["single", "carpet", "wood", "fast", "running"]
+    },
+    {
+      "query": "stiletto footsteps marble",
+      "aliases": ["stiletto marble footsteps"],
+      "variants": [
+        "stiletto marble footsteps", "high heels stone floor", "heels hard floor walking", "high heel footsteps",
+        "heel clicks"
+      ],
+      "require": ["footstep", "heel"],
+      "oneOf": ["stone", "hard floor"],
+      "exclude": ["single", "carpet", "wood"]
+    },
+    {
+      "query": "high heel footsteps",
+      "aliases": ["high heels walking"],
+      "variants": ["high heel footsteps", "high heels walking", "stiletto footsteps"],
+      "require": ["footstep", "heel"],
+      "exclude": ["single"]
+    },
+    {
+      "query": "single heel tap wood",
+      "aliases": ["single heel strike on hardwood", "single heel tap on hardwood"],
+      "maxDurationMs": 1400,
+      "variants": ["single heel tap wood", "single heel click hardwood", "heel tapping wood"],
+      "require": ["heel", "wood"],
+      "oneOf": ["tap", "click"],
+      "exclude": ["footstep", "stone", "carpet"]
+    },
+    {
+      "query": "hurried carpet footsteps",
+      "aliases": ["hurried footsteps on carpet"],
+      "variants": ["hurried carpet footsteps", "fast footsteps carpet", "walking on carpet"],
+      "require": ["footstep", "carpet"],
+      "exclude": ["single", "slow", "stone", "wood"]
+    },
+    {
+      "query": "clock ticking",
+      "aliases": ["clock ticks"]
+    }
+  ]
+}

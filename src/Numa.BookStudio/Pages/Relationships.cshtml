@@ -48,23 +48,65 @@
         }
     </section>
 }
-<form method="get" class="review-filters">
+<form method="get" class="review-filters @(Model.ShowFindings ? "" : "relationship-filters")">
     @if (Model.ShowFindings) { <input type="hidden" name="findings" value="true" /> }
     @if (Model.ShowIdentities) { <input type="hidden" name="identities" value="true" /> }
     <label>@(Model.ShowFindings ? "Search conflicts and warnings" : Model.ShowIdentities ? "Find a name, role or status" : "Find either character by name")
         <input type="search" name="q" value="@Model.Query" maxlength="160" />
     </label>
-    <button type="submit">Search</button>
-    @if (Model.Query.Length > 0)
+    @if (!Model.ShowFindings && !Model.ShowIdentities)
     {
-        <a class="button secondary" asp-page="/Relationships" asp-route-id="@book.Id" asp-route-findings="@Model.ShowFindings" asp-route-identities="@Model.ShowIdentities">Clear search</a>
+        <label>Active in chapter
+            <input asp-for="Filters.ActiveChapter" type="number" min="1" max="5000" />
+        </label>
+        <label>Cites chapter
+            <input asp-for="Filters.CitedChapter" type="number" min="1" max="5000" />
+        </label>
+        <label>Profile trait
+            <input asp-for="Filters.ProfileTrait" list="cast-traits" maxlength="120" aria-describedby="cast-hint" />
+        </label>
+        <datalist id="cast-traits">
+            @foreach (var trait in Model.Traits)
+            {
+                <option value="@trait">@RelationshipsModel.TraitName(trait)</option>
+            }
+        </datalist>
+        <label>Exact rating
+            <input asp-for="Filters.ProfileRating" list="cast-ratings" maxlength="80" aria-describedby="cast-hint" />
+        </label>
+        <datalist id="cast-ratings">
+            @foreach (var rating in Model.Ratings)
+            {
+                <option value="@rating"></option>
+            }
+        </datalist>
+        <label class="inline">
+            <input type="checkbox" name="Filters.ConflictsOnly" value="true" checked="@Model.Filters.ConflictsOnly" />
+            Conflicting records only
+        </label>
+    }
+    @if (!Model.ShowFindings)
+    {
+        <label class="inline">
+            <input type="checkbox" name="Filters.UnresolvedOnly" value="true" checked="@Model.Filters.UnresolvedOnly" />
+            @(Model.ShowIdentities ? "Unresolved roles only" : "Unresolved subjects only")
+        </label>
+    }
+    <button type="submit">Search</button>
+    @if (Model.Query.Length > 0 || Model.Filters.IsActive)
+    {
+        <a class="button secondary" asp-page="/Relationships" asp-route-id="@book.Id" asp-route-findings="@Model.ShowFindings" asp-route-identities="@Model.ShowIdentities">Clear filters</a>
     }
 </form>
+@if (!Model.ShowFindings && !Model.ShowIdentities)
+{
+    <p class="hint" id="cast-hint">An active period can include chapters the profile never cites. Search by trait first to see its rating suggestions, or enter the trait and exact rating together.</p>
+}
 <section class="review-results">
     <h2>@(Model.ShowFindings ? "Conflicts and warnings" : Model.ShowIdentities ? "Role identities" : "Relationships") (@Model.Matches)</h2>
     @if (Model.Matches == 0)
     {
-        <p>@(Model.Query.Length > 0 ? "No results match your search." : Model.ShowFindings ? "No conflicts or warnings were reported." : Model.ShowIdentities ? "No roles in this build." : "No relationships were identified in this import.")</p>
+        <p>@(Model.Filters.NeedsTrait ? "Choose a profile trait to filter by rating." : Model.Query.Length > 0 || Model.Filters.IsActive ? "No results match your search." : Model.ShowFindings ? "No conflicts or warnings were reported." : Model.ShowIdentities ? "No roles in this build." : "No relationships were identified in this import.")</p>
     }
     else if (Model.ShowFindings)
     {
@@ -176,7 +218,7 @@
                 </details>
                 @if (book.Draft != null && item.SubjectId != null && item.SubjectId != item.ActorId && item.ConflictingRegisterEntry == null)
                 {
-                    <a class="button secondary" asp-page="/Response" asp-route-id="@book.Id" asp-route-entry="@index"
+                    <a class="button secondary" asp-page="/Response" asp-all-route-data="@Model.Filters.RouteValues()" asp-route-id="@book.Id" asp-route-entry="@index"
                        asp-route-batch="@Model.Batch" asp-route-q="@Model.Query">Review story responses</a>
                 }
             </article>
@@ -187,12 +229,12 @@
         <div class="actions" role="group" aria-label="Result pages">
             @if (Model.Batch > 1)
             {
-                <a class="button secondary" asp-page="/Relationships" asp-route-id="@book.Id" asp-route-findings="@Model.ShowFindings" asp-route-identities="@Model.ShowIdentities" asp-route-q="@Model.Query" asp-route-batch="@(Model.Batch - 1)">Previous</a>
+                <a class="button secondary" asp-page="/Relationships" asp-all-route-data="@Model.Filters.RouteValues()" asp-route-id="@book.Id" asp-route-findings="@Model.ShowFindings" asp-route-identities="@Model.ShowIdentities" asp-route-q="@Model.Query" asp-route-batch="@(Model.Batch - 1)">Previous</a>
             }
             <span>Page @Model.Batch of @Model.Batches</span>
             @if (Model.Batch < Model.Batches)
             {
-                <a class="button secondary" asp-page="/Relationships" asp-route-id="@book.Id" asp-route-findings="@Model.ShowFindings" asp-route-identities="@Model.ShowIdentities" asp-route-q="@Model.Query" asp-route-batch="@(Model.Batch + 1)">Next</a>
+                <a class="button secondary" asp-page="/Relationships" asp-all-route-data="@Model.Filters.RouteValues()" asp-route-id="@book.Id" asp-route-findings="@Model.ShowFindings" asp-route-identities="@Model.ShowIdentities" asp-route-q="@Model.Query" asp-route-batch="@(Model.Batch + 1)">Next</a>
             }
         </div>
     }

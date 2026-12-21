@@ -8,8 +8,8 @@ PAGE = """<numa-sound data-plan="/plan" data-reading="test" data-turn="2" data-a
 <script type="module" src="/reading-sound.js"></script>"""
 
 MEASURE = """async () => {
-    const {ReadingMix,measure}=await import('/reading-mix.js?v=9');
-    const {dialogueBus}=await import('/reading-dialogue.js?v=2');
+    const {ReadingMix,measure}=await import('/reading-mix.js?v=12');
+    const {dialogueBus}=await import('/reading-dialogue.js?v=3');
     const {InstrumentalScore}=await import('/reading-music.js?v=3');
     const rate=24000;
     const ctx = sec => new OfflineAudioContext(2,sec*rate,rate);
@@ -51,6 +51,19 @@ MEASURE = """async () => {
     }
     const hall=await room("hall"), soft=await room("soft"), open=await room("open");
     if(!(hall>.00001 && soft<.000001 && open===0)) throw Error("Room reflections did not follow location");
+    // Measure the same recording at the same trim outside and behind glass.
+    const rainBytes = await (await fetch("/sound-library/rain-1.mp3")).arrayBuffer();
+    const rain = await ctx(1).decodeAudioData(rainBytes);
+    async function rainfall(space) {
+        const c = ctx(4), mixer = new ReadingMix(c, 1);
+        mixer.room(space ? "hall" : "open", 0);
+        mixer.start(rain, "background", 0, false, "rain", 1, space, {steady:true});
+        return power(await c.startRendering(), 1.4, 3.2);
+    }
+    const outdoors = await rainfall(null);
+    const indoors = await rainfall({roomBoundary:true, from:{metres:3, pan:0, material:"glass"}});
+    if (!(indoors > 0 && indoors < outdoors * .8))
+        throw Error("Rain screening failed " + JSON.stringify({indoors, outdoors}));
     // Send a real speech-level signal through the actor bus. Independent
     // scene volume is zero. Only the narrator bypasses room reflections.
     async function spoken({placement={},key="aa",delivery="neutral",profile="open",impulse=false,door=false}={}) {
@@ -149,7 +162,7 @@ MEASURE = """async () => {
     if(sampledPower<.001 || sampledPower>.09 || power(recording,4.7,5)>.00001)
         throw Error("Bad sample level or spill into the next recording "+sampledPower);
     return {regular,gap,quiet,release,hall,soft,open,left,right,phrase,rest,returnLevel,sampledPower,
-        direct,phone,house,distant,closed,opened};
+        direct,phone,house,distant,closed,opened,indoors,outdoors};
 }"""
 
 
@@ -191,6 +204,7 @@ def main():
             JSON.stringify({enabled:false,volume:.25,lastVolume:.25,mode:'both'})); Math.random=()=>.25;""")
         page.goto("http://numa.test/")
         print("Speech, spatial and score measurements", page.evaluate(MEASURE))
+        clips.clear()
         page.evaluate("""async () => {
             window.sound=document.querySelector('numa-sound');
             sound.headphones=true;

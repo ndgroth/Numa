@@ -1,13 +1,12 @@
-"""Check the active viewpoint on a disposable offline reader seeded with Gold Rush."""
+"""Exercise the current chapter routes or the legacy Gold Rush 2.5.9 gate fixture."""
 import os
 import re
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
-from uuid import uuid4
 
 from playwright.sync_api import expect, sync_playwright
-from reader_themes import credentials
+from first_reader import reach_scene, register_reader, show_actions, show_cast
 
 
 def run(base):
@@ -19,14 +18,10 @@ def run(base):
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         passage = page.locator("[data-paginate]")
-        text = page.locator("[data-page-text]")
         sound = page.locator("numa-sound[data-turn]")
         card = page.locator("button.viewpoint-card")
         profile = page.locator("dialog.viewpoint-profile[open]")
         viewer = page.locator("dialog.art-viewer[open]")
-        max_photo = "opening-max-casting-headshot.jpg"
-        max_memory = "Max remembers Graham stepping aside and letting him work the latch on his own."
-        graham_memory = "Graham trusts the house-sitter to work the latch on his own."
 
         def button(name):
             return page.get_by_role("button", name=name, exact=True)
@@ -36,31 +31,28 @@ def run(base):
             if folder := os.getenv("NUMA_UI_SNAPSHOTS"):
                 page.screenshot(path=Path(folder) / ("viewpoint-" + label + ".png"))
 
-        def ready():
-            expect(text).to_be_visible()
-            expect(passage).to_have_attribute("data-sound-end", re.compile(r"\d+"))
-            while passage.get_attribute("data-before-arrival") is not None:
-                button("Next page").click()
-
         def select(name):
             page.goto(base + "/bookshelf")
             button("Start a new reading of Gold Rush").click()
             expect(page.locator(".reader-opening")).to_be_visible()
             expect(card).to_have_count(0)
             expect(profile).to_have_count(0)
-            page.locator("#persona-filter").fill(name)
-            page.locator(".reader-opening").get_by_role("button", name=name, exact=True).click()
+            if name is None:
+                page.get_by_role("button", name=re.compile("^Read the novel")).click()
+            else:
+                cast = show_cast(page)
+                page.locator("#persona-filter").fill(name)
+                cast.get_by_role("button", name=re.compile(rf"^{re.escape(name)}( \(Authored route\))?$")).click()
             expect(page.locator(".reader-opening")).to_have_count(0)
-            ready()
+            reach_scene(page)
 
         def advance(action):
             key = passage.get_attribute("data-page-key")
-            button("Act").click()
-            expect(page.locator(".reading-room")).to_have_attribute("data-panel", "Act")
+            show_actions(page)
             page.locator("#custom-action").fill(action)
             button("Try action").click()
             expect(passage).not_to_have_attribute("data-page-key", key)
-            ready()
+            reach_scene(page)
 
         def position():
             return (page.url, passage.get_attribute("data-page-key"), sound.get_attribute("data-turn"),
@@ -121,23 +113,25 @@ def run(base):
             expect(card).to_be_visible()
             assert position() == before, f"Opening {name} changed the reading or current page"
 
-        page.goto(base + "/account/register")
-        password = uuid4().hex
-        page.get_by_label("First and last name").fill("Viewpoint Reader")
-        credentials(page, f"viewpoint-{uuid4().hex}@example.test", password)
-        page.get_by_label("Confirm password").fill(password)
-        page.get_by_label("Country").select_option("FR")
-        button("Create your account").click()
-        expect(button("Manage account")).to_be_visible()
-        if code := os.getenv("NUMA_THEME_TEST_PROMOTION_CODE"):
-            page.goto(base + "/catalogue")
-            page.get_by_role("button", name=re.compile(r"^View purchase options for Gold Rush\b")).click()
-            page.get_by_label("Promotion code").fill(code)
-            button("Redeem code").click()
-            expect(page).to_have_url(re.compile(r"/bookshelf$"))
-
-        select("Max Morrow")
-        check_profile("Max Morrow", max_photo, "max", private=(max_memory, graham_memory), escape=True)
+        register_reader(page, base, "Viewpoint")
+        cover = page.get_by_role("article", name="Gold Rush", exact=True).locator(".book-cover img")
+        legacy = urlsplit(cover.get_attribute("src")).path.endswith("/2.5.9")
+        if legacy:
+            max_name, max_photo = "Max Morrow", "opening-max-casting-headshot.jpg"
+            nina_photo = "nina-da-lima-casting-headshot.jpg"
+            max_memory = "Max remembers Graham stepping aside and letting him work the latch on his own."
+            graham_memory = "Graham trusts the house-sitter to work the latch on his own."
+            private = (max_memory, graham_memory)
+        else:
+            max_name = "Max"
+            max_photo = "cast-8748d6f552597099f985917a9b7e542351223616c587448d4a8729628435c2d1.jpg"
+            nina_photo = "cast-7d57e6a616267f4dea1c9e8d4a2c2dc630764f6836ed2dfaea171bb20526c783.jpg"
+            brooke_photo = "cast-95f0e93fe494831d3e2e75eb8c629f9005c01395f6da6b08850384d8705ecf13.jpg"
+            question = "Nina heard Nika ask whether Brooke was satisfied with her."
+            cups = "Brooke kept the three photographs of the cups on her phone."
+            private = (question, cups)
+        select(max_name)
+        check_profile(max_name, max_photo, "max", private=private, escape=True)
         before = position()
         page.locator(".scene-plate a").click()
         expect(viewer).to_be_visible()
@@ -146,20 +140,31 @@ def run(base):
         expect(viewer).to_have_count(0)
         assert position() == before, "The illustration viewer changed the reading"
 
-        for action in ("open-gate", "take-room", "learn-the-gate", "try-latch-yourself"):
-            advance(action)
-        check_profile("Max Morrow", max_photo, "max-lesson", known=max_memory, private=(graham_memory,))
-        advance("follow-graham-on-drive")
-        check_profile("Graham Pike", "graham-pike.jpg", "graham", known=graham_memory,
-                      private=(max_memory,), escape=True)
-        advance("leave-gate-for-max")
-        check_profile("Max Morrow", max_photo, "max-return", known=max_memory, private=(graham_memory,))
+        if legacy:
+            for action in ("open-gate", "take-room", "learn-the-gate", "try-latch-yourself"):
+                advance(action)
+            check_profile(max_name, max_photo, "max-lesson", known=max_memory, private=(graham_memory,))
+            advance("follow-graham-on-drive")
+            check_profile("Graham Pike", "graham-pike.jpg", "graham", known=graham_memory,
+                          private=(max_memory,), escape=True)
+            advance("leave-gate-for-max")
+            check_profile(max_name, max_photo, "max-return", known=max_memory, private=(graham_memory,))
+        else:
+            for command, known, hidden in [("brooke-ask", question, cups), ("brooke-count", cups, question)]:
+                select("Brooke Callahan")
+                expect(page.locator(".chapter-number")).to_contain_text("Chapter 70")
+                check_profile("Brooke Callahan", brooke_photo, "brooke-first", private=private)
+                advance(command)
+                expect(page.locator(".chapter-number:visible")).to_contain_text("Chapter 72")
+                check_profile("Brooke Callahan", brooke_photo, command, known=known, private=(hidden,))
 
         page.set_viewport_size({"width": 390, "height": 844})
         select("Nina Da Lima")
         expect(page.locator(".chapter-number")).to_contain_text("Chapter 64")
-        check_profile("Nina Da Lima", "nina-da-lima-casting-headshot.jpg", "nina-phone",
-                      private=(max_memory, graham_memory))
+        check_profile("Nina Da Lima", nina_photo, "nina-phone", private=private)
+        if not legacy:
+            # The current Nina route has a portrait only. Zoom the opening plate.
+            select(max_name)
         page.locator(".scene-plate img").click()
         expect(viewer).to_be_visible()
         expect(profile).to_have_count(0)
@@ -167,7 +172,7 @@ def run(base):
         expect(button("Fit to screen")).to_be_visible()
         page.keyboard.press("Escape")
         expect(viewer).to_have_count(0)
-        select("Complete manuscript")
+        select(None)
         expect(card).to_have_count(0)
         expect(profile).to_have_count(0)
         expect(page.locator(".viewpoint-name")).to_have_count(0)
@@ -181,4 +186,4 @@ if __name__ == "__main__":
     if not origin or origin.scheme not in {"http", "https"} or origin.hostname not in {"127.0.0.1", "localhost", "::1"}:
         raise SystemExit("Pass the origin of a disposable loopback Numa reader.")
     run(sys.argv[1].rstrip("/"))
-    print("Active portraits, private gate knowledge, reading position and alternate openings passed.")
+    print("Active portraits, private knowledge, reading position and alternate openings passed.")

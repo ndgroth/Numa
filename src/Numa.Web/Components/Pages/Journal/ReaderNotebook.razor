@@ -1,0 +1,413 @@
+@namespace Numa.Web.Components.Pages
+@inject IJSRuntime JS
+<dialog class="notebook" aria-labelledby="notebook-title" @ref="drawer" closedby="any" @onclose="Clear">
+    @if (showing)
+    {
+        <div class="notebook-top">
+            <div>
+                <p class="edition">@View.BookTitle · Chapter @View.ChapterLabel(View.Chapter)</p>
+                <h2 tabindex="-1" id="notebook-title" @ref="heading">@Heading</h2>
+            </div>
+            <button type="button" class="notebook-close" aria-label="Close details" autofocus @onclick="Close">×</button>
+        </div>
+        <div class="notebook-body" @key="(section, name)">
+            @if (subject is { Choices.Count: > 0 })
+            {
+                <div class="choice-list" aria-label="Available actions">
+                    @foreach (var choice in subject.Choices)
+                    {
+                        <button class="choice" type="button" disabled="@Busy" data-scene-request @onclick="() => Perform(choice)">
+                            <span>@choice.Label</span><ReaderIcon Name="@ReaderIconName.Next" />
+                        </button>
+                    }
+                </div>
+            }
+            @if (section != null && Complete && View.Notes?.Value is { } notes)
+            {
+                @switch (section)
+                {
+                    case NotebookSection.People:
+                        @if (name.Length == 0)
+                        {
+                            <ReaderPeople View="View" Browser="people" Choose="SelectPerson" Portrait="Portrait" />
+                        }
+                        else
+                        {
+                            var person = people.History.Find(name);
+                            var contact = ContactFor(name);
+                            <div class="person-feature">
+                                @Portrait(name)
+                                <div>
+                                    @if (person?.Description is { } bio) { <p>@bio</p> }
+                                    @if (contact is not null && !View.Ended)
+                                    {
+                                        <button class="button button-primary" disabled="@Busy" @onclick="() => Speak(contact.Id)">
+                                            @(contact.CanSpeak ? "Speak to" : "Signal to") @contact.Name
+                                        </button>
+                                    }
+                                    else if (person?.Encounters.FirstOrDefault() is { } recent)
+                                    {
+                                        <p class="desk-note">Last encounter · @Place(recent.Source.Turn)</p>
+                                    }
+                                    else if (name == View.ViewpointName || name == notes.Viewpoint) { <p class="desk-note">Current viewpoint</p> }
+                                    else if (notes.Agreements.Any(a => a.Person == name)) { <p class="desk-note">In your agreement history</p> }
+                                    else { <p class="desk-note">In this passage</p> }
+                                </div>
+                            </div>
+                            <div class="conversation-controls">
+                                <button type="button" class="text-link" @onclick="() => OpenConversations(name)">Find spoken lines</button>
+                                <button type="button" class="text-link" aria-expanded="@(detail == PersonDetail.History ? "true" : "false")"
+                                        @onclick="() => ToggleDetail(PersonDetail.History)">
+                                    @(detail == PersonDetail.History ? "Back to profile" : "Relationship history")
+                                </button>
+                                <button type="button" class="text-link" aria-expanded="@(detail == PersonDetail.Dialogue ? "true" : "false")"
+                                        @onclick="() => ToggleDetail(PersonDetail.Dialogue)">
+                                    @(detail == PersonDetail.Dialogue ? "Back to profile" : "Shared dialogue")
+                                </button>
+                            </div>
+                            @if (detail == PersonDetail.Dialogue)
+                            {
+                                <SharedDialogue View="View" History="people.History" Name="@name"
+                                    MediaToken="@MediaToken" LoadOlder="people.LoadOlder" />
+                            }
+                            else if (detail == PersonDetail.History)
+                            {
+                                <RelationshipTimeline View="View" History="people.History" Name="@name"
+                                    MediaToken="@MediaToken" LoadOlder="people.LoadOlder" />
+                            }
+                            else
+                            {
+                                var ties = notes.Relationships.Where(n => n.Person == name ||
+                                    n.Person == null && ReaderSubjects.Mentions(n.Text, name)).ToList();
+                                @Entries("Waiting for your answer", notes.ToAnswer.Where(q => q.Person == name).ToArray())
+                                @Entries("Questions you asked", notes.AwaitingReply.Where(q => q.Person == name).ToArray())
+                                @Lines("Open commitments", notes.Outstanding.Where(c => c.Person == name).Select(c => c.Text))
+                                @Entries("Relationships and exchanges", ties)
+                                <AgreementLog Entries="notes.Agreements" Person="@name" />
+                                var encounters = people.Encounters(name);
+                                @if (encounters.Length > 0 || people.History.HasOlder)
+                                {
+                                    <h3>Encounters and dialogue</h3>
+                                    @if (people.ByVisit)
+                                    {
+                                        <button type="button" class="text-link" @onclick="ShowAllEncounters">Show all encounters</button>
+                                    }
+                                    @if (encounters.Length > PeopleBrowser.EncounterPageSize)
+                                    {
+                                        var last = (encounters.Length - 1) / PeopleBrowser.EncounterPageSize;
+                                        <div class="mail-pages" role="group" aria-label="Encounter pages">
+                                            <button type="button" class="text-link" disabled="@(encounterPage == 0)"
+                                                    @onclick="() => Page(encounterPage - 1)">Newer encounters</button>
+                                            <span role="status">Page @(encounterPage + 1) of @(last + 1)</span>
+                                            <button type="button" class="text-link" disabled="@(encounterPage >= last)"
+                                                    @onclick="() => Page(encounterPage + 1)">Older encounters</button>
+                                        </div>
+                                    }
+                                    @foreach (var entry in encounters.Skip(encounterPage * PeopleBrowser.EncounterPageSize).Take(PeopleBrowser.EncounterPageSize))
+                                    {
+                                        @Visit(entry)
+                                    }
+                                    @if (people.History.HasOlder)
+                                    {
+                                        <button type="button" class="button button-secondary mail-more"
+                                                @onclick="people.LoadOlder">Check older dialogue</button>
+                                    }
+                                }
+                                var personalMail = VisibleMail(notes).Where(m => m.Person == name).ToArray();
+                                @if (personalMail.Length > 0)
+                                {
+                                    <h3>Correspondence</h3>
+                                    <button type="button" class="text-link" @onclick="() => OpenCorrespondence(notes)">
+                                        Browse correspondence with @name (@personalMail.Length)
+                                    </button>
+                                    @foreach (var message in personalMail.Take(12))
+                                    {
+                                        @Letter(message)
+                                    }
+                                }
+                            }
+                            <button type="button" class="text-link" @onclick="() => SelectPerson(string.Empty)">All people</button>
+                        }
+                        break;
+                    case NotebookSection.Places:
+                        <ReaderMap View="View" Segment="SourceSegment" InitialPlace="@name" />
+                        break;
+                    case NotebookSection.Possessions:
+                        <ReaderPossessions @key="(View.Id,View.Revision,SourceSegment,seenThrough)" View="View"
+                            Segment="SourceSegment" SeenThrough="seenThrough" MediaToken="@MediaToken" InitialItem="@name" />
+                        break;
+                    case NotebookSection.Conversations:
+                        <ReaderConversations @key="(View.Id,View.Revision,SourceSegment,seenThrough)" View="View" Segment="SourceSegment"
+                            SeenThrough="seenThrough" MediaToken="@MediaToken" InitialSpeaker="@initialSpeaker" />
+                        break;
+                    case NotebookSection.Correspondence:
+                        @if (initialPerson.Length > 0)
+                        {
+                            <button type="button" class="text-link" @onclick="ReturnToPerson">Back to @initialPerson</button>
+                        }
+                        <ReaderMail Entries="letters" Unread="notes.Unread" Older="@(mailCursor > 0)" Minute="View.Minute"
+                                    InitialPerson="@initialPerson" More="LoadMail" Item="Letter" />
+                        break;
+                    case NotebookSection.Calendar:
+                        <h3>Story time</h3>
+                        <p class="note-row"><StoryClock View="View" /></p>
+                        @foreach (var entry in notes.Calendar.Where(line => line != View.Context?.Time).Distinct().Take(32))
+                        {
+                            <p class="note-row">@entry</p>
+                        }
+                        @Lines("Appointments and deadlines", Appointments, "No dates or deadlines recorded here.")
+                        @Lines("Time-sensitive choices", View.Choices.Where(c => c.ReplyAgreementOrigin == null && HasDate(c.Label)).Select(c => c.Label))
+                        <CommitmentList Notes="notes" View="View" Segment="SourceSegment" Choose="Perform" Busy="Busy" />
+                        @if (View.Sequence?.Next is { } step) { <h3>Next step</h3><p>@step</p> }
+                        @Lines("Plans", View.Plans?.Intentions.Select(c => c.Label) ?? [], "No saved plans.")
+                        @if (notes.Visits.Count > 0)
+                        {
+                            <h3>Recent events</h3>
+                            @foreach (var visit in notes.Visits.TakeLast(10).Reverse())
+                            {
+                                <p class="note-row"><small>Minute @visit.Minute</small> @visit.Title</p>
+                            }
+                        }
+                        break;
+                    case NotebookSection.Discoveries:
+                        <ReaderDiscoveries @key="(View.Id,View.Revision,SourceSegment,seenThrough)" View="View"
+                            Segment="SourceSegment" SeenThrough="seenThrough" MediaToken="@MediaToken" />
+                        break;
+                }
+            }
+        </div>
+    }
+</dialog>
+
+@code {
+    [Parameter, EditorRequired] public ReadingView View { get; set; } = null!;
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public int SourceSegment { get; set; }
+    [Parameter] public string? MediaToken { get; set; }
+    [Parameter, EditorRequired] public EventCallback<ChoiceCard> Choose { get; set; }
+    [Parameter, EditorRequired] public EventCallback<string> Contact { get; set; }
+
+    private ElementReference drawer;
+    private ElementReference heading;
+    private bool focusHeading;
+    private NotebookSection? section;
+    private string name = "";
+    private PeopleBrowser people = null!;
+    private int encounterPage;
+    private bool showing, present;
+    private enum PersonDetail { Profile, History, Dialogue }
+    private PersonDetail detail;
+    private ReadingSubject? subject;
+    private string Heading => name.Length > 0 ? name : section?.ToString() ?? "In this passage";
+    private bool Complete => View.Personas.Count == 0 && (View.SourceSegments.Count == 0 ||
+        View.SourceSegments.ElementAtOrDefault(SourceSegment) is { AfterParagraph:null });
+    private static readonly string[] DateTerms = ["appointment", "due ", "deadline", "scheduled", "tomorrow",
+        "minute ", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+    private static bool HasDate(string text) => DateTerms.Any(cue => text.Contains(cue, StringComparison.OrdinalIgnoreCase));
+    private IEnumerable<string> Appointments => View.KnownFacts.Concat(View.Situations).Concat(View.Plans?.Time ?? [])
+        .Concat(View.Plans?.Intentions.Select(c => c.Label) ?? []).Where(HasDate).Distinct();
+
+    private int seenThrough;
+    private string initialSpeaker = "";
+    private string initialPerson = "";
+
+    private void OpenCorrespondence(ViewpointNotes notes)
+    {
+        initialPerson = name;
+        section = NotebookSection.Correspondence;
+        SelectPerson("");
+        PrepareMail(notes);
+        focusHeading = true;
+    }
+
+    private void ReturnToPerson()
+    {
+        section = NotebookSection.People;
+        SelectPerson(initialPerson);
+        initialPerson = "";
+        focusHeading = true;
+    }
+    private void OpenConversations(string person)
+    {
+        initialSpeaker = person;
+        section = NotebookSection.Conversations;
+        name = "";
+        subject = null;
+    }
+    private PeopleHistory.Encounter? expandedVisit;
+
+    public async Task Open(NotebookSection? category, string label = "", ReadingSubject? selection = null)
+    {
+        if (Busy || category != null && !Complete) return;
+        var key = $"{View.Id:N}/{View.Revision}/{SourceSegment}";
+        try { seenThrough = await JS.InvokeAsync<int>("numaPages.seenThrough", key); }
+        catch (JSDisconnectedException) { return; }
+        if (key != $"{View.Id:N}/{View.Revision}/{SourceSegment}") return;
+        section = category;
+        initialSpeaker = "";
+        initialPerson = "";
+        subject = selection;
+        detail = PersonDetail.Profile;
+        name = label;
+        Page(0);
+        if (category == NotebookSection.People)
+            people = new(View, SourceSegment, seenThrough);
+        if (category == NotebookSection.Correspondence && View.Notes?.Value is { } mailbox)
+            PrepareMail(mailbox);
+        showing = present = true;
+        StateHasChanged();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (focusHeading && showing)
+        {
+            focusHeading = false;
+            try { await heading.FocusAsync(); }
+            catch (JSDisconnectedException) { }
+        }
+        if (!present) return;
+        present = false;
+        try { await JS.InvokeVoidAsync("numaPages.dialog",drawer,true); }
+        catch (JSDisconnectedException) { }
+    }
+
+    private async Task Close()
+    {
+        try { await JS.InvokeVoidAsync("numaPages.dialog",drawer,false); }
+        catch (JSDisconnectedException) { }
+    }
+    private void Clear() { showing = focusHeading = false; letters.Clear(); }
+    private async Task Perform(ChoiceCard choice) { await Close(); await Choose.InvokeAsync(choice); }
+    private async Task Speak(string id) { await Close(); await Contact.InvokeAsync(id); }
+    private void ToggleDetail(PersonDetail next) => detail = detail == next ? PersonDetail.Profile : next;
+    private void SelectPerson(string person) { name = person; subject = null; detail = PersonDetail.Profile; Page(0); focusHeading = true; }
+    private void Page(int index) { encounterPage = Math.Max(0, index); expandedVisit = null; }
+    private void ShowAllEncounters()
+    {
+        people.Chapter = 0;
+        people.Location = "";
+        people.Filter();
+        Page(0);
+    }
+    private DialoguePartner? ContactFor(string person) => View.Contacts.Count(c => c.Name == person) == 1
+        ? View.Contacts.First(c => c.Name == person) : null;
+    private RenderFragment Portrait(string person) => @<span class="note-portrait">
+        @if (PortraitUrl(person) is { } photo)
+        {
+            <span class="dialogue-portrait" data-full-length="@(photo.Split('?')[0].EndsWith("-full-length.png", StringComparison.Ordinal) ? "true" : "false")">
+                <img alt="" src="@photo" loading="lazy" />
+            </span>
+        }
+        else { @System.Globalization.StringInfo.GetNextTextElement(person) }
+    </span>;
+
+    private string? PortraitUrl(string person)
+    {
+        var matches = View.Portraits.Where(p => p.Name == person).Take(2).ToArray();
+        if (matches.Length > 1 || ContactFor(person)?.Id.StartsWith("alias:", StringComparison.Ordinal) == true) return null;
+        if (matches.Length == 1) return matches[0].Url + (MediaToken is null ? "" : $"?source={MediaToken}");
+        var last = View.History.Count - 1;
+        if (people.History.Find(person)?.Portrait is not { } spoken) return null;
+        return $"/readings/{View.Id:D}/art/{Uri.EscapeDataString(spoken.File)}?turn={spoken.Turn}" +
+            (spoken.Turn != last || MediaToken is null ? "" : $"&source={MediaToken}");
+    }
+
+    private string Place(int turn)
+    {
+        var visit = View.Notes?.Value.Visits.LastOrDefault(v => v.Turn == turn);
+        return visit is null ? $"Turn {turn}" : $"Chapter {View.ChapterLabel(visit.Chapter)} · {visit.Location}";
+    }
+
+    private RenderFragment Visit(PeopleHistory.Encounter entry) => @<div class="note-visit" @key="entry">
+        <button type="button" class="text-link" aria-expanded="@(expandedVisit == entry ? "true" : "false")"
+                @onclick="() => expandedVisit = expandedVisit == entry ? null : entry">
+            @Place(entry.Source.Turn) · Turn @entry.Turn <ReaderIcon Name="@(expandedVisit == entry ? ReaderIconName.Collapse : ReaderIconName.Expand)" />
+        </button>
+        @if (expandedVisit == entry)
+        {
+            var blocks = people.History.Passage(name, entry);
+            @if (blocks.Count == 0)
+            {
+                <small role="status">No complete paragraph is available here yet.</small>
+            }
+            else
+            {
+                <div class="journal-passage">
+                    <PassageText Blocks="blocks" ReadingId="View.Id" Turn="entry.Turn"
+                                 Source="@(entry.Turn == View.History.Count - 1 ? MediaToken : null)" />
+                </div>
+            }
+        }
+    </div>;
+
+    private RenderFragment Entries(string title, IReadOnlyList<ReadingNote> entries) => @<div>
+        @if (entries.Count > 0)
+        {
+            <h3>@title</h3>
+            @foreach (var entry in entries.Take(32))
+            {
+                <p class="note-row">@entry.Text<small>@Place(entry.Turn)</small></p>
+            }
+        }
+    </div>;
+    private static RenderFragment Lines(string title, IEnumerable<string> lines, string? empty = null) => @<div>
+        @{ var items = lines.Distinct().Take(32).ToArray(); }
+        @if (items.Length > 0 || empty != null) { <h3>@title</h3> }
+        @if (items.Length == 0 && empty != null) { <p class="desk-note">@empty</p> }
+        @foreach (var line in items) { <p class="note-row">@line</p> }
+    </div>;
+
+    private const int MailSpan = 12;
+    private readonly List<WrittenRecord> letters = [];
+    private int mailCursor;
+
+    // The full passage can contain a letter that hasn't appeared on screen yet.
+    // Never use raw history text to populate a contact card or correspondence.
+    private IReadOnlyList<PassageBlock> SeenPassage(int turn) =>
+        ReadingPaths.SeenPassage(View, turn, SourceSegment, seenThrough);
+
+    private IEnumerable<WrittenRecord> VisibleMail(ViewpointNotes notes) =>
+        CorrespondenceBrowser.Visible(View, notes, SourceSegment, seenThrough);
+
+    private void PrepareMail(ViewpointNotes notes)
+    {
+        letters.Clear();
+        letters.AddRange(VisibleMail(notes));
+        mailCursor = notes.Visits.Count;
+        LoadMail();
+    }
+
+    private void LoadMail()
+    {
+        if (!Complete || View.Notes?.Value is not { } notes) return;
+        // Search the recorded mailbox immediately. Decode older embedded
+        // letters only on request, in bounded groups of already seen visits.
+        var end = mailCursor;
+        mailCursor = Math.Max(0, end-MailSpan);
+        for (int i = end-1; i >= mailCursor; i--)
+        {
+            var visit = notes.Visits[i];
+            var recorded = letters.Where(m => m.Turn == visit.Turn).ToArray();
+            var paragraphs = SeenPassage(visit.Turn)
+                .Where(b => b.IsCorrespondence && recorded.All(m => m.Text != b.Text)).Select(b => b.Text);
+            foreach (var text in paragraphs) letters.Add(new(text, "In passage", null, visit.Turn));
+        }
+    }
+
+    private RenderFragment Letter(WrittenRecord message) => @<article class="note-letter">
+        <small>@message.Direction @(message.Person == null ? "" : (message.Direction == "Received" ? "from " : "to ") + message.Person)
+            @if (message.Channel != null) { <text> · @message.Channel</text> }
+            @if (message.Status is not (null or "drafted" or "sent" or "understood")) { <text> · @message.Status</text> }
+            · @Place(message.Turn)</small>
+        <p>@message.Text</p>
+        @foreach (var update in message.FollowUps)
+        {
+            <div><small>@update.Text</small></div>
+        }
+        @if (View.Notes?.Value.Visits.Any(visit => visit.Turn == message.Turn) == true)
+        {
+            <MailScene View="View" Message="message" Segment="SourceSegment" SeenThrough="seenThrough" MediaToken="@MediaToken" />
+        }
+    </article>;
+}

@@ -1,0 +1,707 @@
+@namespace Numa.Web.Components.Pages
+@using Microsoft.AspNetCore.Components.Sections
+@using System.Data.Common
+@inject ReaderLibrary Library
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+@if (View.Personas.Count == 0)
+{
+    <SectionContent SectionName="personal-notes">
+        <button type="button" class="shelf-link" title="Personal notes" aria-label="Personal notes"
+                data-personal-trigger data-close-menu aria-haspopup="dialog" @onclick="Open">
+            <ReaderIcon Name="@ReaderIconName.Review" />
+            <span class="tool-label">Personal notes</span>
+        </button>
+    </SectionContent>
+    <button class="button button-primary" type="button" data-personal-selection data-personal-open="New"
+            aria-haspopup="dialog" hidden>Highlight or add note</button>
+    <dialog @ref="dialog" class="personal-notes" aria-labelledby="personal-title" closedby="any" @onclose="Clear">
+        @if (context is not null)
+        {
+            <header>
+                <h2 id="personal-title">Personal notes</h2>
+                <button type="button" class="icon-button" autofocus aria-label="Close personal notes" @onclick="Close">×</button>
+            </header>
+            <p class="desk-note">Private to this reading. Characters cannot see your notes.</p>
+            <div class="personal-tabs" role="group" aria-label="Personal notes">
+                @foreach (var tab in Enum.GetValues<NoteTab>())
+                {
+                    <button type="button" aria-pressed="@(tab == panel ? "true" : "false")" disabled="@(busy || editor.Target != null)"
+                            @onclick="() => Switch(tab)">@Caption(tab)</button>
+                }
+            </div>
+            @if (error is not null) { <p class="feedback" role="alert">@error</p> }
+            @if (notice is not null) { <p class="desk-note" role="status">@notice</p> }
+            @if (panel == NoteTab.New)
+            {
+                @if (editor.Target is null && anchors.Count == 0)
+                {
+                    <p class="desk-note">Open a passage to add a note.</p>
+                }
+                else
+                {
+                    <form class="personal-editor" @onsubmit="Save" @onsubmit:preventDefault>
+                        @if (editor.Target is { } target)
+                        {
+                            var selection = targetSelection;
+                            <small>@SourceLabel(target.Turn, selection.Source)</small>
+                            <blockquote>@selection.Quote</blockquote>
+                        }
+                        else
+                        {
+                            <label>Paragraph
+                                <select @bind="Draft.AnchorIndex" disabled="@busy">
+                                    @for (int i = 0; i < anchors.Count; i++)
+                                    {
+                                        if (i == 0 && context.First >= 0 && kind == PersonalMarkKind.Bookmark) continue;
+                                        var anchor = anchors[i];
+                                        <option value="@i">@(i == 0 && context.First >= 0 ? "Selected text" : Short(anchor.Text))</option>
+                                    }
+                                </select>
+                            </label>
+                            <blockquote>@anchors[Draft.AnchorIndex].Text</blockquote>
+                            <p class="desk-note">Select text on the page to mark specific words, or choose a paragraph here.</p>
+                        }
+                        <label>Type
+                            <select @bind="Draft.Kind" disabled="@(busy || editor.Editing)" @bind:after="ChangeKind">
+                                @foreach (var type in Enum.GetValues<PersonalMarkKind>())
+                                {
+                                    if (editor.FromSearch && type == PersonalMarkKind.Bookmark) continue;
+                                    <option value="@type">@KindLabel(type)</option>
+                                }
+                            </select>
+                        </label>
+                        @if (HasSubject)
+                        {
+                            <label>@SubjectLabel
+                                <input @bind="Draft.Subject" @bind:event="oninput" list="personal-subjects" maxlength="160" required disabled="@busy" />
+                            </label>
+                            <datalist id="personal-subjects">
+                                @foreach (var name in Subjects()) { <option value="@name"></option> }
+                            </datalist>
+                        }
+                        <label>@(kind == PersonalMarkKind.Theory ? "Your theory" : Optional ? "Note (optional)" : "Your note")
+                            <textarea @ref="noteBody" @bind="Draft.Body" @bind:event="oninput" maxlength="2000" rows="3" required="@(!Optional)" disabled="@busy"></textarea>
+                        </label>
+                        @if (kind == PersonalMarkKind.Highlight && !context.Supports)
+                        {
+                            <p class="desk-note">This browser can display highlights in Saved notes only.</p>
+                        }
+                        <button type="submit" class="button button-primary" disabled="@(busy || !CanSave)">@SaveLabel</button>
+                        @if (editor.Target is not null)
+                        {
+                            <button type="button" class="button button-secondary" disabled="@busy" @onclick="CancelEdit">
+                                @(editor.FromSearch ? "Cancel and return to search" : "Cancel edit")
+                            </button>
+                        }
+                    </form>
+                }
+            }
+            else if (panel == NoteTab.Saved)
+            {
+                <form class="personal-filters" @onsubmit="FindNotes" @onsubmit:preventDefault>
+                    <select aria-label="Filter notes" @bind="filter" @bind:after="FindNotes" disabled="@busy">
+                        <option value="">All types</option>
+                        @foreach (var type in Enum.GetValues<PersonalMarkKind>())
+                        {
+                            <option value="@type">@KindLabel(type)</option>
+                        }
+                    </select>
+                    <input type="search" aria-label="Search notes" placeholder="Subject or note" maxlength="160"
+                           @bind="noteQuery" @bind:event="oninput" disabled="@busy" />
+                    <button type="submit" class="button button-secondary" disabled="@busy">Find notes</button>
+                    @if (noteQuery.Length > 0 || appliedQuery.Length > 0 || filter.Length > 0)
+                    {
+                        <button type="button" class="button button-secondary" disabled="@busy" @onclick="ClearFilters">Clear filters</button>
+                    }
+                </form>
+                @if (marks.Count == 0 && !busy && error is null)
+                {
+                    <p class="desk-note">No matching notes on this path yet.</p>
+                }
+                @foreach (var mark in marks.Take(ReaderLibrary.MarksPerPage))
+                {
+                    var selection = selections[mark.Id];
+                    <article @key="mark.Id" class="personal-mark">
+                        <small>@SourceLabel(mark.Turn, selection.Source) · @KindLabel(mark.Kind)</small>
+                        @if (mark.Subject.Length > 0) { <h3>@mark.Subject</h3> }
+                        @if (selection.Quote.Length > 0)
+                        {
+                            <blockquote>@selection.Quote</blockquote>
+                        }
+                        else
+                        {
+                            <p class="desk-note">Read on to see the marked words again.</p>
+                        }
+                        @if (mark.Body.Length > 0) { <p class="personal-body">@mark.Body</p> }
+                        <div class="personal-actions">
+                            @if (removing == mark.Id)
+                            {
+                                <span>Remove this entry?</span>
+                                <button type="button" disabled="@busy" @onclick="() => Remove(mark)">Remove</button>
+                                <button type="button" @onclick="() => removing = null">Keep</button>
+                            }
+                            else
+                            {
+                                @if (selection.Quote.Length > 0)
+                                {
+                                    <button type="button" @onclick="() => ReadAround(mark.Turn, mark.Start, mark.End)">Read passage</button>
+                                    @if (CanJump(mark.Turn, mark.Start))
+                                    {
+                                        <button type="button" @onclick="() => Jump(mark.Start)">Go to page</button>
+                                    }
+                                    @if (selection.Complete)
+                                    {
+                                        <button type="button" disabled="@busy" @onclick="() => Edit(mark)">Edit</button>
+                                    }
+                                }
+                                <button type="button" disabled="@busy" @onclick="() => removing = mark.Id">Delete</button>
+                            }
+                        </div>
+                    </article>
+                }
+                @if (noteOffset > 0 || marks.Count > ReaderLibrary.MarksPerPage)
+                {
+                    <div class="personal-actions">
+                        <button type="button" disabled="@(busy || noteOffset == 0)" @onclick="() => LoadNotes(noteOffset - ReaderLibrary.MarksPerPage)">Newer notes</button>
+                        <span role="status">Page @(noteOffset / ReaderLibrary.MarksPerPage + 1)</span>
+                        <button type="button" disabled="@(busy || marks.Count <= ReaderLibrary.MarksPerPage)" @onclick="() => LoadNotes(noteOffset + ReaderLibrary.MarksPerPage)">Older notes</button>
+                    </div>
+                }
+            }
+            else if (search is not null && results is { } matches)
+            {
+                <form class="personal-filters" @onsubmit="StartSearch" @onsubmit:preventDefault>
+                    <input type="search" aria-label="Search read text" placeholder="Words from this reading"
+                           maxlength="@PassageResults.QueryLimit" required @bind="matches.Query" @bind:event="oninput" />
+                    @if (search.Chapters.Count > 1)
+                    {
+                        <select aria-label="Search chapter" @bind="matches.Chapter" @bind:after="StartSearch">
+                            <option value="0">All visited chapters</option>
+                            @foreach (var chapter in search.Chapters)
+                            {
+                                <option value="@chapter">Chapter @View.ChapterLabel(chapter)</option>
+                            }
+                        </select>
+                    }
+                    @if (search.Viewpoints.Count > 1)
+                    {
+                        <select aria-label="Search viewpoint" @bind="matches.Viewpoint" @bind:after="StartSearch">
+                            <option value="">All viewpoints</option>
+                            @foreach (var name in search.Viewpoints)
+                            {
+                                <option value="@name">@name</option>
+                            }
+                        </select>
+                    }
+                    <select aria-label="Passage order" value="@(matches.ReadingOrder ? "reading" : "newest")" @onchange="OrderSearch">
+                        <option value="newest">Newest turns first</option>
+                        <option value="reading">Reading order</option>
+                    </select>
+                    <div class="passage-options">
+                        <label><input type="checkbox" @bind="matches.WholeWords" @bind:after="StartSearch" /> Whole words</label>
+                        @if (View.Bookmarks.Count > 0)
+                        {
+                            <label><input type="checkbox" @bind="matches.BookmarksOnly" @bind:after="StartSearch" /> Journal bookmarks only</label>
+                        }
+                    </div>
+                    <button class="button button-primary" type="submit" disabled="@string.IsNullOrWhiteSpace(matches.Query)">Search passages</button>
+                    @if (matches.CanClear)
+                    {
+                        <button class="button button-secondary" type="button" @onclick="ClearSearch">Clear search</button>
+                    }
+                </form>
+                @if (matches.Term.Length > 0)
+                {
+                    <p class="desk-note" role="status">
+                        @(matches.Visible.Count == 0 ? "No matches" : "Results") for "@matches.Term"
+                        @if (matches.FirstTurn is int first && matches.LastTurn is int last)
+                        {
+                            <span> · @Place(first)@if (last != first) { <text> through @Place(last)</text> }</span>
+                        }
+                    </p>
+                    @foreach (var (slot, hit) in matches.Visible.Index())
+                    {
+                        <article class="personal-mark">
+                            <small>@SourceLabel(hit.Turn, hit.Source)</small>
+                            <p class="personal-body">@hit.Before<mark>@hit.Words</mark>@hit.After</p>
+                            <div class="personal-actions">
+                                <button type="button" @ref="resultButtons[slot]" @onclick="() => ReadAround(hit.Turn, hit.Start, hit.End, hit)">Read passage</button>
+                                <button type="button" @onclick="() => Annotate(hit)">Annotate match</button>
+                                @if (CanJump(hit.Turn, hit.Start))
+                                {
+                                    <button type="button" @onclick="() => Jump(hit.Start)">Go to page</button>
+                                }
+                            </div>
+                        </article>
+                    }
+                    <div class="personal-actions">
+                        @if (matches.HasPreviousPage)
+                        {
+                            <button type="button" @onclick="() => MoveSearch(-1, false)">Previous matches</button>
+                        }
+                        @if (matches.HasNextPage)
+                        {
+                            <button type="button" @onclick="() => MoveSearch(1, false)">More matches</button>
+                        }
+                        @if (matches.HasNextBatch)
+                        {
+                            <button type="button" @onclick="() => MoveSearch(1, true)">@(matches.ReadingOrder ? "Later turns" : "Earlier turns")</button>
+                        }
+                        @if (matches.HasPreviousBatch)
+                        {
+                            <button type="button" @onclick="() => MoveSearch(-1, true)">@(matches.ReadingOrder ? "Earlier turns" : "Later turns")</button>
+                        }
+                    </div>
+                }
+                else { <p class="desk-note">Search passages you have reached on this path.</p> }
+            }
+            @if (around is { Page.Count: > 0 } passage)
+            {
+                <section class="personal-context" @ref="preview" tabindex="-1">
+                    <div class="personal-actions">
+                        <strong>@PreviewLabel(passage)</strong>
+                        <button type="button" @onclick="ClosePreview">Close passage</button>
+                    </div>
+                    @if (selectedHit is { } selected && results is { } found)
+                    {
+                        <div class="personal-actions" role="group" aria-label="Matches in these turns">
+                            <button type="button" disabled="@(!found.CanStep(selected, -1))" @onclick="() => StepMatch(selected, -1)">Previous match</button>
+                            <button type="button" disabled="@(!found.CanStep(selected, 1))" @onclick="() => StepMatch(selected, 1)">Next match</button>
+                        </div>
+                    }
+                    @foreach (var excerpt in passage.Page)
+                    {
+                        @if (selectedHit is { } hit && excerpt.Start <= hit.Start && hit.Start < excerpt.End)
+                        {
+                            var end = hit.Character + hit.Words.Length;
+                            <p class="marked personal-body">@excerpt.Text[..hit.Character]<mark>@hit.Words</mark>@excerpt.Text[end..]</p>
+                        }
+                        else if (selectedHit is null && AnnotationText.Selection(excerpt, contextStart, contextEnd) is { } span)
+                        {
+                            <p class="marked personal-body">@excerpt.Text[..span.Start]<mark>@excerpt.Text[span]</mark>@excerpt.Text[span.End..]</p>
+                        }
+                        else { <p>@excerpt.Text</p> }
+                    }
+                    <div class="personal-actions">
+                        @if (passage.HasPrevious)
+                        {
+                            <button type="button" @onclick="() => MovePreview(passage.Previous)">Previous paragraphs</button>
+                        }
+                        @if (!passage.AtMatch)
+                        {
+                            <button type="button" @onclick="() => MovePreview(passage.ReturnToMatch)">Return to selection</button>
+                        }
+                        @if (passage.HasNext)
+                        {
+                            <button type="button" @onclick="() => MovePreview(passage.Next)">Next paragraphs</button>
+                        }
+                    </div>
+                </section>
+            }
+        }
+    </dialog>
+}
+
+@code {
+    [Parameter, EditorRequired] public ReadingView View { get; set; } = null!;
+    [Parameter] public int SourceSegment { get; set; }
+
+    private enum NoteTab { New, Saved, Search }
+    private sealed record Page(int Start, int End, int Seen, int First, int Last, string Requested, bool Supports, bool CanJump, bool Arrived);
+    private readonly CancellationTokenSource lifetime = new();
+    private ElementReference dialog, preview, noteBody;
+    private Page? context;
+    private NoteTab panel;
+    private bool present, busy, focusPreview, focusEditor;
+    private string? bound, notice, error;
+    private string Key => $"{View.Id:N}/{View.Revision}/{SourceSegment}";
+    private int Current => View.History.Count - 1;
+    private readonly List<ReadingExcerpt> anchors = [];
+    private readonly PersonalNoteEditor editor = new();
+    private PersonalNoteEditor.Draft Draft => editor.Active;
+    private int noteOffset;
+    private Guid? removing;
+    private IReadOnlyList<PersonalMark> marks = [];
+    private readonly Dictionary<Guid, (PassageSource? Source, string Quote, bool Complete)> selections = [];
+    private (PassageSource? Source, string Quote, bool Complete) targetSelection;
+    private string filter = "", noteQuery = "", appliedQuery = "";
+    private PersonalMarkKind kind => Draft.Kind;
+    private bool HasSubject => kind is PersonalMarkKind.Character or PersonalMarkKind.Location or PersonalMarkKind.Object;
+    private bool Optional => kind is PersonalMarkKind.Bookmark or PersonalMarkKind.Highlight;
+    private bool CanSave => (Optional || !string.IsNullOrWhiteSpace(Draft.Body)) && (!HasSubject || !string.IsNullOrWhiteSpace(Draft.Subject));
+    private string SubjectLabel => kind switch
+    {
+        PersonalMarkKind.Location => "Location", PersonalMarkKind.Object => "Object", _ => "Character"
+    };
+    private string SaveLabel => editor.Editing ? "Save changes" : kind switch
+    {
+        PersonalMarkKind.Highlight => "Save highlight",
+        PersonalMarkKind.Bookmark => "Bookmark paragraph",
+        PersonalMarkKind.Theory => "Save theory",
+        _ => "Save note"
+    };
+    private PassageSearch? search;
+    private PassageResults? results;
+    private PassagePreview? around;
+    private PassageMatch? selectedHit;
+    private readonly ElementReference[] resultButtons = new ElementReference[PassageResults.PageSize];
+    private int contextStart, contextEnd;
+
+    private static string Caption(NoteTab tab) => tab switch
+    {
+        NoteTab.New => "Add note", NoteTab.Saved => "Saved notes", _ => "Search reading"
+    };
+    private static string KindLabel(PersonalMarkKind type) => type switch
+    {
+        PersonalMarkKind.Bookmark => "Paragraph bookmark", PersonalMarkKind.Note => "General note", _ => type.ToString()
+    };
+    private static string Short(string value) => value.Length > 66 ? value[..65] + "…" : value;
+    private static string Place(int turn) => turn == 0 ? "Opening" : $"Turn {turn}";
+    private string SourceLabel(int turn, PassageSource? source)
+    {
+        int chapter = source?.Chapter ?? 0;
+        return (chapter > 0 ? $"Chapter {View.ChapterLabel(chapter)} · " : "") + Place(turn) +
+            (source?.Viewpoint is { Length: > 0 } name ? $" · {name}" : "");
+    }
+    private string PreviewLabel(PassagePreview passage)
+    {
+        var anchor = passage.AtMatch ? passage.Page.First(e => e.Start <= contextStart && contextStart < e.End) : passage.Page[0];
+        return SourceLabel(anchor.Turn, search!.Source(anchor));
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        try
+        {
+            if (View.Personas.Count == 0 && bound != Key) await RefreshMarks();
+            if (present)
+            {
+                present = false;
+                await JS.InvokeVoidAsync("numaPages.dialog", dialog, true);
+            }
+            if (focusPreview)
+            {
+                focusPreview = false;
+                await preview.FocusAsync();
+            }
+            if (focusEditor)
+            {
+                focusEditor = false;
+                await noteBody.FocusAsync();
+            }
+        }
+        catch (JSDisconnectedException) { }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+    }
+
+    private async Task RefreshMarks()
+    {
+        var key = Key;
+        bound = key;
+        IReadOnlyList<HighlightRange> ranges;
+        try { ranges = await Library.HighlightsAsync(View.Id, Current, lifetime.Token); }
+        catch (Exception ex) when (ex is DbException or InvalidOperationException) { ranges = []; }
+        if (Key != key || lifetime.IsCancellationRequested) return;
+        try { await JS.InvokeVoidAsync("numaNotes.bind", key, ranges); }
+        catch (JSDisconnectedException) { }
+    }
+
+    private async Task Open()
+    {
+        if (busy || View.Personas.Count != 0) return;
+        var key = Key;
+        Page? page;
+        try { page = await JS.InvokeAsync<Page?>("numaNotes.context", key); }
+        catch (JSDisconnectedException) { return; }
+        if (page is null || key != Key) return;
+        context = page;
+        anchors.Clear();
+        var visible = AnnotationText.Read(View, Current, SourceSegment, page.Seen);
+        if (page.First >= 0 && page.Last > page.First && page.First >= page.Start && page.Last <= page.End)
+        {
+            var words = AnnotationText.Read(View, Current, SourceSegment, page.Seen, page.First, page.Last);
+            anchors.Add(new(Current, page.First, page.Last, string.Join("\n\n", words.Select(b => b.Text))));
+        }
+        anchors.AddRange(visible.Where(b => b.Start < page.End && b.End > page.Start));
+        editor.Reset(page.First >= 0);
+        if (page.Requested == "Remember" && page.End > page.Start && page.Seen >= page.End)
+        {
+            var start = page.First >= page.Start && page.Last <= page.End ? page.First : page.Start;
+            var end = start == page.First && page.Last > start ? page.Last : page.End;
+            var mark = new PersonalMark(Guid.NewGuid(), Current, start, end, PersonalMarkKind.Bookmark, "", "");
+            await Change(mark, false);
+            present = true;
+            return;
+        }
+        if (page.Requested == "Recall")
+        {
+            filter = nameof(PersonalMarkKind.Bookmark);
+            noteQuery = "";
+            await Switch(NoteTab.Saved);
+            present = true;
+            return;
+        }
+        await Switch(Enum.TryParse<NoteTab>(page.Requested, out var requested) ? requested : NoteTab.New);
+        present = true;
+    }
+
+    private async Task Switch(NoteTab next)
+    {
+        if (busy || editor.Target != null) return;
+        panel = next;
+        notice = error = null;
+        removing = null;
+        around = null;
+        if (next == NoteTab.Search && context != null)
+        {
+            search ??= new(View, SourceSegment, context.Seen, context.Arrived);
+            results ??= new(search);
+        }
+        if (next == NoteTab.Saved) await LoadNotes(noteOffset);
+    }
+
+    private async Task Close()
+    {
+        try { await JS.InvokeVoidAsync("numaPages.dialog", dialog, false); }
+        catch (JSDisconnectedException) { }
+    }
+
+    private void Clear()
+    {
+        context = null;
+        editor.Reset(false);
+        noteQuery = appliedQuery = filter = "";
+        noteOffset = 0;
+        focusEditor = focusPreview = false;
+        anchors.Clear();
+        around = null;
+        search = null;
+        selectedHit = null;
+        results = null;
+        marks = [];
+        selections.Clear();
+        targetSelection = default;
+    }
+
+    private void ChangeKind()
+    {
+        Draft.Subject = "";
+        if (kind != PersonalMarkKind.Bookmark || Draft.AnchorIndex != 0 || context is not { First: >= 0 } page) return;
+        var paragraph = anchors.FindIndex(1, p => p.Start <= page.First && p.End > page.First);
+        if (paragraph >= 0) Draft.AnchorIndex = paragraph;
+    }
+    private IEnumerable<string> Subjects()
+    {
+        if (context is not { Arrived: true } || editor.Target is { } target && target.Turn != Current ||
+            View.SourceSegments.ElementAtOrDefault(SourceSegment)?.AfterParagraph != null)
+            return [];
+        return kind switch
+        {
+            PersonalMarkKind.Character => View.Contacts.Select(p => p.Name).Concat(View.Portraits.Select(p => p.Name))
+                .Append(View.Viewpoint?.Name ?? "").Where(n => n.Length > 0).Distinct(),
+            PersonalMarkKind.Location => [View.Location],
+            PersonalMarkKind.Object => View.Inventory,
+            _ => []
+        };
+    }
+
+    private Task FindNotes()
+    {
+        appliedQuery = noteQuery.Trim();
+        notice = null;
+        return LoadNotes(0);
+    }
+
+    private Task ClearFilters()
+    {
+        noteQuery = filter = "";
+        return FindNotes();
+    }
+
+    private async Task LoadNotes(int offset)
+    {
+        if (context is not { } page) return;
+        var key = Key;
+        var reading = View.Id;
+        var queryText = appliedQuery;
+        PersonalMarkKind? category = Enum.TryParse<PersonalMarkKind>(filter, out var type) ? type : null;
+        busy = true;
+        error = null;
+        around = null;
+        removing = null;
+        marks = [];
+        selections.Clear();
+        try
+        {
+            var result = await SavedNotesPage.ReadAsync(offset, skip =>
+                Library.PersonalMarksAsync(reading, skip, category, queryText, lifetime.Token));
+            if (!ReferenceEquals(page, context) || Key != key || lifetime.IsCancellationRequested) return;
+            if (result.Marks.Count > 0) search ??= new(View, SourceSegment, page.Seen, page.Arrived);
+            (noteOffset, marks) = result;
+            foreach (var mark in marks.Take(ReaderLibrary.MarksPerPage))
+                selections[mark.Id] = search!.Describe(mark);
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is InvalidOperationException or DbException)
+        {
+            error = "Your notes could not be opened. Please try again.";
+        }
+        finally { busy = false; }
+    }
+
+    private void Edit(PersonalMark mark)
+    {
+        editor.Begin(mark);
+        targetSelection = selections[mark.Id];
+        ShowEditor();
+    }
+
+    private void Annotate(PassageMatch hit)
+    {
+        editor.Annotate(hit);
+        targetSelection = search!.Describe(editor.Target!);
+        ShowEditor();
+    }
+
+    private void ShowEditor()
+    {
+        error = notice = null;
+        around = null;
+        removing = null;
+        focusEditor = true;
+        panel = NoteTab.New;
+    }
+
+    private void CancelEdit()
+    {
+        panel = editor.FromSearch ? NoteTab.Search : NoteTab.Saved;
+        editor.Finish();
+        error = notice = null;
+    }
+
+    private async Task Save()
+    {
+        if (busy || !CanSave || context is null) return;
+        await Change(editor.Create(anchors), false);
+    }
+
+    private async Task Remove(PersonalMark mark) => await Change(mark, true);
+    private async Task Change(PersonalMark mark, bool remove)
+    {
+        if (busy || context is not { } page) return;
+        var key = Key;
+        busy = true;
+        notice = error = null;
+        try
+        {
+            if (remove) await Library.DeleteMarkAsync(View.Id, mark.Id, lifetime.Token);
+            else await Library.SaveMarkAsync(View, mark, SourceSegment, page.Seen, lifetime.Token);
+            if (Key != key || lifetime.IsCancellationRequested) return;
+            if (mark.Kind == PersonalMarkKind.Highlight && mark.Turn == Current) await RefreshMarks();
+            if (!ReferenceEquals(context, page) || key != Key) return;
+            notice = remove ? "Entry removed." : "Saved to this reading.";
+            var returnToSearch = editor.FromSearch;
+            if (editor.Target != null || remove) editor.Finish();
+            else
+            {
+                Draft.Body = Draft.Subject = noteQuery = appliedQuery = filter = "";
+                noteOffset = 0;
+            }
+            if (returnToSearch)
+            {
+                panel = NoteTab.Search;
+                return;
+            }
+            panel = NoteTab.Saved;
+            await LoadNotes(noteOffset);
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        catch (JSDisconnectedException) { }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or DbException)
+        {
+            error = ex is ArgumentException ? ex.Message : "The change could not be saved. Reopen this reading and try again.";
+        }
+        finally { busy = false; }
+    }
+
+    private void StartSearch()
+    {
+        around = null;
+        selectedHit = null;
+        results?.Start();
+    }
+
+    private void OrderSearch(ChangeEventArgs args)
+    {
+        if (results is null) return;
+        results.ReadingOrder = args.Value?.ToString() == "reading";
+        StartSearch();
+    }
+
+    private void ClearSearch()
+    {
+        notice = error = null;
+        around = null;
+        selectedHit = null;
+        results?.Clear();
+    }
+
+    private void MoveSearch(int direction, bool changeBatch)
+    {
+        around = null;
+        selectedHit = null;
+        if (changeBatch) results?.MoveBatch(direction);
+        else results?.MovePage(direction);
+    }
+
+    private void StepMatch(PassageMatch current, int direction)
+    {
+        if (selectedHit == current && results?.Step(current, direction) is { } hit)
+            ReadAround(hit.Turn, hit.Start, hit.End, hit);
+    }
+
+    private async Task ClosePreview()
+    {
+        around = null;
+        if (selectedHit is { } hit && results?.Slot(hit) is int slot && slot >= 0)
+            await resultButtons[slot].FocusAsync();
+        selectedHit = null;
+    }
+
+    private void ReadAround(int turn, int start, int end, PassageMatch? hit = null)
+    {
+        if (context == null) return;
+        around = new(View, turn, SourceSegment, context.Seen, start);
+        if (around.Page.Count == 0) return;
+        selectedHit = hit;
+        contextStart = start;
+        contextEnd = end;
+        focusPreview = true;
+    }
+
+    private void MovePreview(Action move)
+    {
+        move();
+        focusPreview = true;
+    }
+
+    private bool CanJump(int turn, int word) => context is { CanJump: true } && turn == Current &&
+        (View.SourceSegments.Count == 0 || View.SourceSegments[SourceSegment].Blocks.FirstOrDefault()?.WordStart <= word);
+    private async Task Jump(int word)
+    {
+        await Close();
+        try { await JS.InvokeVoidAsync("numaNotes.seek", Key, word); }
+        catch (JSDisconnectedException) { }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await lifetime.CancelAsync();
+        lifetime.Dispose();
+        if (bound is null) return;
+        try { await JS.InvokeVoidAsync("numaNotes.detach", bound); }
+        catch (JSDisconnectedException) { }
+    }
+}

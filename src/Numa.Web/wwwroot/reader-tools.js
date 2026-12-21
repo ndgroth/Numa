@@ -25,14 +25,6 @@
         try { sessionStorage.setItem(prefix + draft, JSON.stringify(drafts.slice(-12))); } catch {}
     });
 
-    // Toolbar sections have separate Blazor event scopes. Close the menu after
-    // any item, including one contributed by an individual reading.
-    document.addEventListener("click", event => {
-        if (!event.target.closest(".site-links :is(button,a)") || event.target.closest("dialog")) return;
-        const toggle = document.querySelector('.navigation-toggle[aria-expanded=true]');
-        if (toggle) queueMicrotask(() => toggle.click());
-    });
-
     document.addEventListener("keydown", event => {
         if (event.defaultPrevented || event.isComposing || event.repeat || !/^[1-4]$/.test(event.key) ||
             event.ctrlKey || event.altKey || event.metaKey || event.shiftKey ||

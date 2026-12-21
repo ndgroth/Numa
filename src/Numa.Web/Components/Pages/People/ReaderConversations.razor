@@ -1,0 +1,207 @@
+@namespace Numa.Web.Components.Pages
+<div class="mail-filters">
+    <label class="note-search">Search conversations
+        <input type="search" placeholder="Spoken words or name" maxlength="100"
+               @bind="query" @bind:event="oninput" @bind:after="Filter" />
+    </label>
+    <label class="note-search">Speaker
+        <select @bind="speaker" @bind:after="Filter">
+            <option value="">All speakers</option>
+            @if (speaker.Length > 0 && !history.Speakers.Contains(speaker))
+            {
+                <option value="@speaker">@speaker</option>
+            }
+            @foreach (var person in history.Speakers)
+            {
+                <option value="@person">@person</option>
+            }
+        </select>
+    </label>
+    @if (history.Chapters.Count > 1)
+    {
+        <label class="note-search">Chapter
+            <select @bind="chapter" @bind:after="Filter">
+                <option value="0">All chapters</option>
+                @foreach (var number in history.Chapters)
+                {
+                    <option value="@number">Chapter @View.ChapterLabel(number)</option>
+                }
+            </select>
+        </label>
+    }
+    @if (history.Locations.Count > 1)
+    {
+        <label class="note-search">Location
+            <select @bind="location" @bind:after="Filter">
+                <option value="">All locations</option>
+                @foreach (var place in history.Locations)
+                {
+                    <option value="@place">@place</option>
+                }
+            </select>
+        </label>
+    }
+</div>
+<details class="discovery-options">
+    <summary>Follow an exchange@(ExchangeActive ? " · Filtered" : "")</summary>
+    <label><input type="checkbox" @bind="questionsOnly" @bind:after="Filter" /> Only lines with a question</label>
+    <div class="mail-filters">
+        <label class="note-search">Next speaker
+            <select @bind="following" @bind:after="Filter">
+                <option value="">Anyone or none</option>
+                <option value="change">Any different speaker</option>
+                <option value="none">No other speaker nearby</option>
+                @foreach (var person in history.Speakers.Where(name => name != speaker))
+                {
+                    <option value="@("person:" + person)">@person</option>
+                }
+            </select>
+        </label>
+        @if (following != "none")
+        {
+            <label class="note-search">Next speaker’s words
+                <input type="search" placeholder="Words that followed" maxlength="100"
+                    @bind="nextWords" @bind:event="oninput" @bind:after="Filter" />
+            </label>
+        }
+    </div>
+    <p class="desk-note">Look for a question mark or the next different voice within three passage blocks.
+        The next line may be about something else.</p>
+</details>
+@if (query.Length > 0 || speaker.Length > 0 || chapter != 0 || location.Length > 0 || page != 0 || ExchangeActive)
+{
+    <button type="button" class="text-link" @onclick="Clear">Clear filters</button>
+}
+<div class="mail-pages">
+    <button class="text-link" type="button" disabled="@(page == 0)" @onclick="() => Page(page - 1)">Newer</button>
+    <span role="status">@matches.Length @(matches.Length == 1 ? "line" : "lines") · Page @(page+1) of @(LastPage+1)</span>
+    <button class="text-link" type="button" disabled="@(page == LastPage)" @onclick="() => Page(page + 1)">Older</button>
+</div>
+@if (matches.Length == 0)
+{
+    <p class="desk-note">No matching spoken lines in the passages loaded for this viewpoint.</p>
+}
+@foreach (var line in matches.Skip(page * PageSize).Take(PageSize))
+{
+    var open = ReferenceEquals(expanded, line);
+    var current = open ? preview ?? line : line;
+    var source = current.Source;
+    var turn = current.Visit.Turn;
+    <article class="note-letter conversation-excerpt" @key="line">
+        <div aria-live="@(open ? "polite" : null)" aria-atomic="true">
+            <strong>@current.Speaker</strong>
+            <small>@if (source.Chapter > 0) { <text>Chapter @View.ChapterLabel(source.Chapter) · </text> }@source.Location · Turn @turn</small>
+            @Highlighted(current.Words, query)
+            @if (open || ExchangeActive)
+            {
+                @if (history.NextSpeaker(current) is { } other)
+                {
+                    <div class="conversation-next">
+                        <small>Next speaker</small> <strong>@other.Speaker</strong>
+                        @Highlighted(other.Words, nextWords)
+                    </div>
+                }
+                else
+                {
+                    <small>No other speaker nearby in the visible passage.</small>
+                }
+            }
+        </div>
+        <button type="button" class="text-link" aria-expanded="@(open ? "true" : "false")"
+                @onclick="() => expanded = preview = open ? null : line">
+            @(open ? "Hide passage" : "Read in context")
+        </button>
+        @if (open)
+        {
+            var previous = history.Previous(current);
+            var next = history.Next(current);
+            <div class="mail-pages" role="group" aria-label="Spoken lines in reading order">
+                <button type="button" class="text-link" disabled="@(previous == null)" @onclick="() => preview = previous">Previous line</button>
+                @if (!ReferenceEquals(current, line))
+                {
+                    <button type="button" class="text-link" @onclick="() => preview = line">Return to result</button>
+                }
+                <button type="button" class="text-link" disabled="@(next == null)" @onclick="() => preview = next">Next line</button>
+            </div>
+            <div class="journal-passage">
+                <PassageText Blocks="history.Context(current)" ReadingId="@View.Id" Turn="turn"
+                             Source="@(turn == View.History.Count - 1 ? MediaToken : null)" />
+            </div>
+        }
+    </article>
+}
+@if (history.HasOlder)
+{
+    <button type="button" class="button button-secondary mail-more" @onclick="LoadOlder">Include older passages</button>
+}
+
+@code {
+    [Parameter, EditorRequired] public ReadingView View { get; set; } = null!;
+    [Parameter] public int Segment { get; set; }
+    [Parameter] public int SeenThrough { get; set; }
+    [Parameter] public string? MediaToken { get; set; }
+    [Parameter] public string InitialSpeaker { get; set; } = "";
+
+    private const int PageSize = 10;
+    private ConversationHistory history = null!;
+    private SpokenExcerpt[] matches = [];
+    private SpokenExcerpt? expanded, preview;
+    private int page, chapter;
+    private string query = "", speaker = "", location = "";
+    private bool questionsOnly;
+    private string following = "", nextWords = "";
+    private bool ExchangeActive => questionsOnly || following.Length > 0 || !string.IsNullOrWhiteSpace(nextWords);
+    private int LastPage => Math.Max(0, (matches.Length - 1) / PageSize);
+
+    protected override void OnInitialized()
+    {
+        history = new(View, Segment, SeenThrough);
+        speaker = InitialSpeaker;
+        Filter();
+    }
+
+    private void Clear()
+    {
+        query = speaker = location = following = nextWords = "";
+        questionsOnly = false;
+        chapter = 0;
+        Filter();
+    }
+
+    private void Filter()
+    {
+        if (following == "person:" + speaker) following = "";
+        if (following == "none") nextWords = "";
+        Refresh();
+        Page(0);
+    }
+
+    private void Refresh()
+    {
+        var exchange = new ExchangeFilter(questionsOnly,
+            following switch { "change" => true, "none" => false, _ => null },
+            following.StartsWith("person:", StringComparison.Ordinal) ? following["person:".Length..] : "", nextWords);
+        matches = history.Search(query, speaker, chapter, location, exchange).ToArray();
+    }
+
+    private void LoadOlder()
+    {
+        history.LoadOlder();
+        Refresh();
+    }
+
+    private void Page(int number)
+    {
+        page = Math.Clamp(number, 0, LastPage);
+        expanded = preview = null;
+    }
+
+    private static RenderFragment Highlighted(string words, string search) => @<p class="personal-body">@{
+        var start = 0;
+        foreach (var (first, end) in PassageSearch.MatchSpans(words, search))
+        {
+            <text>@words[start..first]</text><mark>@words[first..end]</mark>
+            start = end;
+        }
+    }@words[start..]</p>;
+}

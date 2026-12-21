@@ -11,9 +11,12 @@
     <EmbeddedResource Include="../../images/corporate/*.svg" LogicalName="Numa.Images.corporate.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../images/weather/*.svg" LogicalName="Numa.Images.weather.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../images/controls/*.svg" LogicalName="Numa.Images.controls.%(Filename)%(Extension)" />
-    <EmbeddedResource Include="AuditionTemplate.html" LogicalName="Numa.AuditionTemplate" />
-    <EmbeddedResource Include="SpeechAuditTemplate.html" LogicalName="Numa.SpeechAuditTemplate" />
+    <EmbeddedResource Include="Speech/Review/AuditionTemplate.html" LogicalName="Numa.AuditionTemplate" />
+    <EmbeddedResource Include="Speech/Review/SpeechAuditTemplate.html" LogicalName="Numa.SpeechAuditTemplate" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="../Numa.Core/Numa.Core.csproj" />
+    <ProjectReference Include="../Numa.Foley/Numa.Foley.csproj" />
+    <Using Include="Numa.Foley" />
+    <InternalsVisibleTo Include="Numa.Checks" />
   </ItemGroup>
 </Project>

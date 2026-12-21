@@ -1,0 +1,19 @@
+.recording {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(14rem, 19rem) auto;
+    align-items: center;
+    gap: .6rem 1rem;
+    padding-block: .8rem;
+    border-block-start: 1px solid var(--line);
+    overflow-wrap: anywhere;
+}
+.recording small { display: block; }
+.recording audio { width: 100%; }
+.recording label { margin: 0; min-height: 2.8rem; }
+.recording input { width: 1.1rem; height: 1.1rem; accent-color: var(--navy); }
+.recording-plan:not(:empty) { margin-block: 1rem; overflow-wrap: anywhere; }
+.recording-plan ul { margin-block: .35rem; padding-inline-start: 1.4rem; }
+@media (max-width: 700px) {
+    .recording { grid-template-columns: minmax(0, 1fr) auto; }
+    .recording audio { grid-column: 1 / -1; grid-row: 2; }
+}

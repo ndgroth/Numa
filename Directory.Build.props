@@ -2,8 +2,8 @@
   <PropertyGroup>
     <Platforms>x64</Platforms>
     <PlatformTarget>x64</PlatformTarget>
-    <!-- Let the SDK separate the x64 solution reader from the project-only
-         launcher, which keeps bin/Debug loaded while Visual Studio builds. -->
+    <!-- Keep Visual Studio's x64 reader output separate from project builds.
+         The local launcher runs a copy so both outputs stay writable. -->
     <AppendPlatformToOutputPath Condition="'$(MSBuildProjectName)' != 'Numa.Web'">false</AppendPlatformToOutputPath>
     <!-- A custom BaseOutputPath or ArtifactsPath can move the SDK's default
          exclusions. Never let a previous build become input to a later one. -->

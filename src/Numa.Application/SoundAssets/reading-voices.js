@@ -1,6 +1,6 @@
-import { measure } from "./reading-mix.js?v=9";
+import { measure } from "./reading-mix.js?v=10";
 import { scenePerformance, speechWindow, turnInterval } from "./reading-performance.js?v=2";
-import { actorPositions, dialogueBus } from "./reading-dialogue.js?v=2";
+import { actorPositions, dialogueBus } from "./reading-dialogue.js?v=3";
 
 // Bound synthesis latency and prefer natural pauses. Keep UTF-16 offsets aligned
 // with the page and the server, including when a long run has no spaces.
@@ -58,7 +58,7 @@ function* excerpts(lines, locate) {
         let word = line.wordStart;
         for (const {text, ...profile} of speechRequests(line)) {
             const count = (text.match(/\S+/gu) ?? []).length;
-            yield { text, profile, placement, line: first ? line : undefined, word, count, sentences:line.sentences };
+            yield { text, profile, placement, dialogue:line.dialogue, line: first ? line : undefined, word, count, sentences:line.sentences };
             word += count;
             first = false;
         }
@@ -210,10 +210,10 @@ export function atSpeed(context, clip, speed) {
     return output;
 }
 
-export function createSpeaker({openRouter = false, onFallback, prepareAhead = false, onProgress, onSpeech, getSpeed = () => 1, getNextLine, sound} = {}) {
+export function createSpeaker({openRouter = false, elevenLabs = false, onFallback, prepareAhead = false, onProgress, onSpeech, getSpeed = () => 1, getNextLine, sound} = {}) {
     const controller = new AbortController();
     const signal = controller.signal;
-    let cloud = openRouter, local = true, paused = false, release, utterance;
+    let cloud = openRouter || elevenLabs, local = true, paused = false, release, utterance;
     let active, last, lastEnd = 0, lastTail = 0, preparedPage;
     const perform = scenePerformance();
     const locate = actorPositions();
@@ -224,7 +224,9 @@ export function createSpeaker({openRouter = false, onFallback, prepareAhead = fa
         onSpeech?.(!!active && !paused, active?.delivery, active?.key);
     }
     const unavailable = new Set();
-    const playback = openRouter && globalThis.crypto?.randomUUID?.();
+    const unmapped = new Set();
+    const playback = cloud && globalThis.crypto?.randomUUID?.();
+    const cloudPath = elevenLabs ? "/sound-library/elevenlabs-speech" : "/sound-library/openrouter-speech";
     const synth = globalThis.speechSynthesis;
     // Create the context synchronously during the reader's click for mobile browsers.
     let audio;
@@ -241,7 +243,7 @@ export function createSpeaker({openRouter = false, onFallback, prepareAhead = fa
 
     async function fetchClip(text, profile, remote) {
         const timeout = AbortSignal.timeout(remote ? 30000 : 18000);
-        const response = await fetch(remote ? "/sound-library/openrouter-speech" : "/sound-library/read-aloud", {
+        const response = await fetch(remote ? cloudPath : "/sound-library/read-aloud", {
             method: "POST",
             headers: { "Content-Type": "application/json", "X-Numa-Speech": "1",
                 ...(remote && playback ? { "X-Numa-Playback": playback } : {}) },
@@ -250,6 +252,10 @@ export function createSpeaker({openRouter = false, onFallback, prepareAhead = fa
             cache: "no-store"
         });
         if (!response.ok) {
+            if (remote && elevenLabs && response.status === 422) {
+                unmapped.add(profile.key);
+                return null;
+            }
             if (!remote && response.status === 422) unavailable.add(profile.locale);
             if (!remote && [403, 404].includes(response.status)) local = false;
             throw new Error("Speech unavailable.");
@@ -262,12 +268,17 @@ export function createSpeaker({openRouter = false, onFallback, prepareAhead = fa
     async function prepare(excerpt,localOnly=false) {
         if (!audio || !excerpt || signal.aborted) return null;
         const { text, profile } = excerpt;
-        if (cloud && !localOnly) {
-            try { return await fetchClip(text, profile, true); }
+        // A missing cast assignment affects that role only. Never submit the
+        // prose after a quotation or any advance preparation to ElevenLabs.
+        if (cloud && !localOnly && (!elevenLabs || excerpt.dialogue === true && profile.key && !unmapped.has(profile.key))) {
+            try {
+                const take = await fetchClip(text, profile, true);
+                if (take) return take;
+            }
             catch {
                 if (signal.aborted) return null;
                 cloud = false;
-                onFallback?.("OpenRouter unavailable. Using local voices.");
+                onFallback?.((elevenLabs ? "ElevenLabs" : "OpenRouter") + " unavailable. Using local voices.");
             }
         }
         const locale = profile.locale || "en";

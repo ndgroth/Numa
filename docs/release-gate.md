@@ -6,7 +6,7 @@ Run the gate from the Numa workspace with the dedicated local Numa development d
 & ./scripts/Test-Release.ps1
 ```
 
-The script builds the solution in Release with warnings as errors and checks the latest Gold Rush and War and Peace editions in the development library. It opens an older saved edition after a newer edition is published, rehearses restoration of a disposable PostgreSQL reading and its complete journal, and verifies a single simulated provider charge and its replay. It also checks competing upload workers and profiles the reading queries.
+The script builds the solution in Release with warnings as errors and checks the latest Gold Rush and War and Peace editions in the development library. It opens an older saved edition after a newer edition is published, rehearses restoration of a disposable PostgreSQL reading and its complete journal, and verifies a single simulated provider charge and its replay. It also checks assembly dependencies, proxy trust, readiness, shared tickets, paid access, concurrent account lockout and settlement, credit reversals and competing upload workers. It profiles the reading queries and runs 16 independent readers with four turns each across two small database pools. See [production readiness](production-readiness.md) for the larger profile, host checks and remaining rollout decisions.
 
 To check the assemblies from an existing Release build, pass its Numa.Checks assembly. Keep it with the dependency assemblies produced by that same build. Use `-Books` to select an external development catalogue and `-Offline` to build using cached packages.
 
@@ -24,6 +24,8 @@ To check the assemblies from an existing Release build, pass its Numa.Checks ass
 The gate rehearses head and journal restoration with disposable rows using the candidate build. The previous binary and the deployment backup are specific to the release being rolled back. [Incremental saves](incremental-saves.md)
 
 ## Personal upload workers
+
+The [recovery checks](reading-recovery.md) cover owner-visible progress, expired workers, outstanding AI requests and retrying an earlier failure from another tab. The account migration adds a nullable `worker_progress` field. Existing rows need no backfill.
 
 Each worker claims one queued upload at a time in PostgreSQL. The claim lasts two minutes and renews while preparation is active. Text and artwork credit reservations verify the claim. A replacement waits for any outstanding reservation to settle or expire. Publication locks the upload row and commits the edition and shelf entitlement together. An expired or replaced claim cannot fail or publish an upload.
 

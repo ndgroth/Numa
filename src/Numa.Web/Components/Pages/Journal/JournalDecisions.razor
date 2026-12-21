@@ -1,0 +1,220 @@
+@namespace Numa.Web.Components.Pages
+@inject ReaderLibrary Library
+
+<section class="journal-decisions" aria-label="Past decisions">
+    <div class="decision-filters">
+        <label class="note-search">Find a decision
+            <input type="search" placeholder="Choice, person or chapter" maxlength="120"
+                   @bind="query" @bind:event="oninput" @bind:after="Filter" />
+        </label>
+        @if (journal.Chapters.Count > 1)
+        {
+            <label class="note-search">Chapter
+                <select @bind="chapter" @bind:after="Filter">
+                    <option value="0">All chapters</option>
+                    @foreach (var number in journal.Chapters)
+                    {
+                        <option value="@number">Chapter @View.ChapterLabel(number)</option>
+                    }
+                </select>
+            </label>
+        }
+        @if (journal.Viewpoints.Count > 1)
+        {
+            <label class="note-search">Viewpoint
+                <select @bind="viewpoint" @bind:after="Filter">
+                    <option value="">All viewpoints</option>
+                    @foreach (var name in journal.Viewpoints)
+                    {
+                        <option value="@name">@name</option>
+                    }
+                </select>
+            </label>
+        }
+        <label class="note-search">Decision order
+            <select @bind="order" @bind:after="Filter">
+                <option value="@Order.Newest">Newest first</option>
+                <option value="@Order.Consequences">Most consequences first</option>
+            </select>
+        </label>
+        <label class="note-search">Action input
+            <select @bind="input" @bind:after="Filter">
+                <option value="@Input.All">All actions</option>
+                <option value="@Input.Chosen">Chosen options</option>
+                <option value="@Input.Typed">Typed actions</option>
+            </select>
+        </label>
+    </div>
+    <div class="decision-options">
+        <label><input type="checkbox" @bind="linkedOnly" @bind:after="Filter" /> With a later consequence</label>
+        <label><input type="checkbox" @bind="alternativesOnly" @bind:after="Filter" /> With saved alternatives</label>
+        @if (query.Length > 0 || viewpoint.Length > 0 || chapter != 0 || linkedOnly || alternativesOnly || input != Input.All)
+        {
+            <button type="button" class="text-link" @onclick="Clear">Clear filters</button>
+        }
+    </div>
+    @if (matches.Length > 0)
+    {
+        <nav class="journal-pager" aria-label="Decision pages">
+            <button type="button" disabled="@(page == 0)" @onclick="() => Page(page - 1)">@(order == Order.Newest ? "Newer" : "Previous")</button>
+            <span role="status">@matches.Length @(matches.Length == 1 ? "decision" : "decisions") · Page @(page+1) of @PageCount</span>
+            <button type="button" disabled="@(page+1 >= PageCount)" @onclick="() => Page(page + 1)">@(order == Order.Newest ? "Older" : "Next")</button>
+        </nav>
+    }
+    else
+    {
+        <p class="desk-note" role="status">No matching decisions in the turns reviewed so far.</p>
+    }
+    @if (journal.HasOlder)
+    {
+        <div class="decision-options">
+            <span class="desk-note">Reviewing turns @journal.OldestReviewedTurn–@(View.History.Count - 1)</span>
+            <button type="button" class="text-link" @onclick="Earlier">Include earlier turns</button>
+        </div>
+    }
+    <ol class="journal-list">
+        @foreach (var entry in matches.Skip(page * PageSize).Take(PageSize))
+        {
+            var open = expanded == entry.Turn;
+            <li class="journal-entry" @key="entry.Turn">
+                <h3>
+                    <button class="journal-summary" type="button" aria-expanded="@(open ? "true" : "false")"
+                            aria-controls="@($"decision-{entry.Turn}")" @onclick="() => Toggle(entry.Turn)">
+                        <span class="journal-summary-copy">
+                            <span class="journal-meta">
+                                <span>Turn @entry.Turn</span>
+                                @if (entry.Chapter > 0) { <span>Chapter @View.ChapterLabel(entry.Chapter)</span> }
+                                @if (entry.Viewpoint != null) { <span>@entry.Viewpoint</span> }
+                                @if (entry.Minutes is int elapsed)
+                                {
+                                    <span>@(elapsed == 0 ? "No time elapsed" : $"{elapsed} min elapsed")</span>
+                                }
+                                @if (entry.Consequences.Count > 0)
+                                {
+                                    <strong>@entry.Consequences.Count later @(entry.Consequences.Count == 1 ? "consequence" : "consequences")</strong>
+                                }
+                                @if (entry.EarlierChoiceTurn is int cause)
+                                {
+                                    <span>Linked to turn @cause</span>
+                                }
+                            </span>
+                            <span class="journal-action">@entry.Title</span>
+                        </span>
+                        <span class="journal-toggle">@(open ? "Close" : "Review")
+                            <ReaderIcon Name="@(open ? ReaderIconName.Collapse : ReaderIconName.Expand)" />
+                        </span>
+                    </button>
+                </h3>
+                <div id="@($"decision-{entry.Turn}")" class="decision-detail" hidden="@(!open)">
+                    @if (open)
+                    {
+                        <button class="text-link" type="button" disabled="@Busy" @onclick="() => Revisit.InvokeAsync(entry.Turn)">
+                            Reread decision in timeline
+                        </button>
+                        @if (entry.EarlierChoice is { } earlier)
+                        {
+                            <h4>Earlier choice</h4>
+                            <button class="text-link" type="button" disabled="@Busy" @onclick="() => Revisit.InvokeAsync(earlier.Turn)">
+                                <ReaderIcon Name="@ReaderIconName.Previous" /> Turn @earlier.Turn · @earlier.Title
+                            </button>
+                        }
+                        @if (entry.OtherSuggestions.Count > 0)
+                        {
+                            <h4>Other suggestions saved at the time</h4>
+                            <ul>
+                                @foreach (var label in entry.OtherSuggestions) { <li>@label</li> }
+                            </ul>
+                        }
+                        @if (entry.Consequences.Count > 0)
+                        {
+                            <h4>Later consequences</h4>
+                            @foreach (var effect in entry.Consequences.Take(linkLimit))
+                            {
+                                <button class="text-link" type="button" disabled="@Busy" @onclick="() => Revisit.InvokeAsync(effect.Turn)">
+                                    Turn @effect.Turn · @effect.Title
+                                </button>
+                            }
+                            @if (entry.Consequences.Count > linkLimit)
+                            {
+                                <button type="button" class="text-link" @onclick="() => linkLimit += 6">More consequences</button>
+                            }
+                        }
+                        <div class="journal-branch">
+                            <button class="button button-secondary" type="button" disabled="@Busy" aria-describedby="before-choice"
+                                    @onclick="() => Fork.InvokeAsync(entry.RestartTurn)">
+                                <ReaderIcon Name="@ReaderIconName.Fork" /> Choose differently
+                            </button>
+                            <span id="before-choice">Start a separate path just before turn @entry.Turn. This reading stays saved.</span>
+                        </div>
+                    }
+                </div>
+            </li>
+        }
+    </ol>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public ReadingView View { get; set; } = null!;
+    [Parameter, EditorRequired] public EventCallback<int> Revisit { get; set; }
+    [Parameter, EditorRequired] public EventCallback<int> Fork { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    private const int PageSize = 10;
+    private DecisionJournal journal = null!;
+    private PastDecision[] matches = [];
+    private int page, linkLimit;
+    private int? expanded;
+    private enum Order { Newest, Consequences }
+    private enum Input { All, Chosen, Typed }
+    private Order order;
+    private Input input;
+    private bool linkedOnly, alternativesOnly;
+    private int chapter;
+    private string query = "", viewpoint = "";
+    private int PageCount => (matches.Length + PageSize - 1) / PageSize;
+
+    protected override void OnInitialized()
+    {
+        journal = Library.ReviewDecisions(View);
+        Filter();
+    }
+
+    private PastDecision[] Matches() => journal.Search(query, linkedOnly, chapter, viewpoint,
+        alternativesOnly, mostConsequencesFirst: order == Order.Consequences,
+        typed: input == Input.All ? null : input == Input.Typed).ToArray();
+
+    private void Clear()
+    {
+        query = viewpoint = "";
+        chapter = 0;
+        input = Input.All;
+        linkedOnly = alternativesOnly = false;
+        Filter();
+    }
+
+    private void Filter()
+    {
+        matches = Matches();
+        Page(0);
+    }
+
+    private void Earlier()
+    {
+        var previousStart = journal.OldestReviewedTurn;
+        journal.LoadOlder();
+        matches = Matches();
+        // A newly loaded decision can rank above any of the visible ones.
+        var firstNew = Array.FindIndex(matches, item => item.Turn < previousStart);
+        if (firstNew >= 0) Page(firstNew / PageSize);
+    }
+
+    private void Page(int number)
+    {
+        page = Math.Clamp(number, 0, Math.Max(0, PageCount-1));
+        expanded = null;
+    }
+    private void Toggle(int turn)
+    {
+        expanded = expanded == turn ? null : turn;
+        linkLimit = 6;
+    }
+}

@@ -1,0 +1,21 @@
+.playtest-filters:not([hidden]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1.6fr) repeat(2, minmax(0, 1fr));
+    align-items: end;
+    gap: .75rem;
+    margin-block: 1rem;
+}
+.playtest-filters label { min-width: 0; margin: 0; }
+.playtest-filters .inline { grid-column: span 2; align-self: center; }
+.playtest-filters .inline input { width: 1.12rem; height: 1.12rem; flex-shrink: 0; accent-color: var(--navy); }
+.playtest-filters button { justify-self: end; }
+.playtest-stats { grid-column: 1 / -1; color: var(--muted); font-size: .9rem; }
+.playtest-position { display: block; overflow-wrap: anywhere; }
+@media (max-width: 720px) {
+    .playtest-filters:not([hidden]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .playtest-filters label:first-child { grid-column: 1 / -1; }
+    .playtest-filters button { justify-self: start; grid-column: 1 / -1; }
+}
+@media (max-width: 460px) {
+    .playtest-filters label { grid-column: 1 / -1; }
+}

@@ -30,6 +30,7 @@ public sealed class ResponseModel(StudioWorkspace workspace) : PageModel
     public IReadOnlyList<SelectListItem> Traits { get; private set; } = [];
 
     [BindProperty(SupportsGet = true)] public string? Chapters { get; set; }
+    [BindProperty(SupportsGet = true, Name = nameof(Filters))] public RelationshipFilters Filters { get; set; } = new();
     [BindProperty(SupportsGet = true)] public string? Q { get; set; }
     [BindProperty(SupportsGet = true)] public int Batch { get; set; } = 1;
     [BindProperty(SupportsGet = true)] public int PageNumber { get; set; } = 1;
@@ -45,7 +46,7 @@ public sealed class ResponseModel(StudioWorkspace workspace) : PageModel
 
     public IActionResult OnGet(Guid id, int entry, int? effect = null)
     {
-        if (Q?.Length > 160 || Chapters?.Length > 160) return BadRequest();
+        if (Q?.Length > 160 || Chapters?.Length > 160 || !Filters.Valid(ModelState)) return BadRequest();
         if (!System.IO.File.Exists(Path.Combine(workspace.Folder(id), "project.json")) ||
             workspace.Relationships(id) is not { } report || entry < 0 || entry >= report.Records.Count)
             return NotFound();
@@ -53,7 +54,7 @@ public sealed class ResponseModel(StudioWorkspace workspace) : PageModel
         Profile = report.Records[entry];
         Entry = entry;
         if (Book.Draft == null || Profile.SubjectId == null || Profile.SubjectId == Profile.ActorId ||
-            Profile.ConflictingRegisterEntry != null) return RedirectToPage("/Relationships", new { id, Q, Batch });
+            Profile.ConflictingRegisterEntry != null) return RedirectToPage("/Relationships", Filters.WithFilters(new { id, Q, Batch }));
         var draft = workspace.Draft(Book);
         const int pageSize = 8;
         var approvals = draft.ApprovedResponses.Where(r => r.ActorId == Profile.ActorId && r.SubjectId == Profile.SubjectId &&
@@ -141,8 +142,8 @@ public sealed class ResponseModel(StudioWorkspace workspace) : PageModel
                     Choice(Repair), Choice(Opportunity), Trait, Passage.Trim(), ExpiresMinutes, Spoken, FavorsTrust,
                     Observation is int index ? Observations[index] : null);
             }, token);
-            return RedirectToPage("/Response", new { id, entry, effect, Chapters, Q, Batch,
-                PageNumber = operation == "withdraw" ? PageNumber : 1 });
+            return RedirectToPage("/Response", Filters.WithFilters(new { id, entry, effect, Chapters, Q, Batch,
+                PageNumber = operation == "withdraw" ? PageNumber : 1 }));
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or FormatException or InvalidDataException)
         {

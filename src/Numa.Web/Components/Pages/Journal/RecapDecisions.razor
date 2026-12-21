@@ -1,0 +1,48 @@
+@namespace Numa.Web.Components.Pages
+@if (View.Context is { } context)
+{
+    var current = View.History.Count - 1;
+    var decisions = context.Decisions.Value.Where(d => Complete || d.Turn < current).ToArray();
+    @if (Complete && context.Changes.Value is { Count: > 0 } changes)
+    {
+        <section>
+            <h3>What changed on turn @current</h3>
+            <ul>
+                @foreach (var group in changes.GroupBy(change => change.Group).Take(4))
+                {
+                    <li>
+                        <strong>@group.Key</strong>
+                        @foreach (var change in group.Take(2))
+                        {
+                            <div>@change.Detail</div>
+                        }
+                    </li>
+                }
+            </ul>
+        </section>
+    }
+    @if (decisions.Length > 0)
+    {
+        <section>
+            <h3>Recent decisions</h3>
+            <ol class="recap-decisions">
+                @foreach (var decision in decisions)
+                {
+                    <li>
+                        <button class="text-link" type="button" disabled="@Busy"
+                                @onclick="() => Revisit.InvokeAsync(decision.Turn)">Open turn @decision.Turn in journal</button>
+                        <strong>@decision.Choice</strong>
+                        @if (decision.Outcome is { Length: > 0 } text) { <p>@text</p> }
+                    </li>
+                }
+            </ol>
+        </section>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public ReadingView View { get; set; } = null!;
+    [Parameter] public bool Complete { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter, EditorRequired] public EventCallback<int> Revisit { get; set; }
+}

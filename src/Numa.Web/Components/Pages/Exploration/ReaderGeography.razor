@@ -1,0 +1,413 @@
+@namespace Numa.Web.Components.Pages
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+<section class="geography" aria-label="Story geography">
+    <div class="geography-surface">
+        <div class="geography-canvas" @ref="canvas" aria-label="Story map"></div>
+        @if (mapUnavailable)
+        {
+            <p class="desk-note" role="status">Street tiles are unavailable. The grid shows mapped locations and routes. You can still use the pins and place list.</p>
+        }
+        <p class="geography-credit">@Map.Credit</p>
+    </div>
+    <div class="geography-planner">
+        @if (TravelOnMarker)
+        {
+            <p class="geography-instructions">
+                @if (plan.CanPlan)
+                {
+                    <text>Select a travel pin to go there. If several routes are available, choose one first.</text>
+                }
+                else
+                {
+                    <text>No journeys are available in this passage. Select a known place to see its details.</text>
+                }
+            </p>
+        }
+        else
+        {
+            @Filters
+        }
+        <div class="geography-select">
+            <label class="geography-picker">
+                @(Travel.HasDelegate ? "Destination" : "Place")
+                <select value="@plan.Destination?.Id" disabled="@(plan.Destination == null)" @onchange="SelectFromList">
+                    @if (plan.Destination == null) { <option value="">No matching places</option> }
+                    @foreach (var place in plan.Places)
+                    {
+                        <option value="@place.Id">@place.Name · @Availability(place)</option>
+                    }
+                </select>
+            </label>
+            <ul class="geography-legend" aria-label="Marker key">
+                @if (Map.Here is not null)
+                {
+                    <li><span class="geography-reader-you"></span> You</li>
+                }
+                @if (Map.Readers.Any(reader => !reader.IsYou))
+                {
+                    <li><span class="geography-reader-other"></span> Other readers</li>
+                }
+                @if (Travel.HasDelegate)
+                {
+                    <li><span data-state="available"></span> Can travel</li>
+                    <li><span data-state="unavailable"></span> Unavailable</li>
+                    <li><span data-state="no-route"></span> No direct route</li>
+                    <li><span data-unvisited="true"></span> Unvisited</li>
+                }
+                @if (Map.UnknownPoints.Count > 0)
+                {
+                    <li><span class="geography-marker-unknown"></span> Unknown</li>
+                }
+            </ul>
+        </div>
+        @if (plan.Destination is { } location)
+        {
+            <div class="geography-destination" aria-live="polite" tabindex="-1" @ref="destination">
+                <h2>@location.Name</h2>
+                <p class="geography-place-type">@location.Kind · @(location.Visited ? "Visited" : "Unvisited")</p>
+                @if (location.Id == Map.Here)
+                {
+                    <p>@(Map.Viewpoint is { } person ? $"{person} is here." : "You are here.")</p>
+                    @if (Map.PeopleHere.Count != 0)
+                    {
+                        <p class="desk-note">Also here · @string.Join(", ", Map.PeopleHere)</p>
+                    }
+                }
+                else
+                {
+                    @if (Travel.HasDelegate && location.Availability != "available")
+                    {
+                        <p>@(location.Timing ?? Availability(location))</p>
+                    }
+                    @if (plan.Options.Length > 1)
+                    {
+                        <label class="geography-picker">Journey
+                            <select value="@plan.Selected?.ActionId" @onchange="SelectJourney">
+                                @foreach (var option in plan.Options)
+                                {
+                                    <option value="@option.ActionId">@Mode(option.Mode) · @option.Minutes min · @option.Label</option>
+                                }
+                            </select>
+                        </label>
+                    }
+                    @if (plan.Selected is { } trip)
+                    {
+                        @foreach (var timing in trip.Timing)
+                        {
+                            <p class="desk-note">@timing</p>
+                        }
+                        <button class="button button-primary geography-trip" type="button" disabled="@Busy"
+                                data-scene-request @onclick="() => TravelIfCurrent(trip)">
+                            @trip.Label <span>@Mode(trip.Mode) · @trip.Minutes min · @Distance(trip.Metres)</span>
+                        </button>
+                    }
+                }
+            </div>
+        }
+        else
+        {
+            <p class="desk-note">Try another search or choose a known marker to clear the filters.</p>
+        }
+        @if (TravelOnMarker)
+        {
+            <details class="geography-search">
+                <summary>@(plan.Filtered ? "Find a place · Filters active" : "Find a place and filter journeys")</summary>
+                @Filters
+            </details>
+        }
+        @if (plan.Ranked.Length > 0)
+        {
+            <details class="journey-comparison">
+                <summary>Compare journeys · @OrderLabel(plan.Sort)</summary>
+                <label class="geography-picker">Sort journeys by
+                    <select @bind="plan.Sort" @bind:after="plan.Filter">
+                        @foreach (var order in Enum.GetValues<JourneyBrowser.Order>())
+                        {
+                            <option value="@order">@OrderLabel(order)</option>
+                        }
+                    </select>
+                </label>
+                <p class="desk-note">Select a route here to preview it before travelling.</p>
+                @foreach (var candidate in plan.Comparison)
+                {
+                    <button @key="candidate.ActionId" type="button" class="journey-preview"
+                            aria-pressed="@(ReferenceEquals(plan.Selected, candidate) ? "true" : "false")"
+                            @onclick="() => Preview(candidate)">
+                        <span>@plan.Name(candidate) · @Mode(candidate.Mode)</span>
+                        <strong>@candidate.Minutes min</strong>
+                        <small>@candidate.Label · @Distance(candidate.Metres)</small>
+                    </button>
+                }
+                @if (plan.PageCount > 1)
+                {
+                    <div class="journey-status">
+                        <button class="text-link" type="button" disabled="@(plan.Page == 0)" @onclick="() => plan.Move(plan.Page - 1)">Previous journeys</button>
+                        <span role="status">Page @(plan.Page + 1) of @plan.PageCount</span>
+                        <button class="text-link" type="button" disabled="@(plan.Page + 1 == plan.PageCount)" @onclick="() => plan.Move(plan.Page + 1)">Next journeys</button>
+                    </div>
+                }
+            </details>
+        }
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public ReadingMap Map { get; set; } = null!;
+    [Parameter] public EventCallback<ReadingMapJourney> Travel { get; set; }
+    [Parameter] public bool TravelOnMarker { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [CascadingParameter] private Task<AuthenticationState>? Authentication { get; set; }
+
+    private ElementReference canvas, destination;
+    private IJSObjectReference? module;
+    private DotNetObjectReference<ReaderGeography>? callback;
+    private JourneyBrowser plan = null!;
+    private JourneyBrowser? mounted;
+    private (string? Place, string? Action) displayed;
+    private bool mapUnavailable, disposed, focusDestination, travelling;
+    private string? accountName;
+    private IReadOnlyList<ReadingMapReader> displayedReaders = [];
+
+    private IReadOnlyList<ReadingMapReader> Readers => Map.Readers.Count != 0 ? Map.Readers :
+        Map.Here is { } place ? [new(place, Map.Viewpoint ?? "Reader", accountName, true)] : [];
+
+    private RenderFragment Filters => @<text>
+        <div class="journey-filters">
+            <label>Find a place
+                <input type="search" maxlength="160" placeholder="Place name"
+                       @bind="plan.Query" @bind:event="oninput" @bind:after="plan.Filter" />
+            </label>
+            @if (plan.CanPlan)
+            {
+                <label>Travel mode
+                    <select @bind="plan.Mode" @bind:after="plan.Filter">
+                        <option value="">All modes</option>
+                        @foreach (var mode in plan.Modes)
+                        {
+                            <option value="@mode">@Mode(mode)</option>
+                        }
+                    </select>
+                </label>
+                <label>Max travel minutes
+                    <input type="number" min="0" step="1" placeholder="Any" aria-invalid="@(plan.Minutes < 0 ? "true" : "false")"
+                           @bind="plan.MinuteInput" @bind:event="oninput" @bind:after="plan.Filter" />
+                </label>
+                <label class="journey-reachable">
+                    <input type="checkbox" @bind="plan.Reachable" @bind:after="plan.Filter" />
+                    Reachable only
+                </label>
+            }
+            else
+            {
+                @PlaceFilters
+            }
+        </div>
+        @if (plan.CanPlan)
+        {
+            <details class="journey-more">
+                <summary>@(plan.MoreFilters ? "More map filters · Active" : "More map filters")</summary>
+                <div class="journey-filters">
+                    @PlaceFilters
+                    <label>Max distance (metres)
+                        <input type="number" min="0" step="1" placeholder="Any" aria-invalid="@(plan.Metres < 0 ? "true" : "false")"
+                               @bind="plan.DistanceInput" @bind:event="oninput" @bind:after="plan.Filter" />
+                    </label>
+                    <label class="journey-reachable">
+                        <input type="checkbox" @bind="plan.FastestOnly" @bind:after="plan.Filter" />
+                        Fastest per destination
+                    </label>
+                </div>
+            </details>
+        }
+        <div class="journey-status">
+            <span role="status">@plan.Places.Length @(plan.Places.Length == 1 ? "place" : "places")
+                @if (plan.InvalidLimit)
+                {
+                    <text> · Check the @(plan.Minutes < 0 ? "time" : "distance") limit. Enter zero or a positive whole number.</text>
+                }
+                else if (plan.CanPlan)
+                {
+                    <text> · @plan.Ranked.Length direct @(plan.Ranked.Length == 1 ? "journey" : "journeys")</text>
+                }
+            </span>
+            @if (plan.Filtered)
+            {
+                <button type="button" class="text-link" @onclick="plan.Clear">Clear filters</button>
+            }
+        </div>
+    </text>;
+
+    private RenderFragment PlaceFilters => @<text>
+        <label>Visit status
+            <select @bind="plan.Visits" @bind:after="plan.Filter">
+                <option value="All">All places</option>
+                <option value="Visited">Visited</option>
+                <option value="Unvisited">Unvisited</option>
+            </select>
+        </label>
+        @if (plan.Kinds.Length > 1)
+        {
+            <label>Place kind
+                <select @bind="plan.Kind" @bind:after="plan.Filter">
+                    <option value="">All kinds</option>
+                    @foreach (var kind in plan.Kinds)
+                    {
+                        <option value="@kind">@kind</option>
+                    }
+                </select>
+            </label>
+        }
+    </text>;
+
+    private static string OrderLabel(JourneyBrowser.Order order) => order switch
+    {
+        JourneyBrowser.Order.Distance => "Shortest distance first",
+        JourneyBrowser.Order.Destination => "Destination name",
+        _ => "Fastest first"
+    };
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (plan == null || !plan.SameMap(Map, Travel.HasDelegate)) plan = new(Map, Travel.HasDelegate);
+        var user = Authentication is null ? null : (await Authentication).User;
+        accountName = user?.HasClaim("numa.account", "true") == true ? user.Identity?.Name : null;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        try
+        {
+            if (firstRender)
+            {
+                var imported = await JS.InvokeAsync<IJSObjectReference>("import", "./reader-geography.js?v=5");
+                if (disposed)
+                {
+                    await imported.DisposeAsync();
+                    return;
+                }
+                module = imported;
+                callback = DotNetObjectReference.Create(this);
+            }
+            if (module == null || disposed) return;
+            if (mounted != plan)
+            {
+                var previous = mounted;
+                var next = mounted = plan;
+                if (previous != null) await module.InvokeVoidAsync("unmount", canvas);
+                if (disposed || plan != next) return;
+                var readers = Readers;
+                await module.InvokeVoidAsync("mount", canvas, Map with { Readers = readers, Journeys = next.Routes }, callback, TravelOnMarker);
+                if (disposed || plan != next) return;
+                // A filter or reader update may have arrived while Leaflet was loading.
+                displayedReaders = readers;
+                displayed = default;
+            }
+            if (!displayedReaders.SequenceEqual(Readers))
+            {
+                displayedReaders = Readers;
+                await module.InvokeVoidAsync("showReaders", canvas, displayedReaders);
+            }
+            var selection = (plan.Destination?.Id, plan.Selected?.ActionId);
+            if (displayed != selection)
+            {
+                displayed = selection;
+                await module.InvokeVoidAsync("select", canvas, displayed.Place, displayed.Action);
+            }
+            if (focusDestination && !disposed && plan.Destination is not null)
+            {
+                focusDestination = false;
+                await destination.FocusAsync();
+            }
+        }
+        catch (JSDisconnectedException) { }
+        catch (JSException) { await SetTilesAvailable(false); }
+    }
+
+    private void SelectFromList(ChangeEventArgs args)
+    {
+        if (args.Value is string id) plan.ChoosePlace(id);
+    }
+
+    private void SelectJourney(ChangeEventArgs args)
+    {
+        if (args.Value is string id && plan.Options.FirstOrDefault(j => j.ActionId == id) is { } choice)
+            plan.Preview(choice);
+    }
+
+    private void Preview(ReadingMapJourney trip)
+    {
+        plan.Preview(trip);
+        focusDestination = TravelOnMarker;
+    }
+
+    private async Task TravelIfCurrent(ReadingMapJourney trip)
+    {
+        if (disposed || Busy || travelling || !Travel.HasDelegate || !ReferenceEquals(trip, plan.Selected)) return;
+        travelling = true;
+        try { await Travel.InvokeAsync(trip); }
+        finally { travelling = false; }
+    }
+
+    [JSInvokable]
+    public Task SelectMarker(string id) => InvokeAsync(async () =>
+    {
+        if (disposed || mounted != plan || Busy || travelling || !Map.Places.Any(p => p.Id == id)) return;
+        plan.ChoosePlace(id, marker: true);
+        // The marker supplies only a place ID. Never accept a client-selected
+        // action, or silently pick a mode just because a filter hid the others.
+        if (TravelOnMarker && plan.Selected is { } trip && trip.PlaceId == id &&
+            plan.Routes.Count(route => route.PlaceId == id) == 1)
+        {
+            await TravelIfCurrent(trip);
+            return;
+        }
+        focusDestination = TravelOnMarker && plan.Options.Length > 0;
+        StateHasChanged();
+    });
+
+    [JSInvokable]
+    public Task SetTilesAvailable(bool available) => InvokeAsync(() =>
+    {
+        if (disposed || mounted != plan || mapUnavailable == !available) return;
+        mapUnavailable = !available;
+        StateHasChanged();
+    });
+
+    private static string Availability(ReadingMapPlace place) => place.Availability switch
+    {
+        "here" => "Here",
+        "available" => "Can travel",
+        "unavailable" => "Unavailable now",
+        _ => "No direct route"
+    };
+
+    private static string Mode(string mode) => mode switch
+    {
+        "walk" => "On foot",
+        "car" => "By car",
+        "bus" => "By bus",
+        "rail" => "By train",
+        _ => mode
+    };
+
+    private static string Distance(int metres) =>
+        metres < 161 ? $"{metres} m" : $"{metres} m ({metres / 1609.344:0.0} mi)";
+
+    public async ValueTask DisposeAsync()
+    {
+        disposed = true;
+        try
+        {
+            if (module != null)
+            {
+                await module.InvokeVoidAsync("unmount", canvas);
+                await module.DisposeAsync();
+            }
+        }
+        catch (JSDisconnectedException) { }
+        catch (JSException) { }
+        callback?.Dispose();
+    }
+}

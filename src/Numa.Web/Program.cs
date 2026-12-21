@@ -1,8 +1,9 @@
-using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.RateLimiting;
+using System.Threading.RateLimiting;
 using MudBlazor.Services;
 using Numa.BookStudio;
 using Numa.Web.Components;
+using Numa.Foley;
 using Numa.Web.Services;
 
 // Authoring speech runs entirely offline, before starting the host or opening
@@ -12,12 +13,30 @@ if (args is ["--prepare-speech", .. var speechArguments])
     using var cancellation = new CancellationTokenSource();
     Console.CancelKeyPress += (_, e) => { e.Cancel = true; cancellation.Cancel(); };
     var root = NumaLocalConnection.SolutionRoot(AppContext.BaseDirectory);
-    Environment.ExitCode = await SpeechPreparation.RunAsync(root, NumaDataPaths.Local(root, "reading-voices"), speechArguments, cancellation.Token);
-    return;
+    return await SpeechPreparation.RunAsync(root, NumaDataPaths.Local(root, "reading-voices"), speechArguments, cancellation.Token);
 }
 
-var builder = WebApplication.CreateBuilder(args);
-var command = args.FirstOrDefault() is "--create-administrator" or "--import-books" or "--store-editorial" or "--publish-book";
+var checkDeployment = args.FirstOrDefault() == "--check-deployment";
+if (checkDeployment && args.Skip(1).Any(option => option is not ("--replicas" or "--sales")))
+{
+    Console.Error.WriteLine("Usage: Numa.Web --check-deployment [--replicas] [--sales]");
+    return 2;
+}
+var builder = WebApplication.CreateBuilder(checkDeployment ? [] : args);
+var command = args.FirstOrDefault() is "--create-administrator" or "--import-books" or "--store-editorial" or "--publish-book" or "--refresh-package" or "--apply-sound-sheet" or "--append-sound-sheet" or "--prepare-foley" or "--cast-foley" or "--apply-reader-media";
+if (checkDeployment || builder.Environment.IsProduction())
+{
+    var findings = command
+        ? PostgresReadingStore.ProductionConfigurationProblems(builder.Configuration["Numa:Database:ConnectionString"])
+        : ReaderHosting.Problems(builder.Configuration, builder.Environment, args.Contains("--replicas"), args.Contains("--sales"));
+    foreach (var problem in findings) Console.Error.WriteLine(problem);
+    if (findings.Count > 0) return 1;
+    if (checkDeployment)
+    {
+        Console.WriteLine("Production reader configuration passed the static checks.");
+        return 0;
+    }
+}
 using var journal = !command && builder.Environment.IsDevelopment() &&
     builder.Configuration["Numa:Diagnostics:Directory"] is { Length: > 0 } directory
     ? new ReadingJournalLog(directory) : null;
@@ -31,6 +50,7 @@ catch (Exception error)
     journal?.Write("host-error", ReadingJournalLog.Describe(error));
     throw;
 }
+return Environment.ExitCode;
 
 static async Task RunReaderAsync(string[] args, WebApplicationBuilder builder, ReadingJournalLog? journal, bool maintenance)
 {
@@ -39,8 +59,11 @@ static async Task RunReaderAsync(string[] args, WebApplicationBuilder builder, R
         builder.Services.AddSingleton(journal);
         builder.Logging.AddProvider(journal);
     }
-    if (builder.Configuration["Numa:ReaderCookieApplication"] is { Length: > 0 } readerCookieApplication)
-        builder.Services.AddDataProtection().SetApplicationName(readerCookieApplication);
+    if (!maintenance)
+    {
+        builder.ConfigureReaderHost();
+        LocalReaderLifetime.Register(builder);
+    }
     builder.Services.AddSingleton<ReaderStartup>();
     if (maintenance)
         await LocalDevelopmentDatabase.ConfigureAsync(builder.Configuration, builder.Environment);
@@ -50,9 +73,12 @@ static async Task RunReaderAsync(string[] args, WebApplicationBuilder builder, R
     builder.Services.AddMudServices();
     builder.Services.AddRateLimiter(options =>
     {
+        options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
         options.OnRejected = (context, _) =>
         {
-            if (context.HttpContext.Request.Path == "/feedback") context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+            if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retry))
+                context.HttpContext.Response.Headers.RetryAfter =
+                    Math.Ceiling(retry.TotalSeconds).ToString(System.Globalization.CultureInfo.InvariantCulture);
             return ValueTask.CompletedTask;
         };
         options.AddPolicy("account", context =>
@@ -71,6 +97,12 @@ static async Task RunReaderAsync(string[] args, WebApplicationBuilder builder, R
     builder.Services.AddNumaReader(builder.Configuration, builder.Environment);
     builder.Services.AddPersonalBookProcessing();
     builder.Services.AddScoped<UploadService>();
+    builder.Services.AddHttpClient(nameof(BookDownloads), client => client.DefaultRequestHeaders.UserAgent.ParseAdd("Numa/1.0 (book catalogue)"))
+        .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+    builder.Services.AddSingleton<BookDownloads>();
+    builder.Services.AddSingleton<GutenbergCatalogue>();
+    builder.Services.AddSingleton<InternetArchiveCatalogue>();
+    builder.Services.AddSingleton<FreeBookCatalogue>();
     builder.Services.AddSingleton<StripeMarketplace>();
     if (builder.Configuration.GetValue("Numa:Uploads:WorkerEnabled", true))
         builder.Services.AddReaderWorker<UploadProcessor>();
@@ -84,6 +116,7 @@ static async Task RunReaderAsync(string[] args, WebApplicationBuilder builder, R
         return;
     }
 
+    app.UseReaderHost();
     app.UseApplicationImages();
     app.UseReaderStartup();
     if (journal is not null)
@@ -117,9 +150,77 @@ static async Task RunMaintenanceAsync(WebApplication app, string[] args)
         return;
     }
     await store.InitializeCatalogAsync();
+    var foley=app.Services.GetRequiredService<FoleyImporter>();
+    var token=app.Lifetime.ApplicationStopping;
+    if (args is ["--apply-reader-media",var mediaPath])
+    {
+        await store.ApplyReaderMediaAsync(Path.GetFullPath(mediaPath),token);
+        Console.WriteLine("Verified and applied reader artwork to the selected published edition.");
+        return;
+    }
+    if (args is ["--cast-foley",var castTitle,var input,var destination,var engine] && engine is "local" or "elevenlabs")
+    {
+        var catalog=new BookCatalog();
+        catalog.Replace(await store.LoadTitleAsync(castTitle,token:token),token);
+        var casting=app.Services.GetRequiredService<FoleyCasting>();
+        var count=await casting.PrepareAsync(catalog.Current(castTitle),Path.GetFullPath(input),Path.GetFullPath(destination),
+            engine=="elevenlabs",token);
+        Console.WriteLine($"Prepared {count} cast performances for {castTitle} using {engine}.");
+        return;
+    }
+    if (args is ["--prepare-foley",var title,..var options] &&
+        options is [] or ["--preview"] or ["--preview",_] or ["--library-only"])
+    {
+        var catalog=new BookCatalog();
+        catalog.Replace(await store.LoadTitleAsync(title,token:token),token);
+        var book=catalog.Current(title);
+        var plan=await foley.PlanAsync(book,options.Length==0,token);
+        var preview=options is ["--preview",..];
+        var count=preview ? plan.Additions.Count : await foley.SaveAsync(book,plan,token);
+        Console.WriteLine($"{title} {book.Book.Edition} · {book.Book.Scenes.Count} scenes · {plan.Preserved.Count} retained · " +
+            $"{count} {(preview ? "proposed" : "added")} · {plan.Reused} library matches · {plan.Rendered} new takes · {plan.Fallbacks} local fallbacks");
+        foreach (var missing in plan.Missing) Console.WriteLine($"Unfilled · {missing}");
+        if (options is ["--preview",var output])
+        {
+            var sheet=new SoundPerformanceSheet(1,title,book.Book.Edition,book.Digest,[..plan.Preserved,..plan.Additions]);
+            if(sheet.Events.Length>0) sheet.Validate(book);
+            await using var file=new FileStream(Path.GetFullPath(output),FileMode.CreateNew,FileAccess.Write,FileShare.None,
+                81920,useAsync:true);
+            await System.Text.Json.JsonSerializer.SerializeAsync(file,sheet,System.Text.Json.JsonSerializerOptions.Web,token);
+        }
+        if (plan.SemanticQueries > 0)
+            Console.WriteLine($"Semantic search returned candidates for {plan.SemanticQueries} descriptions and matched {plan.SemanticMatches} placements.");
+        if (plan.PartialLibrary) Console.WriteLine("The library search was bounded. Paid preparation was skipped.");
+        return;
+    }
+    if (args is ["--append-sound-sheet",var additions])
+    {
+        var sheet=await SoundPerformanceSheet.ReadAsync(Path.GetFullPath(additions),token);
+        var catalog=new BookCatalog();
+        catalog.Replace(await store.LoadTitleAsync(sheet.BookId,token:token),token);
+        var book=catalog.Current(sheet.BookId);
+        sheet.Validate(book);
+        var count=await store.AppendAsync(book,sheet.Events,token);
+        Console.WriteLine($"Added {count} of {sheet.Events.Length} sound events to {sheet.BookId} {sheet.Edition}.");
+        return;
+    }
+    if (args is ["--apply-sound-sheet", var path,.. var comparison] && comparison is [] or ["--expect",_])
+    {
+        var sheet = await SoundPerformanceSheet.ReadAsync(Path.GetFullPath(path),token);
+        var expected=comparison is ["--expect",var before] ? await SoundPerformanceSheet.ReadAsync(Path.GetFullPath(before),token) : null;
+        await store.SavePerformancesAsync(sheet,token,expected);
+        Console.WriteLine($"Applied {sheet.Events.Length} sound events to {sheet.BookId} {sheet.Edition}.");
+        return;
+    }
+    if (args is ["--refresh-package", var bookId])
+    {
+        await store.RefreshDevelopmentPackageAsync(bookId);
+        Console.WriteLine("Verified the active development package against the published edition.");
+        return;
+    }
     if (args is ["--import-books", var packages])
     {
-        await store.ImportCatalogAsync(Path.GetFullPath(packages));
+        await store.ImportCatalogAsync(Path.GetFullPath(packages),prepare:foley.PublishedAsync);
         Console.WriteLine("Book packages imported into the Numa database.");
         return;
     }
@@ -131,7 +232,7 @@ static async Task RunMaintenanceAsync(WebApplication app, string[] args)
     }
     if (args.Length == 2 && args[0] == "--publish-book")
     {
-        await store.PublishEditionAsync(Path.GetFullPath(args[1]));
+        await store.PublishEditionAsync(Path.GetFullPath(args[1]),prepare:foley.PublishedAsync);
         Console.WriteLine("Book edition published to the Numa database.");
         return;
     }

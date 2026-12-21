@@ -24,6 +24,6 @@ A character can inspect what they carry with “What am I carrying?” or “Qu�
 
 ## Verification
 
-[ExtendedIntentChecks](../tests/Numa.Checks/ExtendedIntentChecks.cs) exercises Studio with no provider. It covers bilingual handling of the same item across saves and earlier snapshots, personal storage, access restrictions, elapsed time, ordinary inventory questions and exact evidence. The [existing reader checks](../tests/Numa.Checks/IntentMatchChecks.cs) cover eligibility, command completion and refusal.
+[ExtendedIntentChecks](../tests/Numa.Checks/Application/Intent/ExtendedIntentChecks.cs) exercises Studio with no provider. It covers bilingual handling of the same item across saves and earlier snapshots, personal storage, access restrictions, elapsed time, ordinary inventory questions and exact evidence. The [existing reader checks](../tests/Numa.Checks/Application/Intent/IntentMatchChecks.cs) cover eligibility, command completion and refusal.
 
 The December follow-up replayed the same 350 unlabelled local requests and menus as the [model comparison](model-comparison.md). Direct matches rose from 68 to 70. All 68 previous direct outcomes were unchanged. The two additional successes were repetitions of one visual request. Three more requests prompted for confirmation, bringing the totals to 70 direct outcomes, seven questions and 273 refusals. Some requests were genuinely unsupported and no human ground truth was available. These counts measure coverage on that sample.

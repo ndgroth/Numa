@@ -1,6 +1,6 @@
 # Live stories, narration and independent ratings
 
-The [pilot](../tests/Numa.Checks/StoryPilot.cs) contains two original short stories, one in English and one in French. It never accepts a manuscript, library entry, user prompt or custom service address. Each reading takes twelve decisions and reloads at turns 4, 8 and 12. The intended menu position alternates. The pilot measures interpretation separately and commits the scripted intention, simulating a reader confirming it. A missed prediction cannot reroute the remaining test.
+The [pilot](../tests/Numa.Checks/Playtests/Pilot/StoryPilot.cs) contains two original short stories, one in English and one in French. It never accepts a manuscript, library entry, user prompt or custom service address. Each reading takes twelve decisions and reloads at turns 4, 8 and 12. The intended menu position alternates. The pilot measures interpretation separately and commits the scripted intention, simulating a reader confirming it. A missed prediction cannot reroute the remaining test.
 
 ## Run locally
 
@@ -19,7 +19,7 @@ The following command spends money using the local development key. The amount i
 dotnet $checks --story-pilot ../NumaData/local/playtests/live-example --openrouter-usd 1.61
 ```
 
-[The transport](../tests/Numa.Checks/PilotTransport.cs) permits only the fixed routes and models. For text it reserves conservatively using payload bytes, framing and the full output allowance. It limits provider routing prices and requires reported cost. Each voice line reserves US$0.35 against the tested model's maximum output before dispatch. Recheck the [speech model price](https://openrouter.ai/google/gemini-2.5-flash-tts) and output limit before reusing this test after a provider change. A reservation is an internal spending guard. Some speech charges are available only later via [generation metadata](https://openrouter.ai/docs/api/api-reference/generations/get-generation). Unknown charges stay reserved. Receipts stay local.
+[The transport](../tests/Numa.Checks/Playtests/Pilot/PilotTransport.cs) permits only the fixed routes and models. For text it reserves conservatively using payload bytes, framing and the full output allowance. It limits provider routing prices and requires reported cost. Each voice line reserves US$0.35 against the tested model's maximum output before dispatch. Recheck the [speech model price](https://openrouter.ai/google/gemini-2.5-flash-tts) and output limit before reusing this test after a provider change. A reservation is an internal spending guard. Some speech charges are available only later via [generation metadata](https://openrouter.ai/docs/api/api-reference/generations/get-generation). Unknown charges stay reserved. Receipts stay local.
 
 If both routes finished and a voice charge is pending, the first command below rechecks prior generation IDs and can synthesize any of the four lines that were never dispatched. Give it the same report directory and original ceiling. It does not replay the stories or previously dispatched audio. The second command reads local receipts only.
 

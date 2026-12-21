@@ -1,0 +1,210 @@
+@namespace Numa.Web.Components
+@implements IDisposable
+@using Microsoft.AspNetCore.Components.Forms
+@inject FreeBookCatalogue Catalogue
+@inject IJSRuntime JS
+
+<section class="free-books" aria-labelledby="free-books-heading">
+    <div class="free-books-intro">
+        <h2 id="free-books-heading">Free books in English</h2>
+        <p class="desk-note">Select a book to see its details. Browsing is free. Preparing an interactive book uses AI credits.</p>
+    </div>
+    <form class="catalogue-fields" role="search" aria-label="Search free books" @onsubmit="Search" @onsubmit:preventDefault>
+        <label>Title or author
+            <input type="search" maxlength="@BookSearch.MaximumWordsLength" placeholder="Search books and authors" @bind="words" @bind:event="oninput" />
+        </label>
+        <label>Subject keyword
+            <input type="search" maxlength="@BookSearch.MaximumTopicLength" placeholder="e.g. detective" @bind="topic" @bind:event="oninput" />
+        </label>
+        <label>Source
+            <select @bind="sources" @bind:after="Search">
+                <option value="@BookSources.Both">All sources</option>
+                <option value="@BookSources.Gutenberg">Project Gutenberg</option>
+                <option value="@BookSources.Archive">Internet Archive</option>
+            </select>
+        </label>
+        <label>Sort by
+            <select @bind="sort" @bind:after="Search">
+                <option value="popular">Most popular</option>
+                <option value="descending">Newest additions</option>
+                <option value="ascending">Oldest additions</option>
+            </select>
+        </label>
+        <button type="submit" class="button button-primary" disabled="@loading">
+            <ReaderIcon Name="ReaderIconName.Search" /> Search
+        </button>
+    </form>
+    <div class="free-book-topics" role="group" aria-label="Popular subjects">
+        @foreach (var suggestion in Topics)
+        {
+            var active = string.Equals(topic.Trim(), suggestion, StringComparison.OrdinalIgnoreCase);
+            <button type="button" aria-pressed="@(active ? "true" : "false")"
+                    @onclick="() => Filter(active ? string.Empty : suggestion)">@suggestion</button>
+        }
+        <button type="button" class="text-link" @onclick="Clear">Clear filters</button>
+    </div>
+    <div class="free-books-count">
+        <span role="status">@Status</span>
+        @if (results is { Unavailable: not BookSources.None })
+        {
+            <button type="button" class="button button-secondary" @onclick="() => Load(pageNumber)">Try again</button>
+        }
+        @if (results is not null && (pageNumber > 1 || results.Next != BookSources.None))
+        {
+            <div class="free-books-pages" role="group" aria-label="Result pages">
+                <button type="button" disabled="@(loading || pageNumber == 1)" aria-label="Previous results"
+                        @onclick="() => Load(pageNumber - 1)"><ReaderIcon Name="ReaderIconName.Previous" /></button>
+                <span>Page @pageNumber</span>
+                <button type="button" disabled="@(loading || results.Next == BookSources.None)" aria-label="Next results"
+                        @onclick="() => Load(pageNumber + 1)"><ReaderIcon Name="ReaderIconName.Next" /></button>
+            </div>
+        }
+    </div>
+    @if (results is { Books.Count: > 0 })
+    {
+        <ul class="free-book-list" aria-label="Available books" tabindex="0" @key="results">
+            @foreach (var book in results.Books)
+            {
+                <li @key="(book.Provider, book.Id)">
+                    <button class="free-book-row" type="button" aria-haspopup="dialog" @onclick="() => Select(book)">
+                        <span class="free-book-spine" aria-hidden="true"><ReaderIcon Name="ReaderIconName.BookOpen" /></span>
+                        <span class="free-book-title"><strong>@book.Title</strong><span>@book.Author</span></span>
+                        <span class="free-book-genres">@string.Join(" · ", book.Subjects.Take(2))</span>
+                        <span class="free-book-origin">@book.SourceName</span>
+                        <span class="free-book-select">Select <ReaderIcon Name="ReaderIconName.Next" /></span>
+                    </button>
+                </li>
+            }
+        </ul>
+    }
+    <p class="free-books-source">Project Gutenberg via <a href="https://gutendex.com/" target="_blank" rel="noopener noreferrer">Gutendex</a>,
+        supplemented by Internet Archive. Listings use US public-domain or CC0 metadata. Check local rights before importing or sharing.</p>
+</section>
+
+@if (selected is { } choice)
+{
+    <dialog @ref="dialog" class="purchase-dialog free-book-preview" aria-labelledby="selected-book" closedby="any" @onclose="Cancel">
+        <form class="purchase-content" action="@($"/uploads/books/{choice.Provider}/{choice.Id}")" method="post" data-manuscript-upload="Importing…">
+            <AntiforgeryToken />
+            <a class="text-link" href="@choice.Source" target="_blank" rel="noopener noreferrer">
+                @choice.SourceName · @choice.Id <ReaderIcon Name="ReaderIconName.Link" />
+            </a>
+            <h2 id="selected-book">@choice.Title</h2>
+            <p class="byline">@choice.Author</p>
+            <p class="book-metadata">@string.Join(" · ", choice.Subjects.Take(3).Prepend("English"))</p>
+            @if (choice.Summary.Length > 0)
+            {
+                <p class="free-book-summary">@choice.Summary</p>
+            }
+            <p class="purchase-notice">Numa will prepare choices, sound and artwork, then publish this book to <strong>your private bookshelf</strong>.
+                You can submit it for catalogue review later.</p>
+            <div class="purchase-fields">
+                <ImportSpendingLimit />
+                <p>Preparation uses <a class="text-link" href="/credits" target="_blank" rel="noopener">AI credits</a>. You can resume if you reach the limit.</p>
+            </div>
+            <div class="purchase-actions">
+                <button type="button" class="button button-secondary" @onclick="Cancel">Cancel</button>
+                <button type="submit" class="button button-primary"><ReaderIcon Name="ReaderIconName.Download" /> <span>Import and publish</span></button>
+            </div>
+        </form>
+    </dialog>
+}
+
+@code {
+    private static readonly string[] Topics = ["Adventure", "Mystery", "Romance", "Science fiction", "Fantasy", "Horror", "History"];
+    private string words = "", topic = "", sort = "popular";
+    private BookSources sources = BookSources.Both;
+    private BookSearch applied = new();
+    private BookSearchHistory history = new();
+    private readonly Dictionary<int, BookSources> pageSources = [];
+    private BookResults? results;
+    private int pageNumber;
+    private bool loading, openDialog;
+    private CancellationTokenSource? request;
+    private FreeBook? selected;
+    private ElementReference dialog;
+
+    private string Status => results switch
+    {
+        null => "Searching for books…",
+        { Unavailable: not BookSources.None } when results.Unavailable == pageSources[pageNumber] && results.Unavailable != BookSources.Both
+            => results.Unavailable == BookSources.Gutenberg ? "Project Gutenberg is unavailable." : "Internet Archive is unavailable.",
+        { Unavailable: BookSources.Both } => "Both sources are unavailable. Check your connection and try again.",
+        { Unavailable: BookSources.Gutenberg } => "Project Gutenberg is unavailable. Showing any Internet Archive matches.",
+        { Unavailable: BookSources.Archive } => "Internet Archive is unavailable. Showing any Project Gutenberg matches.",
+        { Books.Count: 0, Next: BookSources.None } when pageNumber == 1 => "No books found. Try a shorter search or clear the filters.",
+        { Books.Count: 0 } => "No new titles on this page.",
+        { Books.Count: 1 } => "1 book on this page",
+        _ => $"{results.Books.Count} books on this page"
+    };
+
+    protected override Task OnInitializedAsync() => Search();
+    private Task Search()
+    {
+        var filters = new BookSearch(words, topic, sort);
+        if (!filters.IsValid) return Task.CompletedTask;
+        history = new();
+        applied = filters;
+        pageSources.Clear();
+        pageSources[1] = sources;
+        return Load(1);
+    }
+    private Task Filter(string value)
+    {
+        topic = value;
+        return Search();
+    }
+
+    private Task Clear()
+    {
+        words = topic = "";
+        sources = BookSources.Both;
+        sort = "popular";
+        return Search();
+    }
+
+    private async Task Load(int page)
+    {
+        if (!pageSources.TryGetValue(page, out var requested)) return;
+        request?.Cancel();
+        using var current = new CancellationTokenSource();
+        request = current;
+        pageNumber = page;
+        results = null;
+        loading = true;
+        try
+        {
+            var found = await Catalogue.SearchAsync(applied, page, requested, current.Token);
+            if (current.IsCancellationRequested) return;
+            results = history.Merge(page, found);
+            if (results.Next != BookSources.None) pageSources[page + 1] = results.Next | results.Unavailable;
+        }
+        catch (OperationCanceledException) when (current.IsCancellationRequested) { }
+        finally
+        {
+            if (request == current)
+            {
+                request = null;
+                loading = false;
+            }
+        }
+    }
+
+    internal void Select(FreeBook book)
+    {
+        selected = book;
+        openDialog = true;
+    }
+
+    private void Cancel() => selected = null;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!openDialog) return;
+        openDialog = false;
+        try { await JS.InvokeVoidAsync("numaStartup.showDialog", dialog); }
+        catch (JSDisconnectedException) { }
+    }
+
+    public void Dispose() => request?.Cancel();
+}

@@ -44,8 +44,8 @@ For a ready offline action, add a `command` such as `"Sound a note over the {ite
 
 ## Review and anticipation
 
-The [continuity audit](../src/Numa.Core/StoryAudit.cs) compares a candidate turn with doing nothing over the same elapsed time. It checks immediate structural consistency, identity, consumption, missed deadlines and a way forward. For applicable changes on the main route it also simulates both timelines through up to four scheduled deadlines in the next four story hours. This is a bounded projection under inaction. A later choice may lead to another outcome. The hypothetical events remain private and never fire in the actual reading.
+The [continuity audit](../src/Numa.Core/Engine/StoryAudit.cs) compares a candidate turn with doing nothing over the same elapsed time. It checks immediate structural consistency, identity, consumption, missed deadlines and a way forward. For applicable changes on the main route it also simulates both timelines through up to four scheduled deadlines in the next four story hours. This is a bounded projection under inaction. A later choice may lead to another outcome. The hypothetical events remain private and never fire in the actual reading.
 
 The turn's private audit records changes, the actor, causal revisions, known audiences and differences in available actions and consequences. The reader and Studio store these with the turn. No forecast goes into narration or a public report. When generated prose conflicts with the approved consequence, format 11 permits one new draft from the verified receipt and a new review. A failed repair uses prepared wording. Disclosure failures skip repair.
 
-See [LawChecks](../tests/Numa.Checks/LawChecks.cs) for a working import, unprepared methods, cumulative costs, a delayed reaction, independent review, replay, rejection and PostgreSQL persistence.
+See [LawChecks](../tests/Numa.Checks/Core/Actions/LawChecks.cs) for a working import, unprepared methods, cumulative costs, a delayed reaction, independent review, replay, rejection and PostgreSQL persistence.

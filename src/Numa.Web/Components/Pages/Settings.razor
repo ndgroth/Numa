@@ -1,34 +1,18 @@
 @page "/settings"
-@using Microsoft.AspNetCore.Components.Forms
 @inject IJSRuntime JS
 @inject AccountView Accounts
 
 <PageTitle>Settings · Numa</PageTitle>
 <div class="page-heading"><h1>Settings</h1></div>
-<section class="settings-section" aria-labelledby="appearance-heading">
-    <h2 id="appearance-heading">Appearance</h2>
-    <fieldset class="theme-options" disabled="@(!themeReady)">
-        <legend>Colour theme</legend>
-        <div class="theme-grid">
-            <InputRadioGroup Name="reader-theme" @bind-Value:get="theme" @bind-Value:set="SetTheme">
-                @foreach (var option in ThemeOptions)
-                {
-                    <label class="theme-option">
-                        <InputRadio class="theme-radio" Value="@option.Value" />
-                        <span class="theme-preview" data-theme-preview="@option.Value" aria-hidden="true">
-                            <span class="theme-preview-page"></span>
-                        </span>
-                        <span class="theme-name">@option.Name</span>
-                        <span class="theme-note">@option.Note</span>
-                    </label>
-                }
-            </InputRadioGroup>
-        </div>
-    </fieldset>
-    @if (themeMessage is not null)
-    {
-        <p class="desk-note" role="status">@themeMessage</p>
-    }
+<section class="settings-section device-settings" aria-labelledby="device-heading">
+    <h2 id="device-heading">This screen</h2>
+    <div class="device-tools">
+        <TvToggle />
+        <button class="button button-secondary" type="button" popovertarget="reading-text-size">Reading appearance</button>
+        <FullscreenToggle />
+    </div>
+    <p>TV mode enlarges the text and controls on this device. Use the arrows to move, OK to select and Back or Escape to return.</p>
+    <p>While reading, press left or right to turn pages, up for the menu and down for choices.</p>
 </section>
 <section class="settings-section" aria-labelledby="region-heading">
     <h2 id="region-heading">Region</h2>
@@ -50,20 +34,6 @@
 </section>
 
 @code {
-    private static readonly (string Value, string Name, string Note)[] ThemeOptions =
-    [
-        (ReaderThemes.Light, "Light", "Cool white and navy"),
-        (ReaderThemes.Dark, "Dark", "Slate and soft blue"),
-        (ReaderThemes.IntimateDark, "Intimate dark", "Warm charcoal and rose gold"),
-        (ReaderThemes.LowLight, "Low light", "Near-black and muted amber"),
-        (ReaderThemes.Erotic, "Erotic novels", "Deep plum and rose pink"),
-        (ReaderThemes.DarkFemdom, "Dark femdom", "Black lacquer, oxblood and steel")
-    ];
-
-    private string theme = ReaderThemes.Default;
-    private string? themeMessage;
-    private bool themeReady;
-    private bool themeSaving;
     private string country = "";
     private string? message;
     private bool ready;
@@ -71,16 +41,6 @@
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender) return;
-        try
-        {
-            var storedTheme = await JS.InvokeAsync<string?>("numaTheme.get");
-            if (ReaderThemes.IsSupported(storedTheme)) theme = storedTheme!;
-            themeReady = true;
-        }
-        catch (JSDisconnectedException) { return; }
-        catch (JSException) { themeMessage = "The colour theme is unavailable in this browser."; }
-        StateHasChanged();
-
         try
         {
             var stored = await Accounts.CountryAsync() ?? await JS.InvokeAsync<string?>("localStorage.getItem", "numa.country");
@@ -91,24 +51,6 @@
         catch (JSException) { message = "Your country setting is unavailable in this browser."; }
         catch (Exception) { message = "Your country setting is unavailable. Please reload."; }
         StateHasChanged();
-    }
-
-    private async Task SetTheme(string value)
-    {
-        if (!themeReady || themeSaving || theme == value || !ReaderThemes.IsSupported(value)) return;
-        themeSaving = true;
-        themeMessage = null;
-        try
-        {
-            var savedToAccount = await Accounts.SetThemeAsync(value);
-            await JS.InvokeVoidAsync("numaTheme.apply", value, !savedToAccount);
-            theme = value;
-            themeMessage = savedToAccount ? "Theme saved to your account." : "Theme saved in this browser.";
-        }
-        catch (JSDisconnectedException) { }
-        catch (JSException) { themeMessage = "The theme could not be applied. Please reload and try again."; }
-        catch (Exception) { themeMessage = "The theme could not be saved. Please try again."; }
-        finally { themeSaving = false; }
     }
 
     private async Task SetCountry(ChangeEventArgs args)

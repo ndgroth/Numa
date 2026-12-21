@@ -13,6 +13,7 @@ public sealed record ReviewEntry(string Title, string Kind, string? Id = null, s
     public IEnumerable<ReviewCitation> Evidence { get; init; } = [];
     public ReviewEdit? Edit { get; init; }
     internal bool CompareRoute { get; init; }
+    internal RouteDetails? Route { get; init; }
 
     internal bool Matches(string query, int? chapter, Func<string, int?> sectionFor)
     {

@@ -1,0 +1,171 @@
+@namespace Numa.Web.Components.Pages
+@using static Numa.Web.Services.PeopleHistory
+
+<section class="relationship-timeline shared-dialogue" aria-label="Shared dialogue">
+    <h3>Shared dialogue</h3>
+    <small>These voices followed each other in passages you’ve read. The text may leave it open who was speaking to whom.</small>
+    @if (History.HasOlder)
+    {
+        <div class="mail-pages">
+            <span>Last @History.LoadedVisits visits</span>
+            <button type="button" class="text-link" @onclick="LoadOlder">Include earlier visits</button>
+        </div>
+    }
+    @if (current == null)
+    {
+        <p class="desk-note" role="status">No other voice found near @Name in the loaded passages.</p>
+    }
+    else
+    {
+        <label class="note-search shared-voice">Other speaker
+            <select @bind="other" @bind:after="Clear">
+                @foreach (var voice in voices)
+                {
+                    <option value="@voice.Name">@voice.Name · @voice.Visits @(voice.Visits == 1 ? "visit" : "visits") · @voice.Passages.Count @(voice.Passages.Count == 1 ? "passage" : "passages")</option>
+                }
+            </select>
+        </label>
+        <details class="discovery-options">
+            <summary>Filter shared dialogue@(Filtered ? " · Filters active" : "")</summary>
+            <div class="mail-filters">
+                <label class="note-search">Words by @Name
+                    <input type="search" maxlength="120" @bind="mine" @bind:event="oninput" @bind:after="Filter" />
+                </label>
+                <label class="note-search">Words by @other
+                    <input type="search" maxlength="120" @bind="theirs" @bind:event="oninput" @bind:after="Filter" />
+                </label>
+                <label class="note-search">Voices in passage
+                    <select @bind="size" @bind:after="Filter">
+                        <option value="">All passages</option>
+                        <option value="two">Just these two voices</option>
+                        <option value="group">Three or more voices</option>
+                    </select>
+                </label>
+                <label class="note-search">Question by
+                    <select @bind="question" @bind:after="Filter">
+                        <option value="">No restriction</option>
+                        <option value="person">@Name</option>
+                        <option value="other">@other</option>
+                        <option value="both">Both speakers</option>
+                    </select>
+                </label>
+            </div>
+        </details>
+        @if (Filtered)
+        {
+            <button type="button" class="text-link" @onclick="Clear">Clear filters</button>
+        }
+        @if (matches.Length == 0)
+        {
+            <p class="desk-note" role="status">No shared passage matches these filters.</p>
+        }
+        else
+        {
+            <div class="mail-pages" role="group" aria-label="Shared dialogue pages">
+                <button type="button" class="text-link" disabled="@(page == 0)" @onclick="() => Page(page - 1)">Newer</button>
+                <span role="status">@(page * PageSize + 1)–@Math.Min(matches.Length, (page + 1) * PageSize) of @matches.Length</span>
+                <button type="button" class="text-link" disabled="@(page == Last)" @onclick="() => Page(page + 1)">Older</button>
+            </div>
+            @foreach (var match in matches.Skip(page * PageSize).Take(PageSize))
+            {
+                var passage = match.Passage;
+                var source = passage.Visit.Source;
+                var open = expanded == match;
+                <article class="note-letter" @key="match">
+                    <small>@if (source.Chapter > 0) { <text>Chapter @View.ChapterLabel(source.Chapter) · </text> }@source.Location · Turn @passage.Visit.Turn</small>
+                    <small>@passage.VoiceCount voices · @(passage.PersonFirst ? Name : other) spoke first in this pair</small>
+                    @foreach (var line in new[] { match.Earlier, match.Later })
+                    {
+                        var questions = line.Speaker == Name ? passage.PersonQuestions : passage.OtherQuestions;
+                        <div class="shared-line">
+                            <strong>@line.Speaker</strong>
+                            @if (questions > 0) { <small>@questions @(questions == 1 ? "question line" : "question lines") in this passage</small> }
+                            <p>@line.Words</p>
+                        </div>
+                    }
+                    <div class="conversation-controls">
+                        <button type="button" class="text-link" aria-expanded="@(open ? "true" : "false")"
+                                @onclick="() => Toggle(match)">
+                            @(open ? "Hide passage" : "Read in context")
+                        </button>
+                        @if (open && NotebookPassage.PageFor(match.Earlier.Block) != NotebookPassage.PageFor(match.Later.Block))
+                        {
+                            var jump = focus == match.Earlier ? match.Later : match.Earlier;
+                            <button type="button" class="text-link" @onclick="() => focus = jump">Show @jump.Speaker’s line</button>
+                        }
+                    </div>
+                    @if (open)
+                    {
+                        <NotebookPassage @key="focus" View="View" Blocks="context" Turn="passage.Visit.Turn"
+                                         FocusBlock="focus!.Block" MediaToken="@MediaToken" />
+                    }
+                </article>
+            }
+        }
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public ReadingView View { get; set; } = null!;
+    [Parameter, EditorRequired] public PeopleHistory History { get; set; } = null!;
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    [Parameter, EditorRequired] public EventCallback LoadOlder { get; set; }
+    [Parameter] public string? MediaToken { get; set; }
+
+    private const int PageSize = 5;
+    private int page;
+    private int Last => Math.Max(0, (matches.Length - 1) / PageSize);
+    private string other = "", mine = "", theirs = "", size = "", question = "";
+    private bool Filtered => mine.Length + theirs.Length + size.Length + question.Length > 0;
+    private SharedVoice? current;
+    private IReadOnlyList<SharedVoice> voices = [];
+    private DialogueMatch[] matches = [];
+    private DialogueMatch? expanded;
+    private DialogueLine? focus;
+    private IReadOnlyList<PassageBlock> context = [];
+    private (PeopleHistory? History, string? Name, int Loaded) snapshot;
+
+    protected override void OnParametersSet()
+    {
+        if (snapshot == (History, Name, History.LoadedVisits)) return;
+        var loading = snapshot.History == History && snapshot.Name == Name;
+        snapshot = (History, Name, History.LoadedVisits);
+        voices = History.SharedVoices(Name);
+        if (loading && voices.Any(v => v.Name == other)) Filter();
+        else
+        {
+            other = voices.FirstOrDefault()?.Name ?? "";
+            Clear();
+        }
+    }
+
+    private void Clear() { mine = theirs = size = question = ""; Filter(); }
+
+    private void Filter()
+    {
+        current = voices.FirstOrDefault(v => v.Name == other);
+        matches = current?.Passages.Where(p => size switch
+            {
+                "two" => p.VoiceCount == 2,
+                "group" => p.VoiceCount > 2,
+                _ => true
+            }).Select(p => p.Match(mine, theirs, question is "person" or "both", question is "other" or "both"))
+            .OfType<DialogueMatch>().ToArray() ?? [];
+        Page(0);
+    }
+
+    private void Page(int index)
+    {
+        page = Math.Clamp(index, 0, Last);
+        expanded = null;
+        focus = null;
+        context = [];
+    }
+
+    private void Toggle(DialogueMatch match)
+    {
+        expanded = expanded == match ? null : match;
+        focus = expanded?.Earlier;
+        context = expanded == null ? [] : History.Passage(Name, match.Passage.Visit);
+    }
+}

@@ -1,0 +1,222 @@
+@namespace Numa.Web.Components.Pages
+@using static Numa.Web.Services.PeopleHistory
+
+<section class="relationship-timeline" aria-label="Relationship history">
+    <h3 tabindex="-1" @ref="heading">Relationship history</h3>
+    @if (comparison is { } pair)
+    {
+        <MomentComparison Pair="pair" HasOlder="History.HasOlder" Back="Back" Context="record">
+            @Moment(record)
+        </MomentComparison>
+    }
+    else
+    {
+        @if (voices.Length > 0)
+        {
+            <p class="desk-note">
+                Heard on @voiceVisits @(voiceVisits == 1 ? "visit" : "visits")@if (voiceChapters > 0)
+                {<text> across @voiceChapters @(voiceChapters == 1 ? "chapter" : "chapters")</text>}.
+            </p>
+            <small>
+                @(History.HasOlder ? "Earliest loaded" : "Earliest") · @Place(voices[0])
+                @if (voiceVisits > 1) { <br /><text>Latest · @Place(voices[^1])</text> }
+            </small>
+        }
+        @if (History.HasOlder)
+        {
+            <div class="mail-pages">
+                <span>Dialogue from the last @History.LoadedVisits visits</span>
+                <button type="button" class="text-link" @onclick="LoadOlder">Include earlier visits</button>
+            </div>
+        }
+        <div class="mail-filters">
+            <label class="note-search">Search history
+                <input type="search" maxlength="120" placeholder="Words or place" @bind="query" @bind:event="oninput" @bind:after="Filter" />
+            </label>
+            <label class="note-search">Type of interaction
+                <select @bind="kind" @bind:after="Filter">
+                    <option value="">All interactions</option>
+                    @foreach (var type in kinds)
+                    {
+                        <option value="@type">@Category(type)</option>
+                    }
+                </select>
+            </label>
+        </div>
+        <div class="mail-pages">
+            <label class="mail-deadlines"><input type="checkbox" @bind="oldest" @bind:after="Filter" />Oldest first</label>
+            @if (review.HasRepeats && kind is null or InteractionKind.Dialogue)
+            {
+                <label class="mail-deadlines"><input type="checkbox" @bind="repeated" @bind:after="Filter" />Repeated on different visits</label>
+            }
+            @if (kind != null || query.Length > 0 || repeated)
+            {
+                <button type="button" class="text-link" @onclick="Clear">Clear filters</button>
+            }
+        </div>
+        @if (selected != null)
+        {
+            <div class="selected-moment" role="status">
+                <strong>Choose a second moment</strong>
+                <small>@selected.Label · Story minute @selected.Minute</small>
+                <p>@selected.Text</p>
+                <button type="button" class="text-link" @onclick="() => selected = null">Clear selection</button>
+            </div>
+        }
+        else if (matches.Length > 1)
+        {
+            <button type="button" class="text-link" @onclick="() => Compare(matches[0], matches[^1])">Compare first and last matches</button>
+        }
+        @if (matches.Length == 0)
+        {
+            <p class="desk-note" role="status">@(review.Entries.Count == 0 ? "No interactions recorded here yet." : "No recorded interactions match these filters.")</p>
+        }
+        else
+        {
+            <div class="mail-pages" role="group" aria-label="History pages">
+                <button type="button" class="text-link" disabled="@(page == 0)" @onclick="() => Page(page - 1)">Previous</button>
+                <span role="status">@(page * PageSize + 1)–@Math.Min(matches.Length, (page + 1) * PageSize) of @matches.Length</span>
+                <button type="button" class="text-link" disabled="@(page == Last)" @onclick="() => Page(page + 1)">Next</button>
+            </div>
+        }
+        @foreach (var entry in matches.Skip(page * PageSize).Take(PageSize))
+        {
+            @Moment(entry)
+        }
+    }
+</section>
+
+@code {
+    private RenderFragment Moment(Interaction entry) => @<article class="note-letter" @key="entry">
+            @{ var open = entry == expanded; }
+            <strong>@entry.Label</strong>
+            <small>@if (entry.Source != null) { <text>@Place(entry) · </text> }Story minute @entry.Minute</small>
+            <p>@entry.Text</p>
+            @if (comparison == null && review.Entries.Count > 1)
+            {
+                @if (review.Repeated(entry) is { } repeat)
+                {
+                    <button type="button" class="text-link" @onclick="() => Compare(repeat.First, repeat.Last)">
+                        Compare repeats · @repeat.Visits visits
+                    </button>
+                }
+                <button type="button" class="text-link" @onclick="() => Select(entry)">
+                    @(entry == selected ? "Remove selection" : selected == null ? "Select to compare" : "Compare with selection")
+                </button>
+            }
+            @if (entry.Turn is int turn)
+            {
+                <button type="button" class="text-link" aria-expanded="@(open ? "true" : "false")"
+                        @onclick="() => Toggle(entry)">
+                    @(open ? "Hide passage" : entry.Kind == InteractionKind.Dialogue ? "Read in context" : "Read this turn")
+                </button>
+                @if (open)
+                {
+                    <NotebookPassage @key="entry" View="View" Blocks="context" Turn="turn" FocusBlock="focus" MediaToken="@MediaToken" />
+                }
+            }
+        </article>;
+
+    [Parameter, EditorRequired] public ReadingView View { get; set; } = null!;
+    [Parameter, EditorRequired] public PeopleHistory History { get; set; } = null!;
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    [Parameter, EditorRequired] public EventCallback LoadOlder { get; set; }
+    [Parameter] public string? MediaToken { get; set; }
+
+    private const int PageSize = 6;
+    private int page, focus, voiceVisits, voiceChapters;
+    private string query = "";
+    private bool oldest, repeated, focusHeading;
+    private ElementReference heading;
+    private InteractionKind? kind;
+    private InteractionKind[] kinds = [];
+    private RelationshipReview review = null!;
+    private RelationshipReview.Comparison? comparison;
+    private Interaction? selected;
+    private Interaction[] matches = [], voices = [];
+    private Interaction? expanded;
+    private IReadOnlyList<PassageBlock> context = [];
+    private int Last => Math.Max(0, (matches.Length - 1) / PageSize);
+    private (PeopleHistory? History, string? Name, int Loaded) snapshot;
+
+    protected override void OnParametersSet()
+    {
+        if (snapshot == (History, Name, History.LoadedVisits)) return;
+        var loading = snapshot.History == History && snapshot.Name == Name;
+        snapshot = (History, Name, History.LoadedVisits);
+        review = new(History, Name);
+        selected = loading ? review.Restore(selected) : null;
+        comparison = null;
+        if (!loading) { oldest = repeated = false; kind = null; query = ""; }
+        var all = review.Entries;
+        kinds = all.Select(e => e.Kind).Distinct().Order().ToArray();
+        voices = all.Where(e => e.Kind == InteractionKind.Dialogue).ToArray();
+        voiceVisits = voices.Select(v => v.Source!.Turn).Distinct().Count();
+        voiceChapters = voices.Select(v => v.Source!.Chapter).Where(c => c > 0).Distinct().Count();
+        Filter();
+    }
+
+    private string Place(Interaction entry) =>
+        (entry.Source!.Chapter > 0 ? $"Chapter {View.ChapterLabel(entry.Source.Chapter)} · " : "") +
+        $"{entry.Source.Location} · Turn {entry.Turn}";
+
+    internal static string Category(InteractionKind type) => type switch
+    {
+        InteractionKind.OpenQuestion => "Open questions",
+        InteractionKind.Relationship => "Relationships",
+        InteractionKind.Agreement => "Agreements",
+        _ => type.ToString()
+    };
+
+    private void Clear() { kind = null; query = ""; repeated = false; Filter(); }
+
+    private void Filter()
+    {
+        if (kind is not (null or InteractionKind.Dialogue)) repeated = false;
+        var ordered = oldest ? review.Entries : review.Entries.Reverse();
+        matches = ordered.Where(e => (kind == null || e.Kind == kind) &&
+            (!repeated || review.Repeated(e) != null) && e.Matches(query)).ToArray();
+        Page(0);
+    }
+
+    private void Page(int number)
+    {
+        page = Math.Clamp(number, 0, Last);
+        expanded = null;
+        context = [];
+    }
+
+    private void Toggle(Interaction entry)
+    {
+        expanded = entry == expanded ? null : entry;
+        (context, focus) = expanded?.Context() ?? ([], 0);
+    }
+
+    private void Select(Interaction entry)
+    {
+        if (selected == null || selected == entry) selected = selected == entry ? null : entry;
+        else Compare(selected, entry);
+    }
+
+    private void Compare(Interaction first, Interaction last)
+    {
+        comparison = review.Compare(first, last);
+        Page(page);
+        focusHeading = true;
+    }
+
+    private void Back()
+    {
+        comparison = null;
+        Page(page);
+        focusHeading = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!focusHeading) return;
+        focusHeading = false;
+        try { await heading.FocusAsync(); }
+        catch (JSDisconnectedException) { }
+    }
+}

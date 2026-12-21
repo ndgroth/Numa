@@ -19,7 +19,7 @@
 
     const overlays = new Map([
         ["#reading-text-size", "appearance"], ["#numa-account", "account-menu"], ["#reader-ai-options", "live-ai"],
-        ["#weather-details", "weather"], [".personal-notes", "notes"], [".notebook", "notebook"],
+        [".personal-notes", "notes"], [".notebook", "notebook"],
         [".reader-gallery", "gallery"], ["#reading-recap", "recap"], ["#viewpoint-profile", "viewpoint"],
         [".decision-review", "review"], [".book-share", "sharing"]
     ]);
@@ -181,6 +181,9 @@
     const navigation = performance.getEntriesByType("navigation")[0]?.type;
     record("navigation", navigation === "reload" ? "reload" : navigation === "back_forward" ? "back-forward" : "initial");
     const observer = new MutationObserver(records => {
+        // A lighting fade only changes the paint behind the reading. Avoid
+        // scanning the whole document for dialogs on each animation frame.
+        if (records.every(record => record.attributeName === "style" && record.target.localName === "numa-lighting")) return;
         // Catch actions that start and finish within the same render frame.
         if (busy === undefined && records.some(record =>
             record.attributeName === "data-preparing" && record.target.hasAttribute("data-preparing"))) busy = performance.now();

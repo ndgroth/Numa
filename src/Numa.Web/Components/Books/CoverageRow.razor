@@ -1,0 +1,46 @@
+@namespace Numa.Web.Components
+<div class="coverage-row">
+    <button class="coverage-info" type="button" aria-haspopup="dialog" aria-label="@($"About {Person.DisplayName}")"
+            data-profile="@Person.Introduction.Description" disabled="@Busy">
+        @if (Person.PortraitUrl is { } portrait)
+        {
+            <span class="dialogue-portrait" data-full-length="@(portrait.EndsWith("-full-length.png", StringComparison.Ordinal) ? "true" : "false")">
+                <img src="@portrait" alt="" loading="lazy" />
+            </span>
+        }
+        <span>
+            <span class="profile-name">@Person.DisplayName</span>
+            @if (Person.Introduction.Role != Person.RouteLabel)
+            {
+                <small>@Person.Introduction.Role</small>
+            }
+        </span>
+    </button>
+    <button type="button" class="choice coverage-choose" aria-label="@Person.DisplayName"
+            data-scene-request="@(Selected is null ? "true" : null)"
+            aria-pressed="@Selected?.ToString().ToLowerInvariant()" disabled="@Busy" @onclick="Choose">
+        @if (Value.TotalChapters > 0)
+        {
+            <span class="coverage-track" style="--chapters:@Value.TotalChapters" aria-hidden="true" title="@Value.Detail">
+                @foreach (var run in Value.Runs)
+                {
+                    <span style="--start:@(run.First - 1);--length:@run.Length" title="@run.Label"></span>
+                }
+            </span>
+        }
+        <span class="coverage-meta"><small>@if (StartLabel is not null) { <text>Starts in chapter @StartLabel · </text> }@Value.Summary</small><span>@(Selected == true ? "Selected" : "Choose")</span></span>
+        @if (Value.TotalChapters > 0)
+        {
+            <span class="coverage-detail">@Value.Detail</span>
+        }
+    </button>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public PersonaCard Person { get; set; } = default!;
+    [Parameter, EditorRequired] public EventCallback Choose { get; set; }
+    [Parameter] public bool? Selected { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public string? StartLabel { get; set; }
+    private ViewpointCoverage Value => Person.Coverage;
+}

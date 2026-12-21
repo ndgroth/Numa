@@ -4,10 +4,9 @@ import re
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
-from uuid import uuid4
 
 from playwright.sync_api import expect, sync_playwright
-from reader_themes import credentials
+from first_reader import open_book_menu, reach_scene, register_reader, show_actions, show_cast
 
 
 def run(base):
@@ -31,6 +30,7 @@ def run(base):
                 page.screenshot(path=Path(folder) / (label + ".png"))
 
         def enter(tab):
+            open_book_menu(page)
             button(tab).click()
             expect(page.locator(".reading-room")).to_have_attribute("data-panel", tab)
 
@@ -39,6 +39,7 @@ def run(base):
             button("Start a new reading of Gold Rush").click()
             expect(page.locator(".reader-opening")).to_be_visible()
             snap("opening")
+            show_cast(page)
             page.locator("#persona-filter").fill(name)
             button(name).click()
             expect(page.locator(".reader-opening")).to_have_count(0)
@@ -46,11 +47,12 @@ def run(base):
 
         def advance(label):
             key = passage.get_attribute("data-page-key")
-            enter("Act")
+            reach_scene(page)
+            show_actions(page)
             page.locator("#custom-action").fill(label)
             button("Try action").click()
             expect(passage).not_to_have_attribute("data-page-key", key)
-            expect(text).to_be_visible()
+            reach_scene(page)
 
         def close():
             button("Close details").click()
@@ -61,20 +63,7 @@ def run(base):
             expect(drawer).to_be_visible()
             snap("notes-" + label.lower())
 
-        page.goto(base + "/account/register")
-        password = uuid4().hex
-        page.get_by_label("First and last name").fill("Reading Experience")
-        credentials(page, f"experience-{uuid4().hex}@example.test", password)
-        page.get_by_label("Confirm password").fill(password)
-        page.get_by_label("Country").select_option("FR")
-        button("Create your account").click()
-        expect(button("Manage account")).to_be_visible()
-        if code := os.getenv("NUMA_THEME_TEST_PROMOTION_CODE"):
-            page.goto(base + "/catalogue")
-            page.get_by_role("button", name=re.compile(r"^View purchase options for Gold Rush\b")).click()
-            page.get_by_label("Promotion code").fill(code)
-            button("Redeem code").click()
-            expect(page).to_have_url(re.compile(r"/bookshelf$"))
+        register_reader(page, base, "Experience")
         select("Max Morrow")
         opening = passage.get_attribute("data-page-key")
         expect(text.locator(".prose-link").first).to_be_visible()
@@ -123,10 +112,10 @@ def run(base):
         text.focus()
         page.mouse.move(900, 420)
         expect(page.locator("html")).to_have_attribute("data-quiet-reading", "")
-        expect(page.locator(".reader-nav")).to_have_css("opacity", "0")
+        expect(page.locator(".masthead")).to_have_css("opacity", "0")
         page.mouse.move(900, 425)
         expect(page.locator("html")).not_to_have_attribute("data-quiet-reading", "")
-        expect(page.locator(".reader-nav")).to_have_css("opacity", "1")
+        expect(page.locator(".masthead")).to_have_css("opacity", "1")
         text.click(position={"x": text.bounding_box()["width"] - 6, "y": 2})
         expect(button("Previous page")).to_be_enabled()
         cdp = page.context.new_cdp_session(page)
@@ -165,7 +154,9 @@ def run(base):
                 expect(drawer.locator(".note-visit .journal-passage")).to_be_visible()
             close()
 
-        enter("Act")
+        enter("Read")
+        show_actions(page)
+        page.locator(".action-targets > summary").click()
         page.locator("button.reader-contact").filter(has_text="Graham").click()
         expect(page.locator(".conversation")).to_be_visible()
         original = page.url

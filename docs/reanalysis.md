@@ -8,7 +8,7 @@ dotnet run -c Release --project src/Numa.Author -- validate ../NumaData/local/ed
 dotnet run -c Release --project tests/Numa.Checks -- --check-candidate ../NumaData/local/edition-upgrades/gold-rush/2.8.1
 ```
 
-The [reanalysis pass](../src/Numa.BookStudio/EditionReanalysis.cs) reads the published passages, the public world guide, choice outcomes, prerequisites and witness settings. It works offline and stages an independent candidate in the format selected by the source and proposals. The full Studio manuscript import remains the way to analyse a source PDF or review richer model proposals. An abridged interactive edition provides only the evidence retained in that version.
+The [reanalysis pass](../src/Numa.BookProcessing/Editions/EditionReanalysis.cs) reads the published passages, the public world guide, choice outcomes, prerequisites and witness settings. It works offline and stages an independent candidate in the format selected by the source and proposals. The full Studio manuscript import remains the way to analyse a source PDF or review richer model proposals. An abridged interactive edition provides only the evidence retained in that version.
 
 From the Numa directory, select a fresh edition number greater than the original.
 
@@ -16,7 +16,7 @@ From the Numa directory, select a fresh edition number greater than the original
 
 ## Interactions and comparison
 
-The [interaction pass](../src/Numa.BookStudio/EditionReanalysis.Interactions.cs) examines the actual choice graph. It can connect two entrances to the same letter, an exact transcription, a private photograph and a later delivery to an identified recipient. It also checks for explicit purposes, verbal responses and time-limited offers. When a label says a resource is available for now, the candidate can require confirmation after a wait. The report marks inferred bindings and lists potential witness observations for review.
+The [interaction pass](../src/Numa.BookProcessing/Editions/EditionReanalysis.Interactions.cs) examines the actual choice graph. It can connect two entrances to the same letter, an exact transcription, a private photograph and a later delivery to an identified recipient. It also checks for explicit purposes, verbal responses and time-limited offers. When a label says a resource is available for now, the candidate can require confirmation after a wait. The report marks inferred bindings and lists potential witness observations for review.
 
 An optional fourth argument supplies an [authored proposal file](../../NumaData/books/gold-rush/adaptations/2.5.4-format22.json). The book ID, edition and both source digests must match. These proposals can add local choices, reasons for a choice and private plans. They are separate from automatic interpretation. The following commands use an unused candidate edition number.
 
@@ -30,7 +30,7 @@ Inspect `comparisons` in `authoring/reanalysis.json` for paired probes from real
 
 ## Comparing equivalent readings
 
-The [paired virtual reader](../src/Numa.BookStudio/VirtualReaders.Equivalence.cs) runs the common opening once and reloads a separate copy for each branch. The `compare` command accepts a JSON array with up to 32 cases and 4,096 commands in total. Give each case a `name`, a `common` opening, `left` and `right` action lists, and the outcome categories expected to be `same` or `different`. Optional fields are a starting `scenario`, shared `continue` steps and a `recall` subject. Use an action ID or a typed command for each step. An unavailable step fails the case and identifies the branch and position.
+The [paired virtual reader](../src/Numa.BookProcessing/Playtesting/VirtualReaders/VirtualReaders.Equivalence.cs) runs the common opening once and reloads a separate copy for each branch. The `compare` command accepts a JSON array with up to 32 cases and 4,096 commands in total. Give each case a `name`, a `common` opening, `left` and `right` action lists, and the outcome categories expected to be `same` or `different`. Optional fields are a starting `scenario`, shared `continue` steps and a `recall` subject. Use an action ID or a typed command for each step. An unavailable step fails the case and identifies the branch and position.
 
 Supported measures include `place`, `time`, `facts`, `choices`, `menu`, `passage`, `inventory`, `knowledge`, `attitudes`, `claims`, `recall`, `messages`, `predictions` and `motives`. The output gives categories and outcomes. Add a new JSON filename as the last argument to save a report.
 
@@ -45,7 +45,7 @@ In Gold Rush, work the latch yourself. Try the rail with one hand and then indic
 
 ## Finding contradictions
 
-The [interaction search](../src/Numa.BookStudio/VirtualReaders.Discovery.cs) takes an edition without a script. It explores accessible choices, earlier prerequisites, changes of viewpoint, questions, repeated actions and waits around specific deadlines. Each branch crosses a save and reload boundary. A full search tries up to 768 commands and limits each path to 24 moves. The ordinary format 18 playtest includes a smaller 96-command pass when the report has space.
+The [interaction search](../src/Numa.BookProcessing/Playtesting/VirtualReaders/VirtualReaders.Discovery.cs) takes an edition without a script. It explores accessible choices, earlier prerequisites, changes of viewpoint, questions, repeated actions and waits around specific deadlines. Each branch crosses a save and reload boundary. A full search tries up to 768 commands and limits each path to 24 moves. The ordinary format 18 playtest includes a smaller 96-command pass when the report has space.
 
 The report contains the first failure or a representative long path, with stable inputs and receipts. Replay checks the edition digest. Checks include conflicting commitments, abandoned drafts, inaccessible carriers, stale knowledge, duplicate evidence and partial speech. For older packages that describe access only in prose, a limited English label check can also flag simultaneous return and inspection choices for the same object. Passing this bounded search does not establish that every branch is consistent.
 
@@ -54,7 +54,7 @@ dotnet run -c Release --project src/Numa.Author -- discover ../NumaData/local/ed
 dotnet run -c Release --project src/Numa.Author -- replay ../NumaData/local/edition-upgrades/the-last-beacon/2.3.0 interactions local/old-tin.json
 ```
 
-In the older edition the first command reports a contradiction at the landing. The second reproduces it. The [regression](../tests/Numa.Checks/HistoryDiscoveryChecks.cs) also reconstructs this failure from source files on a clean checkout.
+In the older edition the first command reports a contradiction at the landing. The second reproduces it. The [regression](../tests/Numa.Checks/Core/Memory/HistoryDiscoveryChecks.cs) also reconstructs this failure from source files on a clean checkout.
 
 ### Staging the format 18 editions
 
@@ -73,7 +73,7 @@ In The Last Beacon, have Bea put her answer inside the tin. Either decision abou
 
 ## Testing variations in format 19
 
-The [variation runner](../src/Numa.BookStudio/VirtualReaders.Variations.cs) follows reachable commands and saves opportunities for paired tests. The standard offline playtest runs a short pass. The `discover` command saves each separate comparison for replay, up to three examples per category and 18 comparisons per edition. Coverage depends on the scenes and states reached.
+The [variation runner](../src/Numa.BookProcessing/Playtesting/VirtualReaders/VirtualReaders.Variations.cs) follows reachable commands and saves opportunities for paired tests. The standard offline playtest runs a short pass. The `discover` command saves each separate comparison for replay, up to three examples per category and 18 comparisons per edition. Coverage depends on the scenes and states reached.
 
 | What the runner varies | What it checks |
 | --- | --- |
@@ -97,7 +97,7 @@ In Gold Rush, try the latch yourself, then test the rail with one hand. Answer â
 
 ## Checking consequences in format 20
 
-The [consequence checks](../src/Numa.BookStudio/VirtualReaders.Consequences.cs) use the ordinary offline reader and private copies of reachable states. Format 20 includes a short search during staging. Explicit `discover` also tests format 19 packages to identify earlier behaviour worth revising.
+The [consequence checks](../src/Numa.BookProcessing/Playtesting/VirtualReaders/VirtualReaders.Consequences.cs) use the ordinary offline reader and private copies of reachable states. Format 20 includes a short search during staging. Explicit `discover` also tests format 19 packages to identify earlier behaviour worth revising.
 
 | Check | What to investigate |
 | --- | --- |
@@ -128,7 +128,7 @@ In Gold Rush, ask about the mark on the post, then compare it with the catch to 
 
 Use version 6 proposals for [connected reasoning](story-format.md#connected-reasoning-in-format-21). The proposals still require the exact source edition and book and world digests. A local `reasoning` entry can add calculations, compound claims and evidence gates alongside its impressions and deductions. Use `observations` to connect a visible change to a topic, `contacts` to identify a listener in a cited scene and `schedules` to add travel and work to an existing forecast. A proposed choice can have its own `once` fact ID. Studio creates a private completion flag so the reader cannot enter the same time on a form twice.
 
-The [offline checks](../src/Numa.BookStudio/VirtualReaders.Reasoning.cs) run on copies of reachable readings. They look for these conflicts.
+The [offline checks](../src/Numa.BookProcessing/Playtesting/VirtualReaders/VirtualReaders.Reasoning.cs) run on copies of reachable readings. They look for these conflicts.
 
 | Check | What the reader tests |
 |---|---|
@@ -163,7 +163,7 @@ In Gold Rush, count the paid days in the hall. At the gate, inspect the catch, l
 
 The `enrich` command now targets format 23. The optional version 8 proposals add `methods` bound to existing actions, investigations inside `reasoning`, and the [new interaction rules](story-format.md#decisions-under-uncertainty-in-format-23) on proposed choices and events. A fresh destination version is required for each staging run.
 
-[Book Studio](../src/Numa.BookStudio/EditionReanalysis.Histories.cs) gives the first pass its own command budget so that following alternative histories cannot crowd out later chapters. A second search takes different routes into the same scene. It compares eligible actions, the observer's evidence, possessions, relationships, conditions, obligations and time. The review can revisit a scene even if the latest turn ended in the same place. It prioritises interactions involving evidence, appointments and messages. Duplicate observations are discarded.
+[Book Studio](../src/Numa.BookProcessing/Editions/EditionReanalysis.Histories.cs) gives the first pass its own command budget so that following alternative histories cannot crowd out later chapters. A second search takes different routes into the same scene. It compares eligible actions, the observer's evidence, possessions, relationships, conditions, obligations and time. The review can revisit a scene even if the latest turn ended in the same place. It prioritises interactions involving evidence, appointments and messages. Duplicate observations are discarded.
 
 Open the private `authoring/reanalysis.json` and inspect `historyReview`. Each proposal records an excerpt locator and digest in `source`, a `control` path and an `alternative` path. Start each path with its own scenario and follow the recorded commands independently. Try `followUp` on the alternative branch. The resulting visible passage should match `resultSha256`. The proposals invite an author to extend a decision or response where the engine demonstrated a difference. They never add an unreviewed consequence to the manuscript.
 
@@ -192,11 +192,11 @@ In Gold Rush, read the schedule before budgeting for five to seven paid days. As
 
 ## Automatic chapter review in format 22
 
-Use `Numa.Author enrich` on an authored edition. The command runs [Book Studio's reanalysis](../src/Numa.BookStudio/EditionReanalysis.Questions.cs) without a provider. The optional version 7 proposal file can add reviewed [cross-chapter evidence, discussions, correspondence and timed work](story-format.md#reasoning-across-chapters-in-format-22). Existing proposal versions keep their previous minimum formats under `reanalyse`. Version 7 also allows standalone clues for later scenes and additional phrases tied to the exact original action ID and label.
+Use `Numa.Author enrich` on an authored edition. The command runs [Book Studio's reanalysis](../src/Numa.BookProcessing/Editions/EditionReanalysis.Questions.cs) without a provider. The optional version 7 proposal file can add reviewed [cross-chapter evidence, discussions, correspondence and timed work](story-format.md#reasoning-across-chapters-in-format-22). Existing proposal versions keep their previous minimum formats under `reanalyse`. Version 7 also allows standalone clues for later scenes and additional phrases tied to the exact original action ID and label.
 
 The private `authoring/reanalysis.json` report contains `reasoningReview`. Read `scannedChapters`, `reachedScenes`, `proposedChapters` and `chaptersWithoutProposals` separately. The review indexes the edition, follows available routes and tries conditional questions, opportunities, possible discrepancies, commitments and consequences in the current viewpoint. The recommendations are editorial leads. A phrase suggesting disagreement cannot by itself prove a contradiction, create a debt or change a fact.
 
-Each route records the starting scenario, ordered action IDs, scene and viewpoint. Fork at the end of those actions and ask each question separately. The source gives the file, passage offset and length in UTF-16 code units, plus the SHA-256 digest of the quoted text encoded as UTF-8. The answer has its own digest. [The offline preview checks](../tests/Numa.Checks/Reasoning22Checks.cs) replay each path and verify both digests. The search uses up to 4,096 commands and 512 steps per route, visits each scene at most once and considers up to 256 additional starting scenarios. A second route through the same scene may reveal other choices. Source narration, segmented scenes and endings receive no new questions.
+Each route records the starting scenario, ordered action IDs, scene and viewpoint. Fork at the end of those actions and ask each question separately. The source gives the file, passage offset and length in UTF-16 code units, plus the SHA-256 digest of the quoted text encoded as UTF-8. The answer has its own digest. [The offline preview checks](../tests/Numa.Checks/Core/Reasoning/Reasoning22Checks.cs) replay each path and verify both digests. The search uses up to 4,096 commands and 512 steps per route, visits each scene at most once and considers up to 256 additional starting scenarios. A second route through the same scene may reveal other choices. Source narration, segmented scenes and endings receive no new questions.
 
 Use fresh destination versions and report paths on subsequent runs.
 
@@ -229,11 +229,11 @@ This conservative pass recognises selected English and French constructions, plu
 
 ## Verification and coverage
 
-The [upgrade verifier](../src/Numa.BookStudio/EditionUpgrade.cs) preserves the authored passages and route identities. It repeats every passing original command sequence from its original start against the new package. It then verifies the candidate's own reports including the new receipts. New world data can cause an automatic probe to prefer a different starting scenario. The two sets of commands need not have identical lengths. Failed paths block staging.
+The [upgrade verifier](../src/Numa.BookProcessing/Editions/EditionUpgrade.cs) preserves the authored passages and route identities. It repeats every passing original command sequence from its original start against the new package. It then verifies the candidate's own reports including the new receipts. New world data can cause an automatic probe to prefer a different starting scenario. The two sets of commands need not have identical lengths. Failed paths block staging.
 
 The private `authoring/reanalysis.json` report lists source and candidate digests, the scene and field for each binding, its target, the basis for the change, and the SHA-256 of the UTF-8 evidence. Character positions are zero-based UTF-16 offsets in the source field. For a guide citation use the entry ID in `entries/<id>/description` across the combined guide and its modules. No copied source excerpts are needed in this report. `authoring/upgrade-rules.json` continues to list uncertain conditions for editorial review. A possible rule there cannot authorize a turn.
 
-On 13 December 2026 the following independent 2.1.0 editions were staged. The full [source-backed tests](../tests/Numa.Checks/ReanalysisChecks.cs) use an original short fixture to exercise a bound tool, capacity, posture, explicit inability, witness isolation and quotation exclusion.
+On 13 December 2026 the following independent 2.1.0 editions were staged. The full [source-backed tests](../tests/Numa.Checks/BookProcessing/Import/ReanalysisChecks.cs) use an original short fixture to exercise a bound tool, capacity, posture, explicit inability, witness isolation and quotation exclusion.
 
 | Source | Enriched scenes | Citations | Candidate paths | Commands |
 | --- | ---: | ---: | ---: | ---: |

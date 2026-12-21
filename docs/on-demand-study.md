@@ -1,6 +1,6 @@
 # Studying one detail
 
-Open **Plans and time** in a playable character scene. Choose **Insert study prompt**, or type a request such as `Study: forward window` in the action field. Studio accepts the same command. Use a short name from the current passage or a visible edition entry. The prompt does not act on the target.
+Open **Explore → Wait and plan** in a playable character scene. Choose **Insert study prompt**, or type a request such as `Study: forward window` in the action field. Studio accepts the same command. Use a short name from the current passage or a visible edition entry. The prompt does not act on the target.
 
 1. The reader checks the active viewpoint, senses, location, disclosure conditions and current object placement. An inspection with its own prerequisites must be performed separately.
 2. A matching public edition description or current observation is returned directly. Private source notes, proposed entries and future passages are excluded.
@@ -17,4 +17,4 @@ Set `Numa:Studio:DeferStudyDetails` to `true` in the Studio host configuration t
 
 The setting asks the world planner to omit purely decorative enrichment and leave optional investigations to readers. The planner and independent reviewer still handle continuity, actor capabilities, access, possessions, evidence and world rules. Existing approved checkpoints remain reusable. The actual change in generation cost depends on the manuscript and provider.
 
-[Study checks](../tests/Numa.Checks/ProgressiveStudyChecks.cs) cover the reader and Studio, rejected targets, observation-only fallback, review, isolation between viewpoints, receipt replay, state changes, cache reuse and forks. [World preparation checks](../tests/Numa.Checks/WorldPreparationChecks.cs) compare the two preparation modes using controlled responses.
+[Study checks](../tests/Numa.Checks/Application/Reading/ProgressiveStudyChecks.cs) cover the reader and Studio, rejected targets, observation-only fallback, review, isolation between viewpoints, receipt replay, state changes, cache reuse and forks. [World preparation checks](../tests/Numa.Checks/Application/Narration/WorldPreparationChecks.cs) compare the two preparation modes using controlled responses.

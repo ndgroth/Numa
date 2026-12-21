@@ -73,7 +73,7 @@
     border-radius: .2em;
 }
 .scene-text :is(p, .dialogue-line) + .passage-inset { margin-top: 1.02em; }
-.scene-text :is(p, .dialogue-line) + .passage-inset + :is(p, .dialogue-line) { margin-top: .8em; }
+.scene-text :is(p, .dialogue-line) + .passage-inset + :is(p, .dialogue-line) { margin-top: var(--paragraph-gap, .8em); }
 .scene-text .passage-inset[data-side="center"] {
     float: none;
     max-width: 100%;
@@ -88,7 +88,7 @@
     text-rendering: optimizeLegibility;
 }
 .reading-room .scene-text p { font: inherit; }
-.reading-room .scene-text p + p { margin-top: .8em; }
+.reading-room .scene-text p + p { margin-top: var(--paragraph-gap, .8em); }
 .reading-room .page-controls {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
@@ -98,24 +98,23 @@
 }
 .page-controls .page-button { justify-self: end; }
 .page-controls [data-previous-page] { justify-self: start; }
-.page-controls [data-next-page] {
+.page-controls :is([data-next-page], [data-page-continue]) {
+    max-width: 100%;
+    overflow-wrap: anywhere;
     background: var(--navy);
     color: var(--mud-palette-primary-text);
     border-radius: .3rem;
     padding-inline: 1rem;
 }
-.page-controls [data-next-page]:hover { background: var(--mud-palette-primary-darken); }
+.page-controls :is([data-next-page], [data-page-continue]):hover:enabled { background: var(--mud-palette-primary-darken); }
 .page-controls .page-button[hidden] { display: none; }
 
-/* Act is a second view of this segment's controls. The measured page, drafts
-   and media stay mounted and no choice is made by switching views. */
-.arrival-wait, [data-panel="Act"] :is(.scene-text, .page-controls) { display: none; }
-[data-panel="Act"] .scene-column .scene-decisions { display: block; }
-[data-panel="Act"] :is([data-before-arrival], [data-paginate]:not([data-sound-end]):has([data-arrival])) {
-    .scene-decisions { display: none; }
-    .arrival-wait { display: grid; gap: 1rem; justify-items: start; }
+/* The outcome belongs to the previous scene. Reveal the new scene's
+   actions only once its first paragraph is on the page. */
+:is([data-before-arrival], [data-paginate]:not([data-sound-end]):has([data-arrival])) :is(.scene-decisions, .decision-backdrop) {
+    display: none;
 }
-[data-panel="Act"] .action-section, .choice-list .forced-action { padding: 0; margin: 0; border: 0; }
+.choice-list .forced-action { padding: 0; margin: 0; border: 0; }
 .decision-heading {
     display: flex;
     align-items: center;
@@ -126,31 +125,31 @@
 .decision-heading h2 { font-size: clamp(1.55rem, 2.6vw, 2rem); letter-spacing: -.025em; }
 .clarification-tools { display: flex; flex-wrap: wrap; gap: .5rem; }
 .decision-heading:has(.clarification-tools) h2 { font-size: 1.3rem; line-height: 1.35; }
-.scene-decisions .custom-form {
+.scene-decisions .custom-prompt {
     display: grid;
     gap: .7rem;
     margin-block: 1.4rem 1rem;
     padding-block: 1rem;
     border-block: 1px solid var(--line);
 }
-.scene-decisions .custom-form label { margin: 0; }
+.scene-decisions .custom-prompt label { display: block; font-size: .89rem; font-weight: 650; margin: 0; }
 .scene-decisions .input-row input { min-height: 44px; }
-.scene-decisions .custom-form .text-link, .scene-decisions > .text-link, .scene-decisions .tools .text-link {
+.scene-decisions .custom-prompt .text-link, .scene-decisions > .text-link, .scene-decisions .tools .text-link {
     justify-self: start;
     padding: .35rem 0;
     border: 0;
     background: none;
     text-align: start;
 }
-.scene-decisions .custom-form input[type=checkbox] { vertical-align: middle; accent-color: var(--navy); }
-.scene-decisions > small, .custom-form > small, .intentions small {
+.scene-decisions .custom-prompt input[type=checkbox] { vertical-align: middle; accent-color: var(--navy); }
+.scene-decisions > small, .custom-prompt > small, .intentions small {
     display: block;
     margin-block: .3rem;
     color: var(--muted);
     line-height: 1.5;
 }
-.scene-decisions .section-roles { margin: .45rem 0; }
-.scene-decisions .section-roles > summary {
+.intentions { margin: .45rem 0; }
+.intentions > summary {
     cursor: pointer;
     padding-block: .7rem;
     color: var(--navy);
@@ -160,6 +159,13 @@
 .intentions { line-height: 1.55; }
 .intentions .tools, .scene-decisions .forced-action { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
 .intentions .tools { margin-block: .7rem; }
+.intentions .wait-preview {
+    display: grid;
+    gap: .2rem;
+    margin-block: .6rem;
+    font-size: .9em;
+    overflow-wrap: anywhere;
+}
 .intentions .tools :is(input, select) {
     min-width: 0;
     max-width: 100%;
@@ -174,6 +180,12 @@
 .intentions .tools input:not([type=number]) { flex: 1 1 13rem; }
 .intentions h3 { font-size: 1.3rem; margin-top: 1rem; }
 .intentions .text-link { border: 0; background: none; padding: 0; }
+.intentions .intention-capacity { display: block; color: var(--muted); }
+.intentions .saved-intention { border-bottom: 1px solid var(--line); padding-bottom: .65rem; }
+.intentions .tools :is(span, small) { flex: 1 1 13rem; min-width: 0; overflow-wrap: anywhere; }
+.intentions .tools.intention-editor { align-items: flex-end; }
+.intentions .intention-editor label { display: grid; flex: 1 1 12rem; gap: .25rem; min-width: 0; }
+.intentions .intention-editor :is(input, select) { box-sizing: border-box; width: 100%; }
 
 /* Focus belongs to the reading, independent of browser full screen. */
 body:has(.reading-room.is-focused) .masthead {
@@ -202,7 +214,9 @@ body:has(.reading-room.is-focused) .masthead {
     .reading-room .edition { letter-spacing: .085em; }
 }
 @media (max-width: 460px) {
-    .page-button span { display: none; }
+    .page-button:is([data-previous-page], [data-reread]) span { display: none; }
+    .reading-room .page-controls { grid-template-columns: auto auto minmax(0, 1fr); }
+    .page-controls :is([data-next-page], [data-page-continue]) svg { display: none; }
     .page-controls .page-button { justify-content: center; min-width: 44px; padding-inline: .65rem; }
     .reading-room .reader-nav { gap: .3rem; }
     .reading-room .reader-tab { font-size: .82rem; }

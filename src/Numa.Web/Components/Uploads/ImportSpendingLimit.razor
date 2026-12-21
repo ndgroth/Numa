@@ -1,0 +1,5 @@
+@namespace Numa.Web.Components
+<label>AI spending limit (€)
+    <input type="number" name="aiLimit" min="1" max="@(AiCreditAccess.MaximumImportLimitCents / 100)" step="0.01"
+           value="@(AiCreditAccess.DefaultImportLimitCents / 100)" required />
+</label>

@@ -49,9 +49,16 @@ numa-reading-status[data-active][data-preparing]::before {
     animation-duration: .75s;
 }
 button[data-turn-pending] { cursor: progress; position: relative; opacity: 1; }
-/* Replace the existing arrow without moving the label or resizing a choice. */
-button[data-turn-pending] > :is(.arrow, .reader-icon) { visibility: hidden; }
-button[data-turn-pending]:has(> .arrow, > .reader-icon)::after,
+/* Keep the spinner in the icon's own slot, on either side of the label. */
+button[data-turn-pending] > .reader-icon {
+    box-sizing: border-box;
+    border: 2px solid currentColor;
+    border-inline-start-color: transparent;
+    border-radius: 50%;
+    animation: reading-spin .75s linear infinite;
+}
+button[data-turn-pending] > .reader-icon > *, button[data-turn-pending] > .arrow { visibility: hidden; }
+button[data-turn-pending]:has(> .arrow)::after,
 section.reader button.choice[data-turn-pending]::after {
     content: "";
     position: absolute;
@@ -71,7 +78,8 @@ section.reader button.choice[data-turn-pending] { padding-inline-end: 2.6rem; }
 .reading-status-elapsed:empty { display: none; }
 @keyframes reading-spin { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: reduce) {
-    numa-reading-status[data-active]::before, button[data-turn-pending]::after { animation: none !important; }
+    numa-reading-status[data-active]::before, button[data-turn-pending]::after,
+    button[data-turn-pending] > .reader-icon { animation: none !important; }
 }
 @media (forced-colors: active) {
     numa-reading-status[data-active] { border: 1px solid CanvasText; background: Canvas; }

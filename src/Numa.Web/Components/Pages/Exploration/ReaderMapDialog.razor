@@ -1,0 +1,58 @@
+@namespace Numa.Web.Components.Pages
+@implements IDisposable
+@inject IJSRuntime JS
+
+<dialog @ref="dialog" class="geography-dialog" aria-labelledby="geography-title" closedby="any" @onclose="Dismissed">
+    <header class="geography-heading">
+        <h2 id="geography-title">Story map</h2>
+        <form method="dialog">
+            <button type="submit" class="button button-secondary" autofocus>Close map</button>
+        </form>
+    </header>
+    <div class="geography-content">
+        <p class="desk-note map-before-arrival" role="status">Keep reading to explore the map.</p>
+        @if (ready)
+        {
+            <ReaderGeography Map="Map" Busy="@(Busy || leaving)" Travel="Depart" TravelOnMarker="true" />
+            @ChildContent
+        }
+    </div>
+</dialog>
+
+@code {
+    [Parameter, EditorRequired] public ReadingMap Map { get; set; } = null!;
+    [Parameter, EditorRequired] public EventCallback<ReadingMapJourney> Travel { get; set; }
+    [Parameter, EditorRequired] public EventCallback Close { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private ElementReference dialog;
+    private bool ready, leaving, disposed;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try { await JS.InvokeVoidAsync("numaPages.dialog", dialog, true); }
+        catch (JSDisconnectedException) { return; }
+        if (disposed) return;
+        // Leaflet needs the real dimensions of the open dialog to fit its pins.
+        ready = true;
+        StateHasChanged();
+    }
+
+    private Task Dismissed() => disposed || leaving ? Task.CompletedTask : Close.InvokeAsync();
+
+    private async Task Depart(ReadingMapJourney trip)
+    {
+        if (disposed || leaving || Busy || !Map.Journeys.Any(j => ReferenceEquals(j, trip))) return;
+        leaving = true;
+        // Let the reader present any decision review after the map releases focus.
+        try { await JS.InvokeVoidAsync("numaPages.dialog", dialog, false); }
+        catch (JSDisconnectedException) { return; }
+        if (disposed) return;
+        if (Busy || !Map.Journeys.Any(j => ReferenceEquals(j, trip))) await Close.InvokeAsync();
+        else await Travel.InvokeAsync(trip);
+    }
+
+    public void Dispose() => disposed = true;
+}

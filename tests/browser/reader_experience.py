@@ -1,18 +1,19 @@
-"""Offline UX regression against a disposable Numa database seeded with Gold Rush.
+"""Offline compatibility regression for the authored gate route in Gold Rush 2.5.9.
 
+Use a disposable library seeded with that edition and War and Peace.
 Run python tests/browser/reader_experience.py http://127.0.0.1:16697
-Set NUMA_THEME_TEST_PROMOTION_CODE for an edition requiring redemption.
+For current Gold Rush editions use library_openings.py and viewpoint_portrait.py.
+Set NUMA_TEST_PROMOTION_CODE for an edition requiring redemption.
 """
 import os
 import re
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
-from uuid import uuid4
 
 from playwright.sync_api import expect, sync_playwright
+from first_reader import open_book_menu, reach_scene, register_reader, show_actions, show_cast
 from read_aloud import SPEAKER
-from reader_themes import credentials
 
 
 def run(base):
@@ -36,24 +37,38 @@ def run(base):
                 page.screenshot(path=Path(folder) / (label + ".png"))
 
         def enter(tab):
+            open_book_menu(page)
             button(tab).click()
             expect(page.locator(".reading-room")).to_have_attribute("data-panel", tab)
 
         def start(person, title="Gold Rush"):
             page.goto(base + "/bookshelf")
             button(f"Start a new reading of {title}").click()
+            show_cast(page)
             page.locator("#persona-filter").fill(person)
-            button(person).click()
+            page.get_by_role("button", name=re.compile(rf"^{re.escape(person)}( \(Authored route\))?$")).click()
             expect(page.locator(".persona-picker")).to_have_count(0)
             expect(page.locator("[data-page-text]")).to_be_visible()
 
-        def act():
-            # A change of scene can start with words still in the previous room.
-            while page.locator("[data-before-arrival]").count():
-                button("Next page").click()
-            enter("Act")
-            expect(page.locator(".scene-decisions")).to_be_visible()
+        def inline_actions():
+            reach_scene(page)
+            show_actions(page)
+            expect(button("Act")).to_have_count(0)
+            expect(page.locator(".scene-decisions #custom-action")).to_be_visible()
+            expect(page.locator(".scene-decisions .intentions")).to_have_count(0)
             assert page.locator("#reader-choices .choice").count() <= 4
+
+        def open_plans(saved=0):
+            enter("Explore")
+            explore = page.locator(".reader-explore")
+            expect(explore.get_by_role("heading", name="Plans and time", exact=True)).to_be_visible()
+            summary = explore.locator(".intentions > summary")
+            expect(summary).to_have_text("Wait and plan" + (f" · {saved} saved" if saved else ""))
+            summary.click()
+            plans = explore.locator(".intentions[open]")
+            expect(plans.get_by_role("button", name="Wait", exact=True)).to_be_enabled()
+            expect(plans.locator(".saved-intention")).to_have_count(saved)
+            return plans
 
         def submit(text):
             original = passage.get_attribute("data-page-key")
@@ -62,28 +77,18 @@ def run(base):
             expect(passage).not_to_have_attribute("data-page-key", original)
             expect(page.locator("[data-page-text]")).to_be_visible()
 
-        page.goto(base + "/account/register")
-        password = uuid4().hex
-        page.get_by_label("First and last name").fill("Reader Regression")
-        credentials(page, f"ui-{uuid4().hex}@example.test", password)
-        page.get_by_label("Confirm password").fill(password)
-        page.get_by_label("Country").select_option("FR")
-        button("Create your account").click()
-        expect(button("Manage account")).to_be_visible()
-        if code := os.getenv("NUMA_THEME_TEST_PROMOTION_CODE"):
-            page.goto(base + "/catalogue")
-            page.get_by_role("button", name=re.compile(r"^View purchase options for Gold Rush\b")).click()
-            page.get_by_label("Promotion code").fill(code)
-            button("Redeem code").click()
-            expect(page).to_have_url(re.compile(r"/bookshelf$"))
+        register_reader(page, base, "Regression")
 
         start("Max Morrow")
         passage = page.locator("[data-paginate]")
         text = page.locator("[data-page-text]")
         expect(page.locator(".chapter-number")).to_have_text("Chapter 1 of 93")
-        expect(button("Previous page")).to_be_disabled()
+        expect(page.locator("[data-previous-page]")).to_be_disabled()
+        expect(page.locator("#custom-action")).to_be_hidden()
+        inline_actions()
+        expect(page.locator("#reader-choices .choice:visible, [data-action-page]:visible").first).to_be_visible()
         top = page.get_by_role("navigation", name="Main navigation")
-        for label in ("Read aloud", "Cinematic", "Reading sounds", "Focus", "Bookmark"):
+        for label in ("Read aloud", "Cinematic", "Reading sounds", "Focus"):
             expect(top.get_by_role("button", name=label, exact=True)).to_be_visible()
         expect(page.locator(".scene-text button:not(.prose-link)")).to_have_count(0)
         expect(page.locator(".scene-column numa-read-aloud")).to_be_hidden()
@@ -99,11 +104,20 @@ def run(base):
         page.keyboard.press("Escape")
         expect(settings).to_be_focused()
         expect(page.get_by_role("slider", name="Music volume")).to_be_hidden()
+        # A long opening can place the message on the second screen.
         sms = text.locator(".correspondence").first
+        for _ in range(3):
+            if sms.is_visible():
+                break
+            button("Next page").click()
         expect(sms).to_have_text("Don’t let the house eat you.")
         expect(sms).to_have_css("font-style", "italic")
         assert sms.evaluate("p => parseFloat(getComputedStyle(p).marginInlineStart) > 0")
         expect(text.locator("p").first).to_have_css("font-style", "normal")
+        for _ in range(3):
+            if not page.locator("[data-previous-page]").is_enabled():
+                break
+            page.locator("[data-previous-page]").click()
         text.focus()
         check_layout("read")
         button("Cinematic").click()
@@ -117,6 +131,8 @@ def run(base):
         button("Next page").click()
         second = text.text_content()
         assert opening != second
+        inline_actions()
+        expect(page.locator("#reader-choices .choice:visible, [data-action-page]:visible").first).to_be_visible()
         button("Previous page").click()
         expect(text).to_have_text(opening)
         page.keyboard.press("ArrowRight")
@@ -129,7 +145,7 @@ def run(base):
         expect(button("Cinematic")).to_be_visible()
         check_layout("focus")
         page.keyboard.press("Escape")
-        expect(page.locator(".reader-nav")).to_be_visible()
+        expect(button("Focus")).to_be_visible()
         expect(text).to_have_text(second)
         button("Read aloud").click()
         expect(button("Pause")).to_be_visible()
@@ -141,32 +157,35 @@ def run(base):
         button("Exit focus").click()
         expect(text).to_have_text(second)
 
-        act()
-        expect(button("Cinematic")).to_be_hidden()
-        check_layout("act")
+        inline_actions()
+        expect(button("Cinematic")).to_be_visible()
+        check_layout("actions")
         page.locator("#custom-action").fill("the side gate")
-        enter("Explore")
+        open_plans()
         expect(page.locator(".reader-explore")).to_contain_text("Carried items")
         check_layout("explore")
-        enter("Act")
-        expect(page.locator("#custom-action")).to_have_value("the side gate")
         enter("Read")
+        expect(page.locator("#custom-action")).to_have_value("the side gate")
         expect(text).to_have_text(second)
         expect(passage).to_have_attribute("data-page-key", key)
-        button("Bookmark").click()
-        expect(button("Bookmarked")).to_be_visible()
+        enter("Journal")
+        page.locator(".journal-summary").first.click()
+        button("Bookmark this turn").click()
+        expect(page.locator(".journal-summary").first).to_contain_text("Bookmarked")
+        enter("Read")
         page.reload()
         expect(text).to_have_text(second)
 
-        act()
+        inline_actions()
         button("Use the side-gate key").click()
         expect(text).to_be_visible()
         expect(page.locator(".reader-heading h1")).to_contain_text("book")
-        act()
+        inline_actions()
         submit("take-room")
-        act()
+        inline_actions()
         contact = page.locator(".reader-contact").filter(has_text="Graham").first
         page.locator("#custom-action").fill("look around")
+        page.locator(".action-targets > summary").click()
         contact.click()
         expect(contact).to_have_attribute("aria-pressed", "true")
         expect(page.locator("#custom-action")).to_have_attribute("aria-label", "Your words")
@@ -184,9 +203,9 @@ def run(base):
         expect(page.locator("#prompt-mode")).to_have_value("")
         expect(page.locator("#custom-action")).to_have_value("look around")
         submit("ask Graham about the latch")
-        act()
+        inline_actions()
         submit("try-latch-yourself")
-        act()
+        inline_actions()
         submit("switch to Graham")
         enter("Explore")
         expect(page.locator(".reader-explore")).to_contain_text("Relationships")
@@ -194,6 +213,24 @@ def run(base):
         enter("Journal")
         expect(page.locator(".journal-summary")).to_have_count(7)
         check_layout("journal")
+        # A pin belongs to its original turn, even when the passage is opened from a later viewpoint.
+        journal = page.locator(".reading-journal")
+        journal.locator(".journal-summary").nth(2).click()
+        button("Bookmark this turn").click()
+        expect(journal.locator(".journal-summary").nth(2)).to_contain_text("Bookmarked")
+        page.get_by_role("button", name=re.compile("^Bookmarks")).click()
+        expect(journal.locator(".journal-summary")).to_have_count(2)
+        journal.locator(".journal-summary").first.click()
+        button("Show in timeline").click()
+        expect(journal.locator(".journal-summary").nth(2)).to_have_attribute("aria-expanded", "true")
+        button("Back to previous entry").click()
+        expect(journal.locator(".journal-summary").first).to_have_attribute("aria-expanded", "true")
+        button("Earlier bookmark").click()
+        expect(journal.locator(".journal-summary").last).to_have_attribute("aria-expanded", "true")
+        button("Later bookmark").click()
+        button("Remove bookmark").click()
+        expect(journal.locator(".journal-summary")).to_have_count(1)
+        expect(journal.locator(".journal-summary")).to_be_focused()
         page.get_by_role("button", name=re.compile("^Bookmarks")).click()
         expect(page.locator(".journal-summary")).to_have_count(1)
         page.locator(".journal-summary").click()
@@ -206,14 +243,15 @@ def run(base):
         button("Start a new path").click()
         expect(page).not_to_have_url(original_url)
         expect(text).to_have_text(opening)
-        act()
+        inline_actions()
+        page.locator(".action-targets > summary").click()
         page.locator("#prompt-mode").select_option(label="Change environment")
         page.locator("#custom-action").fill("It starts raining")
         button("Apply change").click()
         expect(text).to_be_visible()
         expect(page.locator("[data-weather-now]")).to_have_attribute("data-weather-now", "rain")
         expect(page.locator("[data-weather-tomorrow]")).to_have_attribute("data-weather-tomorrow", "storm")
-        act()
+        inline_actions()
         rain_key = passage.get_attribute("data-page-key")
         button("Follow-up actions").click()
         expect(page.locator("#reader-choices")).to_contain_text("Listen for a break in the rain")
@@ -225,11 +263,25 @@ def run(base):
         button("Follow-up actions").click()
         page.locator("#reader-choices .choice").filter(has_text="break in the rain").click()
         expect(passage).not_to_have_attribute("data-page-key", rain_key)
+        inline_actions()
+        plans = open_plans()
+        plan_key = passage.get_attribute("data-page-key")
+        goal = "Ask the gardener about the weather"
+        plans.get_by_label("Goal", exact=True).fill(goal)
+        plans.get_by_role("button", name="Save", exact=True).click()
+        expect(passage).not_to_have_attribute("data-page-key", plan_key)
+        inline_actions()
+        plans = open_plans(saved=1)
+        expect(plans.locator(".saved-intention")).to_contain_text(goal)
+        plans.get_by_role("button", name="Insert study prompt").click()
+        expect(page.locator("#custom-action")).to_be_focused()
+        expect(page.locator("#custom-action")).to_have_value("study: ")
         page.goto(original_url)
         enter("Journal")
         expect(page.locator(".journal-summary")).to_have_count(7)
+        enter("Read")
         for _ in range(6):
-            act()
+            inline_actions()
             submit("wait 1 minute")
         enter("Journal")
         expect(page.locator(".journal-summary")).to_have_count(12)
@@ -239,6 +291,17 @@ def run(base):
         expect(page.locator(".journal-summary")).to_contain_text("Opening")
         button("Newer").click()
         expect(page.locator(".journal-summary")).to_have_count(12)
+        journal.get_by_label("Turn number").fill("1")
+        button("Go to turn").click()
+        expect(journal.locator("#journal-passage-1")).to_be_visible()
+        button("Earlier turn").click()
+        expect(journal.locator("#journal-passage-0")).to_be_visible()
+        journal.get_by_label("Journal order").select_option(label="Reading order")
+        expect(journal.locator(".journal-summary").first).to_contain_text("Opening")
+        button("Latest turn").click()
+        expect(journal.locator("#journal-passage-12")).to_be_visible()
+        button("Back to previous entry").click()
+        expect(journal.locator("#journal-passage-0")).to_be_visible()
 
         page.set_viewport_size({"width": 390, "height": 844})
         check_layout("journal-phone")
@@ -254,18 +317,21 @@ def run(base):
         check_layout("listening-phone")
         page.keyboard.press("Escape")
         button("Focus").click()
+        expect(page.locator("#reader-choices")).to_be_hidden()
+        expect(page.locator("#custom-action")).to_be_hidden()
         expect(button("Show choices")).to_be_visible()
         button("Show choices").click()
         expect(page.locator("#reader-choices")).to_be_visible()
-        enter("Read")
-        button("Exit focus").click()
+        expect(page.locator("#reader-choices .choice:visible, [data-action-page]:visible").first).to_be_focused()
+        expect(button("Exit focus")).to_be_visible()
+        inline_actions()
         enter("Explore")
         check_layout("explore-phone")
-        enter("Act")
-        check_layout("act-phone")
-        page.set_viewport_size({"width": 320, "height": 655})
-        check_layout("act-small")
         enter("Read")
+        inline_actions()
+        check_layout("actions-phone")
+        page.set_viewport_size({"width": 320, "height": 655})
+        inline_actions()
         check_layout("read-small")
         page.set_viewport_size({"width": 390, "height": 844})
         start("Pierre Bezukhov", "War and Peace")

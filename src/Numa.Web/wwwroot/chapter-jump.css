@@ -1,0 +1,35 @@
+.chapter-jump .jump-discard {
+    border:0; background:none; padding:.45rem 0; min-height:44px;
+}
+.debug-reading {
+    padding:.3rem .6rem; border-radius:.35rem; background:var(--tint);
+    color:var(--navy); font:600 .85rem/1.45 var(--sans);
+}
+.debug-reading a { text-decoration:underline; text-underline-offset:.2em; }
+body:has(.chapter-jump[open]) { overflow:hidden; }
+/* The shortcut also works in focus mode, which normally hides the toolbar. */
+.reading-room.is-focused .reader-nav:has(.chapter-jump[open]) { display:flex; }
+.chapter-jump {
+    width:min(30rem,calc(100vw - 2rem)); max-height:90dvh; margin:auto;
+    padding:clamp(1rem,4vw,1.65rem); overflow:auto; overscroll-behavior:contain;
+    background:var(--surface); color:var(--ink); font:.95rem/1.5 var(--sans);
+    border:1px solid var(--line); border-radius:.65rem;
+}
+.chapter-jump h2 {
+    font:500 1.8rem/1.2 var(--serif); color:var(--navy); margin:.35rem 0 .65rem;
+}
+.jump-fields { display:grid; grid-template-columns:minmax(0,1fr); gap:.4rem; }
+.jump-fields label { font-weight:600; color:var(--navy); margin-top:.85rem; }
+.jump-fields :is(input, select) {
+    width:100%; min-width:0; min-height:44px; padding:.55rem .65rem;
+    color:var(--ink); background:var(--paper); font:1rem/1.4 var(--sans); text-overflow:ellipsis;
+    border:1px solid var(--control-line); border-radius:.35rem;
+}
+.chapter-jump :is(#jump-description,small) { color:var(--muted); }
+.chapter-jump form p { margin-top:1rem; }
+.chapter-jump [role=alert], .chapter-jump .jump-discard { color:var(--red-ink); }
+.chapter-jump .jump-discard { margin-top:.65rem; }
+.jump-actions { display:flex; flex-wrap:wrap; gap:.75rem; justify-content:end; margin-top:1.45rem; }
+@media (max-width:28rem) {
+    .jump-actions .button { width:100%; }
+}

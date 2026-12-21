@@ -19,10 +19,8 @@
     <InternalsVisibleTo Include="Numa.BookStudio" />
     <InternalsVisibleTo Include="Numa.Checks" />
     <InternalsVisibleTo Include="Numa.Training" />
-    <Compile Include="../Numa.BookStudio/*.cs"
-             Exclude="../Numa.BookStudio/Program.cs;../Numa.BookStudio/PlaytestEdition.cs" />
     <EmbeddedResource Include="../../images/defaults/edition-cover.png" LogicalName="Numa.BookStudio.EditionCover" />
-    <None Include="../Numa.BookStudio/Tools/Read-ScannedPages.ps1" Link="Tools/Read-ScannedPages.ps1"
+    <None Update="Tools/Read-ScannedPages.ps1"
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

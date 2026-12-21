@@ -4,9 +4,9 @@ The story engine first checks the current scene, location, visits and held facts
 
 ## When a model can be used
 
-Starting a book, choosing a character, following a prepared option and continuing along the ordinary route use the edition and local rules. Neither the reader nor Studio sends those turns to a model for menu selection, narration or a side-scene proposal. A change to the story, such as taking an item or altering the weather, continues to affect later local choices. A past custom prompt never turns on live writing for subsequent clicks.
+Starting a book, choosing a character, paging and following navigation links use the edition and local rules. In the credit-based reader, prepared options also stay local unless the reader enables **Fully dynamic**. In that mode an eligible choice can trigger live narration of its immediate outcome. Menu selection remains local. A change to the story, such as taking an item or altering the weather, continues to affect later choices.
 
-A custom submission can trigger interpretation, composition or a reviewed side scene if the relevant provider is enabled. In the credit-based reader, remote story generation requires **Live AI for this prompt**. Stored side-scene choices also work locally. An explicit request for a new chapter on an independent branch asks for new writing. Optional media services have their own settings.
+A custom submission can trigger interpretation, composition or a reviewed side scene if the relevant provider is enabled. In **Authored**, the reader reviews and confirms **Live AI for this prompt** each time. **Hybrid** and **Fully dynamic** use the [limits approved for the reading](writing-quality.md). Stored side-scene choices also work locally. An explicit request for a new chapter on an independent branch asks for new writing. Optional media services have their own settings.
 
 Studio and the credit-based reader rank the eligible pool locally. In an unmetered reader configured for model-assisted selection, a current custom prompt can also request a ranking of two to four legal choices. The selection model receives the immediate passage, story time, visible possessions and knowledge, established observations, visited places, last resolved action and eligible labels. Its response is an ordered list of IDs. The server uses the edition's labels. Prepared manuscript voices, source markers, reader controls and Faithful mode retain local menus.
 
@@ -14,7 +14,7 @@ The server checks each ID against the current legal set. If any ID is unknown or
 
 ## Custom actions and prose
 
-The engine resolves an eligible action, its effects and any due events first. It selects the next opening, adjusts location claims for moved objects and evaluates visible reactions before requesting prose. A prepared manuscript choice keeps its stored wording. For a live turn, the writer receives the resolved action, the approved outcome and the acting character’s visible context. Only the immediate consequence is open to composition.
+The engine resolves an eligible action, its effects and any due events first. It selects the next opening, adjusts location claims for moved objects and evaluates visible reactions before requesting prose. Manuscript passages and fixed dialogue keep their wording. For a live turn, the writer receives the resolved action, the approved outcome and the acting character’s visible context. Only the immediate consequence is open to composition.
 
 Core checks proposed words against local physical conditions, changed location claims and disclosure restrictions. A separate reasoning request compares the actual draft and speaker assignments with the same evidence. It must explicitly approve the outcome, continuity and disclosure. A failed check or unavailable review uses the edition’s wording. For dialogue, the engine records the reader’s line first and adds the response and listener memories only after review.
 

@@ -1,0 +1,114 @@
+@namespace Numa.Web.Components.Pages
+@if (browser.Total > 0)
+{
+    <details class="chapter-checkpoints">
+        <summary>Chapter checkpoints <span>@browser.Total</span></summary>
+        <p class="desk-note">Open a chapter visit to reread its first passage or start a new path there.</p>
+        @if (browser.Total > 1)
+        {
+            <div class="checkpoint-filters">
+                <label class="note-search">Find a chapter
+                    <input type="search" placeholder="Number or label" maxlength="100"
+                           @bind="browser.Query" @bind:event="oninput" @bind:after="browser.Filter" />
+                </label>
+                @if (browser.Viewpoints.Count > 1)
+                {
+                    <label class="note-search">Viewpoint at entry
+                        <select @bind="browser.Viewpoint" @bind:after="browser.Filter">
+                            <option value="">All viewpoints</option>
+                            @foreach (var name in browser.Viewpoints) { <option value="@name">@name</option> }
+                        </select>
+                    </label>
+                }
+                <label class="note-search">Chapter order
+                    <select @bind="browser.Sort" @bind:after="browser.Filter">
+                        <option value="@ChapterBrowser.Order.Newest">Newest first</option>
+                        <option value="@ChapterBrowser.Order.Reading">Reading order</option>
+                    </select>
+                </label>
+                @if (browser.HasBookmarks)
+                {
+                    <label class="checkpoint-bookmarks">
+                        <input type="checkbox" @bind="browser.BookmarksOnly" @bind:after="browser.Filter" />
+                        Bookmarked visits only
+                    </label>
+                }
+            </div>
+            <div class="checkpoint-actions">
+                <span class="desk-note" role="status">
+                    @(browser.Count == 0 ? "No matching chapters." : browser.Count == 1 ? "1 visit" : $"{browser.Count} visits")
+                </span>
+                @if (browser.Filtered)
+                {
+                    <button type="button" @onclick="browser.Clear">Clear filters</button>
+                }
+                @if (browser.Current is { } current)
+                {
+                    <button type="button" @onclick="ShowCurrent">Show current chapter · @View.ChapterLabel(current.Chapter)</button>
+                }
+            </div>
+        }
+        @if (browser.Count > 0)
+        {
+            <ol start="@(browser.Page * ChapterBrowser.PageSize + 1)">
+                @foreach (var (slot, checkpoint) in browser.Entries.Index())
+                {
+                    var currentVisit = checkpoint == browser.Current;
+                    <li @key="(slot, checkpoint.Turn)">
+                        <button type="button" @ref="buttons[slot]" aria-current="@(currentVisit ? "step" : null)"
+                                @onclick="() => Revisit.InvokeAsync(checkpoint.Turn)">
+                            <strong>Chapter @View.ChapterLabel(checkpoint.Chapter)@(currentVisit ? " · Current" : "")</strong>
+                            <small>
+                                @(checkpoint.Turn == 0 ? "Opening" : $"Turn {checkpoint.Turn}")
+                                @if (!string.IsNullOrWhiteSpace(checkpoint.Viewpoint)) { <text> · @checkpoint.Viewpoint</text> }
+                                @if (checkpoint.Bookmarked) { <text> · Bookmarked</text> }
+                            </small>
+                            <ReaderIcon Name="@ReaderIconName.Next" />
+                        </button>
+                    </li>
+                }
+            </ol>
+        }
+        @if (browser.Pages > 1)
+        {
+            <nav class="journal-pager" aria-label="Chapter checkpoints">
+                <button type="button" disabled="@(browser.Page == 0)" @onclick="() => browser.Move(browser.Page - 1)">Previous</button>
+                <span aria-live="polite">Page @(browser.Page + 1) of @browser.Pages</span>
+                <button type="button" disabled="@(browser.Page + 1 == browser.Pages)"
+                        @onclick="() => browser.Move(browser.Page + 1)">Next</button>
+            </nav>
+        }
+    </details>
+}
+
+@code {
+    [Parameter, EditorRequired] public ReadingView View { get; set; } = null!;
+    [Parameter, EditorRequired] public EventCallback<int> Revisit { get; set; }
+
+    private ChapterBrowser browser = null!;
+    private ReadingView? indexed;
+    private readonly ElementReference[] buttons = new ElementReference[ChapterBrowser.PageSize];
+    private bool focusCurrent;
+
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(View, indexed)) return;
+        indexed = View;
+        browser = new(View);
+        focusCurrent = false;
+    }
+
+    private void ShowCurrent()
+    {
+        browser.ShowCurrent();
+        focusCurrent = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!focusCurrent) return;
+        focusCurrent = false;
+        foreach (var (slot, checkpoint) in browser.Entries.Index())
+            if (checkpoint == browser.Current) await buttons[slot].FocusAsync();
+    }
+}

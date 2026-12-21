@@ -1,6 +1,7 @@
 """Check playable chapters against the local Tom Sawyer and War and Peace editions."""
 import sys
 from playwright.sync_api import expect, sync_playwright
+from first_reader import show_cast
 
 
 def open_picker(page, origin, title):
@@ -8,6 +9,7 @@ def open_picker(page, origin, title):
     book = page.locator("article.shelf-book", has_text=title).first
     book.locator('button[aria-label^="Start a new reading"]').click()
     page.locator(".persona-picker").wait_for()
+    show_cast(page)
 
 
 def check_picker(page, origin):
@@ -47,6 +49,7 @@ def check_picker(page, origin):
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
     page.goto(origin + "/together/start/tom-sawyer")
+    page.locator(".shared-advanced summary").click()
     ben = page.get_by_role("button", name="Ben Rogers", exact=True)
     expect(ben).to_contain_text("1 of 36 chapters")
     page.get_by_role("button", name="About Ben Rogers").click()
@@ -54,7 +57,8 @@ def check_picker(page, origin):
     expect(page.get_by_role("dialog").locator("img")).to_be_visible()
     page.get_by_role("button", name="Choose Ben Rogers").click()
     expect(ben).to_have_attribute("aria-pressed", "true")
-    expect(page.locator("body")).to_contain_text("Your friend will play Tom Sawyer")
+    page.locator(".shared-invitation summary").click()
+    expect(page.locator(".shared-invitation dd").last).to_have_text("Tom Sawyer")
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
 

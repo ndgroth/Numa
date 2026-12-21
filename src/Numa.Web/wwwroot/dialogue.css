@@ -30,8 +30,8 @@
     --portrait-width: clamp(2.875rem, min(5vw, 7.5dvh), 6rem);
 }
 .reading-room .scene-text .dialogue-speaker { font-size: clamp(.85rem, .72em, 1.25rem); }
-.dialogue-line + .dialogue-line { margin-top: 1.05rem; }
-p + .dialogue-line, .dialogue-line + p { margin-top: 1.25rem; }
+.dialogue-line + .dialogue-line { margin-top: var(--paragraph-gap, 1.05rem); }
+p + .dialogue-line, .dialogue-line + p { margin-top: var(--paragraph-gap, 1.25rem); }
 .dialogue-line:has(+ form) { margin-bottom: 1.25rem; }
 
 .dialogue-line .dialogue-portrait {
@@ -90,6 +90,7 @@ p + .dialogue-line, .dialogue-line + p { margin-top: 1.25rem; }
     background: var(--surface, white); color: var(--ink); font: inherit; font-weight: 400;
 }
 .signal-help, .environment-help { display: block; margin: 0 0 .65rem; color: var(--muted); line-height: 1.5; }
+.contact-help:not([hidden]) { display: block; margin: 0 0 .65rem; color: var(--muted); }
 .environment-condition {
     display: flex; align-items: baseline; flex-wrap: wrap; gap: .15rem 1rem;
     margin: .8rem 0 1rem; padding: .2rem .8rem; border-inline-start: 3px solid var(--navy);

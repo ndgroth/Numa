@@ -1,0 +1,327 @@
+{
+  "version": 1,
+  "ucsVersion": "8.2.1",
+  "folders": [
+    {
+      "match": ["sfx by rubberduck"],
+      "rules": [
+        {"catId": "AIRMisc", "keywords": ["air"]},
+        {"catId": "DOORMisc", "keywords": ["door"]},
+        {"catId": "FEETHmn", "keywords": ["footstep"]},
+        {"catId": "GLASMisc", "keywords": ["glass"]},
+        {"catId": "MECHLock", "keywords": ["lock"]},
+        {"catId": "AMBCnst", "keywords": ["construction site"]},
+        {"catId": "AMBTraf", "keywords": ["highway"]},
+        {"catId": "AMBMisc", "keywords": ["ambient"]},
+        {"catId": "MACHMisc", "keywords": ["machine"]},
+        {"catId": "WATRMisc", "keywords": ["water"]},
+        {"catId": "METLImpt", "keywords": ["metal hit"]},
+        {"catId": "METLMisc", "keywords": ["metal"]},
+        {"catId": "ROCKMisc", "keywords": ["stones"]},
+        {"catId": "MECHSwtch", "keywords": ["switch"]},
+        {"catId": "THUN", "keywords": ["thunder"]},
+        {"catId": "WOODImpt", "keywords": ["wood hit"]},
+        {"catId": "WOODMisc", "keywords": ["wood"]},
+        {"catId": "OBJMisc", "keywords": ["items"]},
+        {"catId": "DSGNImpt", "keywords": ["hit"]},
+        {"catId": "FOLYMisc", "keywords": ["misc"]}
+      ]
+    },
+    {
+      "match": ["ui interface", "ui interaction", "user interface", "system ui", "interface infographics", "hybrid game ui"],
+      "rules": [
+        {"catId": "UIAlert", "keywords": ["alert", "error", "deny", "negative", "game over"]},
+        {"catId": "OBJCoin", "keywords": ["coin", "coins"]},
+        {"catId": "DSGNWhsh", "keywords": ["whoosh"]},
+        {"catId": "UIBeep", "keywords": ["ping"]},
+        {"catId": "UIClick", "keywords": ["btn", "button", "clic", "click", "mouseclick", "switch", "toggle", "select", "tick"]},
+        {"catId": "UIMvmt", "keywords": ["scroll", "move", "hover", "rollover"]},
+        {"catId": "UIMisc", "keywords": []}
+      ]
+    },
+    {
+      "match": ["footsteps"],
+      "rules": [
+        {"catId": "FEETHors", "keywords": ["horse", "hoof"]},
+        {"catId": "FEETAnml", "keywords": ["animal", "dog"]},
+        {"catId": "FEETHmn", "keywords": []}
+      ]
+    },
+    {
+      "match": ["movement cloth gear"],
+      "rules": [
+        {"catId": "WEAPArmr", "keywords": ["armor", "chainmail"]},
+        {"catId": "OBJZipr", "keywords": ["zipper"]},
+        {"catId": "OBJBag", "keywords": ["bag", "pouch"]},
+        {"catId": "MOVEHmn", "keywords": ["jump", "land", "landing"]},
+        {"catId": "CLOTHMvmt", "keywords": []}
+      ]
+    },
+    {
+      "match": ["combat melee"],
+      "rules": [
+        {"catId": "WEAPKnif", "keywords": ["knife", "blade"]},
+        {"catId": "WEAPSwrd", "keywords": ["sword"]},
+        {"catId": "WHSH", "keywords": ["whoosh", "woosh", "swosh", "megaswosh", "swing"]},
+        {"catId": "FGHTImpt", "keywords": []}
+      ]
+    },
+    {
+      "match": ["combat ranged"],
+      "rules": [
+        {"catId": "WEAPArro", "keywords": ["arrow"]},
+        {"catId": "WEAPBow", "keywords": ["bow"]},
+        {"catId": "GUNShotg", "keywords": ["shotgun"]},
+        {"catId": "GUNCano", "keywords": ["cannon"]},
+        {"catId": "GUNMech", "keywords": ["reload", "empty", "noammo"]},
+        {"catId": "GUNMisc", "keywords": []}
+      ]
+    },
+    {
+      "match": ["explosions destruction"],
+      "rules": [
+        {"catId": "EXPLDsgn", "keywords": []}
+      ]
+    },
+    {
+      "match": ["magic spells", "emotion and magic"],
+      "rules": [
+        {"catId": "MAGElem", "keywords": ["fireball", "fire", "freeze"]},
+        {"catId": "MAGSpel", "keywords": ["spell"]},
+        {"catId": "MAGMisc", "keywords": []}
+      ]
+    },
+    {
+      "match": ["creatures monsters"],
+      "rules": [
+        {"catId": "CREAEthr", "keywords": ["ghost", "shade", "ghostbreath"]},
+        {"catId": "CREABlob", "keywords": ["slime"]},
+        {"catId": "CREAInsc", "keywords": ["bug"]},
+        {"catId": "CREAHmn", "keywords": ["ogre", "giant", "goblin", "zombie", "troll"]},
+        {"catId": "CREAMnstr", "keywords": []}
+      ]
+    },
+    {
+      "match": ["human nonverbal"],
+      "rules": [
+        {"catId": "WHSTHmn", "keywords": ["whistle"]},
+        {"catId": "HMNBrth", "keywords": ["breath", "breathing", "freakedbreath", "gasp"]},
+        {"catId": "HMNHart", "keywords": ["heartbeat"]},
+        {"catId": "HMNCough", "keywords": ["cough"]},
+        {"catId": "HMNSniff", "keywords": ["sniff"]},
+        {"catId": "VOXLaff", "keywords": ["laugh"]},
+        {"catId": "VOXScrm", "keywords": ["scream"]},
+        {"catId": "FOODDrnk", "keywords": ["drink"]},
+        {"catId": "VOXWhsp", "keywords": ["shh"]},
+        {"catId": "HMNMisc", "keywords": []}
+      ]
+    },
+    {
+      "match": ["impacts materials"],
+      "rules": [
+        {"catId": "GLASBrk", "keywords": ["glass breaking"]},
+        {"catId": "GLASHndl", "keywords": ["vial glass"]},
+        {"catId": "GLASImpt", "keywords": ["glass"]},
+        {"catId": "ROCKBrk", "keywords": ["rock breaking"]},
+        {"catId": "ROCKImpt", "keywords": ["rock", "stone"]},
+        {"catId": "WOODBrk", "keywords": ["wood break", "wood breaking"]},
+        {"catId": "WOODImpt", "keywords": ["wood", "wooden", "plank", "impactwood"]},
+        {"catId": "METLFric", "keywords": ["metal fork scrape"]},
+        {"catId": "METLImpt", "keywords": ["metal", "tin", "bell", "anchor"]},
+        {"catId": "DSGNImpt", "keywords": []}
+      ]
+    },
+    {
+      "match": ["doors locks"],
+      "rules": [
+        {"catId": "OBJCoin", "keywords": ["coins"]},
+        {"catId": "LETHRHndl", "keywords": ["leather"]},
+        {"catId": "DRWRMisc", "keywords": ["drawer"]},
+        {"catId": "MECHLtch", "keywords": ["latch"]},
+        {"catId": "MECHLock", "keywords": ["lock", "unlock", "lockbox", "keyhole", "key"]},
+        {"catId": "OBJKey", "keywords": ["keys"]},
+        {"catId": "WOODFric", "keywords": ["floor creak"]},
+        {"catId": "DOORCreak", "keywords": ["creak"]},
+        {"catId": "DOORAppl", "keywords": ["microwave"]},
+        {"catId": "DOORMisc", "keywords": []}
+      ]
+    },
+    {
+      "match": ["items inventory"],
+      "rules": [
+        {"catId": "OBJCoin", "keywords": ["coin", "coins", "money", "gold"]},
+        {"catId": "OBJJewl", "keywords": ["beads", "gem"]},
+        {"catId": "OBJMed", "keywords": ["pills", "pill"]},
+        {"catId": "OBJCont", "keywords": ["bottle"]},
+        {"catId": "LIQBubl", "keywords": ["bubble"]},
+        {"catId": "METLTonl", "keywords": ["ringing"]},
+        {"catId": "METLHndl", "keywords": ["metal"]},
+        {"catId": "WOODHndl", "keywords": ["wood"]},
+        {"catId": "ROCKHndl", "keywords": ["stone"]},
+        {"catId": "OBJMisc", "keywords": []}
+      ]
+    },
+    {
+      "match": ["paper books", "paper foley"],
+      "rules": [
+        {"catId": "PAPRRip", "keywords": ["tear"]},
+        {"catId": "OBJWrite", "keywords": ["pencil"]},
+        {"catId": "OBJBook", "keywords": ["book open", "book close", "book place"]},
+        {"catId": "PAPRHndl", "keywords": []}
+      ]
+    },
+    {
+      "match": ["water mud slime"],
+      "rules": [
+        {"catId": "WATRBubl", "keywords": ["bubble", "bubbles", "boiling"]},
+        {"catId": "WATRDrip", "keywords": ["drop"]},
+        {"catId": "WATRPlmb", "keywords": ["tap"]},
+        {"catId": "WATRSplsh", "keywords": ["splash"]},
+        {"catId": "WATRPour", "keywords": ["pour", "fill"]},
+        {"catId": "WATRFlow", "keywords": ["flowing", "water"]},
+        {"catId": "LIQMvmt", "keywords": []}
+      ]
+    },
+    {
+      "match": ["nature weather"],
+      "rules": [
+        {"catId": "BIRDCrow", "keywords": ["raven"]},
+        {"catId": "BIRDMisc", "keywords": ["birds"]},
+        {"catId": "ANMLFarm", "keywords": ["bulls"]},
+        {"catId": "ANMLInsc", "keywords": ["cicada", "cricket", "crickets", "fly"]},
+        {"catId": "VEGELeaf", "keywords": ["rustle", "leaves"]},
+        {"catId": "FIREBurn", "keywords": ["fire"]},
+        {"catId": "THUN", "keywords": ["thunder"]},
+        {"catId": "WIND", "keywords": ["wind"]},
+        {"catId": "RAIN", "keywords": ["rain"]},
+        {"catId": "SCIEnrg", "keywords": ["power drain", "energy drain"]}
+      ]
+    },
+    {
+      "match": ["ambiences"],
+      "rules": [
+        {"catId": "AMBForst", "keywords": ["forest"]},
+        {"catId": "AMBDsrt", "keywords": ["desert"]},
+        {"catId": "AMBDsgn", "keywords": ["atmoseerie", "weird"]},
+        {"catId": "NATDQuak", "keywords": ["earthquake"]},
+        {"catId": "AMBMisc", "keywords": []}
+      ]
+    },
+    {
+      "match": ["machinery technology"],
+      "rules": [
+        {"catId": "ALRMElec", "keywords": ["alarm"]},
+        {"catId": "BEEP", "keywords": ["beep", "bleepingcomputer"]},
+        {"catId": "CMPTMisc", "keywords": ["computer", "computersaysno"]},
+        {"catId": "CLOCKTick", "keywords": ["clock"]},
+        {"catId": "GUNAuto", "keywords": ["machinegun"]},
+        {"catId": "COMPhono", "keywords": ["record player"]},
+        {"catId": "ROBTMisc", "keywords": ["robot", "robotics", "roboticsmaster"]},
+        {"catId": "SCIShip", "keywords": ["space engine"]},
+        {"catId": "MOTRMisc", "keywords": ["engine"]},
+        {"catId": "MECHSwtch", "keywords": ["switch"]},
+        {"catId": "MACHMisc", "keywords": []}
+      ]
+    },
+    {
+      "match": ["sci fi energy"],
+      "rules": [
+        {"catId": "LASRBeam", "keywords": ["laser", "phaser"]},
+        {"catId": "ELECZap", "keywords": ["zap"]},
+        {"catId": "SCIShip", "keywords": ["thruster", "rocket"]},
+        {"catId": "SCIEnrg", "keywords": []}
+      ]
+    },
+    {
+      "match": ["tools household"],
+      "rules": [
+        {"catId": "COMCam", "keywords": ["camera"]},
+        {"catId": "COMTelph", "keywords": ["phone", "phonering"]},
+        {"catId": "FOODTware", "keywords": ["plate", "dishes"]},
+        {"catId": "FOODKware", "keywords": ["kitchen", "pot"]},
+        {"catId": "TOOLHand", "keywords": ["hammer", "saw", "handsaw", "scissors"]},
+        {"catId": "TOOLMisc", "keywords": []}
+      ]
+    },
+    {
+      "match": ["cartoon"],
+      "rules": [
+        {"catId": "TOONImpt", "keywords": ["impact", "hit"]},
+        {"catId": "TOONPop", "keywords": ["pops"]},
+        {"catId": "TOONSwsh", "keywords": ["swoosh"]},
+        {"catId": "TOONMisc", "keywords": []}
+      ]
+    },
+    {
+      "match": ["designed ice"],
+      "rules": [
+        {"catId": "ICECrsh", "keywords": ["crushed"]},
+        {"catId": "ICEBrk", "keywords": []}
+      ]
+    },
+    {
+      "match": ["transitions impacts", "colossal impacts"],
+      "rules": [
+        {"catId": "DSGNBram", "keywords": ["braam"]},
+        {"catId": "DSGNWhsh", "keywords": ["woosh", "whoosh"]},
+        {"catId": "DSGNImpt", "keywords": []}
+      ]
+    },
+    {
+      "match": ["sci fi drones"],
+      "rules": [
+        {"catId": "DSGNDron", "keywords": []}
+      ]
+    },
+    {
+      "match": ["wire cars"],
+      "rules": [
+        {"catId": "METLHndl", "keywords": ["pliers", "bending"]},
+        {"catId": "TOYMech", "keywords": []}
+      ]
+    },
+    {
+      "match": ["bars restaurants ambience"],
+      "rules": [
+        {"catId": "AMBRest", "keywords": []}
+      ]
+    },
+    {
+      "match": ["music boxes"],
+      "rules": [
+        {"catId": "MUSCToy", "keywords": []}
+      ]
+    }
+  ],
+  "general": [
+    {"catId": "EQUIPSprt", "keywords": ["climbing gear", "carabiner"]},
+    {"catId": "OBJZipr", "keywords": ["zipper"]},
+    {"catId": "OBJKey", "keywords": ["keys"]},
+    {"catId": "FEETHmn", "keywords": ["footstep", "footsteps", "high heels"]},
+    {"catId": "MECHLock", "keywords": ["lock", "unlock"]},
+    {"catId": "MECHLtch", "keywords": ["latch"]},
+    {"catId": "DOORMisc", "keywords": ["door"]},
+    {"catId": "WATRSurf", "keywords": ["surf", "watrsurf*"]},
+    {"catId": "WATRWave", "keywords": ["waves"]},
+    {"catId": "WATRFlow", "keywords": ["stream", "flowing water"]},
+    {"catId": "AMBRest", "keywords": ["restaurant", "restaurants", "food court"]},
+    {"catId": "AMBSprt", "keywords": ["volleyball", "water polo"]},
+    {"catId": "COMRadio", "keywords": ["radio", "am eq sweeping"]},
+    {"catId": "STORM", "keywords": ["storm", "stormy"]},
+    {"catId": "RAIN", "keywords": ["rain"]},
+    {"catId": "WIND", "keywords": ["wind"]},
+    {"catId": "THUN", "keywords": ["thunder"]},
+    {"catId": "AMBBird", "keywords": ["mixed birds", "birdsong"]},
+    {"catId": "ANMLAmph", "keywords": ["frog", "frogs", "frogsatend"]},
+    {"catId": "FIRECrkl", "keywords": ["crackling", "campfire", "camp fire", "bonfire"]},
+    {"catId": "FRWKMisc", "keywords": ["fireworks"]},
+    {"catId": "BELLLrg", "keywords": ["church bells"]},
+    {"catId": "MUSCToy", "keywords": ["music box"]},
+    {"catId": "ALRMMisc", "keywords": ["alarms"]},
+    {"catId": "DSGNBoom", "keywords": ["booms"]},
+    {"catId": "METLImpt", "keywords": ["metal clanking"]},
+    {"catId": "CERMHndl", "keywords": ["ceramic"]},
+    {"catId": "PAPRHndl", "keywords": ["page turn", "paper"]},
+    {"catId": "AMBMisc", "keywords": ["ambience", "ambient", "wilderness"]}
+  ]
+}

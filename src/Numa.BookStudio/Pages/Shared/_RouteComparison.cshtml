@@ -8,12 +8,8 @@ else
     <p class="hint">Start with the longest stretches of scenes with fewer than two distinct actions.
         Counts follow chapter order and include conditional options. They exclude navigation, memory controls,
         shared rules and custom requests. Filter by chapter to compare a later decision.</p>
-    <div class="actions">
-        @foreach (var category in new[] { "No scene choices", "Single options only", "Repeated menu" })
-        {
-            <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="routes" asp-route-q="@category">@category</a>
-        }
-    </div>
+    <p class="hint">A gap is a run of scenes with fewer than two distinct options. Choice pattern, gap and coverage
+        refer to the full route. Inspect scenes to see the selected chapter in detail.</p>
 }
 @if (Model.ComparisonMessage != null)
 {
@@ -39,12 +35,43 @@ else if (Model.Comparison is { } trial)
         {
             <p>Both previews took the optional trip. The comparison starts on return to the main route.</p>
         }
+        @if (trial.ApproachSteps > 0 || trial.FirstReturn.Count > 0 || trial.SecondReturn.Count > 0)
+        {
+            <details>
+                <summary>Actions before the first checkpoint</summary>
+                @if (trial.ApproachSteps > 0)
+                {
+                    <h4>Both readings before the decision</h4>
+                    <ol>@foreach (var action in trial.Approach) { <li>@action.Label</li> }</ol>
+                }
+                @if (trial.FirstReturn.Count > 0)
+                {
+                    <h4>First reading after the decision</h4>
+                    <ol>@foreach (var action in trial.FirstReturn) { <li>@action.Label</li> }</ol>
+                }
+                @if (trial.SecondReturn.Count > 0)
+                {
+                    <h4>Second reading after the decision</h4>
+                    <ol>@foreach (var action in trial.SecondReturn) { <li>@action.Label</li> }</ol>
+                }
+            </details>
+        }
         <form method="get" asp-page="/Review" asp-route-id="@Model.Id" asp-fragment="compare-choices">
             <input type="hidden" name="tab" value="routes"/>
             <input type="hidden" name="compareRole" value="@trial.Role"/>
             <input type="hidden" name="q" value="@Model.Query"/>
             <input type="hidden" name="batch" value="@Model.Batch"/>
             <input type="hidden" name="chapter" value="@Model.Chapter"/>
+            @foreach (var filter in Model.RouteFilters)
+            {
+                <input type="hidden" name="@filter.Key" value="@filter.Value" />
+            }
+            @if (Model.CompareScene != null)
+            {
+                <input type="hidden" name="compareScene" value="@Model.CompareScene" />
+                <input type="hidden" name="inspectRole" value="@Model.InspectRole" />
+                <input type="hidden" name="scenePage" value="@Model.ScenePage" />
+            }
             <div class="pair">
                 <label>First reading
                     <select name="firstChoice">
@@ -65,6 +92,16 @@ else if (Model.Comparison is { } trial)
             </div>
             <button type="submit" class="secondary">Compare again</button>
         </form>
+        @if (result.Elapsed is { } elapsed)
+        {
+            <p class="comparison-time">
+                <strong>Story time since the choice</strong> · First @elapsed.First min · Second @elapsed.Second min.
+                @if (elapsed.First != elapsed.Second)
+                {
+                    <span>The @(elapsed.First < elapsed.Second ? "first" : "second") reading took @Math.Abs(elapsed.First - elapsed.Second) min less.</span>
+                }
+            </p>
+        }
         @foreach (var opportunity in result.VerifiedChoices)
         {
             var winner = opportunity.Branch == "control" ? "first" : "second";
@@ -88,24 +125,62 @@ else if (Model.Comparison is { } trial)
         }
         <p>@result.Reconvergence</p>
         <p class="hint">@result.StopReason</p>
-        <dl class="review-fields">
+        @{ var trace = ComparisonTrace.Inspect(result.Steps); }
+        <p class="comparison-summary">
+            <strong>Visible differences at @trace.Changed of @result.Steps.Count checkpoints.</strong>
+            @if (trace.Changed > 0)
+            {
+                <span>Longest stretch · @trace.Longest @(trace.Longest == 1 ? "checkpoint" : "checkpoints").</span>
+                <span>Returns after a match · @trace.Returns.</span>
+            }
+        </p>
+        @if (result.Steps.Any(s => s.Differences.Contains("access")))
+        {
+            <p class="hint">Exclusive actions count eligible authored actions on just one side.
+                Studio verifies a sample by playing, testing rejection and reloading.</p>
+        }
+        @if (trace.Changed > 0 && trace.Changed < result.Steps.Count)
+        {
+            <link rel="stylesheet" href="~/comparison.css" asp-append-version="true" />
+            <label class="inline comparison-filter"><input type="checkbox" aria-controls="comparison-steps" /> Show differences only</label>
+        }
+        <dl class="review-fields" id="comparison-steps">
             @foreach (var step in result.Steps)
             {
-                <dt>@(step.Step == 0 ? (trial.ReturnedFromDetour ? "On return" : "At the decision") : $"Step {step.Step}") · Ch. @Model.ChapterLabel(step.Chapter)</dt>
-                <dd>
+                var className = step.Differences.Length == 0 ? "comparison-match" : null;
+                <dt class="@className">@(step.Step == 0 ? (trial.ReturnedFromDetour ? "On return" : "At the decision") : $"Step {step.Step}") · Ch. @Model.ChapterLabel(step.Chapter)</dt>
+                <dd class="@className">
                     @(step.Differences.Length == 0 ? "No visible difference" : string.Join(", ", step.Differences))
-                    @if (step.Differences.Contains("access"))
+                    @if (step.SharedAction is { } shared)
                     {
-                        <span class="hint">@(step.SuggestionsChanged ? "The menu changed." : "The menu stayed the same.")</span>
+                        <div>Shared action · @shared.First.Label
+                            @if (shared.First.Label != shared.Second.Label) { <text> / @shared.Second.Label</text> }
+                        </div>
                     }
-                    else if (step.SuggestionsChanged)
+                    @if (step.Destination is { } reached && reached.First.SceneId != reached.Second.SceneId)
                     {
-                        <span class="hint">The menu changed. Both readings still allow the same actions.</span>
+                        <div>First · @reached.First.Title (Ch. @Model.ChapterLabel(reached.First.Chapter))</div>
+                        <div>Second · @reached.Second.Title (Ch. @Model.ChapterLabel(reached.Second.Chapter))</div>
+                    }
+                    @if (step.ExclusiveActions is { } counts && (counts.First > 0 || counts.Second > 0))
+                    {
+                        <div class="hint">Exclusive actions · First @counts.First · Second @counts.Second</div>
+                        @if (!step.SuggestionsChanged) { <span class="hint">The menu stayed the same.</span> }
+                    }
+                    @if (step.SuggestionsChanged)
+                    {
+                        <span class="hint">@(step.Menu == MenuDifference.Reordered ? "Same suggestions in a different order." : "The suggested choices changed.")
+                            @if (!step.Differences.Contains("access")) { <text>Both readings still allow the same actions.</text> }
+                        </span>
                     }
                 </dd>
             }
         </dl>
         <p class="hint">The immediate wording of each choice is excluded.
             @(result.Reloaded ? "Both readings matched after reloading." : "One of the readings changed on reload.")</p>
+        <a asp-page="/Review" asp-page-handler="ComparisonEvidence" asp-route-id="@Model.Id"
+           asp-route-compareRole="@trial.Role" asp-route-compareScene="@Model.CompareScene" asp-route-chapter="@Model.Chapter"
+           asp-route-firstChoice="@trial.First.Id" asp-route-secondChoice="@trial.Second.Id"
+           asp-route-digest="@trial.EditionDigest">Download comparison evidence (.json)</a>
     </article>
 }

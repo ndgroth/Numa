@@ -117,7 +117,7 @@ The private `authoring/illustrations.json` records each cell, source states, por
 
 ## Offline verification
 
-The [C# fixture](../tests/Numa.Checks/CinematicReadingChecks.cs) uses blank cached sheets and blocks network access. The browser tests exercise real Web Audio and scripted speech on both reading surfaces.
+The [C# fixture](../tests/Numa.Checks/Media/Presentation/CinematicReadingChecks.cs) uses blank cached sheets and blocks network access. The browser tests exercise real Web Audio and scripted speech on both reading surfaces.
 
 ```powershell
 python tests/browser/cinematic_reading.py

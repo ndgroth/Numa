@@ -4,7 +4,7 @@ The benchmark runs the current recall ranker, dense vector search and a hybrid r
 
 Each ranker uses the engine’s existing checks for viewpoint, remembered knowledge, shared conversations and turn cutoffs. The tests also check that another viewpoint’s private recollection, a later conversation and an abandoned branch’s memories stay out of the eligible pool and the results. Only eligible memory text is passed to the local embedding model, and the benchmark keeps its vectors in process for the duration of the run.
 
-The dense ranker scores eligible texts by cosine similarity. The hybrid combines the first eight results from each ranker with equal-weight reciprocal rank fusion and a rank constant of eight. Hit counts use retrieval rank before chronological display ordering and count a query when its expected memory appears within the stated cutoff. Query timings include local inference, the HTTP round trip and ranking. Candidate embedding time is reported separately. [Benchmark source](../tests/Numa.Checks/MemoryRetrievalBenchmark.cs)
+The dense ranker scores eligible texts by cosine similarity. The hybrid combines the first eight results from each ranker with equal-weight reciprocal rank fusion and a rank constant of eight. Hit counts use retrieval rank before chronological display ordering and count a query when its expected memory appears within the stated cutoff. Query timings include local inference, the HTTP round trip and ranking. Candidate embedding time is reported separately. [Benchmark source](../tests/Numa.Checks/Performance/MemoryRetrievalBenchmark.cs)
 
 ## Reproduce
 

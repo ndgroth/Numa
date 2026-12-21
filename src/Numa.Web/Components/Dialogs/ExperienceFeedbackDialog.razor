@@ -1,0 +1,96 @@
+@namespace Numa.Web.Components
+@using Microsoft.AspNetCore.Components.Forms
+@inject IJSRuntime JS
+
+<dialog @ref="dialog" class="purchase-dialog review-dialog" aria-labelledby="experience-feedback-heading"
+        closedby="@(saving ? "none" : "any")" @onclose="Close" @oncancel:preventDefault="@saving">
+    <div class="purchase-content">
+        <div class="purchase-heading">
+            <h2 id="experience-feedback-heading">Feedback on Numa</h2>
+            <button type="button" class="icon-button" aria-label="Close feedback" disabled="@saving" @onclick="Close">×</button>
+        </div>
+        @if (saved)
+        {
+            <p class="purchase-notice" role="status">Thanks. Your feedback was saved.</p>
+            <div class="purchase-actions"><button class="button button-primary" type="button" @onclick="Close">Done</button></div>
+        }
+        else
+        {
+            <form @ref="form" class="experience-feedback-form" method="post" action="/feedback" @onsubmit="Save" @onsubmit:preventDefault>
+                <AntiforgeryToken />
+                <input type="hidden" name="id" value="@id" />
+                <label>What would you like to share?
+                    <select name="category" @bind="category">
+                        <option value="feedback">General feedback</option>
+                        <option value="complaint">Complaint</option>
+                        <option value="question">Question</option>
+                    </select>
+                </label>
+                <label>Rate your Numa experience
+                    <select name="rating">
+                        <option value="">No rating</option>
+                        <option value="1">1 star</option>
+                        <option value="2">2 stars</option>
+                        <option value="3">3 stars</option>
+                        <option value="4">4 stars</option>
+                        <option value="5">5 stars</option>
+                    </select>
+                </label>
+                <label>Message
+                    <textarea name="message" maxlength="4000" rows="5" required="@NeedsMessage"></textarea>
+                </label>
+                @if (NeedsMessage)
+                {
+                    <label>Reply email (optional)
+                        <input type="email" name="replyEmail" maxlength="254" autocomplete="email" />
+                    </label>
+                }
+                @if (error is not null) { <p class="feedback" role="alert">@error</p> }
+                <div class="purchase-actions">
+                    <button class="button button-secondary" type="button" disabled="@saving" @onclick="Close">Cancel</button>
+                    <button class="button button-primary" type="submit" disabled="@saving">@(saving ? "Saving…" : "Submit feedback")</button>
+                </div>
+            </form>
+        }
+    </div>
+</dialog>
+
+@code {
+    [Parameter] public EventCallback OnClose { get; set; }
+    private readonly string id = Guid.NewGuid().ToString("N");
+    private ElementReference dialog, form;
+    private string category = "feedback";
+    private string? error;
+    private bool saving, saved;
+    private bool NeedsMessage => category is "complaint" or "question";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try { await JS.InvokeVoidAsync("numaStartup.showDialog", dialog); }
+        catch (JSDisconnectedException) { }
+    }
+
+    private async Task Save()
+    {
+        if (saving || saved) return;
+        saving = true;
+        error = null;
+        try
+        {
+            await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./" + Assets["experience-feedback.js"]);
+            var status = await module.InvokeAsync<int>("submit", form);
+            saved = status == StatusCodes.Status204NoContent;
+            if (!saved) error = status switch
+            {
+                StatusCodes.Status400BadRequest => "Add a rating or message and check the reply email if you entered one.",
+                StatusCodes.Status429TooManyRequests => "You've reached the submission limit. Try again in a few minutes.",
+                _ => "Your feedback could not be saved. Please try again."
+            };
+        }
+        catch (JSException) { error = "Your feedback could not be saved. Please try again."; }
+        finally { saving = false; }
+    }
+
+    private Task Close() => OnClose.InvokeAsync();
+}

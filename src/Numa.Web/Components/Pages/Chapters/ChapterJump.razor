@@ -1,0 +1,233 @@
+@namespace Numa.Web.Components.Pages
+@inject ChapterJumpService Jump
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@implements IDisposable
+
+<span hidden data-chapter-jump-trigger="@(Busy ? null : "")" @onclick="Open"></span>
+@if (View.DebugSourceId is Guid original)
+{
+    <span class="debug-reading">
+        Debug · <a href="@($"/read/{original:D}")" @onclick:preventDefault="Busy">Return to original</a>
+    </span>
+}
+<dialog @ref="dialog" id="chapter-jump" class="chapter-jump" aria-labelledby="jump-heading"
+        aria-describedby="jump-description" @onclose="Closed" @oncancel:preventDefault="Discarding"
+        closedby="@(Discarding ? "none" : "any")">
+    @if (session is not null)
+    {
+        <p class="edition">Developer tools · @View.BookTitle</p>
+        @if (confirmDiscard)
+        {
+            <h2 id="jump-heading">Discard debug reading?</h2>
+            <p id="jump-description">This permanently deletes this debug reading and returns you to the original.</p>
+        }
+        else
+        {
+            <h2 id="jump-heading">Jump to chapter</h2>
+            <p id="jump-description">Numa starts a separate reading and plays through earlier choices. You can review them in the Journal. Your current progress stays saved.</p>
+        }
+        <form @onsubmit="Start" @onsubmit:preventDefault>
+            @if (!confirmDiscard && chapters.Count > 0)
+            {
+                <div class="jump-fields">
+                    <label for="jump-chapter">Chapter</label>
+                    @if (chapters.Count <= OpeningRoutes.MenuLimit)
+                    {
+                        <select id="jump-chapter" @ref="chapterField" @bind="number" @bind:after="SelectChapter" disabled="@Working">
+                            @foreach (var entry in chapters)
+                            {
+                                <option value="@entry.Number">@View.ChapterLabel(entry.Number)</option>
+                            }
+                        </select>
+                    }
+                    else
+                    {
+                        <input id="jump-chapter" @ref="chapterField" type="number" inputmode="numeric" required
+                               min="@chapters[0].Number" max="@chapters[^1].Number" disabled="@Working"
+                               @bind="number" @bind:event="oninput" @bind:after="SelectChapter" />
+                        <small role="status">@(chapter is null ? "Choose a playable chapter number." : $"Chapter {View.ChapterLabel(chapter.Number)}")</small>
+                    }
+                    <label for="jump-viewpoint">Viewpoint</label>
+                    <select id="jump-viewpoint" @key="chapter?.Number" @bind="viewpoint" @bind:after="ClearError" disabled="@(Working || chapter is null)">
+                        @if (chapter is not null)
+                        {
+                            @foreach (var person in chapter.Viewpoints)
+                            {
+                                <option value="@person.Id">@person.Name</option>
+                            }
+                        }
+                    </select>
+                </div>
+            }
+            @if (operation is not null)
+            {
+                <p role="status">@(operation switch
+                {
+                    Operation.Load => "Finding playable chapters…",
+                    Operation.Start => "Replaying the route…",
+                    _ => "Discarding debug reading…"
+                })</p>
+            }
+            @if (error is not null)
+            {
+                <p role="alert">@error</p>
+            }
+            <div class="jump-actions">
+                <button type="button" class="button button-secondary" @ref="cancel" disabled="@Discarding" @onclick="Close">Cancel</button>
+                @if (confirmDiscard)
+                {
+                    <button type="button" class="button button-primary" disabled="@Working"
+                            @onclick="() => Run(Operation.Discard)">Discard and return</button>
+                }
+                else
+                {
+                    <button type="submit" class="button button-primary" disabled="@(Working || viewpoint is null)">Start debug reading</button>
+                }
+            </div>
+        </form>
+        @if (!confirmDiscard && View.DebugSourceId.HasValue)
+        {
+            <button type="button" class="text-link jump-discard" disabled="@Working" @onclick="ConfirmDiscard">Discard debug reading</button>
+        }
+    }
+</dialog>
+
+@code {
+    [Parameter, EditorRequired] public ReadingView View { get; set; } = null!;
+    [Parameter] public bool Busy { get; set; }
+
+    private enum Operation { Load, Start, Discard }
+    private ElementReference dialog, chapterField, cancel;
+    private CancellationTokenSource? session;
+    private Operation? operation;
+    private bool Working => Busy || operation is not null;
+    private bool Discarding => operation == Operation.Discard;
+    private bool present, focusChapter, confirmDiscard, focusCancel;
+    private IReadOnlyList<JumpChapter> chapters = [];
+    private JumpChapter? chapter;
+    private int? number;
+    private string? viewpoint, error;
+
+    private Task Open()
+    {
+        if (Busy || session is not null) return Task.CompletedTask;
+        session = new();
+        present = true;
+        return Run(Operation.Load);
+    }
+
+    private void SelectChapter()
+    {
+        ClearError();
+        chapter = chapters.FirstOrDefault(c => c.Number == number);
+        var choices = chapter?.Viewpoints;
+        if (choices?.Any(p => p.Id == viewpoint) != true)
+            viewpoint = choices?.FirstOrDefault(p => p.Id == View.ViewpointId)?.Id ?? choices?.FirstOrDefault()?.Id;
+    }
+
+    private void ClearError() => error = null;
+
+    private void ConfirmDiscard()
+    {
+        if (Working || !View.DebugSourceId.HasValue) return;
+        confirmDiscard = focusCancel = true;
+        ClearError();
+    }
+
+    private Task Start() => confirmDiscard || chapter is null || viewpoint is null
+        ? Task.CompletedTask : Run(Operation.Start);
+
+    private async Task Run(Operation next)
+    {
+        if (Working || session is null || session.IsCancellationRequested) return;
+        var token = session.Token;
+        operation = next;
+        error = null;
+        try
+        {
+            if (next == Operation.Load)
+            {
+                var options = await Jump.OptionsAsync(View.Id, token);
+                token.ThrowIfCancellationRequested();
+                if (options.Count == 0)
+                {
+                    error = "This edition has no playable chapters.";
+                    return;
+                }
+                chapters = options;
+                number = options.Any(c => c.Number == View.Chapter) ? View.Chapter : options[0].Number;
+                SelectChapter();
+                focusChapter = true;
+                return;
+            }
+            var destination = next == Operation.Discard
+                ? await Jump.DiscardAsync(View.Id, token)
+                : await Jump.StartAsync(View.Id, chapter!.Number, viewpoint!, token);
+            if (!token.IsCancellationRequested)
+                Navigation.NavigateTo(destination is Guid id ? $"/read/{id:D}" : "/bookshelf");
+        }
+        catch (Exception ex)
+        {
+            if (!token.IsCancellationRequested)
+                error = ex is InvalidOperationException ? ex.Message : next switch
+                {
+                    Operation.Load => "Couldn’t load the chapters. Close this window and try again.",
+                    Operation.Start => "Couldn’t open the debug reading. Check your bookshelf before trying again.",
+                    _ => "Couldn’t confirm deletion. Check your bookshelf."
+                };
+        }
+        finally
+        {
+            if (!token.IsCancellationRequested && (next == Operation.Load || error is not null)) operation = null;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        try
+        {
+            if (present)
+            {
+                present = false;
+                await JS.InvokeVoidAsync("numaPages.dialog", dialog, true);
+            }
+            if (focusChapter || focusCancel)
+            {
+                var target = focusCancel ? cancel : chapterField;
+                focusCancel = focusChapter = false;
+                await target.FocusAsync();
+            }
+        }
+        catch (JSDisconnectedException) { }
+    }
+
+    private async Task Close()
+    {
+        if (Discarding) return;
+        session?.Cancel();
+        try { await JS.InvokeVoidAsync("numaPages.dialog", dialog, false); }
+        catch (JSDisconnectedException) { }
+    }
+
+    private void Closed()
+    {
+        // Escape can arrive before the browser has received the disabled state.
+        if (Discarding) present = true;
+        else Clear();
+    }
+
+    private void Clear()
+    {
+        session?.Cancel();
+        session?.Dispose();
+        session = null;
+        operation = null;
+        present = focusChapter = confirmDiscard = focusCancel = false;
+        chapters = [];
+        chapter = null;
+        viewpoint = error = null;
+    }
+
+    public void Dispose() => Clear();
+}

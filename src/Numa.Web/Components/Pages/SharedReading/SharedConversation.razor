@@ -1,0 +1,79 @@
+@namespace Numa.Web.Components.Pages
+<section class="shared-history shared-thread" aria-label="@(Speaking ? "Recent dialogue" : "Recent messages")">
+    @if (messages.Speakers.Length > 0 || messages.Filtered)
+    {
+        <details class="thread-filters">
+            <summary>@(Speaking ? "Search dialogue" : "Search messages")</summary>
+            <div class="history-search" role="search">
+                <label>Words or phrase
+                    <input type="search" maxlength="@SharedMessageBrowser.QueryLimit"
+                           @bind="messages.Query" @bind:event="oninput" @bind:after="messages.Filter" />
+                </label>
+                <label>Role when sent
+                    <select @bind="messages.Speaker" @bind:after="messages.Filter">
+                        <option value="">All roles</option>
+                        @if (messages.Speaker is int current && !messages.Speakers.Contains(current))
+                        {
+                            <option value="@current">No recent messages</option>
+                        }
+                        @foreach (var seat in messages.Speakers)
+                        {
+                            <option value="@seat">@Reading.Book.Roles[seat]</option>
+                        }
+                    </select>
+                </label>
+                <label class="history-check">
+                    <input type="checkbox" @bind="messages.Mine" @bind:after="messages.Filter" /> Only mine
+                </label>
+                <label class="history-check">
+                    <input type="checkbox" @bind="messages.CurrentScene" @bind:after="messages.Filter" /> Current scene only
+                </label>
+            </div>
+            <small>Search covers the messages still available to you. The group keeps its latest 100 messages across both channels.</small>
+        </details>
+        @if (messages.Filtered || messages.Count > SharedMessageBrowser.PageSize || messages.HasNewer)
+        {
+            <div class="history-pages" role="group" aria-label="Message results">
+                @if (messages.HasOlder)
+                {
+                    <button class="text-link" type="button" @onclick="messages.Older">Older messages</button>
+                }
+                <span role="status">@(messages.Count == 0 ? "No matching messages" : $"{messages.First}–{messages.Last} of {messages.Count}")</span>
+                @if (messages.HasNewer)
+                {
+                    <button class="text-link" type="button" @onclick="messages.Newer">Newer messages</button>
+                    <button class="text-link" type="button" @onclick="messages.Latest">Latest</button>
+                }
+                @if (messages.Filtered)
+                {
+                    <button class="text-link" type="button" @onclick="messages.Clear">Clear filters</button>
+                }
+            </div>
+        }
+        @foreach (var line in messages.Visible)
+        {
+            <p @key="line.Id" class="pair-line">
+                <strong>@(Speaking || !Reading.IsMine(line) ? Reading.Book.Roles[line.Seat] : "You")</strong>
+                <SharedPassage Text="@line.Text" Query="@messages.Query" Inline />
+            </p>
+        }
+    }
+    else
+    {
+        <p class="desk-note">@(Speaking ? "No dialogue to show yet." : "No messages yet.")</p>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public SharedView Reading { get; set; } = null!;
+    [Parameter] public bool Speaking { get; set; }
+    private SharedMessageBrowser messages = null!;
+    private bool channel;
+
+    protected override void OnParametersSet()
+    {
+        if (messages is null || channel != Speaking) messages = new(Reading, Speaking);
+        else messages.Refresh(Reading);
+        channel = Speaking;
+    }
+}

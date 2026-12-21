@@ -1,0 +1,297 @@
+"""Run with a disposable loopback Numa reader seeded with Gold Rush and Playwright Chromium installed.
+
+Usage: python tests/browser/reader_appearance.py http://127.0.0.1:16684
+The check creates one fixture account and one reading in the test database.
+Set NUMA_TEST_PROMOTION_CODE if the seeded edition requires a promotion code.
+"""
+
+import re
+import sys
+from urllib.parse import urlsplit
+
+from playwright.sync_api import expect, sync_playwright
+from first_reader import (LAPTOP, PHONE, VIEWPORTS, activate, credentials, expect_centred, expect_light, fits,
+                          open_book_menu, register_reader, show_cast)
+
+
+def check_settings(page):
+    expect(page.get_by_role("heading", name="Settings", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="Reading appearance", exact=True)).to_be_visible()
+    expect(page.locator("#reader-country")).to_be_enabled()
+    expect(page.get_by_text("Colour theme", exact=True)).to_have_count(0)
+    expect(page.locator('[name="reader-theme"], .theme-options')).to_have_count(0)
+    expect_light(page)
+    fits(page)
+
+
+def check_profile(page, signed_in=False):
+    original = page.url
+    profile = page.get_by_role("button", name="Manage account", exact=True)
+    menu = page.locator("#numa-account")
+    panel = page.locator("#reading-text-size")
+    settings = page.get_by_role("link", name="Settings", exact=True)
+    account = page.get_by_role("dialog", name="Your account")
+    box = settings.bounding_box()
+    over_settings = (box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+
+    # Tapping the dimmed Settings link must only dismiss the menu.
+    profile.click()
+    expect_centred(menu)
+    page.touchscreen.tap(*over_settings)
+    expect(menu).to_be_hidden()
+    expect(page).to_have_url(original)
+
+    for from_details in ([False, True] if signed_in else [False]):
+        activate(page, profile)
+        expect_centred(menu)
+        if from_details:
+            menu.get_by_role("button", name="Account details").click()
+            expect_centred(account)
+        activate(page, page.get_by_role("button", name="Appearance settings", exact=True))
+        expect_centred(panel)
+        expect(menu).to_be_hidden()
+        expect(account).to_have_count(0)
+        expect(panel.locator("#reader-mode")).to_be_focused()
+        if page.viewport_size == PHONE:
+            page.touchscreen.tap(4, 4)
+        else:
+            page.mouse.click(*over_settings)
+        expect(panel).to_be_hidden()
+        expect(page).to_have_url(original)
+
+    profile.click()
+    menu.get_by_role("button", name="Give feedback on Numa").click()
+    feedback = page.get_by_role("dialog", name="Feedback on Numa")
+    expect_centred(feedback)
+    feedback.locator("textarea").fill("Unsaved feedback")
+    feedback.get_by_role("heading").click()
+    expect(feedback).to_be_visible()
+    page.touchscreen.tap(*over_settings)
+    expect(feedback).to_have_count(0)
+    expect(page).to_have_url(original)
+    profile.click()
+    menu.get_by_role("button", name="Give feedback on Numa").click()
+    expect(feedback.locator("textarea")).to_have_value("")
+    feedback.get_by_role("button", name="Cancel", exact=True).click()
+    expect(feedback).to_have_count(0)
+
+
+def check_popup_backdrops(page):
+    page.get_by_role("button", name=re.compile(r"^About Max(?: Morrow)?$")).first.click()
+    profile = page.locator("dialog.character-profile")
+    expect_centred(profile)
+    backdrop = "node => getComputedStyle(node, '::backdrop').backgroundColor"
+    colour = profile.evaluate(backdrop)
+    assert colour != "rgba(0, 0, 0, 0)"
+    page.mouse.click(4, 4)
+    expect(profile).to_have_count(0)
+    page.get_by_role("button", name="Reading text size", exact=True).click()
+    panel = page.locator("#reading-text-size:popover-open")
+    expect_centred(panel)
+    assert panel.evaluate(backdrop) == colour
+    page.keyboard.press("Escape")
+    expect(panel).to_have_count(0)
+
+
+def check_map_navigation(page):
+    canvas = page.locator(".geography-canvas")
+    canvas.scroll_into_view_if_needed()
+    bounds = canvas.bounding_box()
+    here = canvas.locator('.geography-marker[data-state="here"]')
+    destination = canvas.get_by_role("button", name=re.compile(r"^East Head granite posts,"))
+    destination.hover()
+    expect(canvas.get_by_role("tooltip", name=re.compile(r"^East Head granite posts · landmark"))).to_be_visible()
+    expect(page.get_by_role("combobox", name="Destination", exact=True)).to_have_value("reich-estate")
+
+    x = bounds["x"] + bounds["width"] * .25
+    top = bounds["y"] + bounds["height"] * .15
+    bottom = bounds["y"] + bounds["height"] * .85
+    expect(here).to_be_in_viewport()
+    for start, finish, visible in [(top, bottom, False), (bottom, top, True)]:
+        page.mouse.move(x, start)
+        page.mouse.down()
+        page.mouse.move(x, finish, steps=12)
+        # A pause before release lets the drag settle without a fling.
+        page.wait_for_timeout(120)
+        page.mouse.up()
+        if visible:
+            expect(here).to_be_in_viewport()
+        else:
+            expect(here).not_to_be_in_viewport()
+    here.hover()
+    expect(canvas.get_by_role("tooltip", name=re.compile(r"^Reich mansion gates · estate"))).to_be_visible()
+
+    tile = canvas.locator(".leaflet-tile").first
+    zoom = int(tile.get_attribute("src").split("/")[-3])
+    page.mouse.wheel(0, -120)
+    expect(canvas.locator(f'.leaflet-tile[src*="tile.openstreetmap.org/{zoom + 1}/"]').first).to_be_attached()
+    # Leaflet requests new tiles before its animated zoom has settled.
+    expect(canvas.locator(".leaflet-map-pane")).not_to_have_class(re.compile(r"\bleaflet-zoom-anim\b"))
+
+
+def check_unknown_marker(page):
+    canvas = page.locator(".geography-canvas")
+    canvas.scroll_into_view_if_needed()
+    markers = canvas.get_by_role("button", name="Unknown", exact=True)
+    expect(markers.first).to_be_attached()
+    index = markers.evaluate_all("""markers => {
+        const map = markers[0].closest('.geography-canvas').getBoundingClientRect();
+        return markers.findIndex(marker => {
+            const box = marker.getBoundingClientRect();
+            const x = box.left + box.width / 2;
+            const y = box.top + box.height / 2;
+            return x > map.left && x < map.right && y > map.top && y < map.bottom &&
+                marker.contains(document.elementFromPoint(x, y));
+        });
+    }""")
+    assert index >= 0
+    unknown = markers.nth(index)
+    expect(unknown).to_have_text("?")
+    unknown.hover()
+    expect(canvas.get_by_role("tooltip", name="Unknown", exact=True)).to_be_visible()
+    unknown.click()
+    expect(page.get_by_role("combobox", name="Destination", exact=True)).to_have_value("reich-estate")
+    expect(page.locator(".geography-trip")).to_have_count(0)
+    expect(canvas.locator(".leaflet-popup-content")).to_contain_text("Undiscovered place")
+    canvas.locator(".leaflet-popup-close-button").click()
+
+
+def check_map(page):
+    page.route("https://tile.openstreetmap.org/**", lambda route: route.abort())
+    open_book_menu(page)
+    page.get_by_role("button", name="Map", exact=True).click()
+    expect(page.locator(".reading-room")).to_have_attribute("data-panel", "Map")
+    expect(page.get_by_role("dialog", name="Story map")).to_be_visible()
+    expect(page.get_by_role("region", name="Story geography")).to_be_visible()
+    tile_pane = page.locator(".geography-canvas .leaflet-tile-pane")
+    expect(tile_pane).to_be_attached()
+    expect(tile_pane).not_to_have_css("filter", "none")
+    revision = page.locator(".reading-room").get_attribute("data-revision")
+    check_unknown_marker(page)
+    canvas = page.locator(".geography-canvas")
+    named_paths = {
+        canvas.get_by_role("button", name=re.compile(f"^{name},")).locator("svg path").get_attribute("d")
+        for name in ("East Head granite posts", "Breakwater view", "Harbour wharf and ice house")
+    }
+    assert len(named_paths) == 3
+    states = ("here", "available", "no-route")
+    state_colours = {
+        canvas.locator(f'.geography-marker[data-state="{state}"]').first.evaluate(
+            "node => getComputedStyle(node).backgroundColor"
+        ) for state in states
+    }
+    assert len(state_colours) == len(states)
+    check_map_navigation(page)
+    page.get_by_role("combobox", name="Destination", exact=True).select_option("granite-posts")
+    route = page.locator(".geography-route")
+    expect(route).to_have_attribute("d", re.compile(r"^M.+L"))
+    expect(route).not_to_have_css("stroke", "none")
+    expect(page.locator(".reading-room")).to_have_attribute("data-revision", revision)
+    expect(page.get_by_role("combobox", name="Destination", exact=True)).to_have_value("granite-posts")
+    page.get_by_role("button", name="Close map", exact=True).click()
+    expect(page.locator(".reading-room")).to_have_attribute("data-panel", "Read")
+
+
+def check_map_return(page):
+    root = page.locator("[data-paginate]")
+    key = root.get_attribute("data-page-key")
+    navigation = page.get_by_role("navigation", name="Reading tools")
+    for size in VIEWPORTS:
+        page.set_viewport_size(size)
+        next_page = page.get_by_role("button", name="Next page", exact=True)
+        activate(page, next_page)
+        expect(root).not_to_have_attribute("data-sound-start", "0")
+        word = int(root.get_attribute("data-sound-start"))
+        expect_centred(open_book_menu(page))
+        activate(page, navigation.get_by_role("button", name="Map", exact=True))
+        geography = page.get_by_role("region", name="Story geography")
+        expect(page.locator(".reading-room")).to_have_attribute("data-panel", "Map")
+        expect(geography).to_be_visible()
+        destination = geography.get_by_role("combobox", name="Destination", exact=True)
+        expect(destination).to_have_value("reich-estate")
+        assert 'combobox "Destination"' in geography.aria_snapshot()
+        fits(page)
+        expect_centred(page.get_by_role("dialog", name="Story map"))
+        if size == PHONE:
+            page.touchscreen.tap(4, 4)
+        else:
+            page.keyboard.press("Escape")
+        expect(page.locator(".reading-room")).to_have_attribute("data-panel", "Read")
+        expect(root.locator("[data-page-text]")).to_be_visible()
+        expect(root).to_have_attribute("data-page-key", key)
+        assert int(root.get_attribute("data-sound-start")) <= word < int(root.get_attribute("data-sound-end")), size
+        activate(page, page.get_by_role("button", name="Previous page", exact=True))
+        expect(root).to_have_attribute("data-sound-start", "0")
+    page.set_viewport_size(LAPTOP)
+
+
+def run(base):
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        first = browser.new_page(viewport=LAPTOP, has_touch=True, color_scheme="dark")
+        errors = []
+        first.on("pageerror", lambda error: errors.append(str(error)))
+        first.goto(f"{base}/settings")
+        check_settings(first)
+        # A retired preference and the device's dark mode must not affect the shell.
+        first.evaluate("localStorage.setItem('numa.theme', 'dark')")
+        first.reload()
+        check_settings(first)
+        first.get_by_role("link", name="Library", exact=True).click()
+        expect(first.get_by_role("heading", name="Your bookshelf")).to_be_visible()
+        expect_light(first)
+        check_profile(first)
+
+        email, password = register_reader(first, base, "Appearance")
+        check_profile(first, signed_in=True)
+        first.get_by_role("link", name="Settings", exact=True).click()
+        check_settings(first)
+        expect(first.locator("#reader-country")).to_have_value("FR")
+
+        second = browser.new_page(viewport=PHONE, is_mobile=True, has_touch=True)
+        second.on("pageerror", lambda error: errors.append(str(error)))
+        second.goto(f"{base}/settings")
+        check_settings(second)
+        second.evaluate("localStorage.setItem('numa.theme', 'low-light')")
+        second.goto(f"{base}/account/sign-in")
+        expect_light(second)
+        credentials(second, email, password)
+        second.get_by_role("button", name="Sign in", exact=True).click()
+        check_profile(second, signed_in=True)
+        second.get_by_role("link", name="Settings", exact=True).click()
+        check_settings(second)
+        expect(second.locator("#reader-country")).to_have_value("FR")
+
+        first.goto(f"{base}/bookshelf")
+        first.get_by_role("button", name="Start a new reading of Gold Rush", exact=True).click()
+        expect(first.get_by_role("article", name="Story text")).to_be_visible()
+        expect(first.locator(".reader-heading")).to_contain_text("Gold Rush")
+        show_cast(first)
+        check_popup_backdrops(first)
+        activate(first, first.locator(".opening-lead"))
+        expect(first.locator(".persona-picker")).to_have_count(0)
+        # Recent editions can illustrate the chapter with an inset alone.
+        expect(first.locator(".scene-plate, [data-page-text] .passage-inset").first).to_be_visible()
+        if first.locator(".scene-plate").is_visible():
+            expect(first.locator(".scene-plate")).to_have_css("border-style", "none")
+            expect(first.locator(".scene-plate img")).not_to_have_css("box-shadow", "none")
+        check_map(first)
+        check_map_return(first)
+        open_book_menu(first)
+        first.get_by_role("button", name="Manage account").click()
+        first.get_by_role("link", name="Sign out", exact=True).click()
+        expect(first.get_by_role("heading", name="Sign out", exact=True)).to_be_visible()
+        expect_light(first)
+        first.get_by_role("button", name="Sign out", exact=True).click()
+        expect(first.get_by_role("heading", name="Your bookshelf")).to_be_visible()
+        expect_light(first)
+        assert not errors, errors
+        browser.close()
+
+
+if __name__ == "__main__":
+    origin = urlsplit(sys.argv[1]) if len(sys.argv) == 2 else None
+    if not origin or origin.scheme not in {"http", "https"} or origin.hostname not in {"127.0.0.1", "localhost", "::1"}:
+        raise SystemExit("Pass the origin of a disposable loopback Numa reader.")
+    run(sys.argv[1].rstrip("/"))
+    print("Passed standard light appearance, account settings, popups and Gold Rush map navigation.")

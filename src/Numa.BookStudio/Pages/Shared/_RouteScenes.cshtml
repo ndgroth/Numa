@@ -1,0 +1,42 @@
+@model ReviewModel
+<section class="route-scenes" id="route-scenes" aria-label="Scenes on this route">
+    <h4>Scene choices</h4>
+    <p class="hint">Counts include conditional actions. Compare a scene to check whether the reader actually sees two options together.</p>
+    @if (Model.ScenePages > 1)
+    {
+        <nav class="review-pager" aria-label="Scene pages">
+            @foreach (var number in new[] { Model.ScenePage - 1, Model.ScenePage, Model.ScenePage + 1 })
+            {
+                if (number == Model.ScenePage)
+                {
+                    <span>Page @number of @Model.ScenePages</span>
+                }
+                else if (number >= 1 && number <= Model.ScenePages)
+                {
+                    <a asp-page="/Review" asp-all-route-data="Model.RecordLink" asp-route-batch="@Model.Batch"
+                       asp-route-inspectRole="@Model.InspectRole" asp-route-scenePage="@number" asp-fragment="route-scenes">
+                        @(number < Model.ScenePage ? "Earlier scenes" : "Later scenes")
+                    </a>
+                }
+            }
+        </nav>
+    }
+    <ol>
+        @foreach (var scene in Model.SceneRows)
+        {
+            <li>
+                <div>
+                    <small>Chapter @Model.ChapterLabel(scene.Chapter) · @(scene.Choices == 1 ? "1 option" : $"{scene.Choices} options")</small>
+                    <strong>@scene.Title</strong>
+                    @if (scene.LongestStretch) { <small class="review-kind">Longest stretch without alternatives</small> }
+                </div>
+                @if (scene.Choices >= 2)
+                {
+                    <a asp-page="/Review" asp-all-route-data="Model.RecordLink" asp-route-batch="@Model.Batch"
+                       asp-route-inspectRole="@Model.InspectRole" asp-route-scenePage="@Model.ScenePage"
+                       asp-route-compareRole="@Model.InspectRole" asp-route-compareScene="@scene.Id" asp-fragment="compare-choices">Compare this scene<span class="review-visually-hidden"> · @scene.Title</span></a>
+                }
+            </li>
+        }
+    </ol>
+</section>

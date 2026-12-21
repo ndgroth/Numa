@@ -1,0 +1,37 @@
+@namespace Numa.Web.Components.Pages
+@if (Segment?.AfterParagraph is not null)
+{
+    <button class="page-button" type="button" data-page-continue hidden disabled="@Busy"
+            aria-label="Keep reading" aria-keyshortcuts="ArrowRight" @onclick="KeepReading">
+        <span>Keep reading</span> <ReaderIcon Name="ReaderIconName.Next" />
+    </button>
+}
+else if (!View.Ended && View.Personas.Count == 0 &&
+         (View.ContinueReading ?? View.RejoinBook) is { Destination: { } target } link)
+{
+    var rejoin = View.ContinueReading is null;
+    var same = target.Chapter == View.Chapter;
+    var adjacent = target.Chapter == View.Chapter + 1;
+    var label = rejoin && !target.Ending ? $"Full book · Chapter {View.ChapterLabel(target.Chapter)}" :
+        target.Ending || target.SkipsMemory ? link.Label :
+        same ? "Next" : adjacent ? "Next chapter" : $"Next · Chapter {View.ChapterLabel(target.Chapter)}";
+    var description = rejoin && !target.Ending
+        ? $"Switch to the complete book at Chapter {View.ChapterLabel(target.Chapter)}. {link.Label}"
+        : label;
+    // Only ordinary page turns can be triggered from the keyboard. Leave
+    // endings, skipped chapters, viewpoint changes and paid turns explicit.
+    var shortcut = !rejoin && !target.Ending && !target.SkipsMemory && (same || adjacent) &&
+        View.Generation.Mode != GenerationMode.FullyDynamic ? "ArrowRight" : null;
+    <button class="page-button" type="button" data-page-continue data-scene-request hidden disabled="@Busy"
+            aria-label="@description" title="@(rejoin ? description : link.Label)" aria-keyshortcuts="@shortcut" @onclick="() => Choose.InvokeAsync(link.Id)">
+        <span>@label</span> <ReaderIcon Name="ReaderIconName.Next" />
+    </button>
+}
+
+@code {
+    [Parameter, EditorRequired] public ReadingView View { get; set; } = null!;
+    [Parameter] public SourceSegment? Segment { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter, EditorRequired] public EventCallback<string> Choose { get; set; }
+    [Parameter, EditorRequired] public EventCallback KeepReading { get; set; }
+}

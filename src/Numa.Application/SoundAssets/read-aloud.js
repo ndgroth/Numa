@@ -1,6 +1,16 @@
-import { createSpeaker } from "./reading-voices.js?v=16";
+import { createSpeaker } from "./reading-voices.js?v=18";
 
 const sourceKey = "numa.read-aloud.source";
+const providers = {
+    openRouter: {
+        label:"OpenRouter",
+        notice:"OpenRouter receives the spoken text and uses credits. A declined line may use an alternate voice model at additional cost."
+    },
+    elevenLabs: {
+        label:"ElevenLabs dialogue",
+        notice:"ElevenLabs receives only spoken dialogue for characters with assigned voices and uses credits. Narration, choices and other characters use local voices."
+    }
+};
 
 // Only prose from a display page enters narration. Local choice prompts
 // have a separate, optional queue after the last screen.
@@ -16,11 +26,11 @@ function* parts(page, narrator) {
         const start = Number(paragraph.closest("[data-word-start]")?.dataset.wordStart);
         if (quote) {
             const name = paragraph.parentElement.querySelector(".dialogue-speaker")?.textContent;
-            yield { paragraph, text: quote, voice: directed(JSON.parse(paragraph.dataset.voice)), name,
+            yield { paragraph, text: quote, voice: directed(JSON.parse(paragraph.dataset.voice)), name, dialogue:true,
                 offset:words.indexOf(quote), wordStart:start };
         }
         const prose = words.slice(end).trim();
-        if (prose) yield { paragraph, text: prose, voice: directed(narrator), name: "Narrator",
+        if (prose) yield { paragraph, text: prose, voice: directed(narrator), name: "Narrator", dialogue:false,
             offset:words.indexOf(prose, end), wordStart:start + count(words) - count(prose) };
     }
 }
@@ -66,10 +76,18 @@ function sentences(line) {
 // disabled options, or text beyond the current source intervention.
 function availableChoices(root) {
     if (!root || root.hasAttribute("data-more-pages")) return [];
-    const enabled = node => !node.matches(":disabled, [aria-disabled=true]") &&
+    const enabled = node => !node.matches(":disabled, [aria-disabled=true], [data-unread]") &&
         !node.closest("[hidden], [inert], [aria-hidden=true]");
     const focus = root.querySelector(".open-actions[data-listen-choices]");
-    if (focus) return enabled(focus) ? JSON.parse(focus.dataset.listenChoices) : [];
+    if (focus) {
+        if (!enabled(focus)) return [];
+        const labels = JSON.parse(focus.dataset.listenChoices);
+        if (!focus.dataset.listenWindows) return labels;
+        const spans = JSON.parse(focus.dataset.listenWindows);
+        return labels.filter((_, i) => !spans[i] ||
+            Number(root.dataset.soundEnd) >= spans[i].firstWord &&
+            Number(root.dataset.soundStart) < (spans[i].lastWord ?? Infinity));
+    }
     const cut = root.querySelector(".source-intervention");
     const container = cut ?? root.querySelector("#reader-choices");
     const forced = container?.querySelector(".forced-action > button[data-scene-request]");
@@ -79,8 +97,9 @@ function availableChoices(root) {
         : root.querySelectorAll(":scope > form > button.choice[name=action]");
     const labels = [...buttons].filter(enabled).slice(0,4)
         .map(button => (button.querySelector("span") ?? button).textContent.trim());
-    const keep = cut?.querySelector(":scope > .button");
-    if (keep && enabled(keep)) labels.push(keep.textContent.trim());
+    // The reader places Keep reading in the pager. Studio uses a direct link.
+    const keep = cut && (root.querySelector("[data-page-continue]") ?? cut.querySelector(":scope > a.button"));
+    if (keep && enabled(keep)) labels.push((keep.querySelector("span") ?? keep).textContent.trim());
     return labels;
 }
 
@@ -152,10 +171,14 @@ class ReadAloud extends HTMLElement {
             .options { position:relative }
             summary { cursor:pointer; padding: .6rem .25rem; font-size:.86rem }
             .panel { position:absolute; z-index:12; left:0; width:min(270px,75vw); padding:.75rem;
+                max-height:65dvh; overflow:auto; overscroll-behavior:contain;
                 font-weight:400; background:var(--paper,#fffefa); border:1px solid var(--control-line,#aeb8bf);
                 border-radius:6px; box-shadow:0 6px 22px #0002 }
             label { display:flex; align-items:center; gap:.5rem; min-height:36px }
             input[type=range] { flex:1; min-width:0 }
+            .mix-level { display:grid; grid-template-columns:7.8em minmax(0,1fr) 3em; gap:.3rem }
+            .mix-level input { width:100%; margin:0 }
+            .mix-level span { text-align:right; font-variant-numeric:tabular-nums }
             .panel p { margin:.25rem 0; font-size:.82rem }
             .cinema { color:var(--red,#a71922) }
             button { display:flex; align-items:center; justify-content:center; gap:.45rem;
@@ -195,6 +218,15 @@ class ReadAloud extends HTMLElement {
             :host([data-toolbar]) .tool-icon { display:block; width:1.28rem; height:1.28rem;
                 fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round }
             :host([data-toolbar]) :is(.control-label,.name,.play-icon) { display:none }
+            @media (min-width: 950px) {
+                :host([data-toolbar]) .controls .toggle {
+                    display:flex; align-items:center; justify-content:center;
+                    gap:.45rem; width:auto; padding-inline:.65rem;
+                }
+                :host([data-toolbar]) .toggle .control-label {
+                    display:block; font:600 .94rem/1.35 var(--sans); text-box:trim-both cap alphabetic;
+                }
+            }
             :host([data-toolbar][data-playing]) .play-icon { display:block }
             :host([data-toolbar][data-playing]) .narrate-icon { display:none }
             :host([data-toolbar][data-playing]) .toggle { color:var(--red-ink) }
@@ -211,6 +243,13 @@ class ReadAloud extends HTMLElement {
             :host([data-toolbar]) .panel .timing { display:grid; grid-template-columns:1fr 1fr; gap:.3rem .75rem; margin-top:.65rem }
             .timing label { display:grid; gap:.3rem; min-width:0; font-size:.86rem }
             .timing select { margin:0; font-size:.95rem; min-height:40px }
+            :host([data-toolbar]) .options .panel .listen-action {
+                width:100%; min-width:0; height:auto; padding:.3rem; white-space:normal;
+                border:1px solid var(--control-line,#aeb8bf); font-size:.86rem; font-weight:600;
+            }
+            .sentence-controls, .timer-controls { display:grid; grid-template-columns:1fr 1fr; gap:.5rem; align-items:center }
+            .timer-controls { grid-template-columns:3fr 2fr; margin-bottom:.4rem }
+            .timer-controls [role=timer] { display:block; font-variant-numeric:tabular-nums }
             .options .panel input[type=checkbox] { accent-color:var(--navy,#18334d) }
             .mic-banner:not([hidden]) {
                 display:flex; align-items:center; gap:.8rem; position:fixed; z-index:20;
@@ -253,9 +292,8 @@ class ReadAloud extends HTMLElement {
             <button type="button" class="cinema" aria-label="Cinematic" title="Cinematic · narration, sounds, music and automatic page turns">
                 <svg class="tool-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="/images/controls/reader.svg#cinematic" /></svg><span class="control-label">Cinematic</span>
             </button>
-            <select aria-label="Voice source" title="Reading with OpenRouter sends the spoken text and uses credits." hidden>
+            <select aria-label="Voice source" hidden>
                 <option value="device">Device</option>
-                <option value="openRouter">OpenRouter</option>
             </select>
             <span class="name"></span>
         </div>
@@ -265,7 +303,11 @@ class ReadAloud extends HTMLElement {
             </summary>
             <div class="panel">
                 <label>Background audio <select class="audio-mode"><option value="effects">Sound effects only</option><option value="music">Music only</option><option value="both">Sound effects and music</option></select></label>
-                <label>Music volume <input type="range" min="0" max="100" step="1"></label>
+                <label class="mix-level">Music volume <input data-mix="musicLevel" type="range" min="0" max="100" step="1"><span aria-hidden="true"></span></label>
+                <label class="mix-level">Ambience <input data-mix="ambientLevel" type="range" min="0" max="100" step="1"><span aria-hidden="true"></span></label>
+                <label class="mix-level">Action effects <input data-mix="effectLevel" type="range" min="0" max="100" step="1"><span aria-hidden="true"></span></label>
+                <label><input type="checkbox" class="speech-priority"> Prioritize speech</label>
+                <p>Lower music and scene sounds further while voices are speaking.</p>
                 <label><input type="checkbox" class="headphones"> Headphone spatial audio</label>
                 <label><input type="checkbox" class="choices"> Read choices aloud</label>
                 <p>A device voice reads the available choices and waits for you.</p>
@@ -276,7 +318,7 @@ class ReadAloud extends HTMLElement {
                 <p>Cinematic mode uses your background audio selection and turns pages up to the next decision.</p>
             </div>
         </details>
-        <small hidden>OpenRouter receives the spoken text and uses credits. A declined line may use an alternate voice model at additional cost.</small>
+        <small hidden></small>
         <div role="status"></div>`;
         [this.toggle, this.cancel] = shadow.querySelectorAll("button");
         this.previous = shadow.querySelector(".previous");
@@ -297,11 +339,26 @@ class ReadAloud extends HTMLElement {
         };
         this.cinemaButton = shadow.querySelector(".cinema");
         this.audioMode = shadow.querySelector(".audio-mode");
-        this.musicVolume = shadow.querySelector("input[type=range]");
+        const mixLevels = shadow.querySelectorAll("[data-mix]");
+        const speechPriority = shadow.querySelector(".speech-priority");
         this.ahead = shadow.querySelector(".ahead");
         this.options = shadow.querySelector("details");
         this.sound = document.querySelector("numa-sound");
-        this.musicVolume.value = String(Math.round((this.sound?.musicLevel ?? .35)*100));
+        this.syncMix = () => {
+            const pref = this.sound?.pref;
+            this.audioMode.value = this.sound?.audioMode ?? "effects";
+            this.audioMode.disabled = !pref;
+            for (const slider of mixLevels) {
+                const name = slider.dataset.mix;
+                slider.disabled = !pref || (name === "musicLevel" ? this.audioMode.value === "effects" : this.audioMode.value === "music");
+                slider.value = String(Math.round((pref?.[name] ?? 0) * 100));
+                const label = slider.value + "%";
+                slider.setAttribute("aria-valuetext", label);
+                slider.nextElementSibling.textContent = label;
+            }
+            speechPriority.disabled = !pref;
+            speechPriority.checked = !!pref?.speechPriority;
+        };
         this.headphones = shadow.querySelector(".headphones");
         this.headphones.disabled = !this.sound;
         this.headphones.checked = !!this.sound?.headphones;
@@ -333,14 +390,14 @@ class ReadAloud extends HTMLElement {
         this.loadOptions(options.signal);
         this.cinemaButton.onclick = () => this.read(true);
         this.audioMode.onchange = () => this.sound?.setAudioMode(this.audioMode.value);
-        document.addEventListener("numa-audio-mode-changed", event => {
-            this.audioMode.value = event.detail.mode;
-            this.musicVolume.disabled = event.detail.mode === "effects";
-        }, options);
-        this.musicVolume.oninput = () => this.sound?.setMusicVolume(Number(this.musicVolume.value)/100);
+        document.addEventListener("numa-audio-mode-changed", this.syncMix, options);
+        this.sound?.addEventListener("numa-mix-changed", this.syncMix, options);
+        for (const slider of mixLevels)
+            slider.oninput = () => this.sound?.setMixLevel(slider.dataset.mix, Number(slider.value)/100);
+        speechPriority.onchange = () => this.sound?.setSpeechPriority(speechPriority.checked);
         this.ahead.onchange = () => {
             if (this.speaker) this.stop();
-            this.sound?.setPreparation(this.ahead.checked);
+            this.sound?.setPreparation(this.ahead.checked && !this.screenStop?.checked);
         };
         document.addEventListener("pointerdown",event=>{
             if (!event.composedPath().includes(this.host)) this.options.open=false;
@@ -362,7 +419,14 @@ class ReadAloud extends HTMLElement {
             else if (this.speaker) this.stop();
         }, options);
         this.pages?.addEventListener("numa-reader-page", event => {
-            if (event.detail.reason === "speech") return;
+            if (this.screenStop?.checked && (event.detail.reason === "manual" || !this.pages.hasAttribute("data-more-pages"))) {
+                this.screenStop.checked = false;
+                this.sound?.setPreparation(this.ahead.checked);
+            }
+            if (event.detail.reason === "speech") {
+                this.updateNavigation();
+                return;
+            }
             if (event.detail.reason === "manual") this.remember(null);
             if (this.speaker || event.detail.reason === "manual") this.stop();
             else this.render();
@@ -378,6 +442,10 @@ class ReadAloud extends HTMLElement {
 
     listeningOptions(shadow) {
         this.notice.insertAdjacentHTML("afterend", `
+            <div class="sentence-controls" role="group" aria-label="Device narration" hidden>
+                <button type="button" class="listen-action repeat">Replay sentence</button>
+                <button type="button" class="listen-action forward">Next sentence</button>
+            </div>
             <div class="timing">
                 <label>Playback speed
                     <select class="speed">
@@ -394,16 +462,48 @@ class ReadAloud extends HTMLElement {
                     </select>
                 </label>
             </div>
-            <p class="sleep-until" hidden></p>
+            <div class="timer-controls" hidden>
+                <p class="sleep-until"><span></span><span role="timer"></span></p>
+                <button type="button" class="listen-action cancel-timer">Cancel timer</button>
+            </div>
             <p class="speed-change" hidden>Speed changes at the next voice clip.</p>
+            <label hidden><input type="checkbox" class="screen-stop"> Stop after this screen</label>
             <label><input type="checkbox" class="highlight"> Highlight the current sentence</label>
             <label hidden><input type="checkbox" class="continue" checked> Resume at the saved sentence</label>
+            <button type="button" class="listen-action forget" hidden>Clear saved sentence</button>
             <hr>`);
+        this.navigation = shadow.querySelector(".sentence-controls");
+        this.repeat = shadow.querySelector(".repeat");
+        this.forward = shadow.querySelector(".forward");
+        this.repeat.onclick = () => this.jumpSentence(false);
+        this.forward.onclick = () => this.jumpSentence(true);
         this.speed = shadow.querySelector(".speed");
         this.sleep = shadow.querySelector(".sleep");
-        this.until = shadow.querySelector(".sleep-until");
+        this.timerControls = shadow.querySelector(".timer-controls");
+        this.until = shadow.querySelector(".sleep-until span");
+        this.countdown = shadow.querySelector("[role=timer]");
+        shadow.querySelector(".cancel-timer").onclick = () => {
+            this.sleep.value = "0";
+            this.setTimer();
+            this.sleep.focus();
+        };
+        this.options.ontoggle = () => {
+            this.showTimeLeft();
+            this.updateNavigation();
+        };
+        this.screenStop = shadow.querySelector(".screen-stop");
+        this.screenStop.onchange = () => this.sound?.setPreparation(this.ahead.checked && !this.screenStop.checked);
         this.highlight = shadow.querySelector(".highlight");
         this.continueAt = shadow.querySelector(".continue");
+        this.forget = shadow.querySelector(".forget");
+        this.forget.onclick = () => {
+            if (this.speaker || this.anchor == null) return;
+            this.remember(null);
+            this.commands?.remember(null);
+            this.render();
+            this.message.textContent = "Saved listening position cleared.";
+            (this.highlight.parentElement.hidden ? this.speed : this.highlight).focus();
+        };
         this.highlight.parentElement.hidden = !CSS.highlights;
         const [reading, version, segment] = this.pages?.dataset.pageKey?.split("/") ?? [];
         const {turn, plan} = this.sound?.dataset ?? {};
@@ -447,7 +547,9 @@ class ReadAloud extends HTMLElement {
     setTimer(end) {
         clearTimeout(this.sleepTimeout);
         const off = !Number(this.sleep.value);
-        this.until.hidden = off;
+        this.timerControls.hidden = off;
+        this.timerEnd = off ? null : end;
+        this.showTimeLeft();
         try {
             if (this.timerKey && off) sessionStorage.removeItem(this.timerKey);
             if (this.timerKey && !off) sessionStorage.setItem(this.timerKey, this.sleep.value + "|" + end);
@@ -459,6 +561,17 @@ class ReadAloud extends HTMLElement {
             this.setTimer();
             this.stop("Sleep timer ended.", true);
         }, Math.max(0, end - Date.now()));
+    }
+
+    showTimeLeft() {
+        clearInterval(this.timerTick);
+        if (!this.timerEnd || !this.options.open || !this.isConnected) return;
+        const tick = () => {
+            const seconds = Math.max(0, Math.ceil((this.timerEnd - Date.now()) / 1000));
+            this.countdown.textContent = Math.floor(seconds/60) + ":" + String(seconds%60).padStart(2, "0") + " remaining";
+        };
+        tick();
+        this.timerTick = setInterval(tick, 1000);
     }
 
     remember(word) {
@@ -488,7 +601,38 @@ class ReadAloud extends HTMLElement {
         if (this.pages) window.numaPages?.rememberSpokenWord?.(this.pages, sentence.word);
         this.commands?.remember(sentence.anchor ?? sentence.word);
         this.previous.disabled = this.anchor == null;
+        this.updateNavigation();
         this.paint();
+    }
+
+    updateNavigation() {
+        if (!this.navigation) return;
+        this.navigation.hidden = !this.speaker || this.announcing || this.source.value !== "device";
+        if (this.navigation.hidden || !this.options.open) return;
+        this.repeat.disabled = this.dataset.busy === "yes" || !this.sentence || this.anchor == null ||
+            !this.paragraph?.isConnected;
+        this.forward.disabled = this.repeat.disabled || this.nextSentence() == null;
+    }
+
+    nextSentence() {
+        const current = this.sentence.word;
+        const next = this.currentLine.find(s => s.word > current);
+        if (next) return next.word;
+        // A speaker change can occur in the same paragraph. Only inspect the
+        // displayed screen, never the source passage, choices or another page.
+        const page = this.pages ? this.pages.querySelector("[data-page-text]") : this.parentElement;
+        for (const part of parts(page, {})) if (part.wordStart > current) return part.wordStart;
+    }
+
+    jumpSentence(forward) {
+        this.updateNavigation();
+        if (this.navigation.hidden || !this.options.open || this.repeat.disabled) return;
+        const word = forward ? this.nextSentence() : this.anchor;
+        if (word == null) return;
+        const cinematic = this.cinema;
+        this.stop();
+        this.read(cinematic, word);
+        this.toggle.focus({preventScroll:true});
     }
 
     setPaused(paused) {
@@ -538,22 +682,29 @@ class ReadAloud extends HTMLElement {
             const features = await response.json();
             if (features.recognition === true && !signal.aborted && window.isSecureContext &&
                 navigator.mediaDevices?.getUserMedia && window.AudioWorkletNode) {
-                void import("./reading-commands.js?v=2").then(({attachCommands})=>{
+                    void import("./reading-commands.js?v=3").then(({attachCommands})=>{
                     if (!signal.aborted && this.isConnected)
                         this.commands = attachCommands(this,availableChoices,createSpeaker);
                 }).catch(()=>{ /* The microphone is optional. */ });
             }
-            if (features.openRouter !== true || signal.aborted) return;
+            if (signal.aborted) return;
+            for (const [value,provider] of Object.entries(providers))
+                if (features[value] === true) this.source.add(new Option(provider.label,value));
+            if (this.source.options.length === 1) return;
             this.source.hidden = false;
-            if (!this.speaker && sessionStorage.getItem(sourceKey) === "openRouter") this.source.value = "openRouter";
+            let saved;
+            try { saved = sessionStorage.getItem(sourceKey); } catch { /* Stay on Device. */ }
+            if (!this.speaker && Object.hasOwn(providers,saved) && features[saved] === true) this.source.value = saved;
             this.render();
-        } catch { /* Device speech works offline and without session storage. */ }
+        } catch { /* Device speech works offline. */ }
     }
 
     disconnectedCallback() {
         this.commands?.disconnect();
         this.commands = undefined;
         clearTimeout(this.sleepTimeout);
+        clearInterval(this.timerTick);
+        if (this.screenStop?.checked && this.sound?.isConnected) this.sound.setPreparation(this.ahead.checked);
         this.listeners.abort();
         this.stop();
         if (this.host !== this) this.host.remove();
@@ -579,18 +730,22 @@ class ReadAloud extends HTMLElement {
         this.previous.disabled = this.anchor == null;
         this.cinemaButton.hidden = playing || !this.sound;
         this.cinemaButton.disabled = this.toggle.disabled;
-        this.audioMode.value = this.sound?.audioMode ?? "effects";
-        this.audioMode.disabled = !this.sound;
-        this.musicVolume.disabled = !this.sound || this.audioMode.value === "effects";
+        this.syncMix();
         this.source.disabled = playing || this.toggle.disabled;
-        this.notice.hidden = this.source.value !== "openRouter";
-        this.host.toggleAttribute("data-paid", !this.notice.hidden);
-        const cost = this.notice.hidden ? "" : " · OpenRouter uses credits";
+        const provider = providers[this.source.value];
+        this.notice.hidden = !provider;
+        this.notice.textContent = provider?.notice ?? "";
+        this.source.title = provider?.notice ?? "Choose a voice source. Cloud voices use credits.";
+        this.host.toggleAttribute("data-paid", !!provider);
+        const cost = provider ? " · " + provider.label + " uses credits" : "";
         this.toggle.title += cost;
         this.previous.title = "Previous sentence" + cost;
         this.cinemaButton.title = "Cinematic · narration, sounds, music and automatic page turns" + cost;
         if (this.host !== this) {
             this.continueAt.parentElement.hidden = playing || this.anchor == null;
+            this.forget.hidden = this.continueAt.parentElement.hidden;
+            this.screenStop.parentElement.hidden = !this.pages?.hasAttribute("data-more-pages");
+            this.updateNavigation();
             this.host.shadowRoot.querySelector(".speed-change").hidden = !playing;
             if (!playing && this.continueAt.checked && this.anchor != null) {
                 this.toggle.title += " · Resume at the saved sentence";
@@ -643,10 +798,11 @@ class ReadAloud extends HTMLElement {
                 sound: this.sound,
                 getSpeed: () => Number(this.speed?.value) || 1,
                 openRouter: !this.source.hidden && this.source.value === "openRouter",
+                elevenLabs: !this.source.hidden && this.source.value === "elevenLabs",
                 prepareAhead: this.ahead.checked && !navigator.connection?.saveData,
                 getNextLine: () => {
                     if (this.speaker !== speaker || !this.pages || this.paused || this.announcing ||
-                        !this.ahead.checked || navigator.connection?.saveData) return;
+                        this.screenStop?.checked || !this.ahead.checked || navigator.connection?.saveData) return;
                     const preview = window.numaPages?.upcomingForSpeech?.(this.pages);
                     if (preview) return lines(preview, narrator, -1).next().value;
                 },
@@ -659,7 +815,13 @@ class ReadAloud extends HTMLElement {
                     this.follow(end);
                 },
                 onFallback: message => {
-                    if (this.speaker === speaker) this.message.textContent = message;
+                    if (this.speaker !== speaker) return;
+                    if (this.source.value === "elevenLabs") {
+                        this.source.value = "device";
+                        try { sessionStorage.removeItem(sourceKey); } catch { /* Local playback still works. */ }
+                        this.render();
+                    }
+                    this.message.textContent = message;
                 }
             });
             this.backgroundMode();
@@ -705,6 +867,11 @@ class ReadAloud extends HTMLElement {
                 });
                 if (this.speaker !== speaker) return;
                 from = null;
+                if (this.screenStop?.checked && this.pages?.hasAttribute("data-more-pages")) {
+                    this.remember(null);
+                    this.stop("End of screen. Turn the page to continue.");
+                    return;
+                }
                 // This advances a screen of text only. Never invoke a story
                 // action or follow a "Keep reading" link past an intervention.
             } while (this.pages && window.numaPages.nextForSpeech(this.pages));

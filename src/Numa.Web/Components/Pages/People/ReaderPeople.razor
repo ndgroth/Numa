@@ -1,0 +1,101 @@
+@namespace Numa.Web.Components.Pages
+<label class="note-search">Find a person
+    <input type="search" placeholder="Name or description" @bind="Browser.Query" @bind:event="oninput"
+           @bind:after="Browser.Filter" maxlength="100" />
+</label>
+@if (HasQuestions || HasCommitments || Browser.History.Chapters.Count > 0 || Browser.History.Locations.Count > 0)
+{
+    <details class="discovery-options">
+        <summary>Filter people</summary>
+        <div class="mail-filters">
+            @if (HasQuestions)
+            {
+                <label class="note-search">Open questions
+                    <select @bind="Browser.Pending" @bind:after="Browser.Filter">
+                        <option value="All">Everyone</option>
+                        <option value="Either">Any unanswered question</option>
+                        <option value="ToAnswer">Waiting for my answer</option>
+                        <option value="AwaitingReply">I’m waiting for theirs</option>
+                    </select>
+                </label>
+            }
+            @if (Browser.History.Chapters.Count > 0)
+            {
+                <label class="note-search">Encounter chapter
+                    <select @bind="Browser.Chapter" @bind:after="Browser.Filter">
+                        <option value="0">All chapters</option>
+                        @foreach (var chapter in Browser.History.Chapters)
+                        {
+                            <option value="@chapter">Chapter @View.ChapterLabel(chapter)</option>
+                        }
+                    </select>
+                </label>
+            }
+            @if (Browser.History.Locations.Count > 0)
+            {
+                <label class="note-search">Encounter place
+                    <select @bind="Browser.Location" @bind:after="Browser.Filter">
+                        <option value="">All places</option>
+                        @foreach (var place in Browser.History.Locations)
+                        {
+                            <option value="@place">@place</option>
+                        }
+                    </select>
+                </label>
+            }
+        </div>
+        @if (HasCommitments)
+        {
+            <label><input type="checkbox" @bind="Browser.CommitmentsOnly" @bind:after="Browser.Filter" />
+                Only people with open commitments</label>
+        }
+    </details>
+}
+<div class="mail-pages">
+    <span role="status">@Browser.Matches.Length @(Browser.Matches.Length == 1 ? "person" : "people")</span>
+    @if (Browser.Filtered)
+    {
+        <button type="button" class="text-link" @onclick="Browser.Clear">Clear filters</button>
+    }
+</div>
+@if (Browser.Matches.Length == 0)
+{
+    <p class="desk-note">No matching people in this viewpoint.</p>
+}
+<div class="person-list">
+    @foreach (var person in Browser.Matches.Take(Browser.Limit))
+    {
+        var latest = Browser.Latest(person);
+        <button type="button" @key="person.Name" @onclick="() => Choose.InvokeAsync(person.Name)">
+            @Portrait(person.Name)
+            <span>@ReaderName.Display(person.Name)
+                @if (View.Contacts.Count(c => c.Name == person.Name) == 1) { <small>Available here</small> }
+                @if (latest is { Source: var visit })
+                {
+                    <small>@if (visit.Chapter > 0) { <text>Chapter @View.ChapterLabel(visit.Chapter) · </text> }@visit.Location</small>
+                }
+                @if (person.ToAnswer > 0) { <small>Waiting for your answer · @person.ToAnswer</small> }
+                @if (person.AwaitingReply > 0) { <small>Questions you asked · @person.AwaitingReply</small> }
+                @if (person.Commitments > 0) { <small>Open commitments · @person.Commitments</small> }
+            </span>
+            <ReaderIcon Name="@ReaderIconName.Next" />
+        </button>
+    }
+</div>
+@if (Browser.Matches.Length > Browser.Limit)
+{
+    <button class="button button-secondary" type="button" @onclick="Browser.More">More people</button>
+}
+@if (Browser.History.HasOlder)
+{
+    <button class="button button-secondary mail-more" type="button" @onclick="Browser.LoadOlder">Check older dialogue</button>
+}
+
+@code {
+    [Parameter, EditorRequired] public ReadingView View { get; set; } = null!;
+    [Parameter, EditorRequired] public PeopleBrowser Browser { get; set; } = null!;
+    [Parameter, EditorRequired] public EventCallback<string> Choose { get; set; }
+    [Parameter, EditorRequired] public RenderFragment<string> Portrait { get; set; } = null!;
+    private bool HasQuestions => Browser.History.People.Any(p => p.ToAnswer > 0 || p.AwaitingReply > 0);
+    private bool HasCommitments => Browser.History.People.Any(p => p.Commitments > 0);
+}

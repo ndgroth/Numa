@@ -25,7 +25,7 @@ Two of eleven paired checks ended differently. The other nine found no differenc
 
 These are proposed fictional continuations, separate from Stevenson's prose. The converter recognizes two patterns in attributed English dialogue and requires a later passage from the same speaker. The trial establishes that these two patterns work here. Other books and other kinds of decisions need separate evaluation.
 
-The [playtest](../src/Numa.BookStudio/EditionPlaytest.cs) follows the same onward action on both paths, excludes reader controls, reloads the changed reading and plays the response. It checks that skipping the earlier decision blocks the new ending. It then verifies two distinct final scenes with different closing text for the same viewpoint. The test looks up to 16 steps ahead, with up to four comparisons per opening and 64 per edition. Once a new ending is reached, it follows the original route for up to 64 further turns. A missing difference within those limits is inconclusive.
+The [playtest](../src/Numa.BookProcessing/Playtesting/EditionPlaytest.cs) follows the same onward action on both paths, excludes reader controls, reloads the changed reading and plays the response. It checks that skipping the earlier decision blocks the new ending. It then verifies two distinct final scenes with different closing text for the same viewpoint. The test looks up to 16 steps ahead, with up to four comparisons per opening and 64 per edition. Once a new ending is reached, it follows the original route for up to 64 further turns. A missing difference within those limits is inconclusive.
 
 The unedited run reached the first chapter in 1.38 seconds on this computer. The repeat matched the draft, book and world hashes. The scan raised five possible missing people, 26 setting findings and 62 possible missing rules. These require judgment. No images were supplied for placement. There were no provider suggestions to reject.
 
@@ -43,15 +43,15 @@ dotnet $checks --import-rehearsal
 dotnet $author rehearse $source $title $authorName
 ```
 
-The [rehearsal](../src/Numa.BookStudio/ConversionRehearsal.cs) imports the manuscript twice in separate temporary folders. It checks every chapter against the normalized imported text, including paragraph breaks. It prints aggregate JSON and removes its temporary editions. It disables OCR. A mismatched repeat or an invalid package fails the command.
+The [rehearsal](../src/Numa.BookProcessing/Import/ConversionRehearsal.cs) imports the manuscript twice in separate temporary folders. It checks every chapter against the normalized imported text, including paragraph breaks. It prints aggregate JSON and removes its temporary editions. It disables OCR. A mismatched repeat or an invalid package fails the command.
 
-The [project trial](../tests/Numa.Checks/ImportRehearsalChecks.cs) uses the sibling *Gold Rush* project or `NUMA_TEST_GOLD_RUSH_PROJECT`. It reopens a temporary Studio workspace after a cancelled batch and uses deterministic offline responses for the chapter cache. These responses stay separate from the playable source routes.
+The [project trial](../tests/Numa.Checks/BookProcessing/Import/ImportRehearsalChecks.cs) uses the sibling *Gold Rush* project or `NUMA_TEST_GOLD_RUSH_PROJECT`. It reopens a temporary Studio workspace after a cancelled batch and uses deterministic offline responses for the chapter cache. These responses stay separate from the playable source routes.
 
 ### Where inset placement comes from
 
-The Markdown master contains the words the reader sees. The [project importer](../src/Numa.BookStudio/BookProjectImporter.cs) follows the artwork index to `artwork/inset-placements.json`. The register's SHA-256 matches the master. All 256 main-story cues occur on their recorded lines and exactly once in their chapters. The line number identifies the paragraph for editorial review. Studio matches the exact `afterText` phrase in the imported chapter, allowing changes to whitespace and soft hyphens. Import the whole project to retain these instructions.
+The Markdown master contains the words the reader sees. The [project importer](../src/Numa.BookProcessing/Import/BookProjectImporter.cs) follows the artwork index to `artwork/inset-placements.json`. The register's SHA-256 matches the master. All 256 main-story cues occur on their recorded lines and exactly once in their chapters. The line number identifies the paragraph for editorial review. Studio matches the exact `afterText` phrase in the imported chapter, allowing changes to whitespace and soft hyphens. Import the whole project to retain these instructions.
 
-The 120 photos that originally failed belong exclusively to alternate viewpoints. They have a blank `sourceLine` and an explicit scene ID. Their paragraphs are in the project's illustrated reading export. [Studio](../src/Numa.BookStudio/ApprovedArtwork.Routes.cs) checks the passages against the newest local authoring package under `NumaData/books/<book-id>` (3.0.7 in this trial). Its manuscript hash must match. Studio restores 65 complete authored routes alongside 56 generated routes, giving 121 opening choices. A profile-only edit retains the illustrated references when the manuscript is unchanged.
+The 120 photos that originally failed belong exclusively to alternate viewpoints. They have a blank `sourceLine` and an explicit scene ID. Their paragraphs are in the project's illustrated reading export. [Studio](../src/Numa.BookProcessing/Workspace/ApprovedArtwork.Routes.cs) checks the passages against the newest local authoring package under `NumaData/books/<book-id>` (3.0.7 in this trial). Its manuscript hash must match. Studio restores 65 complete authored routes alongside 56 generated routes, giving 121 opening choices. A profile-only edit retains the illustrated references when the manuscript is unchanged.
 
 Eight main-story images have an additional `alsoShow` instruction. Each names a second scene and a separate phrase. Studio stores the image once and checks each placement independently. An absent scene or ambiguous cue leaves that placement open for review.
 
@@ -61,11 +61,11 @@ Eight main-story images have an additional `alsoShow` instruction. Each names a 
 | Resumed after six cached chapters | 22.22 | 87 | 121 | 0 of 477 |
 | One profile note revised | 16.11 | 6 | 121 | 0 of 477 |
 
-All three runs matched on cast identities, citations, chapter results, routes, world data and artwork assignments. The [artwork checks](../tests/Numa.Checks/BookProjectImportChecks.cs) verified 93 chapter plates, 256 main-story placements and 128 alternate-viewpoint placements against the original files. The test followed the routes through the story engine, checked the description and side of each inset, and verified that the reader showed it once at the end of its cue. These temporary conversions leave the published catalogue and saved readings unchanged.
+All three runs matched on cast identities, citations, chapter results, routes, world data and artwork assignments. The [artwork checks](../tests/Numa.Checks/BookProcessing/Import/BookProjectImportChecks.cs) verified 93 chapter plates, 256 main-story placements and 128 alternate-viewpoint placements against the original files. The test followed the routes through the story engine, checked the description and side of each inset, and verified that the reader showed it once at the end of its cue. These temporary conversions leave the published catalogue and saved readings unchanged.
 
 ## Package checks
 
-The [readiness check](../src/Numa.BookStudio/PublicationReadiness.cs) opens one edition folder directly. It validates the catalogue and referenced media with the reader's loader, enters each opening, checks the suggested actions, and counts shared stories. A fingerprint pins the reading digest and effective catalogue metadata. Use the fingerprint from a previous check to detect subsequent changes.
+The [readiness check](../src/Numa.BookProcessing/Editions/PublicationReadiness.cs) opens one edition folder directly. It validates the catalogue and referenced media with the reader's loader, enters each opening, checks the suggested actions, and counts shared stories. A fingerprint pins the reading digest and effective catalogue metadata. Use the fingerprint from a previous check to detect subsequent changes.
 
 ```powershell
 $result = dotnet $author readiness $editionDirectory | ConvertFrom-Json

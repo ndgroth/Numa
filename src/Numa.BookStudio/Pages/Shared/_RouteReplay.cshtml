@@ -1,0 +1,30 @@
+@model ReviewModel
+<details id="replay-evidence" open="@(Model.ReplayResult != null || Model.ReplayError != null)">
+    <summary>Replay comparison evidence</summary>
+    <form method="post" enctype="multipart/form-data" asp-page="/Review" asp-page-handler="ReplayEvidence"
+          asp-route-id="@Model.Id" asp-fragment="replay-evidence">
+        <input type="hidden" name="digest" value="@Model.ReplayDigest" />
+        <label>Comparison JSON
+            <input type="file" name="evidence" accept=".json,application/json" required />
+        </label>
+        <button type="submit" class="secondary">Replay offline</button>
+    </form>
+    @if (Model.ReplayResult?.Failure is { } failure)
+    {
+        <p class="notice" role="alert">
+            <strong>Replay stopped during @failure.Phase.</strong>
+            @if (failure.Reading is int reading) { <text>Reading @reading · </text> }
+            @if (failure.Step is int step) { <text>Step @step · </text> }
+            @failure.Message
+        </p>
+    }
+    else if (Model.ReplayResult is { } result)
+    {
+        <p class="notice" role="status">Reproduced @result.Checkpoints @(result.Checkpoints == 1 ? "checkpoint" : "checkpoints")
+            and @result.VerifiedChoices @(result.VerifiedChoices == 1 ? "exclusive choice" : "exclusive choices") offline.</p>
+    }
+    else if (Model.ReplayError is { } error)
+    {
+        <p class="notice" role="alert">@error</p>
+    }
+</details>

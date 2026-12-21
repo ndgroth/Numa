@@ -66,4 +66,4 @@ A cited `world.social.experiences` entry links an existing reader choice to one 
 
 A following beat can use `ifResponse` to branch on `heard`, `accepted`, `refused`, `conflicted`, `doubted`, `corrected` or `mistaken`. These are authored outcomes of the social rules. The engine does not infer a lie, allegiance or consent from arbitrary free text.
 
-[Social dynamics checks](../tests/Numa.Checks/SocialDynamicsChecks.cs) cover reviewed import, reader and Studio playback, new objectives, changing profiles, shared and private memories, a corrected deception, conflicting loyalties, retries and forks.
+[Social dynamics checks](../tests/Numa.Checks/Core/Characters/SocialDynamicsChecks.cs) cover reviewed import, reader and Studio playback, new objectives, changing profiles, shared and private memories, a corrected deception, conflicting loyalties, retries and forks.

@@ -1,0 +1,138 @@
+@namespace Numa.Web.Components.Pages
+@if (Complete && View.Notes?.Value is { } notes)
+{
+    var current = View.History.Count - 1;
+    var next = notes.Outstanding.Where(c => c.Deadline >= View.Minute).Min(c => c.Deadline);
+    var replies = notes.Mail.Where(m => m.Direction == "Sent" && m.ReplyDeadline.HasValue &&
+            m.Turn >= 0 && m.Turn <= current)
+        .OrderBy(m => m.ReplyDeadline).Take(4).ToArray();
+    @if (notes.Outstanding.Count > 0 || notes.Commitments.Count > 0)
+    {
+        <section>
+            <h3>@(notes.Outstanding.Count > 0 ? "Open commitments" : "Recent agreements")</h3>
+            @if (next is int deadline)
+            {
+                var count = notes.Outstanding.Count(c => c.Deadline == deadline);
+                <strong class="recap-deadline">@count @(count == 1 ? "commitment" : "commitments") @Timing(deadline)</strong>
+            }
+            @{
+                var commitments = notes.Outstanding.Count > 0
+                    ? notes.Outstanding.OrderByDescending(c => next.HasValue && c.Deadline == next).Select(c => c.Text)
+                    : notes.Commitments;
+            }
+            <ul>@foreach (var entry in commitments.Distinct().Take(4)) { <li>@entry</li> }</ul>
+            @SectionLink(NotebookSection.Calendar, "Open calendar")
+        </section>
+    }
+    @if (notes.Unread > 0 || replies.Length > 0)
+    {
+        <section>
+            <h3>Correspondence</h3>
+            @if (notes.Unread > 0)
+            {
+                <p>@notes.Unread unread @(notes.Unread == 1 ? "message" : "messages")</p>
+            }
+            @if (replies.Length > 0)
+            {
+                <ul>
+                    @foreach (var letter in replies)
+                    {
+                        <li>@(letter.Person is { } name ? $"Reply from {name}" : "Reply") @Timing(letter.ReplyDeadline!.Value)</li>
+                    }
+                </ul>
+            }
+            @SectionLink(NotebookSection.Correspondence, "Open correspondence")
+        </section>
+    }
+    @Questions("Waiting for your answer", notes.ToAnswer, notes.People)
+    @Questions("Questions still open", notes.AwaitingReply, notes.People)
+    @if (discoveries.Length > 0)
+    {
+        <section>
+            <h3>Recent discoveries</h3>
+            <ul>
+                @foreach (var item in discoveries)
+                {
+                    <li>@item.Text<small class="recap-location">@item.Place</small></li>
+                }
+            </ul>
+            @SectionLink(NotebookSection.Discoveries, "Open discoveries")
+        </section>
+    }
+    @if (encounters.Length > 0)
+    {
+        <section>
+            <h3>Recent encounters</h3>
+            <ul>
+                @foreach (var item in encounters)
+                {
+                    <li>@PersonLink(item.Name)<small class="recap-location">@item.Place</small></li>
+                }
+            </ul>
+        </section>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public ReadingView View { get; set; } = null!;
+    [Parameter] public bool Complete { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public EventCallback<NotebookSection> Browse { get; set; }
+    [Parameter] public EventCallback<string> Person { get; set; }
+
+    private ReadingView? source;
+    private (string Name, string Place)[] encounters = [];
+    private (string Text, string Place)[] discoveries = [];
+
+    protected override void OnParametersSet()
+    {
+        if (!Complete || ReferenceEquals(source, View) || View.Notes?.Value is not { } notes) return;
+        source = View;
+        var current = View.History.Count - 1;
+        // A person's memory can span more turns than the notes for this
+        // viewpoint. Use only its recorded visits for chapter and place.
+        string Place(int turn)
+        {
+            var label = turn == 0 ? "Opening" : $"Turn {turn}";
+            var visit = notes.Visits.LastOrDefault(v => v.Turn == turn);
+            if (visit is null) return label;
+            if (visit.Chapter > 0) label += $" · Chapter {View.ChapterLabel(visit.Chapter)}";
+            return string.IsNullOrWhiteSpace(visit.Location) ? label : $"{label} · {visit.Location}";
+        }
+        encounters = notes.People.Select(p => (p.Name, Turn: p.Encounters.FirstOrDefault(i => i >= 0 && i < current, -1)))
+            .Where(item => item.Turn >= 0).OrderByDescending(item => item.Turn).Take(4)
+            .Select(item => (item.Name, Place(item.Turn))).ToArray();
+        discoveries = notes.Discoveries.Where(n => n.Turn > 0 && n.Turn < current)
+            .DistinctBy(n => n.Text).Take(4).Select(n => (n.Text, Place(n.Turn))).ToArray();
+    }
+
+    private string Timing(int due) => due == View.Minute ? "due now" : due < View.Minute
+        ? $"overdue by {View.Minute - due} min" : $"due in {due - View.Minute} min";
+
+    private RenderFragment Questions(string title, IReadOnlyList<ReadingNote> questions, IReadOnlyList<KnownPerson> people) => @<text>
+        @if (questions.Count > 0)
+        {
+            <section>
+                <h3>@title</h3>
+                <ul>
+                    @foreach (var question in questions.DistinctBy(q => (q.Text, q.Person)).Take(4))
+                    {
+                        <li>
+                            @question.Text
+                            @if (question.Person is { Length: > 0 } person && people.Any(p => p.Name == person))
+                            {
+                                @PersonLink(person)
+                            }
+                        </li>
+                    }
+                </ul>
+            </section>
+        }
+    </text>;
+
+    private RenderFragment PersonLink(string name) => @<button type="button" class="text-link recap-link" aria-haspopup="dialog"
+        aria-label="@($"Open profile for {name}")" disabled="@Busy" @onclick="() => Person.InvokeAsync(name)">@name</button>;
+
+    private RenderFragment SectionLink(NotebookSection section, string label) => @<button type="button" class="text-link recap-link"
+        aria-haspopup="dialog" disabled="@Busy" @onclick="() => Browse.InvokeAsync(section)">@label</button>;
+}

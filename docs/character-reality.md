@@ -60,4 +60,4 @@ A `reports` entry names a shareable clue by `key`, a `fromId`, a `toId`, a delay
 
 An `encounters` entry uses an `actorId`, a unique `key`, a public `description` and exactly one trigger, either `actionId` or `afterMinutes` from arrival. Its `kind` can be `enter`, `exit`, `background` or `interrupt`. A first entrance starts the participant outside the room. Movement updates the cast available for dialogue and observation. An interruption stops a pending sequence after the completed action. The clock moves only during story turns. Opening a journal page does not advance it.
 
-[Character reality checks](../tests/Numa.Checks/CharacterRealityChecks.cs) exercise a reviewed Studio import, a different viewpoint, a mistaken identity, clue expiry, investigation, a group vote, delayed reports, dialogue attribution, cast movement and a fork before recognition.
+[Character reality checks](../tests/Numa.Checks/Core/Characters/CharacterRealityChecks.cs) exercise a reviewed Studio import, a different viewpoint, a mistaken identity, clue expiry, investigation, a group vote, delayed reports, dialogue attribution, cast movement and a fork before recognition.

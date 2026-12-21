@@ -1,14 +1,17 @@
 [CmdletBinding()]
-param()
+param([switch]$ReaderOnly)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Start-Local.ps1')
-$lock = Enter-NumaLock
+$lock = Enter-NumaLock -WaitSeconds 5
 try {
-    Select-NumaPort -StopOnly
     $serverPid = $null
-    if (Test-Path -LiteralPath $numaMarker) { $serverPid = Get-NumaPostmaster }
+    if (!$ReaderOnly) {
+        Select-NumaPort -StopOnly
+        if (Test-Path -LiteralPath $numaMarker) { $serverPid = Get-NumaPostmaster }
+    }
     $readerProcess = Get-NumaWebProcess
     if ($readerProcess) { Stop-NumaWeb $readerProcess }
+    else { Write-Host 'No launcher reader is running.' }
     if ($serverPid) {
         if ((Get-NumaPostmaster) -ne $serverPid) { throw 'Postmaster changed during shutdown. Stopping here.' }
         [void](Invoke-PgTool 'pg_ctl' @('stop', '-D', $numaData, '-m', 'fast', '-w', '-t', '40'))

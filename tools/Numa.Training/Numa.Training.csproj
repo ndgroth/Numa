@@ -9,7 +9,7 @@
     <ProjectReference Include="../../src/Numa.BookStudio/Numa.BookStudio.csproj" />
     <PackageReference Include="Microsoft.ML" Version="6.0.0" />
     <PackageReference Include="Microsoft.ML.AutoML" Version="0.24.0" Condition="'$(EnableNumaAutoML)' == 'true'" />
-    <Compile Include="../../tests/Numa.Checks/IntentCorpus.cs" Link="IntentCorpus.cs" />
+    <Compile Include="../../tests/Numa.Checks/Application/Intent/IntentCorpus.cs" Link="IntentCorpus.cs" />
   </ItemGroup>
   <PropertyGroup Condition="'$(EnableNumaAutoML)' == 'true'">
     <DefineConstants>$(DefineConstants);NUMA_AUTOML</DefineConstants>

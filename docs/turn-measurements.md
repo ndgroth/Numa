@@ -11,7 +11,7 @@ $env:DOTNET_TieredCompilation = '0'
 dotnet tests/Numa.Checks/bin/Release/net11.0/Numa.Checks.dll --benchmark books
 ```
 
-The [benchmark](../tests/Numa.Checks/TurnBudgetChecks.cs) prints median and 95th percentile durations for the whole turn, resolution, rendering, menu and saving. The save stage includes building the returned view. Each row uses 32 four-turn readings after a warm-up. The table shows the median of three runs on the same development machine on 13 December 2026. All times are milliseconds. The last column gives the largest serialized save after four turns.
+The [benchmark](../tests/Numa.Checks/Performance/TurnBudgetChecks.cs) prints median and 95th percentile durations for the whole turn, resolution, rendering, menu and saving. The save stage includes building the returned view. Each row uses 32 four-turn readings after a warm-up. The table shows the median of three runs on the same development machine on 13 December 2026. All times are milliseconds. The last column gives the largest serialized save after four turns.
 
 | Edition | Input | Median before | Median after | 95th before | 95th after | Bytes |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
@@ -27,7 +27,7 @@ The change reused validated scene, chapter and cast indexes and the current elig
 ## Budgets and limits
 
 - For these four-turn offline samples, investigate a sustained 95th percentile above 2 ms on this machine. Use repeated runs because compilation and system load affect short timings. The automated checks require identical outcomes, zero provider calls and saves under 1 MiB. Longer readings have separate histories.
-- Reopening or retransmitting a committed turn must use zero additional generation calls. The [PostgreSQL replay checks](../tests/Numa.Checks/TurnReplayChecks.cs) exercise simultaneous retries. The [import recovery checks](../tests/Numa.Checks/StudioRecoveryChecks.cs) and [world import checks](../tests/Numa.Checks/WorldImportChecks.cs) cover recovery and checkpoint reuse.
+- Reopening or retransmitting a committed turn must use zero additional generation calls. The [PostgreSQL replay checks](../tests/Numa.Checks/Application/Journal/TurnReplayChecks.cs) exercise simultaneous retries. The [import recovery checks](../tests/Numa.Checks/BookStudio/Review/StudioRecoveryChecks.cs) and [world import checks](../tests/Numa.Checks/BookProcessing/Import/WorldImportChecks.cs) cover recovery and checkpoint reuse.
 - The `Numa.Story` meter counts requests, retries, reported input and output tokens, reported cost, stage timings and PostgreSQL save bytes. A controlled response checks accounting separately. Missing cost data from a provider is unknown. A live cost or latency target needs actual usage under a chosen provider and model.
 
 ## Local reading diagnostics

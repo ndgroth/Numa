@@ -3,15 +3,12 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Numa.Core;
 using Numa.Web.Services;
-using System.Security.Claims;
 
 namespace Numa.BookStudio.Pages;
 
 public sealed class ProjectModel(StudioWorkspace workspace, PostgresReadingStore store, PlaytestEdition playtest) : PageModel
 {
-    public async Task<bool> CanPublishAsync() =>
-        User.HasClaim("numa.account","true") && User.FindFirstValue(ClaimTypes.NameIdentifier) is { } account &&
-        await store.IsAdministratorAsync(account);
+    public Task<bool> CanPublishAsync() => StudioPublication.CanPublishAsync(User, store);
     public StudioProject Book { get; private set; } = null!;
     public StudioStatus Status { get; private set; } = null!;
     public StudioDraft? Draft { get; private set; }
@@ -27,7 +24,7 @@ public sealed class ProjectModel(StudioWorkspace workspace, PostgresReadingStore
     public int ScenePage { get; private set; }
     public string? Role { get; private set; }
     public IReadOnlyList<AdaptedScene> Scenes { get; private set; } = [];
-    public IReadOnlyList<string> SoundFiles => workspace.SoundFiles(Book);
+    internal RecordingInventory Recordings => workspace.Recordings(Book);
     public IActionResult OnGet(Guid id, int scenePage = 1, string? role = null)
     {
         if (!System.IO.File.Exists(Path.Combine(workspace.Folder(id), "project.json"))) return NotFound();
@@ -49,6 +46,40 @@ public sealed class ProjectModel(StudioWorkspace workspace, PostgresReadingStore
         return Page();
     }
     public IActionResult OnGetProgress(Guid id) => new JsonResult(workspace.Status(id));
+
+    public IActionResult OnGetRecording(Guid id, Guid revision, string? name)
+    {
+        Response.Headers.CacheControl = "private, no-store";
+        Response.Headers.XContentTypeOptions = "nosniff";
+        if (!ModelState.IsValid || string.IsNullOrEmpty(name) ||
+            !System.IO.File.Exists(Path.Combine(workspace.Folder(id), "project.json"))) return NotFound();
+        var project = workspace.Project(id);
+        if (project.Id != id || project.SoundRevision != revision ||
+            workspace.RecordingPath(project, name) is not { } path || StoryRecording.MediaType(name) is not { } type)
+            return NotFound();
+        using var recording = System.IO.File.OpenRead(path);
+        if (!StoryRecording.IsAudio(recording, name)) return NotFound();
+        return new PhysicalFileResult(path, type) { EnableRangeProcessing = true };
+    }
+
+    public IActionResult OnPostRecordingPlan(Guid id, Guid? expectedSounds, string? expectedBuild,
+        List<string> recordingNames, List<long> recordingSizes, List<string> removeSoundFiles)
+    {
+        Response.Headers.CacheControl = "private, no-store";
+        if (!ModelState.IsValid || recordingNames.Count != recordingSizes.Count ||
+            recordingNames.Any(string.IsNullOrWhiteSpace)) return BadRequest();
+        if (!System.IO.File.Exists(Path.Combine(workspace.Folder(id), "project.json"))) return NotFound();
+        var project = workspace.Project(id);
+        if (project.Id != id) return NotFound();
+        try
+        {
+            StudioWorkspace.CheckSoundRevision(project, expectedSounds, expectedBuild);
+            var plan = workspace.Recordings(project).Plan(recordingNames.Zip(recordingSizes).ToArray(), removeSoundFiles);
+            return new JsonResult(new { plan.Changes, plan.Usage });
+        }
+        catch (InvalidOperationException ex) { return StatusCode(409, new { error = ex.Message }); }
+        catch (InvalidDataException ex) { return BadRequest(new { error = ex.Message }); }
+    }
     public IActionResult OnGetPdf(Guid id)
     {
         var path = Path.Combine(workspace.Folder(id), "original.pdf");
@@ -135,6 +166,9 @@ public sealed class ProjectModel(StudioWorkspace workspace, PostgresReadingStore
             TempData["ShelfReceipt"] = served.Metadata.Unlisted
                 ? $"Verified edition {served.Book.Edition} in the catalogue. It is unlisted."
                 : $"Verified the shelf is serving edition {served.Book.Edition}. Its contents match the reviewed build.";
+            if (await store.SoundPlacementSummaryAsync(published.BookId,token) is { } sounds &&
+                sounds.Edition == published.Edition && sounds.Active + sounds.Pending > 0)
+                TempData["ShelfReceipt"] += $" Foley has {sounds.Active:N0} active placements and {sounds.Pending:N0} awaiting review.";
         });
     }
     public Task<IActionResult> OnPostReviseAsync(Guid id, IFormFile? file, string? expected, CancellationToken token) =>

@@ -7,6 +7,7 @@
     let size = 100;
 
     try {
+        root.toggleAttribute("data-tv", localStorage.getItem("numa.tv") === "on");
         const saved = Number(localStorage.getItem(storageKey));
         if (saved >= minimum && saved <= maximum && saved % step === 0) size = saved;
     } catch { }

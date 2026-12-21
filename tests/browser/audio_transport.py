@@ -42,12 +42,13 @@ window.submits = 0;
 document.addEventListener("submit", e => { e.preventDefault(); submits++; });
 """
 CUT = """<div class="source-intervention">
-<details><summary>Act here</summary><div class="choice-list">
+<button type="button" class="button" data-scene-request>Reply to Lee</button>
+<div id="reader-choices" class="choice-list">
 <button class="choice" data-scene-request>Check the map</button>
 <button class="choice" data-scene-request disabled>Unavailable</button>
 <button class="choice" data-scene-request hidden>Hidden label</button>
-</div></details><button class="button">Keep reading</button></div>
-<div id="reader-choices"><button class="choice" data-scene-request>Later action</button></div>"""
+</div></div>
+<button class="choice" data-scene-request>Later action</button>"""
 CHOICES = """<div id="reader-choices">
 <button class="choice" data-scene-request><span>Ask about the coast</span><svg><title>Next</title></svg></button>
 <button class="choice" data-scene-request><span>Return the letter</span></button>
@@ -78,6 +79,9 @@ def main():
             if path in ("cut", "ordinary", "focus", "long"):
                 choices = {"ordinary": CHOICES, "focus": FOCUS}.get(path, CUT)
                 html = HTML.replace(PASSAGE, LONG if path == "long" else SHORT).replace(DECISION, choices)
+                if path in ("cut", "long"):
+                    html = html.replace("<button data-reread",
+                        '<button data-page-continue hidden><span>Keep reading</span></button><button data-reread')
                 return route.fulfill(body=html, content_type="text/html")
             if path == "studio":
                 html = STUDIO.replace(TEXT, SHORT).replace(DECISION,
@@ -92,6 +96,8 @@ def main():
                 return route.fulfill(json={"openRouter":True})
             if name == "plan":
                 return route.fulfill(json={"layers":[]})
+            if path in ("images/controls/speaker-on.svg", "images/controls/speaker-off.svg", "images/controls/reader.svg"):
+                return route.fulfill(path=ASSETS.parents[2] / path, content_type="image/svg+xml")
             for folder in (WEB, ASSETS):
                 if (folder/name).is_file():
                     return route.fulfill(path=folder/name)
@@ -105,6 +111,7 @@ def main():
         background = page.get_by_label("Background playback", exact=True)
         page.goto("http://numa.test/cut")
         expect(button("Read aloud")).to_be_enabled()
+        expect(button("Check the map")).to_be_visible()
         options.click()
         expect(choices).not_to_be_checked()
         expect(background).not_to_be_checked()

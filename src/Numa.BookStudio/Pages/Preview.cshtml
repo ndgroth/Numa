@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="~/reading-status.css" asp-append-version="true" />
 <link rel="stylesheet" href="~/cinematic.css" asp-append-version="true" />
 <link rel="stylesheet" href="~/coverage.css" asp-append-version="true" />
+<script type="module" src="~/dialogs.js" asp-append-version="true"></script>
 <script type="module" src="~/character-profile.js" asp-append-version="true"></script>
 <numa-reading-status data-reading="@Model.Run.Id" data-stage=""
                      data-loading="@ReadingStageText.Label(ReadingStage.Loading)"
@@ -31,11 +32,124 @@
     }
     <h1>@(Model.Last.Detour?.Title ?? scene.Title)</h1>
     <p>@Model.Last.Location @if (scene.ViewpointName!=null) { <text>· @scene.ViewpointName</text> }</p>
+    @if (Model.Weather is { } weather && (weather.Today != null || weather.Tomorrow != null))
+    {
+        <div class="preview-weather" role="group" aria-label="Story weather">
+            @if (weather.Today is { } today)
+            {
+                <span><img src="/images/weather/@(today).svg" alt="" width="24" height="24" />Now · @WeatherOutlook.DisplayName(today)</span>
+            }
+            @if (weather.Tomorrow is { } tomorrow)
+            {
+                <span><img src="/images/weather/@(tomorrow).svg" alt="" width="24" height="24" />Tomorrow · @WeatherOutlook.DisplayName(tomorrow)</span>
+            }
+        </div>
+    }
 </div>
+@if (!Model.PickingRole && scene.Id != "choose-viewpoint")
+{
+    var turns = Model.RecentTurns;
+    <details class="paper playtest-review">
+        <summary>Playtest · Turn @Model.Run.Revision <span>@Model.StoryClock</span></summary>
+        @if (turns.Count > 0)
+        {
+            var chapters = turns.DistinctBy(t => t.ChapterNumber).OrderBy(t => t.ChapterNumber).ToArray();
+            var viewpoints = turns.SelectMany(t => new[] { t.Origin.Viewpoint, t.Destination.Viewpoint })
+                .OfType<string>().Where(n => n.Length > 0).Distinct(StringComparer.Ordinal)
+                .Order(StringComparer.CurrentCultureIgnoreCase).ToArray();
+            <link rel="stylesheet" href="~/playtest-history.css" asp-append-version="true" />
+            <script type="module" src="~/playtest-history.js" asp-append-version="true"></script>
+            <p class="hint">Times show how long each action took in the story.</p>
+            <div class="playtest-filters" role="group" aria-label="Filter playtest turns" hidden>
+                <label>Search turns
+                    <input type="search" maxlength="160" placeholder="Action, scene or turn 12" autocomplete="off" />
+                </label>
+                @if (viewpoints.Length > 0)
+                {
+                    <label>Involved viewpoint
+                        <select class="playtest-viewpoint">
+                            <option value="">All viewpoints</option>
+                            @foreach (var viewpoint in viewpoints)
+                            {
+                                <option value="@viewpoint">@viewpoint</option>
+                            }
+                        </select>
+                    </label>
+                }
+                <label>Recorded chapter
+                    <select class="playtest-chapter">
+                        <option value="">All chapters</option>
+                        @foreach (var chapter in chapters)
+                        {
+                            var label = chapters.Count(c => c.Chapter == chapter.Chapter) > 1
+                                ? $"{chapter.Chapter} (#{chapter.ChapterNumber})" : chapter.Chapter;
+                            <option value="@(chapter.ChapterNumber?.ToString() ?? "selection")">@label</option>
+                        }
+                    </select>
+                </label>
+                <label>Turn order
+                    <select class="playtest-order">
+                        <option value="recent">Newest first</option>
+                        <option value="chronological">Oldest first</option>
+                    </select>
+                </label>
+                <label>Action type
+                    <select class="playtest-type">
+                        <option value="">All actions</option>
+                        <option value="typed">Typed actions</option>
+                        <option value="chosen">Chosen actions</option>
+                    </select>
+                </label>
+                <label class="inline"><input type="checkbox" />With other suggestions only</label>
+                <button type="button" class="secondary">Clear filters</button>
+                <span class="playtest-stats" role="status"></span>
+            </div>
+            <ol reversed class="playtest-turns" aria-label="Recent playtest turns">
+                @foreach (var turn in turns.Reverse())
+                {
+                    <li value="@turn.Number" data-chapter="@(turn.ChapterNumber?.ToString() ?? "selection")"
+                        data-type="@(turn.Typed ? "typed" : "chosen")" data-minutes="@turn.Minutes"
+                        data-origin-viewpoint="@turn.Origin.Viewpoint" data-destination-viewpoint="@turn.Destination.Viewpoint"
+                        data-origin-scene="@turn.Origin.Scene" data-destination-scene="@turn.Destination.Scene">
+                        <small>Turn @turn.Number · @turn.Chapter · @turn.Duration · @(turn.Typed ? "Typed" : "Chosen")</small>
+                        <div>@turn.Title</div>
+                        <small class="playtest-position">
+                            @turn.Origin.Scene @if (turn.Origin.Viewpoint is { } origin) { <text> · @origin</text> }
+                            @if (turn.Origin != turn.Destination)
+                            {
+                                <text> → @turn.Destination.Scene · @turn.Destination.Chapter</text>
+                                @if (turn.Destination.Viewpoint is { } destination && destination != turn.Origin.Viewpoint)
+                                {
+                                    <text> · @destination</text>
+                                }
+                            }
+                        </small>
+                        @if (turn.OtherSuggestions.Count > 0)
+                        {
+                            <details>
+                                <summary>Other suggestions (@turn.OtherSuggestions.Count)</summary>
+                                <ul>@foreach (var option in turn.OtherSuggestions) { <li>@option</li> }</ul>
+                            </details>
+                        }
+                    </li>
+                }
+            </ol>
+        }
+        else
+        {
+            <p class="hint">Actions will appear here as you play.</p>
+        }
+        <div class="actions">
+            <a asp-page="/Preview" asp-page-handler="PlaytestLog" asp-route-id="@Model.Id" asp-route-build="@Model.Build"
+               asp-route-reading="@Model.Run.Id" asp-route-revision="@Model.Run.Revision">Download playtest log (.txt)</a>
+            <small>Includes all recent turns and saved suggestions, even when filtered. Typed actions are labeled “Typed action”.</small>
+        </div>
+    </details>
+}
 <section class="paper reader">
 <numa-sound data-toolbar="reading-sound" data-plan="@Url.Page("/Preview","Sound",new {id=Model.Id,build=Model.Build,revision=Model.Run.Revision,part=Model.Segment})" data-reading="@Model.Run.Id" data-turn="@(Model.Run.Revision+1)" data-active="@(Model.Ended ? "no" : "yes")"></numa-sound>
-<script type="module" src="/sound-library/reading-sound.js?v=29"></script>
-<script type="module" src="/sound-library/read-aloud.js?v=23"></script>
+<script type="module" src="/sound-library/reading-sound.js?v=42"></script>
+<script type="module" src="/sound-library/read-aloud.js?v=27"></script>
 @if(Model.Error!=null){<p class="error" role="alert">@Model.Error</p>}
 @if(Model.Clarifications.Count>0){
     <form method="post">
@@ -173,15 +287,80 @@ else {
     </div>
 }
 @if(Model.PickingRole){
-<form method="get" class="role-filter"><label>Search characters<input name="CastQuery" value="@Model.CastQuery" maxlength="160" placeholder="Name or alias"/></label><button class="secondary">Search</button></form>
-@if(Model.CastChoices.Count==0){<p>No matching characters.</p>}
-@if (Model.CastChoices.Count > 0) { <partial name="_CoveragePicker" model="Model" /> }
-@if(Model.CastPages>1){<div class="actions">@if(Model.CastPage>1){<a asp-page="/Preview" asp-route-id="@Model.Id" asp-route-CastQuery="@Model.CastQuery" asp-route-CastPage="@(Model.CastPage-1)">Previous characters</a>}<small>@Model.CastPage / @Model.CastPages</small>@if(Model.CastPage<Model.CastPages){<a asp-page="/Preview" asp-route-id="@Model.Id" asp-route-CastQuery="@Model.CastQuery" asp-route-CastPage="@(Model.CastPage+1)">More characters</a>}</div>}
+    var picker = Model.Picker;
+    <form method="get" class="role-filter review-filters" asp-page="/Preview" asp-route-id="@Model.Id">
+        <label>Search characters
+            <input type="search" name="CastQuery" value="@Model.CastQuery" maxlength="160" placeholder="Name, alias or role" />
+        </label>
+        @if (Model.TotalChapters > 0)
+        {
+            <label>Playable chapter
+                @if (Model.TotalChapters <= 400)
+                {
+                    <select name="CastChapter">
+                        <option value="">All chapters</option>
+                        @for (int chapter = 1; chapter <= Model.TotalChapters; chapter++)
+                        {
+                            <option value="@chapter" selected="@(chapter == Model.CastChapter)">@Model.ChapterLabel(chapter)</option>
+                        }
+                    </select>
+                }
+                else
+                {
+                    <input type="number" name="CastChapter" min="1" max="@Model.TotalChapters"
+                           value="@Model.CastChapter" placeholder="Number" />
+                }
+            </label>
+        }
+        <label>Route length
+            <select name="CastLength">
+                <option value="">Any length</option>
+                <option value="one" selected="@(Model.CastLength == "one")">One scene</option>
+                <option value="many" selected="@(Model.CastLength == "many")">Multiple scenes</option>
+            </select>
+        </label>
+        <label>Order routes
+            <select name="CastOrder">
+                <option value="">Book order</option>
+                <option value="name" selected="@(Model.CastOrder == "name")">Name</option>
+                <option value="coverage" selected="@(Model.CastOrder == "coverage")">@(Model.TotalChapters > 0 ? "Most chapters" : "Most scenes")</option>
+            </select>
+        </label>
+        <button type="submit" class="secondary">Search</button>
+        @if (Model.CastQuery != null || Model.CastChapter != null || Model.CastLength != null || Model.CastOrder != null)
+        {
+            <a asp-page="/Preview" asp-route-id="@Model.Id">Clear filters</a>
+        }
+    </form>
+    @if (picker.Total == 0) { <p role="status">No matching characters.</p> }
+    else
+    {
+        <p class="hint" role="status">@picker.Total @(picker.Total == 1 ? "route" : "routes") · Page @picker.Page of @picker.Pages</p>
+        <partial name="_CoveragePicker" model="Model" />
+    }
+    @if (picker.Pages > 1)
+    {
+        <div class="actions">
+            @if (picker.Page > 1)
+            {
+                <a asp-page="/Preview" asp-route-id="@Model.Id" asp-route-CastPage="@(picker.Page-1)"
+                   asp-route-CastQuery="@Model.CastQuery" asp-route-CastChapter="@Model.CastChapter"
+                   asp-route-CastLength="@Model.CastLength" asp-route-CastOrder="@Model.CastOrder">Previous characters</a>
+            }
+            <small>@picker.Page / @picker.Pages</small>
+            @if (picker.Page < picker.Pages)
+            {
+                <a asp-page="/Preview" asp-route-id="@Model.Id" asp-route-CastPage="@(picker.Page+1)"
+                   asp-route-CastQuery="@Model.CastQuery" asp-route-CastChapter="@Model.CastChapter"
+                   asp-route-CastLength="@Model.CastLength" asp-route-CastOrder="@Model.CastOrder">More characters</a>
+            }
+        </div>
+    }
 }
 <form method="post"><input type="hidden" name="build" value="@Model.Build"/><input type="hidden" name="revision" value="@Model.Run.Revision"/>
 @foreach(var link in Model.ReadingLinks)
 {
-    <button class="secondary" name="action" value="@link.Id">@(Numa.Core.ReadingControls.Rejoin(link) ? "Complete book · next section" : "Keep reading")</button>
+    <button class="secondary" name="action" value="@link.Id">@link.Label</button>
 }
 @foreach(var choice in Model.Choices.Where(c=>!Model.OpeningRoleIds.Contains(c.Id))){<button class="choice" name="action" value="@choice.Id">@choice.Label</button>}
 @if(Model.Ended){<strong>End of this route.</strong>}</form>
@@ -264,19 +443,21 @@ else {
             <option value="@EnvironmentPrompt.Target" data-environment selected="@(Model.EnvironmentDraft is not null)">Change environment</option>
         }
         @foreach(var person in contacts){
-            <option value="@person.Id">@(person.CanSpeak ? "Speak to" : "Signal to") @person.Name</option>
+            <option value="@person.Id" data-methods="@person.CommunicationSummary">@(person.CanSpeak ? "Speak to" : "Signal to") @person.Name</option>
         }</select></label>
         @if(contacts.Count > 0){
             <label class="dialogue-method">How to communicate<select name="mode">
                 @foreach(var person in contacts){
                     <optgroup label="@person.Name" data-target="@person.Id">
-                        @foreach(var option in person.Modes){<option value="@option.Id" data-signal="@(option.Signal ? "yes" : "no")">@option.Label</option>}
+                        @foreach(var option in person.Modes){<option value="@option.Id" data-signal="@(option.Signal ? "yes" : "no")"
+                            data-help="@(option.Signal ? DialogueOption.SignalHelp(scene, option.AudibleOnly) : null)">@option.Label</option>}
                     </optgroup>
                 }
             </select></label>
         }
     </div>
-    @if(contacts.Count > 0){<small id="signal-help" class="signal-help">@DialogueOption.SignalHelp(scene)</small>}
+    @if(contacts.Count > 0){<small id="signal-help" class="signal-help">@DialogueOption.SignalHelp(scene)</small>
+        <small id="contact-help" class="contact-help" hidden></small>}
     <small id="environment-help" class="environment-help">@EnvironmentPrompt.Help</small>
 }
 <label><span class="prompt-label">Your input</span><input name="request" value="@(Model.EnvironmentDraft ?? Model.ActionDraft)" maxlength="600" required/></label><button class="secondary">Continue</button></form>

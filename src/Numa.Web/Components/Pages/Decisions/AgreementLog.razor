@@ -1,0 +1,53 @@
+@namespace Numa.Web.Components.Pages
+@using Numa.Core
+
+@{
+    var history = Entries.Where(a => a.Steps.Count != 0 && (Person == null || a.Person == Person)).ToArray();
+}
+@if (history.Length != 0)
+{
+    var matches = history.Where(a => a.Matches(query, outcome)).OrderByDescending(a => a.Steps[^1].Minute).ToArray();
+    int last = Math.Max(0, (matches.Length - 1) / PageSize);
+    int current = Math.Min(page, last);
+    <details class="note-visit">
+        <summary>Agreement history · @history.Length</summary>
+        <div class="mail-filters">
+            <label class="note-search">Search agreements
+                <input type="search" maxlength="100" placeholder="Person or terms"
+                       @bind="query" @bind:event="oninput" @bind:after="Reset" />
+            </label>
+            <label class="note-search">Outcome
+                <select @bind="outcome" @bind:after="Reset">
+                    <option value="">All outcomes</option>
+                    <option value="open">Open</option>
+                    <option value="overdue">Past the deadline</option>
+                    <option value="fulfilled">Fulfilled</option>
+                    <option value="closed">Closed</option>
+                </select>
+            </label>
+        </div>
+        <div class="mail-pages">
+            <button type="button" class="text-link" disabled="@(current == 0)" @onclick="() => page = current - 1">Newer</button>
+            <span role="status">@matches.Length @(matches.Length == 1 ? "result" : "results") · Page @(current+1) of @(last+1)</span>
+            <button type="button" class="text-link" disabled="@(current == last)" @onclick="() => page = current + 1">Older</button>
+        </div>
+        @if (matches.Length == 0)
+        {
+            <p class="desk-note">No agreements match this search and outcome.</p>
+        }
+        @foreach (var entry in matches.Skip(current * PageSize).Take(PageSize))
+        {
+            <AgreementSteps @key="entry.Origin" Entry="entry" />
+        }
+    </details>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<AgreementTimeline> Entries { get; set; } = [];
+    [Parameter] public string? Person { get; set; }
+
+    private const int PageSize = 4;
+    private string query = "", outcome = "";
+    private int page;
+    private void Reset() => page = 0;
+}

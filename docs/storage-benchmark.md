@@ -8,7 +8,7 @@ Start the dedicated local Numa development database and run from the Numa direct
 dotnet run -c Release --project tests/Numa.Checks -- --storage-benchmark ../NumaData/local/playtests/storage-trial.json
 ```
 
-[StorageBenchmark](../tests/Numa.Checks/StorageBenchmark.cs) resolves the local project marker and uses the development database only. It never uses a deployment connection string. A unique owner and reading IDs isolate the trial. Cleanup deletes each temporary reading in a `finally` block and checks that no readings remain for the test owner. An eight-minute limit and Ctrl+C stop further measurements after the current operation.
+[StorageBenchmark](../tests/Numa.Checks/Performance/StorageBenchmark.cs) resolves the local project marker and uses the development database only. It never uses a deployment connection string. A unique owner and reading IDs isolate the trial. Cleanup deletes each temporary reading in a `finally` block and checks that no readings remain for the test owner. An eight-minute limit and Ctrl+C stop further measurements after the current operation.
 
 [Incremental saves](incremental-saves.md) now use this baseline for comparison. The updated command also records actual append costs and separates current snapshots from sealed history.
 

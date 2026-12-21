@@ -14,7 +14,7 @@ Set `Numa:Ai:Adaptive:Enabled` to `true` in the server configuration to use vari
 
 Optional `TargetMs` and `TargetUsd` belong directly under `Numa:Ai:Adaptive`. A variant must have estimates for each configured target and fit those targets. The input estimate uses request bytes with room for message framing. The output estimate uses the maximum requested tokens. These settings guide selection. Actual billing still uses the existing reservation limits and reported cost. If the variant is missing or fails a target, the preferred task setting stays in force.
 
-A review of a draft, a new operation, a continuing commitment or a large context can use the deeper variant. A compact selection among six or fewer choices can use the fast variant. `numa.provider.routes` records task and tier. Keep model-specific estimates current using measured performance and reported cost. The [controlled router checks](../tests/Numa.Checks/LawChecks.cs) use synthetic prices and make no external requests.
+A review of a draft, a new operation, a continuing commitment or a large context can use the deeper variant. A compact selection among six or fewer choices can use the fast variant. `numa.provider.routes` records task and tier. Keep model-specific estimates current using measured performance and reported cost. The [controlled router checks](../tests/Numa.Checks/Core/Actions/LawChecks.cs) use synthetic prices and make no external requests.
 
 ## Adult fiction
 
@@ -26,7 +26,7 @@ The second model receives the same instructions, visible context, response contr
 
 The independent reviewer still evaluates generated prose. A refusal from the reviewer can use the separate reasoning alternate. A negative verdict remains a negative verdict. Failed composition falls back to the prepared text when available. An unresolved custom action can be declined without changing the saved reading. The model switch itself never creates a second story turn. A later prompt starts with the normal model again.
 
-The route metric records `AdultFiction` and `model-refusal` without recording the submitted text. [Controlled tests](../tests/Numa.Checks/FictionRoutingChecks.cs) cover primary success, explicit refusals, French and English messages, credit settlement, a rejected alternate and a full preview decision with independent review.
+The route metric records `AdultFiction` and `model-refusal` without recording the submitted text. [Controlled tests](../tests/Numa.Checks/Providers/FictionRoutingChecks.cs) cover primary success, explicit refusals, French and English messages, credit settlement, a rejected alternate and a full preview decision with independent review.
 
 ## Audio
 
@@ -38,17 +38,17 @@ The [audio model settings](../README.md#alternate-models-for-adult-fiction) take
 
 **Sound effects.** An enabled generator tries one primary and at most one alternate, sharing the 15-second deadline. In unmetered Studio, [Seed Audio 1.5](https://openrouter.ai/bytedance-seed/seed-audio-1-5/) can use the same OpenRouter API key even when there is no ElevenLabs key. The application requests a short isolated MP3 with a target duration and, where needed, a seamless loop. Duration and looping are instructions for this provider. The provider receives no speaker profile, scene text or cast list. An uploaded recording has priority. Generated clips retain their model and are reused by sound context and prompt revision. Cached or bundled clips remain available if generation fails.
 
-Billing, permissions, service-wide safety stops and rate limits cannot trigger another paid request. An OpenRouter sound request requires unmetered service access and enabled effects. It cannot borrow a live text authorization. Studio can use local audio without enabling either service. The [speech checks](../tests/Numa.Checks/OpenRouterSpeechChecks.cs), [effects checks](../tests/Numa.Checks/SoundDiscoveryChecks.cs) and [browser checks](../tests/browser/reading_voices.mjs) use simulated cloud responses.
+Billing, permissions, service-wide safety stops and rate limits cannot trigger another paid request. An OpenRouter sound request requires unmetered service access and enabled effects. It cannot borrow a live text authorization. Studio can use local audio without enabling either service. The [speech checks](../tests/Numa.Checks/Media/Speech/OpenRouterSpeechChecks.cs), [effects checks](../tests/Numa.Checks/Media/Sound/SoundDiscoveryChecks.cs) and [browser checks](../tests/browser/reading_voices.mjs) use simulated cloud responses.
 
 ## Reader illustrations
 
-The [reader image service](../src/Numa.Web/Services/ReaderImages.cs) uses its existing OpenRouter connection and checks the saved illustration first. During generation, a model-level content refusal can request one illustrated alternative. The [image route](../src/Numa.Providers.OpenRouter/OpenRouterImages.Reader.cs) recognizes explicit content-filter and refusal fields, including structured provider errors inside HTTP 400 or 422 responses. Authentication, billing, HTTP 403, rate limits, timeouts, missing data and corrupt downloads leave the current image in place. The authoring tools, covers and Studio imports do not use this route.
+The [reader image service](../src/Numa.Web/Services/Media/ReaderImages.cs) uses its existing OpenRouter connection and checks the saved illustration first. During generation, a model-level content refusal can request one illustrated alternative. The [image route](../src/Numa.Providers.OpenRouter/Images/OpenRouterImages.Reader.cs) recognizes explicit content-filter and refusal fields, including structured provider errors inside HTTP 400 or 422 responses. Authentication, billing, HTTP 403, rate limits, timeouts, missing data and corrupt downloads leave the current image in place. The authoring tools, covers and Studio imports do not use this route.
 
 Both attempts share the reader's deadline. The alternate receives the same approved reference bytes, the same visible scene details and the same 2:3 aspect ratio, with an ink and color illustration style. The brief excludes minors and people of uncertain age. The reader skips the alternate for a child or teen viewpoint identified by the edition and for books rated below 18. The setting does not guarantee that any provider will accept a particular request.
 
 The [local settings](../README.md#alternate-models-for-adult-fiction) select [Seedream 5.5](https://openrouter.ai/bytedance-seed/seedream-5-5) with provider-default quality. It supports PNG and image references. The alternate has an independent quality setting and never inherits the primary model's quality. A retry may incur a separate image charge. A successful replacement is saved under the original reading's image key so that revisiting it does not trigger a new attempt.
 
-To disable this image retry alone, run `pwsh -File scripts/Set-ModelTask.ps1 -Task Image -Adult -Clear`. The [provider tests](../tests/Numa.Checks/ImageAlternateChecks.cs) use a synthetic scene and local HTTP responses. The [browser checks](../tests/browser/reading_image.py) cover failures, stale responses, decoding and object URL cleanup.
+To disable this image retry alone, run `pwsh -File scripts/Set-ModelTask.ps1 -Task Image -Adult -Clear`. The [provider tests](../tests/Numa.Checks/Providers/ImageAlternateChecks.cs) use a synthetic scene and local HTTP responses. The [browser checks](../tests/browser/reading_image.py) cover failures, stale responses, decoding and object URL cleanup.
 
 ## Optional recovery on a second model
 
@@ -84,4 +84,4 @@ Time spent selecting models counts against the overall deadline, which cannot ex
 
 The technical fallback does not handle model refusals. Caller cancellation, authentication or payment errors, denied authorization and unverifiable credit usage never trigger another model. The existing provider gate retains its bounded handling of temporary payment reservations. With reader credits, each attempt must obtain a separate reservation under the same owner, operation ID and cumulative spending limit. Verified usage is settled even if a model returned unusable prose. A second reservation can be refused, and unknown usage never becomes a charge. An interrupted HTTP exchange cannot prove that the external provider stopped processing the first request.
 
-The route counter records `Fallback` with a reason of `provider`, `latency` or `invalid`. Request, retry, token and reported-cost counters include both attempts. The [offline fallback checks](../tests/Numa.Checks/AdaptiveRoutingChecks.cs) exercise these cases with a controlled HTTP handler and credit ledger.
+The route counter records `Fallback` with a reason of `provider`, `latency` or `invalid`. Request, retry, token and reported-cost counters include both attempts. The [offline fallback checks](../tests/Numa.Checks/Providers/AdaptiveRoutingChecks.cs) exercise these cases with a controlled HTTP handler and credit ledger.

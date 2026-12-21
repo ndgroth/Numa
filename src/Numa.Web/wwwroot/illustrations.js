@@ -2,6 +2,8 @@
 // positions, never the URLs, signed segment tokens, names or private prose.
 const storageKey = id => "numa.pictures." + id;
 const pictureLimit = 4096;
+// Turn and word positions cross the browser boundary as nonnegative Int32s.
+const validPosition = value => Number.isInteger(value) && value >= 0 && value <= 2147483647;
 let historyId, marks = [];
 function historyFor(id) {
     if (historyId !== id) {
@@ -9,8 +11,8 @@ function historyFor(id) {
         marks = [];
         try {
             const saved = JSON.parse(localStorage.getItem(storageKey(id)));
-            if (Array.isArray(saved)) marks = saved.slice(-pictureLimit).filter(m => Number.isSafeInteger(m?.turn) &&
-                ["actor", "scene", "speaker"].includes(m.kind) && Number.isInteger(m.word));
+            if (Array.isArray(saved)) marks = saved.slice(-pictureLimit).filter(m => validPosition(m?.turn) &&
+                ["actor", "scene", "speaker"].includes(m.kind) && validPosition(m.word));
         } catch { }
     }
     return marks;
@@ -22,7 +24,7 @@ function record() {
     if (!page || document.hidden) return;
     const turn = Number(room.querySelector("numa-sound")?.dataset.turn) - 1;
     const id = page.dataset.pageKey?.split("/")[0];
-    if (!Number.isInteger(turn) || turn < 0 || !id) return;
+    if (!validPosition(turn) || !id) return;
     const seen = historyFor(id);
     let changed = false;
     for (const img of room.querySelectorAll(".scene-plate img, .viewpoint-card img, [data-page-text] .dialogue-portrait img")) {
@@ -34,7 +36,7 @@ function record() {
         const kind = img.closest(".scene-plate") ? "scene" : img.closest(".viewpoint-card") ? "actor" : "speaker";
         if (kind !== "actor" && url.searchParams.get("turn") !== String(turn)) continue;
         const word = kind === "speaker" ? Number(img.closest("[data-word-start]")?.dataset.wordStart) : 0;
-        if (!Number.isInteger(word)) continue;
+        if (!validPosition(word)) continue;
         // A speaker's portrait can repeat on each page of the same exchange.
         const hash = [...file].reduce((n,c) => Math.imul(n ^ c.codePointAt(0), 16777619), 2166136261);
         if (seen.findLast(m => m.kind === kind)?.hash === hash ||
@@ -181,12 +183,23 @@ function zoom(link) {
     const image = canvas.querySelector("img");
     const previous = dialog.querySelector(".art-previous"), next = dialog.querySelector(".art-next");
     const enlarge = dialog.querySelector(".zoom-picture");
+    const caption = dialog.querySelector(".art-caption");
     previous.hidden = next.hidden = photos.length < 2;
-    let scale = 1, x = 0, y = 0, drag, moved = false;
+    let scale = 1, x = 0, y = 0, drag, moved = false, startedOutside = false;
     const bound = (v, limit) => Math.min(limit, Math.max(-limit,v));
+    const fitScale = () => Math.min(canvas.clientWidth / image.naturalWidth, canvas.clientHeight / image.naturalHeight);
+    // The full-screen canvas includes the empty bands around the fitted picture.
+    function outsidePicture(event) {
+        if (!image.naturalWidth) return false;
+        const box = canvas.getBoundingClientRect();
+        const factor = fitScale() * scale;
+        return Math.abs(event.clientX - box.left - box.width / 2 - x) > image.naturalWidth * factor / 2 ||
+            Math.abs(event.clientY - box.top - box.height / 2 - y) > image.naturalHeight * factor / 2;
+    }
     function paint() {
+        if (canvas.hidden) return;
         const w = canvas.clientWidth, h = canvas.clientHeight;
-        const fit = Math.min(w / image.naturalWidth, h / image.naturalHeight);
+        const fit = fitScale();
         x = bound(x, Math.max(0,(image.naturalWidth * fit * scale - w) / 2)) || 0;
         y = bound(y, Math.max(0,(image.naturalHeight * fit * scale - h) / 2)) || 0;
         image.style.transform = "translate(" + x + "px," + y + "px) scale(" + scale + ")";
@@ -194,6 +207,7 @@ function zoom(link) {
         enlarge.textContent = scale > 1 ? "Fit to screen" : "Zoom in";
     }
     function magnify(target, cx = 0, cy = 0) {
+        if (canvas.hidden) return;
         const zoom = Math.max(1, Math.min(6, target));
         const ratio = zoom / scale;
         x = cx + (x - cx) * ratio;
@@ -204,17 +218,25 @@ function zoom(link) {
     function show(i) {
         index = (i + photos.length) % photos.length;
         const photo = photos[index];
+        canvas.hidden = false;
         image.src = photo.href;
         image.alt = photo.querySelector("img").alt;
-        dialog.querySelector(".art-caption").textContent = photo.hasAttribute("data-gallery-photo")
+        caption.textContent = photo.hasAttribute("data-gallery-photo")
             ? (index + 1) + " / " + photos.length + " · " + [...photo.querySelectorAll("small,strong")].map(n => n.textContent).join(" · ") : "";
         drag = null;
         x = y = 0;
         magnify(1);
     }
+    image.onerror = () => {
+        canvas.hidden = true;
+        scale = 1;
+        dialog.classList.remove("enlarged");
+        caption.textContent = "Couldn’t load illustration. " + caption.textContent;
+        enlarge.textContent = "Retry image";
+    };
     previous.onclick = () => show(index - 1);
     next.onclick = () => show(index + 1);
-    enlarge.onclick = () => magnify(scale > 1 ? 1 : 2);
+    enlarge.onclick = () => canvas.hidden ? show(index) : magnify(scale > 1 ? 1 : 2);
     dialog.querySelector(".art-close").onclick = () => dialog.close();
     canvas.onwheel = e => {
         if (e.ctrlKey || !e.deltaY) return;
@@ -226,6 +248,7 @@ function zoom(link) {
     canvas.onpointerdown = e => {
         if (e.button !== 0 || !e.isPrimary) return;
         moved = false;
+        startedOutside = outsidePicture(e);
         if (scale === 1) return;
         canvas.setPointerCapture(e.pointerId);
         drag = {x:e.clientX, y:e.clientY, left:x, top:y};
@@ -238,7 +261,12 @@ function zoom(link) {
         paint();
     };
     canvas.onlostpointercapture = () => drag = null;
-    canvas.onclick = () => { if (!moved) enlarge.click(); };
+    canvas.onclick = e => {
+        if (moved) return;
+        if (outsidePicture(e)) {
+            if (startedOutside) dialog.close();
+        } else if (!startedOutside) enlarge.click();
+    };
     dialog.onkeydown = e => {
         if (e.ctrlKey || e.metaKey || e.altKey) return;
         if (e.key === "+" || e.key === "=") magnify(scale * 1.25);

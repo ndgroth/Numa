@@ -1,4 +1,4 @@
-import { RoomResponse } from "./reading-mix.js?v=9";
+import { RoomResponse } from "./reading-mix.js?v=10";
 
 // Only the narration already read in this performance and the active
 // display label can establish a position. Never attach these facts to TTS.

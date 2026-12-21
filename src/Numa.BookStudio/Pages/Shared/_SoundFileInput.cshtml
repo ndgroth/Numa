@@ -2,7 +2,7 @@
 <label>Recordings (optional)
     <input type="file" name="soundFiles" accept=".mp3,.wav,audio/mpeg,audio/wav" multiple/>
 </label>
-<p class="hint">Use <code>footsteps.mp3</code> for the whole edition or <code>chapter-39-footsteps.wav</code> for one chapter. The recording plays when that cue occurs. Up to 8 MiB each and 64 MiB total.</p>
+<p class="hint">Use <code>footsteps.mp3</code> for the whole edition or <code>chapter-39-footsteps.wav</code> for one chapter. The recording plays when that cue occurs. Up to @(StoryRecording.MaximumBytes / 1024 / 1024) MiB each and @(StoryRecording.MaximumTotalBytes / 1024 / 1024) MiB total.</p>
 <details>
     <summary>Available cue names</summary>
     <p>@string.Join(", ",StorySound.Effects.Where(StorySound.IsAudibleCue).Order(StringComparer.Ordinal))</p>

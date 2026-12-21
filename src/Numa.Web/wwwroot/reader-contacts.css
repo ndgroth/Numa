@@ -1,3 +1,42 @@
+.contact-finder {
+    min-width: 0;
+    font: .9rem/1.45 var(--sans);
+    color: var(--ink);
+}
+.contact-finder summary {
+    padding-block: .35rem;
+    cursor: pointer;
+    color: var(--navy);
+    font-weight: 600;
+}
+.contact-filters {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    gap: .6rem;
+    margin-block: .45rem;
+}
+.contact-filters label { min-width: 0; }
+.contact-filters :is(input, select) {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    margin-top: .25rem;
+    padding: .5rem .65rem;
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--control-line);
+    border-radius: 4px;
+    font: 400 1rem/1.35 var(--sans);
+}
+.contact-results {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: .25rem 1rem;
+    color: var(--muted);
+}
 .reader-contacts {
     display: flex;
     flex-wrap: wrap;
@@ -5,8 +44,9 @@
     max-block-size: 13rem;
     overflow: auto;
     padding: .3rem;
-    margin: -.3rem -.3rem .55rem;
+    margin-block: -.3rem .55rem;
 }
+.reader-contacts:empty { display: none; }
 
 .reader-contact {
     display: inline-flex;

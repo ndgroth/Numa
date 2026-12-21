@@ -1,0 +1,61 @@
+@namespace Numa.Web.Components.Pages
+<button type="button" class="text-link" aria-expanded="@(blocks is null ? "false" : "true")" @onclick="Toggle">
+    @(blocks is null ? "Read scene" : "Hide scene")
+</button>
+@if (blocks is { Count: 0 })
+{
+    <small role="status">No complete paragraph is available here yet.</small>
+}
+else if (blocks is not null)
+{
+    @if (blocks.Count > PageSize)
+    {
+        <div class="mail-pages">
+            <button type="button" class="text-link" disabled="@(start == 0)"
+                    @onclick="() => start -= PageSize">Previous paragraphs</button>
+            <span role="status">@(start + 1)–@Math.Min(start + PageSize, blocks.Count) of @blocks.Count</span>
+            <button type="button" class="text-link" disabled="@(start + PageSize >= blocks.Count)"
+                    @onclick="() => start += PageSize">Next paragraphs</button>
+        </div>
+    }
+    <div class="journal-passage">
+        <PassageText Blocks="@blocks.Skip(start).Take(PageSize).ToArray()" ReadingId="View.Id" Turn="Message.Turn"
+                     Source="@(Message.Turn == View.History.Count - 1 ? MediaToken : null)" />
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public ReadingView View { get; set; } = null!;
+    [Parameter, EditorRequired] public WrittenRecord Message { get; set; } = null!;
+    [Parameter] public int Segment { get; set; }
+    [Parameter] public int SeenThrough { get; set; }
+    [Parameter] public string? MediaToken { get; set; }
+
+    private const int PageSize = 8;
+    private int start;
+    private IReadOnlyList<PassageBlock>? blocks;
+    private (Guid Id, int Revision, int Segment, int SeenThrough, WrittenRecord Letter)? source;
+
+    protected override void OnParametersSet()
+    {
+        var next = (View.Id, View.Revision, Segment, SeenThrough, Message);
+        if (source == next) return;
+        source = next;
+        blocks = null;
+    }
+
+    private void Toggle()
+    {
+        if (blocks is not null) { blocks = null; return; }
+        blocks = ReadingPaths.SeenPassage(View, Message.Turn, Segment, SeenThrough);
+        start = 0;
+        // A message sent by the reader may be recorded separately from the prose.
+        // For a printed letter, jump to the page that contains it.
+        for (int i = 0; i < blocks.Count; i++)
+            if (blocks[i].Text.Contains(Message.Text, StringComparison.Ordinal))
+            {
+                start = i / PageSize * PageSize;
+                break;
+            }
+    }
+}

@@ -1,0 +1,142 @@
+@namespace Numa.Web.Components.Pages
+@using Numa.Core
+
+<div class="mail-filters">
+    <label class="note-search">Search correspondence
+        <input type="search" placeholder="Person, words, channel or status" maxlength="100"
+               @bind="filters.Query" @bind:event="oninput" @bind:after="Reset" />
+    </label>
+    <label class="note-search">Show
+        <select @bind="filters.Direction" @bind:after="Reset">
+            <option value="">All correspondence</option>
+            <option value="Received">Received</option>
+            <option value="Sent">Sent</option>
+            <option value="Draft">Drafts</option>
+            <option value="In passage">In passage</option>
+        </select>
+    </label>
+    @if (Entries.Any(m => m.FollowUps.Count > 0))
+    {
+        <label class="note-search">Follow-up
+            <select @bind="filters.FollowUp" @bind:after="Reset">
+                <option value="">All messages</option>
+                <option value="@MailFollowUpKind.AwaitingReply">Awaiting a reply</option>
+                <option value="@MailFollowUpKind.Reply">Replies received</option>
+                <option value="@MailFollowUpKind.Understanding">Understanding</option>
+                <option value="@MailFollowUpKind.Corrected">Since corrected</option>
+                <option value="@MailFollowUpKind.Expired">Expired information</option>
+                <option value="@MailFollowUpKind.Confidential">Confidentiality</option>
+            </select>
+        </label>
+    }
+</div>
+@if (people.Length > 0 || channels.Length > 0 || hasDeadlines)
+{
+    <div class="mail-filters">
+        @if (people.Length > 0)
+        {
+            <label class="note-search">Correspondent
+                <select @bind="filters.Person" @bind:after="Reset">
+                    <option value="">All people</option>
+                    @foreach (var person in people) { <option value="@person">@person</option> }
+                </select>
+            </label>
+        }
+        @if (channels.Length > 0)
+        {
+            <label class="note-search">Channel
+                <select @bind="filters.Channel" @bind:after="Reset">
+                    <option value="">All channels</option>
+                    @foreach (var channel in channels) { <option value="@channel">@ChannelName(channel)</option> }
+                </select>
+            </label>
+        }
+        @if (hasDeadlines)
+        {
+            <label class="note-search">Reply deadline
+                <select @bind="filters.Due" @bind:after="Reset">
+                    <option value="Any">Any or none</option>
+                    <option value="Overdue">Overdue</option>
+                    <option value="Now">Due now</option>
+                    <option value="Upcoming">Upcoming</option>
+                </select>
+            </label>
+        }
+    </div>
+    @if (hasDeadlines)
+    {
+        <label class="mail-deadlines"><input type="checkbox" @bind="filters.DeadlinesFirst" @bind:after="Reset" />
+            Earliest reply deadlines first</label>
+    }
+}
+@if (filters.Active)
+{
+    <button class="text-link" type="button" @onclick="Clear">Clear filters</button>
+}
+@if (Unread > 0)
+{
+    <p class="desk-note">@Unread unread @(Unread == 1 ? "message" : "messages"). Read them in the story to see their contents.</p>
+}
+@{
+    var matches = filters.Results(Entries, Minute);
+    int last = Math.Max(0,(matches.Length - 1) / PageSize);
+    int current = Math.Min(page,last);
+}
+<div class="mail-pages">
+    <button type="button" class="text-link" disabled="@(current == 0)" @onclick="() => page = current - 1">Newer</button>
+    <span role="status">@matches.Length @(matches.Length == 1 ? "result" : "results") · Page @(current+1) of @(last+1)</span>
+    <button type="button" class="text-link" disabled="@(current == last)" @onclick="() => page = current + 1">Older</button>
+</div>
+@if (matches.Length == 0)
+{
+    <p class="desk-note">No matching correspondence in the messages and passages loaded so far.</p>
+}
+@foreach (var message in matches.Skip(current * PageSize).Take(PageSize))
+{
+    @Item(message)
+}
+@if (Older && filters.IncludePassages)
+{
+    <button type="button" class="button button-secondary mail-more" @onclick="More">Include older passages</button>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<WrittenRecord> Entries { get; set; } = [];
+    [Parameter, EditorRequired] public RenderFragment<WrittenRecord> Item { get; set; } = null!;
+    [Parameter] public int Unread { get; set; }
+    [Parameter] public int Minute { get; set; }
+    [Parameter] public string InitialPerson { get; set; } = "";
+    [Parameter] public bool Older { get; set; }
+    [Parameter] public EventCallback More { get; set; }
+
+    private const int PageSize = 12;
+    private int page;
+    private CorrespondenceBrowser filters = new();
+    private string[] people = [], channels = [];
+    private bool hasDeadlines;
+    private string? previousPerson;
+
+    protected override void OnParametersSet()
+    {
+        people = CorrespondenceBrowser.Options(Entries.Select(m => m.Person));
+        channels = CorrespondenceBrowser.Options(Entries.Select(m => m.Channel));
+        hasDeadlines = Entries.Any(m => m.ReplyDeadline.HasValue);
+        if (previousPerson == InitialPerson) return;
+        previousPerson = InitialPerson;
+        Clear();
+        if (people.Contains(InitialPerson)) filters.Person = InitialPerson;
+    }
+
+    private static string ChannelName(string channel) => channel switch
+    {
+        "letter" => "Letter", "email" => "Email", "text" => "Text message", _ => channel
+    };
+
+    private void Clear()
+    {
+        filters = new();
+        Reset();
+    }
+
+    private void Reset() => page = 0;
+}

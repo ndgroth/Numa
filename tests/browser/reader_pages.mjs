@@ -13,7 +13,7 @@ const storage = () => {
 // Exercise the real paginator with a ten-word viewport and a 40-word part.
 // Each tab owns a session store and reload creates a new script context.
 function browser(localStorage, sessionStorage = storage()) {
-    let root, mount, layout, revision;
+    let root, mount, layout, revision, controls;
     function element(fields = {}) {
         return Object.assign(new EventTarget(), {
             dataset: {}, style: {}, isConnected: true, classList: { contains: () => false, add() {} },
@@ -41,20 +41,27 @@ function browser(localStorage, sessionStorage = storage()) {
     });
     const pages = window.numaPages;
     return {
-        open(turn, version, part) {
+        open(turn, version, part, { words = 40, continuation = null, height = 178, actions = false } = {}) {
+            document.documentElement.clientHeight = height;
             if (part === undefined) part = Number(pages.restore(id, turn, version));
             else pages.remember(id, turn, part);
-            const text = "word ".repeat(40);
+            const text = "word ".repeat(words);
             const paragraph = element({
                 textContent: text, dataset: { wordStart: part * 40 }, hasAttribute: name => name === "data-word-start",
                 cloneNode: () => element({ textContent: text })
             });
+            const buttons = {
+                "[data-page-position]": element(), "[data-previous-page]": element(),
+                "[data-next-page]": element(), "[data-reread]": element(),
+                "[data-page-continue]": continuation
+            };
+            controls = element({ querySelector: key => buttons[key], getClientRects: () => [{}] });
             const nodes = {
                 "[data-passage]": element({ parentElement: element(), children: [paragraph], querySelector: () => paragraph }),
-                "[data-page-text]": element({ hidden: true }), "[data-page-controls]": element({ querySelector: () => element() })
+                "[data-page-text]": element({ hidden: true }), "[data-page-controls]": controls
             };
             root = element({ dataset: { pageKey: [id, version, part].join("/"), pageTurn: String(turn) },
-                querySelector: key => nodes[key] ?? null });
+                querySelector: key => actions && key.includes(".scene-decisions") ? element() : nodes[key] ?? null });
             mount();
             layout();
             return part;
@@ -65,9 +72,59 @@ function browser(localStorage, sessionStorage = storage()) {
             revision();
         },
         seek(word) { assert.equal(pages.seekToWord(root, word), true); },
+        get controls() { return controls; },
+        key(key, repeat = false) {
+            const event = Object.assign(new Event("keydown", { cancelable: true }), { key, repeat });
+            document.dispatchEvent(event);
+            return event.defaultPrevented;
+        },
         position() { return [Number(root.dataset.soundStart), pages.seenThrough(root.dataset.pageKey)]; }
     };
 }
+
+test("the last page switches to the supplied continuation and a fresh right arrow follows it once", () => {
+    const tab = browser(storage());
+    let clicks = 0;
+    const continuation = { click: () => clicks++, getAttribute: name => name === "aria-keyshortcuts" ? "ArrowRight" : null };
+    tab.open(1, 1, 0, { continuation });
+    const next = tab.controls.querySelector("[data-next-page]"), reread = tab.controls.querySelector("[data-reread]");
+    assert.ok(!next.hidden && continuation.hidden && reread.hidden);
+    assert.equal(tab.key("ArrowRight"), true);
+    assert.equal(tab.position()[0], 10);
+    tab.seek(39);
+    assert.ok(next.hidden && !continuation.hidden && reread.hidden);
+    assert.equal(tab.key("ArrowRight", true), false);
+    continuation.disabled = true;
+    assert.equal(tab.key("ArrowRight"), false);
+    continuation.disabled = false;
+    assert.equal(clicks, 0);
+    assert.equal(tab.key("ArrowRight"), true);
+    assert.equal(clicks, 1);
+    assert.equal(tab.key("ArrowLeft"), true);
+    assert.ok(!next.hidden && continuation.hidden && reread.hidden);
+});
+
+test("a single page can offer an explicit action, and a passage with no link cannot advance", () => {
+    const tab = browser(storage());
+    const explicit = { click: () => assert.fail("an explicit action needs a click"), getAttribute: () => null };
+    tab.open(1, 1, 0, { words: 4, continuation: explicit });
+    assert.ok(!tab.controls.hidden && !explicit.hidden);
+    assert.equal(tab.key("ArrowRight"), false);
+    tab.open(2, 2, 0);
+    tab.seek(39);
+    assert.equal(tab.controls.querySelector("[data-reread]").hidden, false);
+    assert.equal(tab.key("ArrowRight"), false);
+});
+
+test("inline actions reserve reading space only on taller screens", () => {
+    function firstPage(height, actions) {
+        const tab = browser(storage());
+        tab.open(1, 1, 0, { words: 100, height, actions });
+        return tab.position()[1];
+    }
+    assert.equal(firstPage(178, true), firstPage(178, false));
+    assert.ok(firstPage(800, true) < firstPage(800, false));
+});
 
 test("earlier passages retain independent anchors and seen limits over reload and bookmark", () => {
     const local = storage(), session = storage();

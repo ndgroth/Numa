@@ -12,10 +12,12 @@ IMAGE_LOADER = ASSETS.parents[1] / "Numa.Web/wwwroot/reader-image.js"
 PAGE = b"""<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
 <main style="width:100%;height:130vh"><button id="outside">Other action</button></main>
 <numa-sound data-plan="/plan" data-reading="probe" data-turn="2" data-active="yes"></numa-sound>
-<script type="module" src="/sound-library/reading-sound.js?v=5"></script>"""
+<script type="module" src="/sound-library/reading-sound.js?v=42"></script>"""
 
 
 class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
     def respond(self, content, mime):
         self.send_response(200)
         self.send_header("Content-Type", mime)
@@ -71,7 +73,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 MEASURE = r"""async () => {
-    const {ReadingMix} = await import('/sound-library/reading-mix.js?v=3');
+    const {ReadingMix, maximumVoices} = await import('/sound-library/reading-mix.js?v=17');
     const rate = 32000;
     const random = Math.random;
     Math.random = () => .5;
@@ -94,6 +96,80 @@ MEASURE = r"""async () => {
         const duck=sample(b,2.18,0)/bed.level, recovery=sample(b,3.8,0)/bed.level;
         close(duck,.68,.01); close(recovery,1,.005);
         close(sample(b,(bed.releaseStart+bed.end)/2,0),bed.level/2);
+        // Let the first file wrap repeatedly while its successor is "late".
+        // Independent channels make the combined crossfade power measurable.
+        const joined=ctx(13), loops=new ReadingMix(joined,1);
+        const a=loops.start(tone(joined,4,0),"background",0,false,"rain",1,null,{loop:true});
+        const other=loops.start(tone(joined,5,1),"background",9,false,"rain",1,null,{loop:true,previous:a});
+        const result=await joined.startRendering();
+        let minPower=1,maxPower=0;
+        for(let i=rate*2;i<rate*12;i+=8){
+            const power=Math.hypot(result.getChannelData(0)[i]/a.level,result.getChannelData(1)[i]/other.level);
+            minPower=Math.min(minPower,power); maxPower=Math.max(maxPower,power);
+        }
+        close(minPower,1,.002); close(maxPower,1,.002);
+        // Change place before the outgoing room has finished fading in.
+        // Both page turns and mute must start at the actual sample level.
+        const early=ctx(3), change=new ReadingMix(early,1);
+        const room=change.start(tone(early,5,0),"background",0,false,"room",1,null,{loop:true});
+        const street=change.start(tone(early,5,1),"background",.35,false,"road",1,null,{loop:true,previous:room});
+        close(room.end,street.attackEnd);
+        change.release("mute",1);
+        const interrupted=await early.startRendering();
+        const initial=Math.sin(Math.PI*.5*.35/room.attackEnd);
+        close(sample(interrupted,.35,0)/room.level,initial,.001);
+        for(const channel of [0,1]) {
+            for(const t of [.35,1]) close(sample(interrupted,t-1/rate,channel),sample(interrupted,t,channel),.001);
+            close(sample(interrupted,1.04,channel),0);
+        }
+        close(Math.hypot(sample(interrupted,.8,0)/(room.level*initial),sample(interrupted,.8,1)/street.level),1,.002);
+        // A page turn lets audible contacts decay but cancels future steps.
+        const steps=ctx(2), walk=new ReadingMix(steps,1);
+        const hit=walk.start(tone(steps,1,0),"effect",0,false,"left",1,null,{crisp:true});
+        walk.start(tone(steps,1,1),"effect",.52,false,"right",1,null,{crisp:true});
+        walk.release("scene",.5);
+        const tails=await steps.startRendering();
+        if (sample(tails,.6,0)<hit.level*.4) throw Error("Page turn muted the current contact");
+        close(sample(tails,.6,1),0);
+        close(sample(tails,.8,0),0);
+        // Deliberately incompatible ends would click if wrapped without a blend.
+        const wrap=ctx(11), single=new ReadingMix(wrap,1);
+        const ramp=wrap.createBuffer(1,rate*4,rate);
+        const raw=ramp.getChannelData(0);
+        for(let i=0;i<raw.length;i++) raw[i]=.5-i/raw.length;
+        const continuous=single.start(ramp,"background",0,false,"room",1,null,{loop:true});
+        const rendered=(await wrap.startRendering()).getChannelData(0);
+        let jump=0;
+        for(let i=rate*2;i<rate*10;i++) jump=Math.max(jump,Math.abs(rendered[i]-rendered[i-1])/continuous.level);
+        if(jump>.001 || !continuous.source.loop || raw[raw.length-1]>-.49) throw Error("audible loop edge: "+jump);
+        // Independent channel samples include the user's trims, the automatic
+        // music-bed duck under effects, and the optional extra speech priority.
+        const scene=ctx(6), balanced=new ReadingMix(scene,1,{ambientLevel:.4,effectLevel:.2});
+        const rain=balanced.start(tone(scene,6,0),'background',0);
+        const gate=balanced.start(tone(scene,3,1),'effect',1.5);
+        balanced.speech(true,false,2,.45);
+        balanced.speech(false,false,2.5);
+        const mixed=await scene.startRendering();
+        close(sample(mixed,1.8,0)/rain.level,.4*.68);
+        close(sample(mixed,1.8,1)/gate.level,.2);
+        close(sample(mixed,2.3,0)/rain.level,.4*.68*.58*.45);
+        close(sample(mixed,2.3,1)/gate.level,.2*.80*.45);
+        close(sample(mixed,4.2,0)/rain.level,.4*.68);
+        close(sample(mixed,4.2,1)/gate.level,.2);
+        const solo=ctx(4), isolated=new ReadingMix(solo,1);
+        isolated.setBalance({ambientLevel:0,effectLevel:.72});
+        isolated.start(tone(solo,4,0),'background',0);
+        const knock=isolated.start(tone(solo,1,1),'effect',1.5);
+        const actionOnly=await solo.startRendering();
+        close(sample(actionOnly,1.8,0),0,.0001);
+        close(sample(actionOnly,1.8,1)/knock.level,.72);
+        // Even a burst of muted effects leaves the selected ambience intact.
+        const garden=ctx(6), quiet=new ReadingMix(garden,1,{effectLevel:0});
+        const breeze=quiet.start(tone(garden,6,0),'background',0);
+        for(let i=0;i<5;i++) quiet.start(tone(garden,3,1),'effect',1.5,false,'tap'+i);
+        const ambientOnly=await garden.startRendering();
+        close(sample(ambientOnly,2,0)/breeze.level,1);
+        close(sample(ambientOnly,2,1),0,.0001);
         // Interrupt a settled bed and let another enter at the same time. A third
         // background is rejected until the old tail ends. Both channels are measured.
         const d=ctx(7), x=new ReadingMix(d,1);
@@ -107,13 +183,13 @@ MEASURE = r"""async () => {
         if(sample(mix,1.5+tail/2,1)<=.01) throw Error('No actual crossfade');
         close(sample(mix,1.5+tail+.001,0),0);
         const many=ctx(3), layers=new ReadingMix(many,1);
-        for(let i=0;i<10;i++) {
+        for(let i=0;i<maximumVoices;i++) {
             if(!layers.start(tone(many,2,0),'effect',.2,false,'layer'+i)) throw Error('Missing layer '+i);
         }
-        if(layers.start(tone(many,2,0),'effect',.21,false,'overflow')) throw Error('Allowed 11 simultaneous voices');
+        if(layers.start(tone(many,2,0),'effect',.21,false,'overflow')) throw Error('Exceeded the simultaneous voice limit');
         const dense=await many.startRendering();
         const peak=dense.getChannelData(0).reduce((max,sample)=>Math.max(max,Math.abs(sample)),0);
-        if(peak>.9 || peak<.8) throw Error('Unexpected headroom at ten voices: '+peak);
+        if(peak>.9 || peak<.8) throw Error('Unexpected headroom at full capacity: '+peak);
         // Mute partway up two attacks. The samples immediately on either side of
         // mute must be continuous; both channels must reach zero in 35 ms.
         const z=ctx(2), short=new ReadingMix(z,1);
@@ -154,7 +230,8 @@ MEASURE = r"""async () => {
         return {ambientAttackMs:bed.attackEnd*1000,ambientReleaseMs:(bed.end-bed.releaseStart)*1000,
             farToNear:far(1)/near(1), stoneHighToLow:wall(1)/bass(1),
             effectAttackMs:(action.attackEnd-action.start)*1000,effectReleaseMs:(action.end-action.releaseStart)*1000,
-            duckRatio:duck,recoveredRatio:recovery,crossfadeTailMs:tail*1000,muteMs:mute*1000,externalPeak:external.level,peak};
+            duckRatio:duck,recoveredRatio:recovery,crossfadeTailMs:tail*1000,muteMs:mute*1000,externalPeak:external.level,peak,
+            minPower,maxPower,maximumLoopStep:jump};
     } finally { Math.random=random; }
 }"""
 
@@ -196,12 +273,22 @@ def main():
             assert page.get_by_role("slider", name="Volume").evaluate("e => e.getRootNode().activeElement===e")
             assert page.get_by_role("slider").input_value() == "25"
             page.get_by_role("slider").fill("73")
+            assert page.get_by_role("slider").get_attribute("aria-valuetext") == "73%"
+            assert page.locator("numa-sound label strong").text_content() == "73%"
+            assert button.get_attribute("aria-expanded") == "true"
             page.keyboard.press("Escape")
+            assert button.get_attribute("aria-expanded") == "false"
             assert not page.get_by_role("slider").count()
-            page.evaluate("""() => {
+            page.evaluate("""async () => {
                 window.player=document.querySelector('numa-sound');
                 window.turn=(n,plan)=>Object.assign(player.dataset,{turn:String(n),plan});
                 window.voice=key=>[...player.mix.voices].find(v=>v.key===key && !v.interrupted);
+                // This transition checks the crossfade itself. Decode the two storm
+                // clips first so disk latency cannot consume the old bird sample.
+                // Delayed and superseded downloads have separate checks below.
+                const signal = new AbortController().signal;
+                for (const clip of ['rain', 'thunder'])
+                    await player.load({files:['/sound-library/' + clip + '-1.mp3']}, signal);
                 turn(3,'/garden');
             }""")
             # Queue the storm while both beds are actually established. A
@@ -249,8 +336,8 @@ def main():
             page.wait_for_timeout(80)
             assert page.evaluate("rain===voice('rain') && !voice('room')")
             page.evaluate("turn(8,'/dense')")
-            page.wait_for_function("player.layers.size===10 && [...player.mix.voices].filter(v=>!v.interrupted).length===10", timeout=6000)
-            assert page.evaluate("player.mix.voices.size===10 && thunderLayer.controller.signal.aborted")
+            page.wait_for_function("player.layers.size===12 && [...player.mix.voices].filter(v=>!v.interrupted).length===12", timeout=6000)
+            page.wait_for_function("player.mix.voices.size===12 && thunderLayer.controller.signal.aborted")
             page.evaluate("turn(9,'/quiet')")
             page.wait_for_function("player.layers.size===0 && [...player.mix.voices].every(v=>v.interrupted)")
             page.wait_for_function("player.mix.voices.size===0")
@@ -293,6 +380,58 @@ def main():
             page.evaluate("turn(12,'/quiet?source=continued')")
             page.wait_for_function("player.layers.size===0")
             assert page.evaluate("plans.length===2 && plans[1].endsWith('?source=continued&start=7&end=19')")
+            # A rain bed spans the page turn. The next explicit roll must follow
+            # its new word even if a random roll is already scheduled.
+            page.evaluate("""async () => {
+                const original = window.fetch;
+                const rain = {key:"rain", files:["/sound-library/rain-1.mp3","/sound-library/rain-2.mp3"],
+                    kind:"background", repeat:"loop"};
+                const roll = {key:"thunderroll", files:["/sound-library/thunderroll-1.mp3"],
+                    kind:"background", repeat:"random", variation:{minGap:8,maxGap:38,
+                    minIntensity:.44,maxIntensity:1.22,minRate:.84,maxRate:1.05}};
+                window.fetch = (url,options) => {
+                    if (url.pathname !== "/rolls") return original(url,options);
+                    const start=Number(url.searchParams.get("start"));
+                    const word=start===0 ? 2 : start===8 ? 10 : null;
+                    const room = {key:"room",kind:"background",repeat:"loop",atmosphere:true,
+                        files:["/sound-library/atmolibrary-1.mp3"],
+                        switches:start===8 ? [{word:12,files:["/sound-library/atmokitchen-2.mp3"]}] : []};
+                    return Promise.resolve(Response.json({layers:[rain,room,{...roll,word,immediate:word!==null}]}));
+                };
+                window.words = (a,b) => {
+                    Object.assign(passage.dataset,{soundStart:String(a),soundEnd:String(b)});
+                    passage.dispatchEvent(new CustomEvent("numa-reader-page",{bubbles:true}));
+                };
+                player.dataset.plan="/rolls";
+                Object.assign(passage.dataset,{soundStart:"0",soundEnd:"3"});
+                await player.cinematic("start");
+                await player.settled();
+                player.narratedThrough(3);
+            }""")
+            page.wait_for_function("() => !!voice('rain') && !!voice('thunderroll') && !!voice('room')", polling=30)
+            assert page.evaluate("""() => {
+                window.firstRoom = voice('room');
+                const length = firstRoom.source.buffer.duration;
+                return length > 67 && firstRoom.naturalEnd - firstRoom.start < length*.97;
+            }""")
+            page.evaluate("window.firstRain=voice('rain'); window.firstRoll=voice('thunderroll'); words(3,8)")
+            page.wait_for_function("player.key.endsWith('/3/8') && player.plan && !player.staging")
+            assert page.evaluate("firstRain===voice('rain') && firstRoll===voice('thunderroll')")
+            page.evaluate("words(8,15)")
+            page.wait_for_function("player.layers.get('thunderroll')?.waiting")
+            page.evaluate("player.narratedThrough(10)")
+            assert page.evaluate("player.cueWords().includes(10) && !firstRoll.interrupted")
+            page.evaluate("player.narratedThrough(11)")
+            page.wait_for_function("""[...player.mix.voices].some(v=>v.key==='thunderroll' && v!==firstRoll &&
+                !v.interrupted && v.source.playbackRate.value >= .839 && v.source.playbackRate.value <= 1.051)""")
+            assert page.evaluate("firstRain===voice('rain') && player.cueWords().includes(12) && firstRoom===voice('room')")
+            page.evaluate("player.narratedThrough(13)")
+            page.wait_for_function("""[...player.mix.voices].some(v=>v.key==='room' && v!==firstRoom &&
+                !v.interrupted && v.source.buffer.duration>78)""")
+            assert page.evaluate("firstRain===voice('rain') && !player.cueWords().includes(12)")
+            page.wait_for_function("""() => [...player.mix.voices].some(v=>v.key==='rain' && v.start>firstRain.start &&
+                v.start<=firstRain.releaseStart+.15 && v.source.buffer!==firstRain.source.buffer)""", polling=40, timeout=12000)
+            page.evaluate("player.cinematic('end')")
             page.evaluate("""() => {
                 const original = window.fetch;
                 const layer = (key, file) => ({key, files:[file], kind:'background', repeat:'loop', gain:.5});
@@ -312,8 +451,41 @@ def main():
             page.wait_for_function("window.finishDetail && voice('wind') && player.layers.size===5")
             assert page.get_by_role("status", name="Preparing scene sounds").is_visible()
             page.evaluate("window.baselineWind=voice('wind'); finishDetail()")
-            page.wait_for_function("voice('detail') && !player.hasAttribute('data-enriching')")
+            page.wait_for_function("() => !!voice('detail') && !player.hasAttribute('data-enriching')",polling=30)
             assert page.evaluate("baselineWind===voice('wind') && player.layers.size===6")
+            # A failed or evicted CC0 preview must leave its own local recording available.
+            assert page.evaluate("""async () => {
+                const original = window.fetch;
+                try {
+                    for (const id of ['freesound-33','commons-10000000033'])
+                    for (const response of [() => new Response('',{status:404}), () => new Response('corrupt')]) {
+                        window.fetch = (url,options) => String(url).includes(id) ?
+                            Promise.resolve(response()) : original(url,options);
+                        const clip = await player.load({files:['/sound-library/'+id+'.mp3'],
+                            fallbackFiles:['/sound-library/doorknock-1.mp3']},new AbortController().signal);
+                        if (!clip?.file.endsWith('/doorknock-1.mp3') || !clip.buffer.duration) return false;
+                    }
+                    return true;
+                } finally { window.fetch = original; }
+            }""")
+            page.evaluate("""() => {
+                const original = window.fetch;
+                const file = '/sound-library/freesound-900.mp3';
+                window.fetch = async (url,options) => {
+                    if (String(url).endsWith('/late-preview')) {
+                        const base = options.headers['X-Numa-Sound-Stage'] === 'baseline';
+                        if (!base) await new Promise(resolve=>window.releasePreview=resolve);
+                        return Response.json({layers:[{key:'custom:6',files:[base ? '/sound-library/heels-1.mp3' : file],
+                            kind:'effect',repeat:'once',gain:.5,immediate:true}],canEnrich:base});
+                    }
+                    return original(url===file ? '/sound-library/heels-2.mp3' : url,options);
+                };
+                turn(14,'/late-preview');
+            }""")
+            page.wait_for_function("window.releasePreview && voice('custom:6')")
+            page.evaluate("window.originalContact=voice('custom:6'); releasePreview()")
+            page.wait_for_function("!player.hasAttribute('data-enriching')")
+            assert page.evaluate("originalContact===voice('custom:6')")
             button.click()
             assert button.get_attribute("aria-pressed") == "false"
             page.wait_for_function("document.querySelector('numa-sound').mix.voices.size===0", timeout=2500)
@@ -322,6 +494,51 @@ def main():
             button.focus()
             assert page.get_by_role("slider").input_value() == "73"
             assert button.get_attribute("aria-pressed") == "false"
+            page.evaluate("""() => {
+                const sound=document.querySelector('numa-sound');
+                sound.setMixLevel('ambientLevel', .38);
+                sound.setMixLevel('effectLevel', .61);
+                sound.setSpeechPriority(true);
+                sound.headphones = true;
+            }""")
+            ambience = page.get_by_role("button", name="Ambience", exact=True)
+            effects = page.get_by_role("button", name="Action effects", exact=True)
+            reset = page.get_by_role("button", name="Reset levels", exact=True)
+            assert "38%" in ambience.inner_text() and "61%" in effects.inner_text()
+            ambience.press("Space")
+            assert ambience.get_attribute("aria-pressed") == "false"
+            assert "Muted" in ambience.inner_text() and "61%" in effects.inner_text()
+            effects.click()
+            assert effects.get_attribute("aria-pressed") == "false"
+            assert button.get_attribute("aria-pressed") == "false"
+            page.reload()
+            button.focus()
+            page.keyboard.press("ArrowUp")
+            assert page.get_by_role("slider").evaluate("e => e.getRootNode().activeElement===e")
+            assert "Muted" in ambience.inner_text() and "Muted" in effects.inner_text()
+            effects.click()
+            assert "Muted" in ambience.inner_text() and "61%" in effects.inner_text()
+            ambience.click()
+            assert "38%" in ambience.inner_text() and ambience.get_attribute("aria-pressed") == "true"
+            reset.click()
+            assert page.get_by_role("slider").input_value() == "25"
+            assert "100%" in ambience.inner_text() and "100%" in effects.inner_text()
+            assert page.evaluate("""() => {
+                const p=JSON.parse(localStorage.getItem('numa.reading-audio.v1'));
+                return !p.enabled && p.headphones && p.speechPriority && p.mode==='effects' &&
+                    p.lastAmbientLevel===1 && p.lastEffectLevel===1 && p.musicLevel===.35;
+            }""")
+            page.evaluate("""() => {
+                const key='numa.reading-audio.v1';
+                localStorage.setItem(key,JSON.stringify({...JSON.parse(localStorage.getItem(key)),
+                    ambientLevel:-2,effectLevel:9,musicLevel:'loud',speechPriority:'no',lastVolume:'invalid'}));
+            }""")
+            page.reload()
+            assert page.evaluate("""() => {
+                const p=document.querySelector('numa-sound').pref;
+                return !p.enabled && p.ambientLevel===0 && p.effectLevel===1 && p.musicLevel===.35 &&
+                    !p.speechPriority && p.lastVolume===.25;
+            }""")
             page.evaluate("""async () => {
                 await import('/reader-image.js');
                 const loader = document.body.appendChild(document.createElement('numa-reader-image'));

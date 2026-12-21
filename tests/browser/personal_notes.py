@@ -6,13 +6,55 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
-from first_reader import LAPTOP, PHONE, VIEWPORTS, activate, register_reader, shortcuts
+from first_reader import LAPTOP, PHONE, VIEWPORTS, WIDE, activate, open_book_menu, open_more_tools, register_reader, shortcuts
+
+
+def check_search_annotation(notes, phrase):
+    """Keep the unsaved paragraph draft through a search annotation and a filtered edit."""
+    def button(name):
+        return notes.get_by_role("button", name=name, exact=True)
+
+    editor = notes.locator(".personal-editor")
+    body = editor.locator("textarea")
+    body.fill("Unfinished page draft")
+    button("Search reading").click()
+    query = notes.get_by_label("Search read text")
+    query.fill(phrase)
+    button("Search passages").click()
+    notes.locator(".personal-mark").first.get_by_role("button", name="Annotate match").click()
+    expect(editor.locator("blockquote")).to_have_text(phrase)
+    body.fill("Search annotation")
+    button("Save note").click()
+    expect(query).to_have_value(phrase)
+    button("Saved notes").click()
+    notes.get_by_label("Search notes").fill("annotation")
+    button("Find notes").click()
+    match = notes.locator(".personal-mark")
+    expect(match).to_have_count(1)
+    expect(match.locator("small")).to_contain_text("Chapter")
+    expect(match.locator("small")).to_contain_text("Max")
+    expect(match.locator("blockquote")).to_have_text(phrase)
+    button("Read passage").click()
+    expect(notes.locator(".personal-context mark")).to_have_text(phrase)
+    button("Close passage").click()
+    button("Edit").click()
+    body.fill("Edited annotation")
+    button("Save changes").click()
+    expect(match).to_contain_text("Edited annotation")
+    expect(notes.get_by_label("Search notes")).to_have_value("annotation")
+    button("Delete").click()
+    button("Remove").click()
+    expect(notes).to_contain_text("No matching notes")
+    button("Add note").click()
+    expect(body).to_have_value("Unfinished page draft")
 
 
 def run(base):
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
-        page = browser.new_page(viewport=LAPTOP, has_touch=True)
+        # A wide initial page includes Karla's first linked mention alongside
+        # the paragraph we will track through the later phone reflow.
+        page = browser.new_page(viewport=WIDE, has_touch=True)
         page.set_default_timeout(20000)
         expect.set_options(timeout=12000)
         errors = []
@@ -45,7 +87,7 @@ def run(base):
         key = passage.get_attribute("data-page-key")
         words = visible.text_content()
         turns = page.locator("numa-sound").get_attribute("data-turn")
-        # Select across a nested prose link without changing the displayed text.
+        # Mark the opening without replacing nested links in the displayed text.
         visible.locator("p").first.evaluate("""p => {
             const words = p.textContent;
             const start = words.indexOf("Max reached");
@@ -73,6 +115,7 @@ def run(base):
         snap("highlight")
         page.reload()
         highlighted()
+        open_more_tools(page)
         button("Personal notes").click()
         expect(notes).to_be_visible()
         for kind, subject, label in [
@@ -96,8 +139,9 @@ def run(base):
         expect(passage).to_have_attribute("data-page-key", key)
         expect(page.locator("numa-sound")).to_have_attribute("data-turn", turns)
 
-        # These icons are available before the end of the passage. Recall
+        # These tools are available before the end of the passage. Recall
         # should open just the saved bookmarks, without leaking another note.
+        open_book_menu(page)
         activate(page, button("Remember this page"))
         expect(notes.locator(".personal-mark")).to_have_count(7)
         close()
@@ -123,6 +167,11 @@ def run(base):
             expect(page.locator("numa-sound")).to_have_attribute("data-turn", turns)
         page.set_viewport_size(LAPTOP)
 
+        open_more_tools(page)
+        button("Personal notes").click()
+        check_search_annotation(notes, "Max reached")
+        close()
+        open_book_menu(page)
         button("Journal").click()
         page.locator(".journal-filter").get_by_role("button", name="Search", exact=True).click()
         notes.get_by_label("Search read text").fill("max    REACHED")
@@ -149,6 +198,7 @@ def run(base):
         expect(page).to_have_url(original)
         page.set_viewport_size(PHONE)
         highlighted()
+        open_book_menu(page)
         button("Journal").click()
         page.locator(".journal-filter").get_by_role("button", name="Notes", exact=True).click()
         expect(notes.locator(".personal-mark")).to_have_count(7)
@@ -168,6 +218,7 @@ def run(base):
         button("Start a new path").click()
         expect(page).not_to_have_url(original)
         expect(visible).to_be_visible()
+        open_book_menu(page)
         button("Journal").click()
         page.locator(".journal-filter").get_by_role("button", name="Notes", exact=True).click()
         expect(notes).to_contain_text("No matching notes")

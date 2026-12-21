@@ -9,6 +9,8 @@ public sealed class IndexModel(StudioWorkspace workspace, PlaytestEdition playte
 {
     public Numa.Web.Services.PublishedBook? Featured => playtest.Current;
     public string? FeaturedId => playtest.BookId;
+    public bool HasPackageReview => store.CanPublishLocalPackage &&
+        System.IO.File.Exists(StudioPublication.ReceiptPath(HttpContext.RequestServices.GetRequiredService<IWebHostEnvironment>()));
     public async Task<IActionResult> OnGetCoverAsync(CancellationToken token)
     {
         if (Featured is not { } edition) return NotFound();

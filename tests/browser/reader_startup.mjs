@@ -5,44 +5,62 @@ import { runInNewContext } from "node:vm";
 
 const startup = readFileSync(new URL("../../src/Numa.Web/wwwroot/startup.js", import.meta.url), "utf8");
 
+const ready = { ready: true, instance: "a" };
+const waiting = { ready: false, failed: false, instance: "a", step: 8, message: "Waiting for the library to reconnect" };
+const ok = value => ({ ok: true, status: 200, json: async () => value });
+const unavailable = seconds => ({ ok: false, status: 503, headers: new Headers({ "Retry-After": seconds }) });
+const settle = () => new Promise(resolve => setImmediate(resolve));
+
+function reader(cold, respond = path => ok(path === "/_numa/startup" ? ready : {})) {
+    const events = [], timers = new Map();
+    const fields = { progress: { value: cold ? 1 : 9 }, "[data-message]": {}, "[data-detail]": {}, "[data-reload]": {} };
+    const splash = {
+        isConnected: true,
+        querySelector: key => fields[key],
+        remove() { this.isConnected = false; }
+    };
+    const document = Object.assign(new EventTarget(), {
+        currentScript: { dataset: { starting: cold ? "true" : undefined, instance: "a", blazor: "blazor.web.js" } },
+        documentElement: { dataset: {} },
+        body: { append: script => events.push(script.src) },
+        createElement: () => ({}),
+        getElementById: id => id === "startup-splash" ? splash : {},
+        querySelectorAll: () => []
+    });
+    const window = new EventTarget();
+    document.addEventListener("numa-reader-start", () => events.push("start"));
+    runInNewContext(startup, {
+        document, window, Event, AbortController, AbortSignal,
+        location: { pathname: "/bookshelf", reload: () => events.push("reload") },
+        MutationObserver: class { observe() {} },
+        setTimeout(callback, ms) { timers.set(callback, ms); return callback; },
+        clearTimeout(callback) { timers.delete(callback); },
+        setInterval() {}, clearInterval() {},
+        console: { warn() {} },
+        async fetch(path, options) {
+            events.push(path);
+            return respond(path, options);
+        }
+    });
+    assert.deepEqual(events, []);
+    document.dispatchEvent(new Event("DOMContentLoaded"));
+    async function advance(ms) {
+        assert.deepEqual([...timers.values()], [ms]);
+        const [callback] = timers.keys();
+        timers.delete(callback);
+        callback();
+        await settle();
+    }
+    return { events, fields, splash, window, timers, advance };
+}
+
 for (const cold of [true, false]) {
     test((cold ? "cold" : "warm") + " startup boots once in the original document", async () => {
-        const events = [];
-        const fields = { progress: { value: cold ? 1 : 9 }, "[data-message]": {}, "[data-detail]": {}, "[data-reload]": {} };
-        const splash = {
-            isConnected: true,
-            querySelector: key => fields[key],
-            remove() { this.isConnected = false; }
-        };
-        const document = Object.assign(new EventTarget(), {
-            currentScript: { dataset: { starting: cold ? "true" : undefined, instance: "a", blazor: "blazor.web.js" } },
-            documentElement: { dataset: {} },
-            body: { append: script => events.push(script.src) },
-            createElement: () => ({}),
-            getElementById: id => id === "startup-splash" ? splash : {},
-            querySelectorAll: () => []
-        });
-        const window = Object.assign(new EventTarget(), {
-            numaTheme: { apply: theme => events.push(theme) }
-        });
-        runInNewContext(startup, {
-            document, window, Event, AbortController, AbortSignal,
-            location: { pathname: "/bookshelf", reload: () => events.push("reload") },
-            MutationObserver: class { observe() {} },
-            setTimeout() {}, clearTimeout() {}, setInterval() {}, clearInterval() {},
-            console: { warn() {} },
-            async fetch(path) {
-                events.push(path);
-                return { ok: true, json: async () => path === "/_numa/startup"
-                    ? { ready: true, instance: "a" } : { theme: "night" } };
-            }
-        });
-        assert.deepEqual(events, []);
-        document.dispatchEvent(new Event("DOMContentLoaded"));
-        await new Promise(resolve => setImmediate(resolve));
+        const { events, fields, splash, window } = reader(cold);
+        await settle();
         assert.deepEqual(events, cold
-            ? ["/_numa/startup", "/_numa/session", "night", "blazor.web.js"]
-            : ["blazor.web.js"]);
+            ? ["/_numa/startup", "/_numa/session", "start", "blazor.web.js"]
+            : ["start", "blazor.web.js"]);
         assert.equal(fields.progress.value, 10);
         window.numaStartup.stage(12, "Applying your reading preferences");
         assert.equal(fields.progress.value, 12);
@@ -51,3 +69,61 @@ for (const cold of [true, false]) {
         assert.equal(splash.isConnected, false);
     });
 }
+
+test("the library can recover without a new document", async () => {
+    const responses = [ok(waiting), ok(ready), ok({})];
+    const { events, fields, advance } = reader(true, () => responses.shift());
+    await settle();
+    assert.deepEqual(events, ["/_numa/startup"]);
+    assert.equal(fields["[data-message]"].textContent, waiting.message);
+    await advance(500);
+    assert.deepEqual(events, ["/_numa/startup", "/_numa/startup", "/_numa/session", "start", "blazor.web.js"]);
+});
+
+test("a session race waits for Retry-After and polls again before starting once", async () => {
+    const responses = [ok(ready), unavailable("2"), ok(waiting), ok(ready), unavailable("3"), ok(ready), ok({})];
+    const { events, fields, advance } = reader(true, () => responses.shift());
+    await settle();
+    assert.deepEqual(events, ["/_numa/startup", "/_numa/session"]);
+    assert.equal(fields["[data-message]"].textContent, waiting.message);
+    await advance(2000);
+    await advance(500);
+    await advance(3000);
+    assert.deepEqual(events, ["/_numa/startup", "/_numa/session", "/_numa/startup", "/_numa/startup",
+        "/_numa/session", "/_numa/startup", "/_numa/session", "start", "blazor.web.js"]);
+});
+
+test("a replacement host during the session retry requires a fresh document", async () => {
+    const responses = [ok(ready), unavailable("0"), ok({ ready: true, instance: "b" })];
+    const { events, advance } = reader(true, () => responses.shift());
+    await settle();
+    await advance(2000);
+    assert.deepEqual(events, ["/_numa/startup", "/_numa/session", "/_numa/startup", "reload"]);
+});
+
+test("pagehide cancels a bounded retry delay", async () => {
+    const responses = [ok(ready), unavailable("9999999")];
+    const { events, timers, window } = reader(true, () => responses.shift());
+    await settle();
+    assert.deepEqual([...timers.values()], [30000]);
+    window.dispatchEvent(new Event("pagehide"));
+    await settle();
+    assert.equal(timers.size, 0);
+    assert.deepEqual(events, ["/_numa/startup", "/_numa/session"]);
+});
+
+test("pagehide aborts a pending session and ignores a late reply", async () => {
+    let finish, signal;
+    const { events, timers, window } = reader(true, (path, options) => {
+        if (path === "/_numa/startup") return ok(ready);
+        signal = options.signal;
+        return new Promise(resolve => { finish = resolve; });
+    });
+    await settle();
+    window.dispatchEvent(new Event("pagehide"));
+    assert.equal(signal.aborted, true);
+    finish(ok({}));
+    await settle();
+    assert.equal(timers.size, 0);
+    assert.deepEqual(events, ["/_numa/startup", "/_numa/session"]);
+});

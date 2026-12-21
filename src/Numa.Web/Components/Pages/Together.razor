@@ -6,25 +6,33 @@
 
 <PageTitle>@(view?.Book.Title ?? "Read together") · Numa</PageTitle>
 
-<section class="pair-shell">
-    <div class="pair-top">
-        <a class="text-link" href="/bookshelf">← Bookshelf</a>
-        @if (view is not null) { <span>@(view.Synchronized ? "In sync" : "At your pace")</span> }
-    </div>
-    @if (disconnected) { <p role="status">Reconnecting…</p> }
-    @if (error is not null)
+<section class="pair-shell @(view is { Waiting: false, Invitation: false } ? "pair-reading" : "pair-lobby")">
+    @if (session.Disconnected)
+    {
+        @if (view is null)
+        {
+            <p role="alert">Couldn’t open the shared reading. Your invitation may still be available.</p>
+            <button type="button" class="button button-secondary" disabled="@session.Busy" @onclick="Open">Try again</button>
+        }
+        else
+        {
+            <p role="status">Reconnecting… Check the current page and messages before trying again.</p>
+        }
+    }
+    @if (session.Error is { } error)
     {
         <p class="feedback" role="alert">@error</p>
     }
     @if (view is null)
     {
-        <h1>@(error is null ? "Opening shared reading…" : "Reading unavailable")</h1>
+        <h1>@(session.Error is null && !session.Disconnected ? "Opening shared reading…" : "Reading unavailable")</h1>
     }
     else if (view.Waiting || view.Invitation)
     {
+        var lobby = view;
         <header class="reader-heading pair-intro">
             <img src="@view.Book.Cover" alt="" />
-            <div><p class="edition">@view.Book.Title · Read together</p>
+            <div><p class="edition">@view.Book.Title · @(view.Synchronized ? "In sync" : "At your pace")</p>
             <h1>@view.Book.Route</h1></div>
         </header>
         <div class="pair-card">
@@ -36,7 +44,7 @@
                     <p>Choose an available character. Your lines will be highlighted as you read together.</p>
                 }
                 @if (!view.Waiting) { <p>This reading is in progress. You’ll join at the current scene.</p> }
-                <SharedCast Reading="@view" Busy="@busy" Join="Join" />
+                <SharedCast Reading="@view" Busy="@busy" Join="seat => Join(lobby, seat)" />
                 <a class="text-link" href="/catalogue">Browse the catalogue</a>
             }
             else
@@ -49,18 +57,25 @@
                         ? view.NeedsPartner ? "Invite a friend to choose another character." : "You can start now or wait for more readers."
                         : "Waiting for the host to start reading.")</p>
                 }
+                else
+                {
+                    <p role="status">The story starts when all roles are taken. If the host starts early, Numa plays any unclaimed roles.</p>
+                }
                 <div class="book-actions">
                     <ShareBook BookId="@view.Book.Id" Title="@view.Book.Title" Invitation="@Id" ShowLabel="true" />
                     @if (view.Host)
                     {
-                        <button class="button button-primary" disabled="@(busy || view.NeedsPartner)" @onclick="Begin">Start reading</button>
-                        <button class="text-link" disabled="@busy" @onclick="CancelInvite">Cancel invitation</button>
+                        <button class="button @(view.OpenSeats.Length == view.Book.Roles.Length - 1 ? "button-secondary" : "button-primary")"
+                                data-remote-start="@(view.OpenSeats.Length < view.Book.Roles.Length - 1 ? "" : null)"
+                                disabled="@(busy || view.NeedsPartner)" @onclick="() => Begin(lobby)">Start reading</button>
+                        <button class="text-link" disabled="@busy" @onclick="() => CancelInvite(lobby)">Cancel invitation</button>
                     }
                 </div>
                 @if (new Uri(Navigation.BaseUri).IsLoopback)
                 {
                     <p class="desk-note">This local link works on this computer. Open it in another browser profile to test together.</p>
                 }
+                @ScreenLink
             }
         </div>
     }
@@ -69,8 +84,11 @@
         // A poll can change the cast before a queued browser event arrives.
         // Bind each command to the page and role the reader actually saw.
         var shown = view;
+        <numa-lighting aria-hidden="true" hidden></numa-lighting>
         <header class="reader-heading">
-            <p class="edition">@view.Book.Title</p>
+            <p class="edition">@view.Book.Title · @(view.Synchronized ? "In sync" : "At your pace")</p>
+            <SharedMoment @key="(Id, view.Seat, view.Section, view.Me.Page)" Conditions="view.Conditions"
+                          Passage="@view.Passage" Earlier="view.EarlierPages" />
             <div class="reading-shortcuts" role="group" aria-label="Reading shortcuts">
                 <select @key="(view.Seat, view.Revision)" class="reading-persona" aria-label="Reading as"
                         title="Switch to an available character" value="@view.Seat" @onchange="args => ChangeSeat(shown, args)"
@@ -81,24 +99,36 @@
                         <option value="@seat">@view.Book.Roles[seat]</option>
                     }
                 </select>
-                <button class="icon-button" disabled="@(busy || view.PageSaved)" aria-label="Remember this page"
-                        title="@(view.PageSaved ? "Page saved" : "Remember this page")" @onclick="() => Move(shown.Command(SharedMove.Remember))">
+                <button class="icon-button" disabled="@(busy || !view.PageSaved && view.AtMarkLimit)"
+                        aria-label="@(view.PageSaved ? "Forget this page" : "Remember this page")"
+                        aria-pressed="@(view.PageSaved ? "true" : "false")"
+                        title="@(view.PageSaved ? "Remove this page from saved passages" : "Remember this page")"
+                        @onclick="() => Move(shown, shown.PageSaved ? SharedMove.Forget : SharedMove.Remember)">
                     <ReaderIcon Name="@(view.PageSaved ? ReaderIconName.Pinned : ReaderIconName.Pin)" />
+                    <span>@(view.PageSaved ? "Saved" : "Save")</span>
                 </button>
                 <button class="icon-button" aria-label="Recall saved passages" title="Recall saved passages"
                         aria-pressed="@Pressed(Panel.Memories)" @onclick="() => Show(Panel.Memories)">
                     <ReaderIcon Name="ReaderIconName.Journal" />
+                    <span>Passages</span>
                 </button>
             </div>
             <h1>@view.Title</h1>
         </header>
-        <details class="pair-card">
-            <summary>Cast</summary>
+        @if (view.AtMarkLimit && panel is not (Panel.Memories or Panel.Journal))
+        {
+            <p class="desk-note" role="status">You’ve saved @SharedReading.MaximumMarksPerReader pages.
+                <button type="button" class="text-link history-pin" @onclick="() => Show(Panel.Memories)">Manage saved pages</button>
+            </p>
+        }
+        <details class="pair-cast">
+            <summary>Cast &amp; sharing</summary>
             <SharedCast Reading="@view" />
             @if (!view.Ending && view.OpenSeats.Length > 0)
             {
                 <ShareBook BookId="@view.Book.Id" Title="@view.Book.Title" Invitation="@Id" ShowLabel="true" />
             }
+            @ScreenLink
         </details>
         <div class="pair-progress" aria-live="polite">
             <div><strong>You</strong><progress aria-label="Your page" value="@(view.Me.Page + 1)" max="@view.PageCount"></progress>
@@ -107,46 +137,54 @@
             {
                 var name = view.Book.Roles[other.Seat];
                 <div @key="other.Seat"><strong>@name</strong><progress aria-label="@($"{name}’s page")" value="@(other.Page + 1)" max="@view.PageCount"></progress>
-                    <span>@(online.Contains(other.Seat) ? "" : "Away · ")@Progress(other.Page, other.Ready)</span></div>
+                    <span>@(online is null || online.Contains(other.Seat) ? "" : "Away · ")@Progress(other.Page, other.Ready)</span></div>
             }
         </div>
-        <article class="pair-text" @key="(view.Seat, view.Section, view.Me.Page)" aria-live="polite">@PageText(view.Passage, view.Speech)</article>
-        @if (view.Ending)
-        {
-            <div class="pair-card"><h2>The end</h2><p>You’ve reached the end of this shared story.</p>
-                <a class="button button-secondary" href="@($"/together/start/{view.Book.Id}")">Read again and swap roles</a>
-            </div>
-        }
-        else if (view.Me.Ready)
-        {
-            <div class="pair-card" role="status">
-                <strong>Waiting for @WaitingReaders</strong>
-                @if (view.Me.Choice is int choice) { <p>You chose “@view.Choices[choice]”.</p> }
-                <button class="text-link" disabled="@busy" @onclick="() => Move(shown.Command(SharedMove.Withdraw))">@(view.Me.Choice == null ? "Keep reading" : "Change my choice")</button>
-            </div>
-        }
-        else if (view.Choices.Length > 0)
-        {
-            <div class="pair-actions">
-                <h2>What will you do?</h2>
-                @for (int index = 0; index < view.Choices.Length; index++)
+        <numa-shared-page @key="(Id, view.Seat, view.Section, view.Me.Page)">
+            <article class="pair-text" tabindex="-1" aria-label="@($"{view.Title}, page {view.Me.Page + 1} of {view.PageCount}")" aria-live="polite" @ref="passage">
+                <SharedPassage Text="@view.Passage" Speech="@view.Speech" />
+            </article>
+            <SharedScreens />
+            <div class="pair-turn">
+                @if (view.Ending)
                 {
-                    var choice = index;
-                    <button class="choice" disabled="@busy" @onclick="() => Move(shown.Command(SharedMove.Choose, choice))">
-                        @view.Choices[choice]<span aria-hidden="true">→</span>
-                    </button>
+                    <div class="pair-card"><h2>The end</h2><p>You’ve reached the end of this shared story.</p>
+                        <a class="button button-secondary" href="@($"/together/start/{view.Book.Id}")">Read again</a>
+                    </div>
                 }
-                <small>The choices take effect together.</small>
+                else if (view.Me.Ready)
+                {
+                    <div class="pair-card" role="status">
+                        <strong>Waiting for @WaitingReaders</strong>
+                        @if (view.Me.Choice is int choice) { <p>You chose “@view.Choices[choice]”.</p> }
+                        <button class="text-link" disabled="@busy" @onclick="() => Move(shown, SharedMove.Withdraw)">@(view.Me.Choice == null ? "Keep reading" : "Change my choice")</button>
+                    </div>
+                }
+                else if (view.Choices.Length > 0)
+                {
+                    <div class="pair-actions">
+                        <h2>What will you do?</h2>
+                        @for (int index = 0; index < view.Choices.Length; index++)
+                        {
+                            var choice = index;
+                            <button class="choice" disabled="@busy" @onclick="() => Move(shown, SharedMove.Choose, choice)">
+                                @view.Choices[choice]<span aria-hidden="true">→</span>
+                            </button>
+                        }
+                        <small>The choices take effect together.</small>
+                    </div>
+                }
+                else if (view.CanContinue)
+                {
+                    <button class="button button-primary" disabled="@busy" data-next-shared-page="@(!view.Synchronized && view.Me.Page + 1 < view.PageCount ? "" : null)"
+                            @onclick="() => Move(shown, SharedMove.Next)">@(view.Me.Page + 1 == view.PageCount ? "Continue" : view.Synchronized ? "Ready to turn" : "Next page") →</button>
+                }
+                else { <p role="status">Waiting for @WaitingReaders to decide.</p> }
             </div>
-        }
-        else if (view.CanContinue)
-        {
-            <button class="button button-primary" disabled="@busy" @onclick="() => Move(shown.Command(SharedMove.Next))">@(view.Me.Page + 1 == view.PageCount ? "Continue" : view.Synchronized ? "Ready to turn" : "Next page") →</button>
-        }
-        else { <p role="status">Waiting for @WaitingReaders to decide.</p> }
-        <section class="pair-tools">
+        </numa-shared-page>
+        <section class="pair-tools" data-panel="@panel" aria-label="Shared reading tools">
             <div class="book-actions">
-                <button class="text-link" aria-pressed="@Pressed(Panel.Journal)" @onclick="() => Show(Panel.Journal)">My journal</button>
+                <button class="text-link" title="Revisit earlier pages and choices" aria-pressed="@Pressed(Panel.Journal)" @onclick="() => Show(Panel.Journal)">My journal</button>
                 @if (!view.Book.IsChapterReading)
                 {
                     <button class="text-link" aria-pressed="@Pressed(Panel.Speech)" @onclick="() => Show(Panel.Speech)">Character dialogue (@view.Lines.Count(l => l.InCharacter))</button>
@@ -157,29 +195,16 @@
                     <button class="text-link" aria-pressed="@Pressed(Panel.Map)" @onclick="() => Show(Panel.Map)">Map</button>
                 }
             </div>
-            @if (panel == Panel.Memories)
+            @if (panel != Panel.None)
             {
-                <h2>Saved passages</h2>
-                @if (view.Memories.Length == 0) { <p>Use the pin to remember a page.</p> }
-                @foreach (var entry in view.Memories)
-                {
-                    <details><summary>@entry.Title</summary>@PageText(entry.Pages[0])</details>
-                }
+                <button type="button" class="text-link pair-close-panel" @ref="closePanel" @onclick="() => Show(panel)">↑ Back to story</button>
             }
-            else if (panel == Panel.Journal)
+            @if (panel is Panel.Memories or Panel.Journal)
             {
-                @foreach (var entry in view.History)
-                {
-                    <details><summary>@entry.Title@(entry.Choice is { } choice ? $" · {choice}" : "")</summary>
-                    @foreach (var passage in entry.Pages) { @PageText(passage) }
-                    </details>
-                }
-                @if (view.EarlierPages.Length > 0)
-                {
-                    <h2>Earlier in this scene</h2>
-                    @foreach (var passage in view.EarlierPages) { @PageText(passage) }
-                }
-                else if (view.History.Length == 0) { <p>Your completed scenes will appear here.</p> }
+                <SharedHistory @key="(Id, view.Reader, view.Seat)" Reading="view"
+                               Busy="busy" ChangeMark="ChangeMark"
+                               Saved="@(panel == Panel.Memories)"
+                               SavedChanged="value => panel = value ? Panel.Memories : Panel.Journal" />
             }
             else if (panel == Panel.Map && view.Geography is { } map)
             {
@@ -189,21 +214,19 @@
             {
                 var speaking = panel == Panel.Speech;
                 <p class="desk-note">@(speaking ? "Speak as your character. Only characters within earshot hear you." : "Only readers in this group see the chat. Messages stay outside the story.")</p>
-                @foreach (var line in view.Lines.Where(l => l.InCharacter == speaking).TakeLast(20))
-                {
-                    <p class="pair-line"><strong>@(speaking || !view.IsMine(line) ? view.Book.Roles[line.Seat] : "You")</strong> @line.Text</p>
-                }
+                <SharedConversation @key="(Id, view.Reader, speaking)" Reading="view" Speaking="speaking" />
                 @if (speaking && (!view.Together || view.Ending))
                 {
                     <p>The characters are out of earshot.</p>
                 }
                 else
                 {
-                    <form class="pair-send" @key="(shown.Seat, speaking)" @onsubmit="() => Send(shown, speaking)" @onsubmit:preventDefault>
+                    var draft = speaking ? session.Speech : session.Chat;
+                    <form class="pair-send" @key="(shown.RoomId, shown.Reader, shown.Seat, speaking)" @onsubmit="() => Send(shown, draft)" @onsubmit:preventDefault>
                         <input aria-label="@(speaking ? "Character dialogue" : "Message")" maxlength="500" required
                                placeholder="@(speaking ? $"Speak as {MyName}" : "Message the group")"
-                               disabled="@busy" @bind:get="@(speaking ? speech : chat)"
-                               @bind:set="(string? value) => EditDraft(shown, speaking, value ?? string.Empty)" @bind:event="oninput" />
+                               disabled="@busy" @bind:get="draft.Text"
+                               @bind:set="(string? value) => EditDraft(shown, draft, value)" @bind:event="oninput" />
                         <button class="button button-secondary" disabled="@busy">@(speaking ? "Say" : "Send")</button>
                     </form>
                 }
@@ -213,196 +236,169 @@
 </section>
 
 @code {
-    private static RenderFragment PageText(string text, IReadOnlyList<SpokenSpan>? speech = null) => @<div>
-        @{ var offset = 0; }
-        @foreach (var block in CorrespondenceLayout.Page(text))
-        {
-            var start = text.IndexOf(block.Text, offset, StringComparison.Ordinal);
-            var cursor = 0;
-            <p class="@(block.IsCorrespondence ? "correspondence" : null)">
-                @if (start >= 0 && speech != null)
-                {
-                    foreach (var line in speech)
-                    {
-                        var local = line.Start - start;
-                        if (local < cursor || local + line.Length > block.Text.Length) continue;
-                        <text>@block.Text[cursor..local]</text><mark>@block.Text.Substring(local, line.Length)</mark>
-                        cursor = local + line.Length;
-                    }
-                }
-                @block.Text[cursor..]
-            </p>
-            if (start >= 0) offset = start + block.Text.Length;
-        }
-    </div>;
-
     [Parameter] public Guid Id { get; set; }
     private enum Panel { None, Memories, Journal, Speech, Chat, Map }
-    private SharedView? view;
+    private SharedReadingSession session = null!;
+    private SharedView? view => session.View;
+    private bool busy => session.Busy || session.Disconnected;
     private Panel panel;
-    private string? error;
-    private bool busy;
-    private int[] online = [];
-    private CancellationTokenSource lifetime = new();
+    private int[]? online;
+    private ElementReference passage, closePanel;
+    private bool focusPanel;
+    private RenderFragment ScreenLink => @<div class="pair-present">
+        <a class="text-link" href="@($"/together/{Id:D}/screen")">Shared screen</a>
+        <p class="desk-note">Show the story on this screen and use your phones for private choices.</p>
+    </div>;
     private string MyName => view!.Book.Roles[view.Seat];
     private string RoleNames(IEnumerable<int> seats) => string.Join(", ", seats.Select(seat => view!.Book.Roles[seat]));
     private string WaitingReaders => RoleNames(view!.Others.Where(other => !other.Ready &&
         (view.Me.Page + 1 < view.PageCount || view.CanContinue || other.Decides)).Select(other => other.Seat));
-    private string chat = "";
-    private string speech = "";
-    private void EditDraft(SharedView shown, bool speaking, string value)
+
+    private void EditDraft(SharedView shown, SharedDraft draft, string? value)
     {
-        if (view is null || shown.Seat != view.Seat || shown.SeatVersion != view.SeatVersion || shown.Section != view.Section) return;
-        if (speaking) speech = value; else chat = value;
+        if (!busy && session.Matches(shown)) draft.Edit(value ?? "");
     }
 
     private string Progress(int page, bool ready) =>
         view!.Ending ? "Finished" : ready ? "Ready" : $"Page {page + 1} of {view.PageCount}";
     private string Pressed(Panel target) => (panel == target).ToString().ToLowerInvariant();
-    private void Show(Panel target) => panel = panel == target ? Panel.None : target;
-
-    protected override async Task OnParametersSetAsync()
+    private void Show(Panel target)
     {
-        Dispose();
-        lifetime = new();
-        view = null;
-        busy = disconnected = false;
-        online = [];
-        chat = speech = "";
-        panel = Panel.None;
-        error = null;
-        var token = lifetime.Token;
-        await Refresh(token);
-        if (!token.IsCancellationRequested && view != null)
-            _ = Watch(token);
+        panel = panel == target ? Panel.None : target;
+        focusPanel = true;
     }
 
-    private async Task Refresh(CancellationToken token)
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (!focusPanel || view is not { Waiting: false, Invitation: false }) return;
+        focusPanel = false;
+        try { await (panel == Panel.None ? passage : closePanel).FocusAsync(); }
+        catch (JSDisconnectedException) { }
+    }
+
+    protected override Task OnParametersSetAsync()
+    {
+        session?.Dispose();
+        session = new(Id);
+        online = null;
+        panel = Panel.None;
+        return Open();
+    }
+
+    private async Task Open()
+    {
+        var room = session;
+        if (room.Busy || room.View is not null) return;
+        room.Busy = true;
         try
         {
-            var current = await Shared.ReadAsync(Id, token);
-            if (!token.IsCancellationRequested && (view == null || current.Revision >= view.Revision))
-            {
-                if (view?.Seat != current.Seat) { speech = ""; panel = Panel.None; }
-                view = current;
-            }
+            await Refresh(room);
+            if (!room.Token.IsCancellationRequested && room.View != null)
+                _ = Watch(room);
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (KeyNotFoundException) { view = null; error = "This invitation has closed or belongs to another reader."; }
-        catch (InvalidOperationException ex) { view = null; error = ex.Message; }
-        catch (System.Data.Common.DbException) { error = "Couldn’t load the reading. Please reload."; }
+        finally { room.Busy = false; }
     }
 
-    private async Task Watch(CancellationToken token)
+    private async Task Refresh(SharedReadingSession room)
+    {
+        if (room.Token.IsCancellationRequested) return;
+        try
+        {
+            var current = await Shared.ReadAsync(room.Id, room.Token);
+            var prior = room.View;
+            if (room.Accept(current) && prior?.Seat != current.Seat) panel = Panel.None;
+        }
+        catch (OperationCanceledException) when (room.Token.IsCancellationRequested) { }
+        catch (KeyNotFoundException) { room.Close("This invitation has closed or belongs to another reader."); }
+        catch (InvalidOperationException ex) { room.Close(ex.Message); }
+        catch (Exception ex) when (ReadingFailure.IsInterruption(ex)) { room.Interrupt(); }
+    }
+
+    private async Task Watch(SharedReadingSession room)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
         int tick = 0;
+        var token = room.Token;
         try
         {
-            do
+            while (await timer.WaitForNextTickAsync(token))
             {
-                if (view == null) return;
-                if (view.Invitation)
-                {
-                    if (!busy)
-                    {
-                        var revision = view.Revision;
-                        await Refresh(token);
-                        if (view?.Revision != revision) await InvokeAsync(StateHasChanged);
-                    }
-                    continue;
-                }
+                if (room.View is not { } prior) return;
+                if (room.Busy) continue;
+                var interrupted = room.Disconnected;
                 try
                 {
-                    var status = await Shared.StatusAsync(Id, tick++ % 7 == 0, token);
-                    if (token.IsCancellationRequested || view == null) return;
-                    if (status.Revision > view.Revision || !online.SequenceEqual(status.OnlineSeats) || disconnected)
+                    if (prior.Invitation || interrupted)
                     {
+                        await Refresh(room);
+                        if (room.View?.Revision == prior.Revision && interrupted == room.Disconnected) continue;
+                    }
+                    else
+                    {
+                        var status = await Shared.StatusAsync(room.Id, tick++ % 7 == 0, token);
+                        if (token.IsCancellationRequested || room.View == null) return;
+                        if (status.Revision <= room.View.Revision && online?.SequenceEqual(status.OnlineSeats) == true) continue;
                         online = status.OnlineSeats;
-                        disconnected = false;
-                        if (status.Revision > view.Revision) await Refresh(token);
-                        await InvokeAsync(StateHasChanged);
+                        if (status.Revision > room.View.Revision) await Refresh(room);
                     }
                 }
-                catch (System.Data.Common.DbException)
-                {
-                    disconnected = true;
-                    online = [];
-                    await InvokeAsync(StateHasChanged);
-                }
-            } while (await timer.WaitForNextTickAsync(token));
+                catch (KeyNotFoundException) { await Refresh(room); }
+                catch (InvalidOperationException) { room.Close("Open your bookshelf again to refresh your reader profile."); }
+                catch (Exception ex) when (ReadingFailure.IsInterruption(ex)) { room.Interrupt(); }
+                if (token.IsCancellationRequested) return;
+                if (room.Disconnected) online = [];
+                await InvokeAsync(StateHasChanged);
+            }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (KeyNotFoundException) { await Refresh(token); await InvokeAsync(StateHasChanged); }
-        catch (InvalidOperationException)
+    }
+
+    private Task Join(SharedView shown, int seat) =>
+        Run(shown, token => Shared.JoinAsync(shown.RoomId, seat, token));
+
+    private Task Begin(SharedView shown) =>
+        Run(shown, token => Shared.BeginAsync(shown.RoomId, token));
+
+    private Task CancelInvite(SharedView shown) =>
+        Run(shown, token => Shared.CancelAsync(shown.RoomId, token), leave: true);
+
+    private Task ChangeSeat(SharedView shown, ChangeEventArgs args) =>
+        int.TryParse(args.Value?.ToString(), out var target) && shown.AvailableRoles.Contains(target)
+            ? Run(shown, token => Shared.SwitchRoleAsync(shown.RoomId, shown.Revision, target, token))
+            : Task.CompletedTask;
+
+    private Task Move(SharedView shown, SharedMove move, int? choice = null) =>
+        Run(shown, token => Shared.MoveAsync(shown.RoomId, shown.Command(move, choice), token));
+
+    private Task ChangeMark(SharedHistory.MarkChange change) =>
+        Run(change.Displayed, token => Shared.MoveAsync(change.Displayed.RoomId, change.Command, token));
+
+    private Task Send(SharedView shown, SharedDraft draft) => Run(shown, async token =>
+    {
+        var command = draft.Prepare(shown);
+        await Shared.MoveAsync(shown.RoomId, command, token);
+        draft.Sent(command);
+    });
+
+    private async Task Run(SharedView shown, Func<CancellationToken,Task> operation, bool leave = false)
+    {
+        var room = session;
+        if (busy || !room.Matches(shown)) return;
+        room.Busy = true;
+        room.Error = null;
+        try
         {
-            if (token.IsCancellationRequested) return;
-            view = null;
-            error = "Open your bookshelf again to refresh your reader profile.";
-            await InvokeAsync(StateHasChanged);
+            await operation(room.Token);
+            if (room.Token.IsCancellationRequested) return;
+            if (leave) Navigation.NavigateTo("/bookshelf");
+            else await Refresh(room);
         }
+        catch (OperationCanceledException) when (room.Token.IsCancellationRequested) { }
+        catch (KeyNotFoundException) { await Refresh(room); }
+        catch (InvalidOperationException ex) { room.Error = ex.Message; await Refresh(room); }
+        catch (Exception ex) when (ReadingFailure.IsInterruption(ex)) { room.Interrupt(); }
+        finally { room.Busy = false; }
     }
 
-    private bool disconnected;
-    private Task Join(int seat) => Run(async token =>
-    {
-        await Shared.JoinAsync(Id, seat, token);
-        await Refresh(token);
-    });
-
-    private Task Begin() => Run(async token =>
-    {
-        await Shared.BeginAsync(Id, token);
-        await Refresh(token);
-    });
-
-    private Task CancelInvite() => Run(async token =>
-    {
-        await Shared.CancelAsync(Id, token);
-        Navigation.NavigateTo("/bookshelf");
-    });
-
-    private Task ChangeSeat(SharedView shown, ChangeEventArgs args) => Run(async token =>
-    {
-        if (!int.TryParse(args.Value?.ToString(), out var target) || !shown.AvailableRoles.Contains(target)) return;
-        await Shared.SwitchRoleAsync(Id, shown.Revision, target, token);
-        await Refresh(token);
-    });
-
-    private Task Move(SharedCommand command) => Run(async token =>
-    {
-        await Shared.MoveAsync(Id, command, token);
-        await Refresh(token);
-    });
-
-    private Task Send(SharedView shown, bool asCharacter) => Run(async token =>
-    {
-        await Shared.MoveAsync(Id, shown.Command(SharedMove.Message) with
-        {
-            Text = asCharacter ? speech : chat, InCharacter = asCharacter, MessageId = Guid.NewGuid()
-        }, token);
-        if (asCharacter) speech = ""; else chat = "";
-        await Refresh(token);
-    });
-
-    private async Task Run(Func<CancellationToken,Task> operation)
-    {
-        if (busy) return;
-        busy = true;
-        error = null;
-        var token = lifetime.Token;
-        try { await operation(token); }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (KeyNotFoundException) { await Refresh(token); }
-        catch (InvalidOperationException ex) { error = ex.Message; await Refresh(token); }
-        catch (System.Data.Common.DbException) { error = "Couldn’t save. Check the reading and try again."; }
-        finally { busy = false; }
-    }
-
-    public void Dispose()
-    {
-        lifetime.Cancel();
-        lifetime.Dispose();
-    }
+    public void Dispose() => session?.Dispose();
 }

@@ -53,7 +53,7 @@ READER = HEAD + f"""
 <script type="module" src="/reader-pages.js"></script>
 <span class="reader-cast">Next room cast</span>
 <main class="scene-grid text-only">
-    <div class="scene-column" data-paginate data-page-key="reading/2/0">{CONTROL}
+    <div class="scene-column" data-paginate data-page-key="reading/2/0" data-page-turn="2">{CONTROL}
         <article class="scene-text">
             <div data-passage>{TEXT}</div>
             <div data-page-text tabindex="-1" hidden></div>
@@ -120,7 +120,8 @@ def main():
             if surface == "reader":
                 assert len(dialogue) > 1
                 expect(page.locator(".reader-cast")).to_be_visible()
-                assert page.evaluate("localStorage.getItem('numa.page.reading')").startswith("reading/2/0|")
+                saved = page.evaluate("JSON.parse(localStorage.getItem('numa.page.reading'))")
+                assert saved["turn"] == 2 and saved["active"] == 0 and saved["parts"][0]["word"] > 0
                 button("Reread passage").click()
                 expect(page.locator(".reader-cast")).to_be_hidden()
                 start.click()

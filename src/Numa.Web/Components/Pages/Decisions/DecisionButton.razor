@@ -1,0 +1,51 @@
+@namespace Numa.Web.Components.Pages
+<button type="button" class="choice" data-choice-key="@Number" aria-keyshortcuts="@Number"
+        data-choice-terms="@(WaitForMention ? string.Join(' ', ReaderSubjects.Terms(Label)) : null)"
+        data-choice-first="@Window?.FirstWord" data-choice-last="@Window?.LastWord"
+        aria-label="@Label" aria-description="@TimeDescription" data-scene-request disabled="@Busy" @onclick="Select">
+    @* Playback reads the first span, including the branch suffix in the saved label. *@
+    @if (Hint?.Label is { } title && Label.StartsWith(title, StringComparison.Ordinal))
+    {
+        <span>@title<span class="decision-suffix">@Label[title.Length..]</span></span>
+    }
+    else
+    {
+        <span>@Label</span>
+    }
+    @if (Hint?.ChapterJump is { } jump)
+    {
+        <small aria-hidden="true" class="decision-jump">@jump</small>
+    }
+    else if (Hint?.Warning is { } warning)
+    {
+        <small aria-hidden="true" class="decision-warning">@warning</small>
+    }
+    else if (Hint is { Caution: not null } or { Minutes: > 0 })
+    {
+        <small class="decision-duration" title="@TimeDescription">
+            @if (Hint.Minutes > 0)
+            {
+                <span>@Hint.DurationLabel()</span>
+            }
+            @if (Hint.Caution != null)
+            {
+                <strong>@Hint.Caution</strong>
+            }
+        </small>
+    }
+    <ReaderIcon Name="@ReaderIconName.Next" />
+</button>
+
+@code {
+    private string? TimeDescription => Hint?.ChapterJump ?? Timing;
+    private string? Timing => Hint?.Estimate is not { } estimate ? null :
+        Hint.Caution == null ? estimate : $"{estimate}. {Hint.Caution}.";
+
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public int Number { get; set; }
+    [Parameter] public DecisionHint? Hint { get; set; }
+    [Parameter] public bool WaitForMention { get; set; }
+    [Parameter] public Numa.Core.ChoiceWindow? Window { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter, EditorRequired] public EventCallback Select { get; set; }
+}

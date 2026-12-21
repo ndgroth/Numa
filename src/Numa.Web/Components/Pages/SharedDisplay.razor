@@ -1,0 +1,135 @@
+@page "/together/{Id:guid}/screen"
+@inject SharedLibrary Shared
+@implements IDisposable
+
+<PageTitle>Shared screen · Numa</PageTitle>
+<section class="pair-shell pair-reading shared-screen">
+    @if (unavailable)
+    {
+        <h1>Shared screen unavailable</h1>
+        <p>Sign in as a reader who has joined this book.</p>
+        <a class="button button-primary" data-screen-exit href="/bookshelf">Return to library</a>
+    }
+    else if (screen is { } view)
+    {
+        <numa-lighting aria-hidden="true" hidden></numa-lighting>
+        <header class="reader-heading">
+            <div>
+                <p class="edition">@view.Book · Shared screen</p>
+                <h1>@view.Title</h1>
+            </div>
+            <div class="screen-controls">
+                @if (view.Passage is not null)
+                {
+                    <button class="button button-secondary" data-screen-listen data-remote-start type="button" hidden aria-pressed="false">Listen</button>
+                }
+                <FullscreenToggle />
+                <a class="button button-secondary" data-screen-exit href="/bookshelf">Leave screen</a>
+            </div>
+        </header>
+        <div class="screen-progress" role="status">
+            <span>@string.Join(" · ", view.Roles)</span>
+            <SharedMoment @key="(Id, view.Section, view.Page, view.Passage)" Conditions="view.Conditions"
+                          Passage="@view.Passage" Earlier="view.Earlier" />
+            @if (view.Finished) { <span>The end</span> }
+            else if (!view.Waiting) { <span>Page @(view.Page + 1) of @view.Pages</span> }
+        </div>
+        @if (view.Passage is not null)
+        {
+            <numa-shared-page @key="(Id, view.Section, view.Page, view.Passage)">
+                <article class="pair-text" tabindex="-1"><SharedPassage Text="@view.Passage" /></article>
+                <SharedScreens />
+            </numa-shared-page>
+        }
+        else
+        {
+            <div class="screen-stage">
+                <img src="@view.Cover" alt="" />
+                <div>
+                    @if (view.Waiting)
+                    {
+                        <h2>Join on your phones</h2>
+                        <p>Open this reading on your phone using the same account. Your friends can join from the invitation.</p>
+                        <ShareBook BookId="@view.BookId" Title="@view.Book" Invitation="@Id" ShowLabel="true" />
+                    }
+                    else
+                    {
+                        <h2>@(view.Finished ? "Read the ending on your phones" : "Read your parts on your phones")</h2>
+                        <p>Each character has a different passage. The screen follows the group and shows only text everyone shares.</p>
+                    }
+                </div>
+            </div>
+        }
+        <span role="status" data-screen-status></span>
+    }
+    else if (!interrupted) { <h1>Opening shared screen…</h1> }
+    @if (interrupted) { <p role="status">Reconnecting to the group…</p> }
+</section>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    private CancellationTokenSource? lifetime;
+    private GroupScreen? screen;
+    private bool unavailable, interrupted;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        Dispose();
+        lifetime = new();
+        screen = null;
+        unavailable = interrupted = false;
+        var token = lifetime.Token;
+        await Update(Id, token);
+        if (!token.IsCancellationRequested && !unavailable) _ = Watch(Id, token);
+    }
+
+    private async Task Watch(Guid id, CancellationToken token)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(token))
+            {
+                var before = (screen?.Revision, interrupted);
+                await Update(id, token);
+                if (token.IsCancellationRequested) return;
+                if (unavailable || before != (screen?.Revision, interrupted)) await InvokeAsync(StateHasChanged);
+                if (unavailable || screen?.Finished == true) return;
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    private async Task Update(Guid id, CancellationToken token)
+    {
+        try
+        {
+            // A passive display never claims a seat, votes or reports its owner as present.
+            if (screen is null || (await Shared.StatusAsync(id, false, token)).Revision != screen.Revision)
+            {
+                var next = await Shared.ScreenAsync(id, token);
+                if (!token.IsCancellationRequested) screen = next;
+            }
+            if (!token.IsCancellationRequested) interrupted = false;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception error) when (ReadingFailure.IsInterruption(error))
+        {
+            if (!token.IsCancellationRequested) interrupted = true;
+        }
+        catch (Exception error) when (error is KeyNotFoundException or InvalidOperationException)
+        {
+            if (token.IsCancellationRequested) return;
+            screen = null;
+            unavailable = true;
+            interrupted = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        lifetime?.Cancel();
+        lifetime?.Dispose();
+        lifetime = null;
+    }
+}

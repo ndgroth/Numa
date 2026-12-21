@@ -38,7 +38,10 @@ internal sealed partial class BookReviewRecords
                 Evidence = linked ? Cite(draftScene.Item.Evidence.Take(2), "Read this scene") :
                     [new("Read this chapter", Chapter: focus.Chapter)],
                 Edit = linked ? new("scene", draftScene.Index) : null,
-                CompareRoute = route.PairedScenes > 0
+                CompareRoute = route.PairedScenes > 0,
+                Route = new(route.DistinctChoices, route.RepeatedMenus, route.PairedScenes, route.LongestGap,
+                    route.Scenes.Select((s, i) => new RouteScene(s.Id, s.Title, s.Chapter, route.ChoiceCounts[i],
+                        i >= route.GapStart && i < route.GapStart + length)).ToArray())
             };
         }
     }

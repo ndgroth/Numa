@@ -26,13 +26,9 @@
     border-color:var(--control-line);
 }
 .notebook {
-    position:fixed;
-    inset:0 0 0 auto;
-    margin:0;
-    width:min(37rem,100vw);
-    max-width:100%;
-    max-height:100dvh;
-    height:100dvh;
+    width:min(37rem,calc(100vw - 2rem));
+    max-height:90dvh;
+    border-radius:.8rem;
     background:var(--paper);
     color:var(--ink);
     border:0;
@@ -69,7 +65,10 @@
 }
 .notebook small {display:block; color:var(--muted); font:400 .85rem/1.5 var(--sans);}
 .note-letter {margin-top:.65rem;background:var(--surface); padding:1rem; border:1px solid var(--line);border-radius:.5rem;}
-.note-letter p {margin:.45rem 0 0 .8rem; font:italic calc(1.1rem * var(--reading-text-scale,1))/1.55 var(--reading-font); white-space:pre-line;}
+.note-letter > p {margin:.45rem 0 0 .8rem; font:italic calc(1.1rem * var(--reading-text-scale,1))/1.55 var(--reading-font); white-space:pre-line;}
+.note-letter .journal-passage {border-top:1px solid var(--line); padding-top:.7rem;}
+.mail-deadlines {display:inline-flex; align-items:center; gap:.55rem; min-height:44px; cursor:pointer;}
+.mail-deadlines input {flex-shrink:0; width:1.1rem; height:1.1rem; margin:0;}
 .note-row small {margin-top:.25rem;}
 .note-visit summary, .exchange summary {cursor:pointer; color:var(--navy); font-size:.94rem;}
 .note-visit summary:hover, .exchange summary:hover {text-decoration:underline;}
@@ -83,10 +82,33 @@
 .mail-filters {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(14rem,100%),1fr));gap:0 .8rem;}
 .mail-filters .note-search {min-width:0;}
 .conversation-excerpt { overflow-wrap:anywhere; }
+.conversation-next { margin-block:.6rem; padding-inline-start:.85rem; border-inline-start:2px solid var(--line); }
+.conversation-next .personal-body { margin-block:.25rem; }
 .conversation-excerpt > small { display:block; margin-top:.2rem; }
 .conversation-excerpt > .journal-passage { border-top:1px solid var(--line); padding-top:.7rem; }
 .mail-filters :is(input, select) {min-width:0; font-size:1rem;}
+.discovery-options { margin-block: 0 .6rem; padding: .65rem .85rem; border: 1px solid var(--line); border-radius: .4rem; }
+.discovery-options summary { cursor: pointer; color: var(--navy); font-weight: 600; }
+.discovery-options .mail-filters { margin-top: .8rem; }
+.discovery-options > label { display: flex; align-items: center; gap: .55rem; min-height: 42px; cursor: pointer; }
+.discovery-options > label input { flex: 0 0 1.1rem; height: 1.1rem; margin: 0; }
 .mail-more {margin-top:1rem;}
+.relationship-timeline {margin-block:1rem; border-top:1px solid var(--line);}
+.relationship-timeline h3 {margin:1rem 0 .4rem;}
+.relationship-timeline .mail-filters {margin-top:.85rem;}
+.relationship-timeline .note-search {margin:0;}
+.relationship-timeline .note-letter > p {margin:.45rem 0; font-style:normal;}
+.relationship-timeline h3 {scroll-margin-top:9rem;}
+.selected-moment {margin:.7rem 0; padding:.7rem 1rem; border-inline-start:3px solid var(--navy); background:var(--tint);}
+.selected-moment p {margin:.3rem 0; white-space:pre-line; max-height:6rem; overflow:auto;}
+.moment-comparison h4 {margin:1rem 0 .4rem; color:var(--navy);}
+.moment-comparison .note-search {grid-template-columns:minmax(0,1fr); margin-top:.65rem;}
+.moment-comparison select {min-width:0;}
+.shared-dialogue .shared-voice {margin:.85rem 0; grid-template-columns:minmax(0,1fr);}
+.shared-dialogue .mail-filters {row-gap:.75rem;}
+.shared-dialogue select {min-width:0; text-overflow:ellipsis;}
+.shared-dialogue .shared-line {margin-block-start:.8rem; padding-inline-start:.85rem; border-inline-start:2px solid var(--line);}
+.shared-dialogue .shared-line p {margin:.15rem 0; font:calc(1.05rem * var(--reading-text-scale,1))/1.55 var(--reading-font); white-space:pre-line;}
 .person-list button {
     display:grid;
     grid-template-columns:3rem minmax(0,1fr) 1.25rem;
@@ -130,7 +152,7 @@
     border-radius:.5rem;
     background:var(--surface);
 }
-[data-panel="Act"] .conversation { margin-top:0; }
+.scene-decisions .conversation { margin-top:0; }
 .conversation-head .reader-contact[aria-pressed] { background:none;border:0;padding:0;box-shadow:none; }
 .conversation-head .dialogue-portrait {width:3.3rem; height:3.9rem;}
 .conversation .exchanges { margin-block:.85rem; }

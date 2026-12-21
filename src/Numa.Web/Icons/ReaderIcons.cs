@@ -5,6 +5,8 @@ namespace Numa.Web.Icons;
 
 public enum ReaderIconName
 {
+    Home,
+    Search,
     Bookshelf,
     Menu,
     BookOpen,
@@ -45,16 +47,28 @@ internal static class ReaderIcons
 
     private static readonly FrozenDictionary<string, ReaderIconAsset> Assets = Load();
 
-    public static ReaderIconAsset Get(ReaderIconName name) => Assets[name switch
+    // The top-level destinations use simple silhouettes at both remote and phone sizes.
+    private static ReaderIconAsset Outline(string name, string path) =>
+        new(name, "0 0 24 24", $"<path fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linejoin=\"round\" stroke-linecap=\"round\" d=\"{path}\"/>");
+
+    private static readonly FrozenDictionary<ReaderIconName, ReaderIconAsset> Destinations =
+        new Dictionary<ReaderIconName, ReaderIconAsset>
+        {
+            [ReaderIconName.Home] = Outline("Home", "M3 10 12 3l9 7v11h-6v-7H9v7H3z"),
+            [ReaderIconName.Bookshelf] = Outline("Library", "M3 4v16M7 4v16M11 7v13M15 5l5 15"),
+            [ReaderIconName.ReadTogether] = Outline("Together", "M14 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM2 20a8 6 0 0 1 16 0M17 5a3.5 3.5 0 0 1 0 6.7M19 14a6 6 0 0 1 3 6"),
+            [ReaderIconName.Account] = Outline("Profile", "M16.5 8a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0zM4 21a8 6 0 0 1 16 0"),
+            [ReaderIconName.Search] = Outline("Search", "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0zM15 15l6 6"),
+            [ReaderIconName.Settings] = Outline("Settings", "M3 7h3m5 0h10M3 17h10m5 0h3M11 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM18 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z"),
+            [ReaderIconName.Menu] = Outline("Menu", "M3 6h18M3 12h18M3 18h18")
+        }.ToFrozenDictionary();
+
+    public static ReaderIconAsset Get(ReaderIconName name) => Destinations.TryGetValue(name, out var icon) ? icon : Assets[name switch
     {
-        ReaderIconName.Bookshelf => "Furnitures Decoration/Shelf/Shelf Books",
-        ReaderIconName.Menu => "Interface Essential/Menu/Navigation Menu",
         ReaderIconName.BookOpen => "Content/Books/Book Open",
-        ReaderIconName.ReadTogether => "Users/Geometric Close Up Multiple Users/Multiple Users Network",
         ReaderIconName.Shop => "Shopping Ecommerce/Shops/Shop",
         ReaderIconName.Review => "Interface Essential/Edit/Pencil Write",
         ReaderIconName.Feedback => "Messages Chat/Messages People/Messages People User Check",
-        ReaderIconName.Account => "Users/Geometric Full Body Single User Neutral/Single Neutral Shield",
         ReaderIconName.Next => "Arrows Diagrams/Arrows/Arrow Right",
         ReaderIconName.Previous => "Arrows Diagrams/Arrows/Arrow Left",
         ReaderIconName.Add => "Interface Essential/Remove Add/Add",
@@ -73,7 +87,6 @@ internal static class ReaderIcons
         ReaderIconName.Expand => "Arrows Diagrams/Arrows/Arrow Down",
         ReaderIconName.Collapse => "Arrows Diagrams/Arrows/Arrow Up",
         ReaderIconName.Lock => "Interface Essential/Lock Unlock/Lock",
-        ReaderIconName.Settings => "Interface Essential/Controls/Settings Horizontal",
         ReaderIconName.Fullscreen => "Interface Essential/Expand Retract/Expand",
         ReaderIconName.ExitFullscreen => "Interface Essential/Expand Retract/Shrink",
         ReaderIconName.Restart => "Interface Essential/Multimedia Controls/Button Refresh Arrow",

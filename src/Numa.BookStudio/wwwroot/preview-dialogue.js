@@ -8,26 +8,37 @@ function initialize() {
     const target = controls.querySelector("select[name=dialogueTarget]");
     const method = controls.querySelector("select[name=mode]");
     const input = form.querySelector("input[name=request]");
+    const contactHelp = form.querySelector("#contact-help");
+    const signalHelp = form.querySelector("#signal-help");
     const groups = new Map(Array.from(method?.children || [], group => [group.dataset.target, group]));
     const labels = new Map(Array.from(target.options, option => [option.value, option.textContent]));
-    const drafts = { words: "", signal: "", environment: "" };
+    const drafts = new Map();
     let draft;
 
     function showInput() {
-        const signal = method?.selectedOptions[0]?.dataset.signal === "yes";
+        const selected = method?.selectedOptions[0];
+        const signal = selected?.dataset.signal === "yes";
         const environment = target.selectedOptions[0]?.hasAttribute("data-environment");
         const next = environment ? "environment" : signal ? "signal" : "words";
-        if (draft && draft !== next) {
-            drafts[draft] = input.value;
-            input.value = drafts[next];
+        const key = selected ? JSON.stringify([target.value, selected.value]) : next;
+        if (draft && draft !== key) {
+            drafts.set(draft, input.value);
+            input.value = drafts.get(key) || "";
         }
-        draft = next;
+        draft = key;
         for (const option of target.options) {
             option.textContent = signal && option.selected
                 ? "Signal to " + groups.get(option.value).label
                 : labels.get(option.value);
         }
+        const summary = target.selectedOptions[0]?.dataset.methods || "";
+        if (signalHelp) signalHelp.textContent = signal ? selected.dataset.help : "";
+        if (contactHelp) {
+            contactHelp.textContent = summary;
+            contactHelp.hidden = !summary || signal;
+        }
         if (environment || signal) input.setAttribute("aria-describedby", next + "-help");
+        else if (summary) input.setAttribute("aria-describedby", "contact-help");
         else input.removeAttribute("aria-describedby");
         form.querySelector(".prompt-label").textContent = environment ? "Environment change" : "Your input";
         form.querySelector("button").textContent = environment ? "Apply change" : "Continue";

@@ -1,0 +1,266 @@
+@namespace Numa.Web.Components.Pages
+@using Place = Numa.Web.Services.VisitHistory.Place
+@using VisitOrder = Numa.Web.Services.VisitHistory.Order
+
+<section class="reader-map" aria-label="Visited places">
+    @if (history.Selected is not { } selected)
+    {
+        <p class="desk-note">Places appear here as you visit them.</p>
+    }
+    else
+    {
+        var here = history.Here;
+        var neighbors = history.Connections;
+        <div class="map-tools">
+            <button type="button" aria-expanded="@(browsing ? "true" : "false")" aria-controls="@indexId"
+                    @onclick="() => browsing = !browsing">
+                @history.Count @(history.Count == 1 ? "visited place" : "visited places")
+                <ReaderIcon Name="@(browsing ? ReaderIconName.Collapse : ReaderIconName.Expand)" />
+            </button>
+            @if (history.Previous is { } prior)
+            {
+                <button type="button" @onclick="Back" aria-label="Back to @prior.Name" title="Back to @prior.Name">Back</button>
+            }
+            @if (here is { } current && current != selected)
+            {
+                <button type="button" @onclick="() => Select(current)">Current place</button>
+            }
+        </div>
+        <div id="@indexId" class="map-index" hidden="@(!browsing)">
+            @if (browsing)
+            {
+                <input type="search" aria-label="Find a visited place" placeholder="Find a visited place" maxlength="100"
+                       @bind="search" @bind:event="oninput" @bind:after="Filter" />
+                <div class="map-filters">
+                    @if (history.Chapters.Count > 1)
+                    {
+                        <label>Visited in
+                            <select @bind="chapter" @bind:after="Filter">
+                                <option value="0">All visited chapters</option>
+                                @foreach (var number in history.Chapters)
+                                {
+                                    <option value="@number">Chapter @View.ChapterLabel(number)</option>
+                                }
+                            </select>
+                        </label>
+                    }
+                    <label>Sort places
+                        <select @bind="order" @bind:after="Filter">
+                            <option value="@VisitOrder.Recent">Most recent</option>
+                            <option value="@VisitOrder.Name">Name</option>
+                            <option value="@VisitOrder.MostVisits">Most visits</option>
+                        </select>
+                    </label>
+                </div>
+                <p class="desk-note" role="status">
+                    @(matches.Length == 0 ? "No matching places." : matches.Length == 1 ? "1 place" : $"{matches.Length} places")
+                    @if (chapter > 0) { <span> &middot; Visit totals cover all chapters.</span> }
+                </p>
+                @foreach (var place in matches.Skip(indexPage * PageSize).Take(PageSize))
+                {
+                    <button type="button" class="map-index-row" @key="place" aria-pressed="@(place == selected ? "true" : "false")"
+                            @onclick="() => Select(place)">
+                        <span>@place.Name</span>
+                        <small>@CountLabel(place) &middot; @(place == here ? "Here" : TurnLabel(place.Last.Turn))</small>
+                    </button>
+                }
+                @Pager("Visited places", indexPage, (indexPage + 1) * PageSize < matches.Length, p => indexPage = p)
+            }
+        </div>
+        <div aria-live="polite">
+            <h3 @ref="heading" tabindex="-1">@selected.Name</h3>
+            <p class="map-last">
+                @if (selected == here) { <span>You are here &middot; </span> }
+                @CountLabel(selected) &middot; First visit &middot; @Stamp(selected.First)
+                @if (selected.First != selected.Last)
+                {
+                    <br />
+                    <span>@(selected == here ? "Now" : "Last seen here") &middot; @Stamp(selected.Last)</span>
+                }
+            </p>
+        </div>
+        @if (here != null && here != selected)
+        {
+            @if (history.Route.Count > 0)
+            {
+                var steps = history.Route.Count - 1;
+                <details class="map-route" @key="selected">
+                    <summary>Historical route from @here.Name &middot; @steps @(steps == 1 ? "step" : "steps")</summary>
+                    <p class="desk-note">The shortest chain of recorded visits in this direction. Select a stop to read its notes. Your character stays put.</p>
+                    <ol start="@(routePage * PageSize + 1)">
+                        @foreach (var stop in history.Route.Skip(routePage * PageSize).Take(PageSize))
+                        {
+                            <li>
+                                @if (stop == selected)
+                                {
+                                    <strong>@stop.Name</strong>
+                                }
+                                else
+                                {
+                                    <button type="button" @onclick="() => Select(stop)">@stop.Name</button>
+                                }
+                            </li>
+                        }
+                    </ol>
+                    @Pager("Historical route", routePage, (routePage + 1) * PageSize < history.Route.Count, p => routePage = p)
+                </details>
+            }
+            else
+            {
+                <p class="desk-note">No route recorded from @here.Name to @selected.Name.</p>
+            }
+        }
+        <figure>
+            @{ var shown = neighbors.Skip(linkPage * ConnectionsPerPage).Take(ConnectionsPerPage).ToArray(); }
+            <div class="map-plan map-plan-@shown.Length" role="group" aria-label="Connected places">
+                <div class="map-room map-selected">
+                    <small>@(selected == here ? "Here" : "Selected")</small>
+                    <span>@selected.Name</span>
+                </div>
+                @for (int i = 0; i < shown.Length; i++)
+                {
+                    var link = shown[i];
+                    <button type="button" class="map-room @Sides[i]" @key="link.Place.Name" title="@link.Place.Name"
+                            aria-current="@(link.Place == here ? "location" : null)" @onclick="() => Select(link.Place)">
+                        <small>@(link.Incoming && link.Outgoing ? "Both ways" : link.Incoming ? "From" : "To")</small>
+                        <span>@link.Place.Name</span>
+                        <svg class="map-door" viewBox="0 0 32 32" fill="none" stroke="currentColor" aria-hidden="true"><use href="/images/controls/reader.svg#map-door" /></svg>
+                    </button>
+                }
+            </div>
+            <figcaption>
+                @if (neighbors.Count == 0)
+                {
+                    <text>No connecting visits recorded yet.</text>
+                }
+                else
+                {
+                    <text>Schematic only. Door symbols join places visited on consecutive turns. Select a place to explore it.</text>
+                }
+            </figcaption>
+        </figure>
+        @Pager("Connected places", linkPage, (linkPage + 1) * ConnectionsPerPage < neighbors.Count, p => linkPage = p)
+        @if (selected.Observations.Count > 0)
+        {
+            <section class="map-history">
+                <h4>Observations</h4>
+                <ul>
+                    @foreach (var note in Recent(selected.Observations, notePage))
+                    {
+                        <li><small>@TurnLabel(note.Turn)</small><span>@note.Text</span></li>
+                    }
+                </ul>
+                @Pager("Observations", notePage, (notePage + 1) * PageSize < selected.Observations.Count, p => notePage = p)
+            </section>
+        }
+        <section class="map-history">
+            <h4>Visits <span>@selected.Stays.Count</span></h4>
+            <ol>
+                @foreach (var stay in Recent(selected.Stays, stayPage))
+                {
+                    <li>
+                        <small>@Stamp(stay.Last, stay.First)</small>
+                        <span>@stay.Last.Title</span>
+                    </li>
+                }
+            </ol>
+            @Pager("Visit history", stayPage, (stayPage + 1) * PageSize < selected.Stays.Count, p => stayPage = p)
+        </section>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public ReadingView View { get; set; } = null!;
+    [Parameter, EditorRequired] public int Segment { get; set; }
+    [Parameter] public string? InitialPlace { get; set; }
+
+    private const int PageSize = 6;
+    private const int ConnectionsPerPage = 4;
+    private static readonly string[] Sides = ["map-east", "map-west", "map-north", "map-south"];
+    private readonly string indexId = $"map-index-{Guid.NewGuid():N}";
+    private VisitHistory history = null!;
+    private ReadingView? indexed;
+    private string? initial;
+    private int indexedSegment;
+    private bool browsing, focusHeading;
+    private ElementReference heading;
+    private string search = "";
+    private VisitOrder order;
+    private Place[] matches = [];
+    private int chapter, stayPage, notePage, indexPage, linkPage, routePage;
+
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(View, indexed) && indexedSegment == Segment && initial == InitialPlace) return;
+        indexed = View;
+        indexedSegment = Segment;
+        initial = InitialPlace;
+        history = new(View, Segment, InitialPlace);
+        chapter = 0;
+        order = VisitOrder.Recent;
+        search = "";
+        Filter();
+        ResetSelection(false);
+    }
+
+    private void Filter()
+    {
+        indexPage = 0;
+        matches = history.Search(search, chapter, order).ToArray();
+    }
+
+    private void Select(Place place)
+    {
+        history.Select(place);
+        ResetSelection(true);
+    }
+
+    private void Back()
+    {
+        history.Back();
+        ResetSelection(true);
+    }
+
+    private void ResetSelection(bool focus)
+    {
+        stayPage = notePage = linkPage = routePage = 0;
+        browsing = false;
+        focusHeading = focus && history.Selected != null;
+    }
+
+    private static string CountLabel(Place place) => place.Stays.Count == 1 ? "1 visit" : $"{place.Stays.Count} visits";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!focusHeading) return;
+        focusHeading = false;
+        await heading.FocusAsync();
+    }
+
+    private static string TurnLabel(int turn) => turn == 0 ? "Opening" : $"Turn {turn}";
+    private string Stamp(RecordedVisit visit, RecordedVisit? first = null)
+    {
+        if (first != null && first.Chapter != visit.Chapter)
+            return $"{Stamp(first)} to {Stamp(visit)}";
+        var chapter = visit.Chapter > 0 ? $"Chapter {View.ChapterLabel(visit.Chapter)} · " : "";
+        var turns = first != null && first.Turn < visit.Turn ? $"Turns {first.Turn}-{visit.Turn}" : TurnLabel(visit.Turn);
+        return $"{chapter}{turns} · Minute {visit.Minute}";
+    }
+
+    private static IEnumerable<T> Recent<T>(IReadOnlyList<T> items, int page)
+    {
+        int end = items.Count - page * PageSize;
+        for (int i = end - 1; i >= Math.Max(0, end - PageSize); i--) yield return items[i];
+    }
+
+    private RenderFragment Pager(string label, int page, bool more, Action<int> setPage) => @<text>
+        @if (page > 0 || more)
+        {
+            <nav class="map-pager" aria-label="@label">
+                <button type="button" disabled="@(page == 0)" @onclick="() => setPage(page - 1)">Previous</button>
+                <span aria-live="polite">Page @(page + 1)</span>
+                <button type="button" disabled="@(!more)" @onclick="() => setPage(page + 1)">Next</button>
+            </nav>
+        }
+    </text>;
+}

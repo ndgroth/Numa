@@ -1,0 +1,237 @@
+@namespace Numa.Web.Components.Pages
+@using Numa.Core
+@implements IDisposable
+
+<details class="section-roles intentions">
+    <summary @onclick="PrepareWait">Wait and plan @if (Plans.Intentions.Count > 0) { <span> · @Plans.Intentions.Count saved</span> }</summary>
+    @{ var current = Plans; var schedule = current.Waits is { IsValueCreated: true } ready ? ready.Value : null; }
+    <div class="tools" @onfocusin="PrepareWait">
+        <button type="button" class="button button-secondary" disabled="@Busy" @onclick="Silence">Stay silent</button>
+        @if (Plans.TimeOfDay != null)
+        {
+            <select aria-label="Wait mode" @bind="waitMode" disabled="@Busy">
+                <option value="duration">Wait for</option>
+                <option value="clock">Wait until</option>
+            </select>
+        }
+        @if (UseClock)
+        {
+            <input aria-label="Story time" type="time" value="@ClockText" @oninput="ClockChanged" disabled="@Busy" />
+        }
+        else
+        {
+            <label><input type="number" min="1" max="1440" @bind="minutes" @bind:event="oninput" disabled="@Busy" /> minutes</label>
+        }
+        <button type="button" class="button button-secondary" disabled="@(Busy || !CanWait(schedule))"
+                @onclick="() => Wait(current)">Wait</button>
+    </div>
+    @if (schedule != null)
+    {
+        <div class="wait-preview" role="status">
+            @if (schedule.Preview(Duration, clockTarget: UseClock) is { } preview)
+            {
+                <strong>@preview.Minutes min · Requested finish @preview.Finish</strong>
+                @if (preview.EarlierStop is int stop)
+                {
+                    <span>Scheduled stop in @stop min. You can decide then whether to continue.</span>
+                }
+                else
+                {
+                    <span>An interruption may stop you sooner.</span>
+                }
+                @foreach (var warning in preview.Warnings) { <span>@warning</span> }
+            }
+            else if (schedule.Maximum == 0) { <span>The story clock cannot advance any further.</span> }
+            else if (UseClock && until == null) { <span>Choose a time on the story clock.</span> }
+            else if (UseClock && until == Plans.TimeOfDay) { <span>It’s already that time.</span> }
+            else { <span>Choose a wait of 1 to @schedule.Maximum minutes.</span> }
+        </div>
+        @if (schedule.NextDeadline is int next)
+        {
+            <button type="button" class="text-link" disabled="@Busy"
+                    @onclick="() => Prefill(current)">Set wait to next deadline · @next min</button>
+        }
+    }
+    @if (UseClock)
+    {
+        <small>In the action box, try “Wait until 6:45 pm” or “Attendre jusqu’à dix-neuf heures moins le quart”.</small>
+    }
+    <h3>Personal intentions</h3>
+    <small class="intention-capacity">@Plans.RemainingIntentions of @ReaderIntentions.MaximumIntentions slots available</small>
+    @if (Plans.Intentions.Any(c => c.Order))
+    {
+        <div class="tools">
+            <button type="button" class="button button-secondary" disabled="@Busy" @onclick="Follow"
+                    aria-describedby="order-preview">Follow orders</button>
+            <span id="order-preview">
+                @if (Plans.NextOrderLabel is { } label) { <text>Next order · @label</text> }
+                else if (Plans.NextOrderId != null) { <text>The next order is marked below.</text> }
+                else { <text>No order is ready. Following orders advances the clock.</text> }
+            </span>
+        </div>
+    }
+    @foreach (var card in Plans.Intentions)
+    {
+        <div class="tools saved-intention" @key="card.Id">
+            <span id="intention-@card.Id">
+                @if (card.Id == Plans.NextOrderId) { <strong>Next order · </strong> }
+                @card.Label
+            </span>
+            @if (confirming == card.Id)
+            {
+                <small role="status">Cancel this intention?</small>
+                <button type="button" class="button button-secondary" disabled="@Busy"
+                        @onclick="() => confirming = null">Keep intention</button>
+                <button type="button" class="text-link" disabled="@Busy" aria-describedby="intention-@card.Id"
+                        @onclick="() => Cancel(card.Id)">Confirm cancellation</button>
+            }
+            else
+            {
+                @if (card.ReadyAction != null)
+                {
+                    <button type="button" class="button button-secondary" disabled="@Busy" aria-describedby="intention-@card.Id"
+                            @onclick="() => CarryOut(card.Id)">Carry out</button>
+                }
+                @if (Plans.Routes.TryGetValue(card.Id,out var route))
+                {
+                    <small>@route.Reason</small>
+                    <button type="button" class="button button-secondary" data-scene-request disabled="@Busy" @onclick="() => Run.InvokeAsync(route.NextStep)">@route.NextStep</button>
+                }
+                <button type="button" class="text-link" disabled="@Busy" aria-describedby="intention-@card.Id"
+                        @onclick="() => confirming = card.Id">Cancel</button>
+            }
+        </div>
+    }
+    @{ var error = DraftError; }
+    <div class="tools intention-editor">
+        <label>Intention type
+            <select @bind="kind" disabled="@Busy">
+                <option value="goal">Goal</option>
+                <option value="always">Whenever possible</option>
+                <option value="when">Conditional order</option>
+            </select>
+        </label>
+        @if (Conditional)
+        {
+            <label>Condition
+                <input @bind="condition" @bind:event="oninput" disabled="@Busy" aria-describedby="intention-help"
+                       maxlength="@ReaderIntentions.MaximumConditionLength" placeholder="A place or observable event" />
+            </label>
+        }
+        <label>@(kind == "goal" ? "Goal" : "Action")
+            <input @bind="intention" @bind:event="oninput" disabled="@Busy" aria-describedby="intention-help"
+                   maxlength="@ReaderIntentions.MaximumIntentionLength" placeholder="@(kind == "goal" ? "What you want to achieve" : "An exact action")" />
+        </label>
+        <button type="button" class="button button-secondary" disabled="@(Busy || error != null)" @onclick="Save">Save</button>
+    </div>
+    <small id="intention-help" role="status">
+        @if (error != null && (Plans.RemainingIntentions == 0 || intention.Length > 0 || Conditional && condition.Length > 0))
+        {
+            @error
+        }
+        else if (Conditional) { <text>When your character observes the condition, you can carry out the action if it is available.</text> }
+        else if (kind == "always") { <text>This order stays saved after you carry it out.</text> }
+        else { <text>When your character knows a route, you can choose its next step.</text> }
+    </small>
+    <h3>Study a detail</h3>
+    <button type="button" class="text-link" disabled="@Busy" @onclick="PrepareStudy">Insert study prompt</button>
+    <small>Name something visible here. A matching edition detail or passage excerpt is free. Live AI can review a possible interpretation on request.</small>
+    <h3>Recall a detail</h3>
+    <div class="tools">
+        <input aria-label="Subject to recall" @bind="subject" @bind:event="oninput" maxlength="500" placeholder="A person, object or event" />
+        <button type="button" class="button button-secondary" disabled="@(Busy || string.IsNullOrWhiteSpace(subject))" @onclick="Recall">Recall</button>
+    </div>
+    @if (Plans.Freedom == NarrativeFreedom.Free)
+    {
+        <h3>Track a new rule</h3>
+        <button type="button" class="text-link" disabled="@Busy" @onclick="PrepareTracking">Insert tracking prompt</button>
+        <small>Describe one action supported by this passage. Live AI can propose a new state to track and check what can change it.</small>
+    }
+    <h3>Narrative freedom</h3>
+    <div class="tools">
+        @foreach (var mode in Enum.GetValues<NarrativeFreedom>())
+        {
+            <button type="button" class="button button-secondary" disabled="@(Busy || mode == Plans.Freedom)" @onclick="() => Change(mode)">@mode</button>
+        }
+    </div>
+    <small>Faithful follows prepared routes. Guided allows side scenes. Free also allows independent branches.</small>
+    @if (Plans.Freedom != NarrativeFreedom.Faithful || Plans.Events.Count > 0)
+    {
+        <h3>Director mode</h3>
+        <div class="tools">
+            @foreach (var label in Plans.Events)
+            {
+                <button type="button" class="button button-secondary" disabled="@Busy" @onclick="() => Direct(label)">@label</button>
+            }
+            @if (Plans.Freedom != NarrativeFreedom.Faithful)
+            {
+                <button type="button" class="text-link" disabled="@Busy" @onclick="PrepareEvent">Draft an external event</button>
+                <small>Describe an event supported by this passage. New events need live review.</small>
+            }
+        </div>
+    }
+</details>
+
+@code {
+    private Task PrepareTracking() => Draft.InvokeAsync("Track: ");
+    [Parameter,EditorRequired] public ReaderPlans Plans { get; set; } = null!;
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public EventCallback<string> Run { get; set; }
+    [Parameter] public EventCallback<string> Draft { get; set; }
+    private bool disposed;
+    public void Dispose() => disposed = true;
+    private string minutes = "5";
+    private string waitMode = "duration";
+    private TimeOnly? until;
+    private string? ClockText => until?.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+    // Blazor can supply seconds even when the browser displays only hours and minutes.
+    private void ClockChanged(ChangeEventArgs args) => until = ParseClock(args.Value as string);
+    internal static TimeOnly? ParseClock(string? value) =>
+        TimeOnly.TryParseExact(value, ["HH:mm", "HH:mm:ss"],
+            System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var time)
+            && time.Second == 0 ? time : null;
+    private bool UseClock => Plans.TimeOfDay != null && waitMode == "clock";
+    private int? Duration => UseClock ? until is { } target && Plans.TimeOfDay is { } now
+        ? (int)(target - now).TotalMinutes : null
+        : int.TryParse(minutes, System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture, out var value) ? value : null;
+    private void PrepareWait() => _ = Plans.Waits?.Value;
+    private bool CanWait(WaitSchedule? schedule) => Duration is int length &&
+        length > 0 && length <= (schedule?.Maximum ?? 1440);
+    private void Prefill(ReaderPlans current)
+    {
+        if (disposed || Busy || !ReferenceEquals(current, Plans) || current.Waits?.Value.NextDeadline is not int next) return;
+        waitMode = "duration";
+        minutes = next.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+    private string subject = "";
+    private Task Recall() => Run.InvokeAsync($"recall: {subject.Trim()}");
+    private string kind = "goal", intention = "", condition = "";
+    private int? confirming;
+    private bool Conditional => kind == "when";
+    private string? DraftError => ReaderIntentions.IntentionError(intention.Trim(),
+        Conditional ? condition.Trim() : null, Plans.Intentions.Count);
+    private Task Silence() => Run.InvokeAsync("stay silent");
+    private Task Follow() => Run.InvokeAsync("follow orders");
+    private Task Wait(ReaderPlans current) =>
+        disposed || Busy || !ReferenceEquals(current, Plans) || !CanWait(current.Waits?.Value)
+            ? Task.CompletedTask : Run.InvokeAsync(UseClock ? $"wait until {ClockText}" : $"wait {Duration} minutes");
+    private Task CarryOut(int id) => Run.InvokeAsync($"carry out {id}");
+    private Task Cancel(int id)
+    {
+        if (Busy || confirming != id || !Plans.Intentions.Any(card => card.Id == id)) return Task.CompletedTask;
+        confirming = null;
+        return Run.InvokeAsync($"cancel intention {id}");
+    }
+
+    private Task Save()
+    {
+        if (Busy || DraftError != null) return Task.CompletedTask;
+        var instruction = Conditional ? $"when: {condition.Trim()} then {intention.Trim()}" : $"{kind}: {intention.Trim()}";
+        return Run.InvokeAsync(instruction);
+    }
+    private Task Change(NarrativeFreedom mode) => Run.InvokeAsync($"freedom: {mode}");
+    private Task Direct(string label) => Run.InvokeAsync($"direct: {label}");
+    private Task PrepareEvent() => Draft.InvokeAsync("direct: ");
+    private Task PrepareStudy() => Draft.InvokeAsync("study: ");
+}

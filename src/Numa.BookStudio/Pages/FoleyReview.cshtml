@@ -1,0 +1,176 @@
+@page
+@model FoleyReviewModel
+@using Numa.Foley
+@{
+    ViewData["Title"] = "Review sound placements";
+}
+<link rel="stylesheet" href="~/foley-review.css" asp-append-version="true" />
+<div class="intro">
+    <a asp-page="/Sounds">Sound library</a>
+    <h1>Review sound placements</h1>
+    <p>Listen to recordings that need a new cue after an edition change. Attach them to the published book or leave them for later.</p>
+</div>
+<form method="get" class="foley-filter">
+    <label>Published book ID
+        <input name="bookId" value="@Model.BookId" maxlength="128" required />
+    </label>
+    <button class="secondary">Open review</button>
+</form>
+@if (TempData["FoleyNotice"] is string notice)
+{
+    <p class="notice" role="status">@notice</p>
+}
+@if (Model.Error != null)
+{
+    <p class="error" role="alert">@Model.Error</p>
+}
+@if (Model.Current is { } current)
+{
+    <div class="foley-review">
+        <aside class="paper">
+            <p class="kicker">Edition @current.Book.Edition</p>
+            <h2>@current.Book.Title</h2>
+            @if (Model.Pending.Count == 0 && Model.Error is null)
+            {
+                <p>@(Model.Number == 1 ? "No sound placements need review." : "This page has no pending sounds.")</p>
+            }
+            @foreach (var placement in Model.Pending)
+            {
+                var previous = placement.Review.Event;
+                <a class="foley-item" asp-page="/FoleyReview" asp-all-route-data="@Model.Address(placement)"
+                   asp-fragment="placement" aria-current="@(placement == Model.Selected ? "true" : null)">
+                    <strong>@previous.Key.Split(':')[0] · Edition @placement.OriginEdition</strong>
+                    <small>@previous.SceneId</small>
+                    <span>@placement.Review.Evidence</span>
+                </a>
+            }
+            @if (Model.Number > 1 || Model.HasNext)
+            {
+                <div class="actions">
+                    @if (Model.Number > 1)
+                    {
+                        <a asp-page="/FoleyReview" asp-route-bookId="@Model.BookId" asp-route-number="@(Model.Number-1)">Previous</a>
+                    }
+                    <span>Page @Model.Number</span>
+                    @if (Model.HasNext)
+                    {
+                        <a asp-page="/FoleyReview" asp-route-bookId="@Model.BookId" asp-route-number="@(Model.Number+1)">Next</a>
+                    }
+                </div>
+            }
+        </aside>
+        @if (Model.Selected is { } item)
+        {
+            var original = item.Review.Event;
+            var cue = original.Key.Split(':')[0];
+            var address = Model.Address(item);
+            <section class="paper" id="placement">
+                <p class="kicker">Original cue · Edition @item.OriginEdition</p>
+                <h2>@cue</h2>
+                <small>@original.SceneId · @original.Key</small>
+                <blockquote>@item.Review.Evidence</blockquote>
+                <p>@item.Review.Reason</p>
+                @if (item.TargetEdition != current.Book.Edition)
+                {
+                    <p class="notice">This review belongs to edition @item.TargetEdition. Reload the page to check the latest edition.</p>
+                }
+                <h3>Recorded parts</h3>
+                <p class="hint">Each preview plays the original recording. Attaching the performance keeps its timing, movement and mix.</p>
+                @foreach (var part in original.Parts.OrderBy(p => p.AtMs).ThenBy(p => p.Track))
+                {
+                    var label = $"Track {part.Track + 1} · {part.AtMs / 1000d:0.###} s";
+                    <div class="foley-part">
+                        <div>
+                            <strong>@label</strong>
+                            <small>@part.Material · @part.Rate.ToString("0.##")× speed · @part.Gain.ToString("P0") level</small>
+                        </div>
+                        <audio controls controlslist="nodownload" preload="none" aria-label="Preview @label"
+                               src="@SoundClip.PlaybackUrl(part.RecordingId)"></audio>
+                    </div>
+                }
+                <div id="destination">
+                    <h3>Find a scene in edition @current.Book.Edition</h3>
+                    <form method="get" asp-page="/FoleyReview" asp-fragment="destination" class="foley-filter">
+                        @foreach (var field in address)
+                        {
+                            <input type="hidden" name="@field.Key" value="@field.Value" />
+                        }
+                        <label>Chapter
+                            <input type="number" min="1" name="chapter" value="@Model.Chapter" />
+                        </label>
+                        <label>Scene title, ID or viewpoint
+                            <input type="search" name="search" maxlength="128" value="@Model.Search" />
+                        </label>
+                        <button class="secondary">Find scenes</button>
+                    </form>
+                    @if (Model.Searching || Model.TargetScene != null)
+                    {
+                        <a asp-page="/FoleyReview" asp-all-route-data="@address" asp-fragment="destination">Return to the original scene ID</a>
+                    }
+                    @if (Model.Searching)
+                    {
+                        @if (Model.Matches.Count == 0)
+                        {
+                            <p>No matching scenes. Try a different chapter or scene name.</p>
+                        }
+                        @foreach (var scene in Model.Matches)
+                        {
+                            <a class="foley-item" asp-page="/FoleyReview" asp-all-route-data="@Model.Address(item)"
+                               asp-route-targetScene="@scene.Id" asp-fragment="destination">
+                                <strong>@scene.Title</strong>
+                                <small>Chapter @scene.Chapter · @(scene.ViewpointName ?? scene.ViewpointId) · @scene.Id</small>
+                            </a>
+                        }
+                        @if (Model.MoreScenes)
+                        {
+                            <p class="hint">Showing the first @Model.Matches.Count matches. Narrow the search to find another scene.</p>
+                        }
+                    }
+                    else if (Model.Destination is { } target)
+                    {
+                        <h3>@target.Title</h3>
+                        <p class="hint">Chapter @target.Chapter · @(target.ViewpointName ?? target.ViewpointId) · @target.Id</p>
+                        @if (Model.Options.Count == 0)
+                        {
+                            <p>This scene has no matching @cue cue. Choose another scene or leave the sound pending.</p>
+                        }
+                        else
+                        {
+                            @if (current.Book.SoundFile(cue,target.Chapter) != null)
+                            {
+                                <p class="notice">An uploaded recording takes priority for this cue.</p>
+                            }
+                            <form method="post" asp-page-handler="Attach" asp-all-route-data="@address">
+                                <input type="hidden" name="targetDigest" value="@current.Digest" />
+                                <input type="hidden" name="targetScene" value="@target.Id" />
+                                <label>Current @cue cue
+                                    <select name="targetKey" required>
+                                        <option value="">Choose the words that should trigger the sound</option>
+                                        @foreach (var option in Model.Options)
+                                        {
+                                            <option value="@option.Key">@option.Label</option>
+                                        }
+                                    </select>
+                                </label>
+                                <button>Attach to published edition</button>
+                            </form>
+                        }
+                    }
+                    else
+                    {
+                        <p>The scene ID is missing from this edition. Search for the revised scene above.</p>
+                    }
+                </div>
+                <details>
+                    <summary>Dismiss this placement</summary>
+                    <form method="post" asp-page-handler="Dismiss" asp-all-route-data="@address">
+                        <input type="hidden" name="targetDigest" value="@current.Digest" />
+                        <label class="inline"><input name="confirmed" type="checkbox" value="true" required />
+                            Remove this placement from review and keep the recordings in the library.</label>
+                        <button class="secondary">Confirm dismissal</button>
+                    </form>
+                </details>
+            </section>
+        }
+    </div>
+}

@@ -232,6 +232,10 @@ else
         @if (Model.Tab == "routes")
         {
             <partial name="_RouteComparison" model="Model" />
+            @if (Model.ReplayDigest != null)
+            {
+                <partial name="_RouteReplay" model="Model" />
+            }
         }
         @if (Model.Tab == "speech")
         {
@@ -312,8 +316,32 @@ else
             {
                 <label>@(Model.Project is null ? "Chapter" : "Source section")<input type="number" min="0" name="chapter" value="@Model.Chapter" /></label>
             }
+            @if (Model.Tab == "routes" && Model.CanPlay)
+            {
+                <label>Choice pattern
+                    <select name="pattern">
+                        <option value="">All routes</option>
+                        <option value="none" selected="@(Model.Pattern == "none")">No scene choices</option>
+                        <option value="single" selected="@(Model.Pattern == "single")">Single options only</option>
+                        <option value="repeated" selected="@(Model.Pattern == "repeated")">Repeated menu</option>
+                        <option value="mixed" selected="@(Model.Pattern == "mixed")">Alternatives in some scenes</option>
+                        <option value="every" selected="@(Model.Pattern == "every")">Alternatives in every scene</option>
+                    </select>
+                </label>
+                <label>Minimum gap in scenes
+                    <input type="number" min="1" step="1" name="minGap" value="@Model.MinGap" placeholder="Any length" />
+                </label>
+                <label>Sort routes
+                    <select name="routeOrder">
+                        <option value="">Longest gap first</option>
+                        <option value="coverage" selected="@(Model.RouteOrder == "coverage")">Highest share with alternatives</option>
+                        <option value="chapters" selected="@(Model.RouteOrder == "chapters")">Most chapters</option>
+                        <option value="name" selected="@(Model.RouteOrder == "name")">Character name</option>
+                    </select>
+                </label>
+            }
             <button type="submit" class="secondary">Filter</button>
-            @if (Model.Query.Length > 0 || Model.Chapter.HasValue)
+            @if (Model.Filtering)
             {
                 <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="@Model.Tab">Clear filters</a>
             }
@@ -321,7 +349,7 @@ else
         @if (Model.Total == 0)
         {
             <p class="paper">
-                @if (Model.Query.Length > 0 || Model.Chapter.HasValue) { <text>No records match these filters.</text> }
+                @if (Model.Filtering) { <text>No records match these filters.</text> }
                 else if (Model.Tab == "analysis" && Model.Project is null) { <text>No saved AI analysis is available for this authored edition.</text> }
                 else if (Model.Project is not null && !Model.HasDraft) { <text>No draft has been generated for this manuscript yet.</text> }
                 else { <text>No records are available in this section.</text> }
@@ -340,11 +368,20 @@ else
                         <p class="review-kind">@entry.Kind</p>
                         <h3>@entry.Title</h3>
                         @if (!string.IsNullOrWhiteSpace(entry.Summary)) { <p>@entry.Summary</p> }
-                        @if (entry.CompareRoute)
+                        @if (entry.Route is { } route)
                         {
-                            <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="routes"
-                               asp-route-q="@Model.Query" asp-route-batch="@Model.Batch" asp-route-chapter="@Model.Chapter"
-                               asp-route-compareRole="@entry.Id" asp-fragment="compare-choices">Compare choices<span class="review-visually-hidden"> for @entry.Title</span></a>
+                            var inspected = Model.InspectRole == entry.Id;
+                            <div class="actions">
+                                <a asp-page="/Review" asp-all-route-data="Model.RecordLink" asp-route-batch="@Model.Batch"
+                                   asp-route-inspectRole="@(inspected ? null : entry.Id)" asp-fragment="@(inspected ? "review-heading" : "route-scenes")">@(inspected ? "Close scenes" : "Inspect scenes")<span class="review-visually-hidden"> for @entry.Title</span></a>
+                                @if (entry.CompareRoute && (Model.Chapter == null ||
+                                    route.Scenes.Any(s => s.Chapter == Model.Chapter && s.Choices >= 2)))
+                                {
+                                    <a asp-page="/Review" asp-all-route-data="Model.RecordLink" asp-route-batch="@Model.Batch"
+                                       asp-route-compareRole="@entry.Id" asp-fragment="compare-choices">Compare choices<span class="review-visually-hidden"> for @entry.Title</span></a>
+                                }
+                            </div>
+                            @if (inspected) { <partial name="_RouteScenes" model="Model" /> }
                         }
                     </div>
                     @if (chapters.Length > 0)
@@ -394,14 +431,12 @@ else
                 <div class="review-pager" aria-label="Record pages">
                     @if (Model.Batch > 1)
                     {
-                        <a class="button secondary" asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="@Model.Tab"
-                           asp-route-q="@Model.Query" asp-route-chapter="@Model.Chapter" asp-route-batch="@(Model.Batch-1)">Previous</a>
+                        <a class="button secondary" asp-page="/Review" asp-all-route-data="Model.RecordLink" asp-route-batch="@(Model.Batch-1)">Previous</a>
                     }
                     <span>Page @Model.Batch of @Model.Batches</span>
                     @if (Model.Batch < Model.Batches)
                     {
-                        <a class="button secondary" asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="@Model.Tab"
-                           asp-route-q="@Model.Query" asp-route-chapter="@Model.Chapter" asp-route-batch="@(Model.Batch+1)">Next</a>
+                        <a class="button secondary" asp-page="/Review" asp-all-route-data="Model.RecordLink" asp-route-batch="@(Model.Batch+1)">Next</a>
                     }
                 </div>
             }

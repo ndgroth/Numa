@@ -21,6 +21,10 @@ public sealed class PreviewModel(StudioWorkspace workspace, IMemoryCache package
     public SavedRun Preview { get; private set; } = null!;
     private PublishedBook Published { get; set; } = null!;
     public Reading Run => Preview.State;
+    public string StoryClock => ReadingContext.StoryClock(Edition, Scene, Run);
+    public WeatherOutlook? Weather => PickingRole || VisibleSegment?.AfterParagraph is not null
+        ? null : WeatherOutlook.At(Published, Scene, Preview);
+    public IReadOnlyList<PlaytestTurn> RecentTurns => PlaytestTurn.Recent(Published, Preview);
     public Moment Last => Preview.Moments[^1];
     public bool Ended => Scene.Ending || Last.Detour?.Ending == true;
     public IEnumerable<string> Experiences => Published.Experiences(Scene,Run);
@@ -30,21 +34,38 @@ public sealed class PreviewModel(StudioWorkspace workspace, IMemoryCache package
     public IReadOnlyList<SourceSegment> Segments { get; private set; }=[];
     public int Segment { get; private set; }
     public SourceSegment? VisibleSegment => Segments.ElementAtOrDefault(Segment);
-    public string? Plate => VisibleSegment?.AfterParagraph is null ? PassageLayout.CurrentIllustration(Scene,Preview) : null;
+    public string? Plate => VisibleSegment is not {AfterParagraph:not null, IncludesPlate:false}
+        ? PassageLayout.CurrentIllustration(Published,Preview) : null;
     public IEnumerable<(string Name,string File)> Portraits =>
         VisibleSegment?.AfterParagraph is null ? PassageLayout.Portraits(Edition,Scene,Preview) : [];
     public IEnumerable<ReadingInset> Insets => PassageLayout.InsetsForPart(Published, Preview, Segment);
     public IReadOnlyList<ChoiceCard> Choices => Last.Menu ?? [];
-    public IEnumerable<StoryAction> ReadingLinks => Last.Detour is null && !Ended
-        ? StoryEngine.Available(Edition, Run).Where(a => ReadingControls.Continue(a) || ReadingControls.Rejoin(a)) : [];
+    public IEnumerable<ChoiceCard> ReadingLinks
+    {
+        get
+        {
+            if (Last.Detour is not null || Ended) yield break;
+            var available = StoryEngine.Available(Edition, Run);
+            foreach (var action in available)
+                if (ReadingControls.Rejoin(action)) yield return new(action.Id, "Complete book · next section");
+                else if (ReadingControls.Continue(action))
+                    yield return new(action.Id, ReadingControls.ContinueLabel(action, available, "Keep reading"));
+        }
+    }
     public ReaderPlans? Plans => ReaderPlans.For(Published,Preview);
     public IReadOnlyList<string> Clarifications { get; private set; } = [];
     public string? Error { get; private set; }
     [BindProperty(SupportsGet = true)] public string? CastQuery { get; set; }
+    [BindProperty(SupportsGet = true)] public int? CastChapter { get; set; }
+    [BindProperty(SupportsGet = true)] public string? CastLength { get; set; }
+    [BindProperty(SupportsGet = true)] public string? CastOrder { get; set; }
     [BindProperty(SupportsGet = true)] public int CastPage { get; set; } = 1;
-    public const int CastPageSize = 6;
-    public IReadOnlyList<(StoryCharacter Person, StoryAction Action)> CastChoices { get; private set; } = [];
-    public int CastPages { get; private set; }
+    private (StoryCharacter Person, StoryAction Action)[] openings = [];
+    private StudioPicker? picker;
+    // Audio and portrait requests load the preview but need no route search.
+    internal StudioPicker Picker => picker ??= StudioPicker.Browse(Published, openings, CastQuery,
+        CastChapter, CastLength, CastOrder, CastPage);
+    public int TotalChapters => Published.TotalChapters;
     public IReadOnlyList<(StoryCharacter Person,StoryAction Action)> SectionRoles { get; private set; }=[];
     public bool PickingRole { get; private set; }
     public bool CanChangeEnvironment => StoryEnvironment.Available(Scene) && !PickingRole &&
@@ -54,7 +75,7 @@ public sealed class PreviewModel(StudioWorkspace workspace, IMemoryCache package
     public IReadOnlySet<string> OpeningRoleIds { get; private set; } = new HashSet<string>();
     internal static string SessionKey(string id,string build) => $"studio-reading:{id}:{build}";
     private string Key => SessionKey(Id,Build);
-    private bool Load(string id)
+    private bool Load(string id, bool existingOnly = false)
     {
         if (playtest.Current is { } primary && id == primary.Book.Id)
         {
@@ -73,9 +94,10 @@ public sealed class PreviewModel(StudioWorkspace workspace, IMemoryCache package
             Published = StudioEditionCache.Get(packages, workspace.BuildPath(project));
         }
         var bytes = HttpContext.Session.Get(Key);
-        var state = bytes is null ? Published.StartReading(PovChoices.PickerScenario(Edition)) : JsonSerializer.Deserialize<Reading>(bytes)!;
         var timeline = HttpContext.Session.Get(Key + ":moments");
-        Preview = timeline is null ? PreviewNavigation.Open(Published, state)
+        if (existingOnly && (bytes is null || timeline is null)) return false;
+        var state = bytes is null ? Published.StartReading(PovChoices.PickerScenario(Edition)) : JsonSerializer.Deserialize<Reading>(bytes)!;
+        Preview = bytes is null || timeline is null ? PreviewNavigation.Open(Published, state)
             : new(state, Build, JsonSerializer.Deserialize<List<Moment>>(timeline)!, []);
         if (bytes is null)
         {
@@ -86,17 +108,26 @@ public sealed class PreviewModel(StudioWorkspace workspace, IMemoryCache package
         var stored=HttpContext.Session.GetString(Key+":source-position")?.Split('/');
         if (stored is {Length:2} && stored[0]==Run.Revision.ToString() && int.TryParse(stored[1],out var current) &&
             current>=0 && current<Segments.Count) Segment=current;
-        var cast = Last.Detour is null ? PovChoices.ForOpening(Edition, Scene).ToArray() : [];
+        openings = Last.Detour is null ? PovChoices.ForOpening(Edition, Scene).ToArray() : [];
+        picker = null;
         SectionRoles=Last.Detour is null ? SourceReading.SectionViewpoints(Edition,Scene).ToArray() : [];
-        PickingRole = cast.Length != 0;
-        OpeningRoleIds = cast.Select(r => r.Action.Id).ToHashSet(StringComparer.Ordinal);
-        var query = StudioSource.Key(CastQuery?.Trim() ?? "");
-        var filtered = cast.Where(role => role.Person.Aliases.Append(role.Person.Name).Any(name => StudioSource.Key(name).Contains(query, StringComparison.Ordinal))).ToList();
-        CastPages = Math.Max(1, (filtered.Count + CastPageSize - 1) / CastPageSize);
-        CastPage = Math.Clamp(CastPage, 1, CastPages);
-        CastChoices = filtered.Skip((CastPage - 1) * CastPageSize).Take(CastPageSize).ToArray();
+        PickingRole = openings.Length != 0;
+        OpeningRoleIds = openings.Select(r => r.Action.Id).ToHashSet(StringComparer.Ordinal);
         return true;
     }
+
+    public IActionResult OnGetPlaytestLog(string id, string build, Guid reading, int? revision)
+    {
+        Response.Headers.CacheControl = "private, no-store";
+        Response.Headers.XContentTypeOptions = "nosniff";
+        if (!Load(id, existingOnly: true)) return NotFound();
+        if (build != Build || reading != Run.Id || revision != Run.Revision || !ModelState.IsValid)
+            return StatusCode(409, "The playtest changed. Reload the preview to download the current log.");
+        if (PickingRole || Scene.Id == "choose-viewpoint") return NotFound();
+        return File(PlaytestLog.Write(Published, StoryClock, Run.Revision, RecentTurns),
+            "text/plain; charset=utf-8", $"numa-playtest-turn-{Run.Revision}.txt");
+    }
+
     public IActionResult OnGet(string id,int? part=null,int? turn=null)
     {
         if (Load(id))
@@ -133,10 +164,12 @@ public sealed class PreviewModel(StudioWorkspace workspace, IMemoryCache package
         if (Request.Headers["X-Numa-Sound"] != "1" || build != Build || revision != Run.Revision || part != Segment) return StatusCode(409);
         var sound = HttpContext.RequestServices.GetRequiredService<SoundEnrichment>();
         var frame = SoundFrame.FromReading(Published,Preview,part:Segment);
+        var draft=Guid.TryParse(Id,out var projectId) && !IsPlaytest
+            ? await workspace.PreviewFoleyAsync(projectId,Build,Published,packages,token) : null;
         Response.Headers.CacheControl = "no-store";
         return new JsonResult(await sound.PlanAsync(Request.Headers["X-Numa-Sound-Stage"].ToString(),frame,Published.Digest,
             Request.Headers["X-Numa-Local"]=="1",() => HttpContext.RequestServices.GetRequiredService<IStoryProvider>(),
-            cue => Edition.SoundFile(cue,frame.Chapter),file => Url.Page("/Preview","Audio",new { id=Id, build=Build, name=file })!,token));
+            cue => Edition.SoundFile(cue,frame.Chapter),file => Url.Page("/Preview","Audio",new { id=Id, build=Build, name=file })!,token,draft));
     }
 
     public async Task<IActionResult> OnGetAudioAsync(string id, string build, string name, CancellationToken token)

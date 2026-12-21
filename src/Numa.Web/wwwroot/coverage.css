@@ -110,6 +110,37 @@
     cursor: pointer;
 }
 .coverage-chart input.coverage-toggle { width: 16px; height: 16px; margin: 0; padding: 0; accent-color: var(--navy); }
+.reader-opening .opening-tools {
+    display: flex; flex-wrap: wrap; align-items: end; gap: .6rem 1rem; margin-block: .85rem;
+}
+.reader-opening .opening-tools label {
+    display: grid; flex: 1 1 10rem; gap: .3rem; min-width: 0; margin: 0; font-size: .9rem;
+}
+.reader-opening .opening-tools :is(input, select) {
+    width: 100%; min-width: 0; min-height: 44px; margin: 0; padding: .5rem .65rem;
+    background: var(--surface); color: var(--ink); border: 1px solid var(--control-line);
+    border-radius: .4rem; font: inherit;
+}
+.reader-opening .opening-tools button, .reader-opening .opening-pair button { min-height: 44px; }
+.reader-opening .opening-comparison {
+    padding: .85rem; margin-block: .85rem; background: var(--tint); color: var(--ink);
+    border: 1px solid var(--line); border-radius: .5rem; scroll-margin-block: 6rem;
+    overflow-wrap: anywhere; font-size: .92rem;
+}
+.reader-opening .opening-pair {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .65rem;
+}
+.reader-opening .opening-pair > div {
+    display: flex; flex-direction: column; gap: .25rem; padding: .75rem .85rem .25rem;
+    background: var(--surface); border-radius: .4rem; margin-bottom: .65rem;
+}
+.reader-opening .opening-pair > div > div { margin-top: auto; display: flex; flex-wrap: wrap; gap: .2rem 1rem; }
+.reader-opening .opening-selectable { display: grid; grid-template-columns: 2.75rem minmax(0, 1fr); align-items: center; }
+.reader-opening .opening-selectable label { display: grid; place-items: center; min-height: 44px; margin: 0; cursor: pointer; }
+.reader-opening .opening-selectable input { width: 1.15rem; height: 1.15rem; padding: 0; margin: 0; accent-color: var(--navy); }
+.reader-opening .coverage-chart:has(.opening-selectable) .coverage-axis { margin-left: 2.75rem; width: calc(100% - 2.75rem); }
+.reader-opening .opening-selectable:has(:checked) .coverage-row { background: var(--tint); }
+.reader-opening .coverage-chart > div:not(:last-child) > .coverage-row { border-bottom-color: transparent; }
 @container (max-width: 560px) {
     .coverage-axis, .coverage-chart .coverage-row { grid-template-columns: 1fr; gap: 8px; padding: 10px; }
     .coverage-track { height: 12px; }

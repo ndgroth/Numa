@@ -11,6 +11,7 @@ SPEAKER = """
 window.lines = [];
 export function createSpeaker(options) {
     window.progress = options.onProgress;
+    window.prepared = options.getNextLine;
     return {
         async read(page, start) {
             for (const line of page) {
@@ -37,6 +38,7 @@ HTML = (READER.replace(TEXT, PASSAGE).replace('<span class="reader-cast">Next ro
         '<nav id="reading-playback"></nav><link rel="stylesheet" href="/cinematic.css">' + CONTROLS)
         .replace("<numa-read-aloud ", '<numa-read-aloud data-toolbar="reading-playback" '))
 SENTENCE = """() => Array.from(CSS.highlights.get("numa-sentence") ?? [], r => r.toString())"""
+PAGE_WORD = "JSON.parse(localStorage.getItem('numa.page.reading')).parts[0].word"
 
 
 def main():
@@ -83,7 +85,32 @@ def main():
         page.goto("http://numa.test/passage")
         expect(button("Read aloud")).to_be_enabled()
         page.evaluate("""() => numaPages.bindProse(document.querySelector('[data-paginate]'), {}, ["gate"])""")
+        # Quick switches and Listening options edit the same saved mix.
         options.click()
+        ambience = page.get_by_role("slider", name="Ambience", exact=True)
+        effects = page.get_by_role("slider", name="Action effects", exact=True)
+        ambience.fill("37")
+        effects.fill("65")
+        options.click()
+        speaker = button("Reading sounds")
+        speaker.press("ArrowUp")
+        expect(button("Ambience")).to_have_accessible_description("37%")
+        button("Ambience").click()
+        expect(button("Ambience")).to_have_accessible_description("Muted")
+        page.keyboard.press("Escape")
+        options.click()
+        expect(ambience).to_have_value("0")
+        expect(effects).to_have_value("65")
+        options.click()
+        speaker.press("ArrowUp")
+        button("Ambience").click()
+        expect(button("Ambience")).to_have_accessible_description("37%")
+        button("Reset levels").click()
+        page.keyboard.press("Escape")
+        options.click()
+        expect(ambience).to_have_value("100")
+        expect(effects).to_have_value("100")
+        expect(speaker).to_have_attribute("aria-pressed", "false")
         expect(speed).to_have_value("1")
         expect(sleep).to_have_value("0")
         speed.select_option("1.25")
@@ -98,12 +125,12 @@ def main():
         assert page.evaluate(SENTENCE) == ["One moment."]
         page.evaluate("progress(3)")
         assert page.evaluate(SENTENCE) == ["Meet me at the gate."]
-        assert page.evaluate("localStorage.getItem('numa.page.reading')") == "reading/2/0|2"
+        assert page.evaluate(PAGE_WORD) == 2
         expect(page.locator("button.prose-link")).to_have_text("gate")
         button("Pause").click()
         page.evaluate("progress(8)")
         assert page.evaluate(SENTENCE) == ["Meet me at the gate."]
-        assert page.evaluate("localStorage.getItem('numa.page.reading')") == "reading/2/0|2"
+        assert page.evaluate(PAGE_WORD) == 2
         page.reload()
         expect(button("Cinematic")).to_be_enabled()
         assert page.evaluate("lines") == []
@@ -154,7 +181,7 @@ def main():
         # on this page even though resuming the audio starts the sentence over.
         saved = page.locator("[data-paginate]").get_attribute("data-sound-start")
         assert int(saved) > 1
-        assert page.evaluate("localStorage.getItem('numa.page.reading')") == f"reading/2/0|{saved}"
+        assert page.evaluate(PAGE_WORD) == int(saved)
         page.reload()
         expect(button("Read aloud")).to_be_enabled()
         expect(page.locator("[data-paginate]")).to_have_attribute("data-sound-start", saved)
@@ -164,9 +191,78 @@ def main():
         button("Next").click()
         options.click()
         expect(resume).to_be_hidden()
+
+        # A screen stop never advances the story, queues a choice or requests the next voice clip.
+        stop_at_screen = page.get_by_label("Stop after this screen", exact=True)
+        stop_at_screen.check()
+        page.get_by_label("Prepare locally", exact=True).check()
+        options.click()
+        screen = page.locator("[data-paginate]")
+        position = screen.get_attribute("data-sound-start")
+        count = page.evaluate("lines.length")
+        button("Read aloud").click()
+        page.wait_for_function("count => lines.length > count", arg=count)
+        assert page.evaluate("prepared() === undefined")
+        options.click()
+        expect(button("Next sentence")).to_be_disabled()
+        options.click()
+        page.evaluate("line.resolve()")
+        expect(button("Read aloud")).to_be_enabled()
+        expect(screen).to_have_attribute("data-sound-start", position)
+        assert page.evaluate("lines.length") == count + 1
+        button("Next").click()
+        options.click()
+        expect(stop_at_screen).not_to_be_checked()
+
+        # Start an independent passage to test navigation across a speaker change.
+        page.goto("http://numa.test/passage")
+        expect(button("Read aloud")).to_be_enabled()
+        button("Read aloud").click()
+        page.evaluate("progress(3)")
+        options.click()
+        button("Replay sentence").click()
+        assert page.evaluate("lines.at(-1).slice(0,2)") == ["Meet me at the gate. Wait there.", "sam"]
+        for text, voice in [("Wait there.", "sam"), ("she said.", "narrator"), ("Last line.", "narrator")]:
+            options.click()
+            button("Next sentence").click()
+            assert page.evaluate("lines.at(-1).slice(0,2)") == [text, voice]
+        options.click()
+        expect(button("Next sentence")).to_be_disabled()
+        expect(stop_at_screen).to_be_hidden()
+        options.click()
+        button("Stop reading").click()
+        options.click()
+        anchor = page.evaluate(PAGE_WORD)
+        expect(resume).to_be_visible()
+        button("Clear saved sentence").click()
+        expect(resume).to_be_hidden()
+        assert page.evaluate("localStorage.getItem('numa.read-aloud.position.reading')") is None
+        assert page.evaluate(PAGE_WORD) == anchor
+        sleep.select_option("5")
+        remaining = page.get_by_role("timer")
+        expect(remaining).to_be_visible()
+        expect(remaining).not_to_have_text(remaining.inner_text())
+        button("Cancel timer").click()
+        expect(sleep).to_have_value("0")
+        expect(remaining).to_be_hidden()
+        assert page.evaluate("sessionStorage.getItem('numa.read-aloud.sleep.reading')") is None
+        options.click()
+        button("Read aloud").click()
+        assert page.evaluate("lines.at(-1)[0]") == QUOTE
+        button("Stop reading").click()
+        options.click()
+        page.get_by_label("Voice source").select_option("openRouter")
+        options.click()
+        button("Read aloud").click()
+        options.click()
+        expect(button("Next sentence")).to_be_hidden()
+        expect(button("Replay sentence")).to_be_hidden()
+        expect(button("Pause")).to_have_attribute("aria-describedby", "voice-cost")
+        options.click()
+        button("Stop reading").click()
         assert not errors and not unknown, (errors, unknown)
         browser.close()
-        print("Masthead speed, sleep, sentence highlights, cue boundaries and explicit resume passed.")
+        print("Speed, sleep countdown, sentence navigation, screen stops, cue boundaries and saved positions passed.")
 
 
 if __name__ == "__main__":

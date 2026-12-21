@@ -1,0 +1,49 @@
+@namespace Numa.Web.Components.Pages
+@using Numa.Core
+
+@if (Inline)
+{
+    @Marked(Text, 0, Ranges())
+}
+else
+{
+    var offset = 0;
+    var ranges = Ranges();
+    <div>
+        @foreach (var block in CorrespondenceLayout.Page(Text))
+        {
+            var start = Text.IndexOf(block.Text, offset, StringComparison.Ordinal);
+            <p class="@(block.IsCorrespondence ? "correspondence" : null)">@Marked(block.Text, start, ranges)</p>
+            if (start >= 0) offset = start + block.Text.Length;
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Text { get; set; } = "";
+    [Parameter] public IReadOnlyList<SpokenSpan>? Speech { get; set; }
+    [Parameter] public string Query { get; set; } = "";
+    [Parameter] public bool Inline { get; set; }
+
+    private (int Start, int End)[] Ranges() => Speech is not null
+        ? Speech.Select(s => (s.Start, s.Start + s.Length)).ToArray()
+        : Query.Length == 0 ? [] : PassageSearch.MatchSpans(Text, Query).Take(64).ToArray();
+
+    // Match against the original page. A phrase may run across a paragraph
+    // break or the boundary between a letter and the surrounding prose.
+    private static RenderFragment Marked(string words, int start, (int Start, int End)[] ranges) => @<text>@{
+        var cursor = 0;
+        if (start >= 0)
+        {
+            foreach (var (first, last) in ranges)
+            {
+                if (first >= start + words.Length) break;
+                var from = Math.Max(cursor, first - start);
+                var to = Math.Min(words.Length, last - start);
+                if (to <= from) continue;
+                <text>@words[cursor..from]</text><mark>@words[from..to]</mark>
+                cursor = to;
+            }
+        }
+    }@words[cursor..]</text>;
+}

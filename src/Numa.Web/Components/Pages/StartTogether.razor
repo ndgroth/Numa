@@ -4,72 +4,157 @@
 @implements IDisposable
 
 <PageTitle>Read together · Numa</PageTitle>
-<section class="pair-shell">
-    <a class="text-link" href="/bookshelf">← Bookshelf</a>
+<section class="pair-shell shared-setup">
     @if (error is not null) { <p class="feedback" role="alert">@error</p> }
-    @if (setup is { } menu)
+    @if (picker is { } options)
     {
+        var menu = options.Menu;
+        var chapters = menu.Routes[0].IsChapterReading;
+        var visible = options.Hosts.Where((role, i) => i < limit || role == options.Host).ToArray();
         <header class="reader-heading pair-intro">
             <img src="@menu.Routes[0].Cover" alt="" />
             <div><p class="edition">Read together</p>
             <h1>@menu.Routes[0].Title</h1>
-            <p>@(menu.Routes[0].IsChapterReading
-                ? "Each reader chooses a different character from the opening page. Read the book together with your own lines highlighted."
-                : "Choose your role in a shared story.")</p></div>
+            <p>@(chapters ? "Read the same chapters with your lines highlighted."
+                : "Each of you makes choices that shape the story.")</p>
+            <SharedMoment Conditions="menu.Opening" />
+            </div>
         </header>
         <fieldset class="pair-roles">
             <legend>Who will you play?</legend>
-            <div class="coverage-chart">
-                <label class="coverage-options"><input class="coverage-toggle" type="checkbox" /> Show chapter lists</label>
-                <CoverageAxis Label="@(menu.Roles[0].Coverage.Baseline ? "Baseline chapters" : "Solo chapters")"
-                    Chapters="@menu.Roles[0].Coverage.TotalChapters" Labels="@menu.Roles[0].Coverage.ChapterLabels" />
-                @foreach (var person in VisibleRoles(menu))
+            <details class="shared-advanced">
+                <summary>Search and compare characters@(options.Filtered ? " · Filtered" : "")</summary>
+                <div class="shared-setup-filters">
+                    <label>Find your character
+                        <input type="search" maxlength="160" placeholder="Name, alias or role" disabled="@busy"
+                               @bind="options.Query" @bind:event="oninput" @bind:after="Filter" />
+                    </label>
+                    <label>Preferred partner character
+                        <select @bind="options.Partner" @bind:after="Filter" disabled="@busy" aria-describedby="partner-hint">
+                            <option value="">Anyone</option>
+                            @foreach (var (index, person) in menu.Roles.Index())
+                            {
+                                <option value="@index">@person.DisplayName</option>
+                            }
+                        </select>
+                    </label>
+                    <label>@(chapters ? "Room for" : "Group size")
+                        <select @bind="options.GroupSize" @bind:after="Filter" disabled="@busy" aria-describedby="partner-hint">
+                            <option value="">Any size</option>
+                            @foreach (var size in options.Sizes)
+                            {
+                                <option value="@size">@size readers</option>
+                            }
+                        </select>
+                    </label>
+                </div>
+                <p class="desk-note" id="partner-hint">Filters help you find compatible roles. Friends choose their own characters.
+                    @(chapters ? "Two readers can start. Other roles stay open." : "Group size counts all roles, including yours.")</p>
+                <div class="shared-setup-tools">
+                    <span class="quiet-count" role="status">@options.Hosts.Length @(options.Hosts.Length == 1 ? "character" : "characters")</span>
+                    @if (!chapters && menu.Routes.Length > 1)
+                    {
+                        <label><input type="checkbox" @bind="options.MostDecisions" @bind:after="Filter" disabled="@busy" />
+                            Most joint decisions</label>
+                    }
+                    @if (options.Filtered)
+                    {
+                        <button class="text-link" type="button" disabled="@busy" @onclick="ResetFilters">Clear filters</button>
+                    }
+                </div>
+                @if (visible.Length > 0)
                 {
-                    <CoverageRow @key="person.ActionId" Person="@person" Selected="@(person.ActionId == roleId)"
-                        Busy="@busy" Choose="() => SelectRole(person.ActionId)" />
+                    <div class="coverage-chart">
+                        <label class="coverage-options"><input class="coverage-toggle" type="checkbox" /> Show chapter lists</label>
+                        <CoverageAxis Label="@(menu.Roles[0].Coverage.Baseline ? "Baseline chapters" : "Solo chapters")"
+                            Chapters="@menu.Roles[0].Coverage.TotalChapters" Labels="@menu.Roles[0].Coverage.ChapterLabels" />
+                        @foreach (var person in visible)
+                        {
+                            <CoverageRow @key="person.ActionId" Person="@person" Selected="@(person == options.Host)"
+                                Busy="@busy" Choose="() => options.ChooseHost(person)" />
+                        }
+                    </div>
                 }
-            </div>
-            @if (menu.Roles.Length > 8)
+            </details>
+            @if (visible.Length == 0)
             {
-                <button class="button button-secondary" type="button" @onclick="() => expanded = !expanded">
-                    @(expanded ? "Show fewer characters" : $"Show all {menu.Roles.Length} characters")
-                </button>
+                <p class="desk-note" role="status">No characters match. Try changing the filters.</p>
+            }
+            else
+            {
+                <div class="shared-roles">
+                    @foreach (var person in visible)
+                    {
+                        var selected = person == options.Host;
+                        <button type="button" @key="person.ActionId" disabled="@busy" aria-label="@person.DisplayName"
+                                data-remote-start="@(selected || (options.Host == null && person == visible[0]) ? "" : null)"
+                                aria-pressed="@selected.ToString().ToLowerInvariant()" @onclick="() => options.ChooseHost(person)">
+                            @if (person.PortraitUrl is { } portrait)
+                            {
+                                <img src="@portrait" alt="" />
+                            }
+                            else
+                            {
+                                <span class="shared-avatar"><ReaderIcon Name="ReaderIconName.Account" /></span>
+                            }
+                            <span>@person.DisplayName</span>
+                            @if (selected) { <span class="shared-check" aria-hidden="true">✓</span> }
+                        </button>
+                    }
+                </div>
+                @if (options.Hosts.Length > limit)
+                {
+                    <button class="button button-secondary" type="button" disabled="@busy" @onclick="() => limit += PageSize">More characters</button>
+                }
+                @if (limit > PageSize)
+                {
+                    <button class="button button-secondary" type="button" disabled="@busy" @onclick="() => limit = PageSize">Show fewer characters</button>
+                }
+                @if (options.Host == null)
+                {
+                    <p class="desk-note" role="status">Choose a character to continue.</p>
+                }
             }
         </fieldset>
-        @if (MatchingRoutes.Length > 1)
+        @if (options.Stories.Length > 1)
         {
             <fieldset class="pair-select">
                 <legend>Choose a story</legend>
-                @foreach (var option in MatchingRoutes)
+                @foreach (var option in options.Stories)
                 {
-                    <button @key="option.Fingerprint" type="button" aria-pressed="@((option == selectedRoute).ToString().ToLowerInvariant())"
-                            disabled="@busy" @onclick="() => selectedRoute = option">
-                        @option.Route<small>@OtherRoles(option)</small>
+                    <button @key="option.Fingerprint" type="button" aria-pressed="@((option == options.Story).ToString().ToLowerInvariant())"
+                            disabled="@busy" @onclick="() => options.ChooseStory(option)">
+                        @option.Route<small>@Decisions(option) · @options.OtherRoles(option)</small>
                     </button>
                 }
             </fieldset>
         }
-        <fieldset class="pair-select">
-            <legend>Choose your pace</legend>
-            <button type="button" aria-pressed="@((!sync).ToString().ToLowerInvariant())" @onclick="() => sync = false">
-                At your pace<small>@(menu.Routes[0].IsChapterReading ? "Read independently and meet at the end of each chapter." : "Read independently and meet at each decision.")</small>
-            </button>
-            <button type="button" aria-pressed="@(sync.ToString().ToLowerInvariant())" @onclick="() => sync = true">
-                In sync<small>Everyone confirms each page turn.</small>
-            </button>
-        </fieldset>
-        @if (selectedRoute is { } story)
+        @if (options.Review is { } invitation)
         {
-            @if (story.IsChapterReading)
-            {
-                <p class="desk-note">Invite up to @(story.Roles.Length - 1) @(story.Roles.Length == 2 ? "friend" : "friends") to read as @OtherRoles(story).
-                    Everyone needs this book on their bookshelf.</p>
-            }
-            else
-            {
-                <p class="desk-note">@story.Route · @story.Roles.Length readers. Invite players for @OtherRoles(story). Everyone needs this book on their bookshelf.</p>
-            }
-            <button class="button button-primary" disabled="@busy" @onclick="Start">Create invitation</button>
+            var story = invitation.Story;
+            <fieldset class="pair-select shared-pace">
+                <legend>Choose your pace</legend>
+                <button type="button" disabled="@busy" aria-pressed="@((!options.InSync).ToString().ToLowerInvariant())" @onclick="() => options.InSync = false">
+                    At your pace<small>@(chapters ? "Meet after each chapter." : "Meet at each decision.")</small>
+                </button>
+                <button type="button" disabled="@busy" aria-pressed="@options.InSync.ToString().ToLowerInvariant()" @onclick="() => options.InSync = true">
+                    In sync<small>Turn each page together.</small>
+                </button>
+            </fieldset>
+            <section class="shared-invitation" aria-label="Invitation">
+                <details>
+                    <summary>Review invitation</summary>
+                    <dl>
+                        <dt>Book</dt><dd>@story.Title · Edition @story.Edition</dd>
+                        <dt>Story</dt><dd>@story.Route @if (!chapters) { <text>· @Decisions(story)</text> }</dd>
+                        <dt>You play</dt><dd>@invitation.Role</dd>
+                        <dt>Pace</dt><dd>@(invitation.InSync ? "In sync" : "At your pace")</dd>
+                        <dt>Open seats (@(story.Roles.Length - 1))</dt><dd>@options.OtherRoles(story)</dd>
+                    </dl>
+                    <p class="desk-note">Everyone needs this book on their bookshelf. Friends choose their own roles when they join.</p>
+                </details>
+                <button class="button button-primary" type="button" disabled="@busy" @onclick="() => Start(options, invitation)">Create invitation</button>
+            </section>
         }
     }
 </section>
@@ -77,55 +162,66 @@
 @code {
     [Parameter] public string BookId { get; set; } = "";
     private readonly CancellationTokenSource lifetime = new();
-    private SharedSetup? setup;
+    private SharedRoutePicker? picker;
     private string? error;
     private bool busy;
-    private bool sync;
-    private bool expanded;
-    private string? roleId;
-    private SharedBook? selectedRoute;
-    private SharedBook[] MatchingRoutes = [];
+    private const int PageSize = 8;
+    private int limit = PageSize;
+    private int load;
 
-    private IEnumerable<PersonaCard> VisibleRoles(SharedSetup menu) => expanded ? menu.Roles :
-        menu.Roles.Take(8).Concat(menu.Roles.Skip(8).Where(role => role.ActionId == roleId));
-
-    private void SelectRole(string role)
+    private void Filter()
     {
-        roleId = role;
-        MatchingRoutes = setup?.Routes.Where(route => route.RoleIds.Contains(role, StringComparer.Ordinal)).ToArray() ?? [];
-        selectedRoute = MatchingRoutes.FirstOrDefault();
+        limit = PageSize;
+        picker?.Filter();
     }
 
-    private string OtherRoles(SharedBook route) => string.Join(", ", route.Roles.Where((_, seat) => route.RoleIds[seat] != roleId));
+    private void ResetFilters()
+    {
+        limit = PageSize;
+        picker?.Reset();
+    }
+
+    private static string Decisions(SharedBook route) =>
+        $"{route.JointDecisions} joint {(route.JointDecisions == 1 ? "decision" : "decisions")}";
 
     protected override async Task OnParametersSetAsync()
     {
-        setup = null;
+        var version = ++load;
+        picker = null;
         error = null;
         try
         {
-            setup = await Shared.SetupAsync(BookId);
-            expanded = false;
-            SelectRole(setup.Roles[0].ActionId);
+            var setup = await Shared.SetupAsync(BookId);
+            if (version != load) return;
+            limit = PageSize;
+            picker = new(setup);
         }
-        catch (Exception) { error = "This shared story is unavailable. Check your bookshelf."; }
+        catch (Exception)
+        {
+            if (version == load) error = "This shared story is unavailable. Check your bookshelf.";
+        }
     }
 
-    private async Task Start()
+    private async Task Start(SharedRoutePicker shown, SharedRoutePicker.Invitation invitation)
     {
-        if (busy || selectedRoute is not { } route || roleId is null) return;
+        if (busy || shown != picker || shown.Review != invitation) return;
         busy = true;
         try
         {
-            var id = await Shared.StartAsync(route, Array.IndexOf(route.RoleIds, roleId), sync, lifetime.Token);
-            Navigation.NavigateTo($"/together/{id:D}");
+            var id = await Shared.StartAsync(invitation.Story, invitation.Seat, invitation.InSync, lifetime.Token);
+            if (shown == picker) Navigation.NavigateTo($"/together/{id:D}");
         }
-        catch (Exception) { error = "Couldn’t create the invitation. Please try again."; }
+        catch (Exception)
+        {
+            if (shown == picker) error = "Couldn’t create the invitation. Please try again.";
+        }
         finally { busy = false; }
     }
 
     public void Dispose()
     {
+        load++;
+        picker = null;
         lifetime.Cancel();
         lifetime.Dispose();
     }

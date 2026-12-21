@@ -17,6 +17,10 @@
 <div class="intro"><p class="kicker">Manuscript</p><h1>@p.Title</h1><p>@if(p.Pages > 0){<text>@p.Pages.ToString("N0") pages · </text>}@p.Chapters sections <span>·</span> @p.Paragraphs.ToString("N0") source paragraphs</p></div>
 <div class="actions review-entry">
     <a class="button secondary" asp-page="/Review" asp-route-id="@p.Id">Book Review</a>
+    @if (Model.Source.Chapters.FirstOrDefault() is { } firstChapter)
+    {
+        <a class="button secondary" asp-page="/Source" asp-route-id="@p.Id" asp-route-section="@firstChapter.Number">Search source</a>
+    }
     @if (p.Draft != null)
     {
         <a class="button secondary" asp-page="/Participation" asp-route-id="@p.Id">Review participation</a>
@@ -182,6 +186,10 @@ else if(p.Draft!=null && p.Build==null && !status.Busy){<form method="post" asp-
             <p class="hint">The comparison checks authored actions, scenes, character responses and events. Play the draft to check which decisions a reader can reach.</p>
             @if (p.Published != p.Build && shelf.CanPublish)
             {
+                @if (shelf.Edition is not null)
+                {
+                    <p class="notice">Publishing replaces older editions of this book and permanently removes their personal and shared readings, including notes and bookmarks.</p>
+                }
                 <form method="post" asp-page-handler="Publish">
                     <input type="hidden" name="build" value="@p.Build"/>
                     <input type="hidden" name="shelfEdition" value="@shelf.Edition"/>
@@ -335,17 +343,38 @@ else if(p.Draft!=null && p.Build==null && !status.Busy){<form method="post" asp-
         </form>
     </section>
 }
-<section class="paper">
+<section class="paper" id="sound-files">
     <h2>Sound files</h2>
-    <form method="post" asp-page-handler="SoundFiles" enctype="multipart/form-data">
+    <p><a asp-page="/Sounds" asp-route-id="@p.Id">Open sound library</a> to generate, review and assign recordings to this manuscript.</p>
+      <p class="hint">Publication carries matching Foley placements forward. <a asp-page="/FoleyReview" asp-route-bookId="@p.BookId">Review unmatched placements</a> if a passage has changed.</p>
+    @{ var recordings = Model.Recordings; }
+    <link rel="stylesheet" href="~/recordings.css" asp-append-version="true" />
+    <script type="module" src="~/recordings.js" asp-append-version="true"></script>
+    <p class="hint">Saved · @recordings.Usage</p>
+    <form method="post" asp-page-handler="SoundFiles" enctype="multipart/form-data" class="recordings"
+          data-plan="@Url.Page("/Project", "RecordingPlan", new { id = p.Id })">
         <input type="hidden" name="expectedSounds" value="@p.SoundRevision"/>
         <input type="hidden" name="expectedBuild" value="@p.Build"/>
-        @foreach(var file in Model.SoundFiles)
+        @foreach (var file in recordings.Files)
         {
-            <label class="inline"><input type="checkbox" name="removeSoundFiles" value="@file"/> Remove @file</label>
+            <div class="recording">
+                <div>
+                    <strong>@file.Name</strong>
+                    <small>@file.Kind · @file.Scope · @file.Size</small>
+                    @if (recordings.DefaultFor(file) is { } fallback)
+                    {
+                        <small>Overrides @fallback</small>
+                    }
+                </div>
+                <audio controls preload="none" aria-label="Listen to @file.Name"
+                       src="@Url.Page("/Project", "Recording", new { id = p.Id, revision = p.SoundRevision, name = file.Name })"></audio>
+                <label class="inline"><input type="checkbox" name="removeSoundFiles" value="@file.Name"
+                       aria-label="Remove @file.Name"/> Remove</label>
+            </div>
         }
         <partial name="_SoundFileInput" />
         <p class="hint">Uploading a recording for an existing cue replaces it. If this build was published, saving audio prepares the next edition for review.</p>
+        <div class="recording-plan" role="status" aria-live="polite"></div>
         <button class="secondary" disabled="@status.Busy">Save sound files</button>
     </form>
 </section>

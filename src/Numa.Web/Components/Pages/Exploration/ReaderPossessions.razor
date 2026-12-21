@@ -1,0 +1,93 @@
+@namespace Numa.Web.Components.Pages
+@if (!browser.Filtered && browser.Matches.Length == 0)
+{
+    <p class="desk-note">No carried items, visible objects or previous placements recorded here.</p>
+}
+else
+{
+    <div class="mail-filters">
+        <label class="note-search">Search possessions
+            <input type="search" placeholder="Item, surface or place" maxlength="100"
+                   @bind="browser.Query" @bind:event="oninput" @bind:after="browser.Filter" />
+        </label>
+        <label class="note-search">Show items
+            <select @bind="browser.Kind" @bind:after="browser.Filter">
+                <option value="All">All entries</option>
+                <option value="Carried">Carried items</option>
+                <option value="Visible">Visible here</option>
+                <option value="Left">Where you left things</option>
+            </select>
+        </label>
+        @if (browser.CanChooseLocation)
+        {
+            <label class="note-search">Left at
+                <select @bind="browser.Location" @bind:after="browser.Filter">
+                    <option value="">All places</option>
+                    @foreach (var location in browser.Locations)
+                    {
+                        <option value="@location">@location</option>
+                    }
+                </select>
+            </label>
+        }
+    </div>
+    <div class="mail-pages">
+        @if (browser.PageCount > 1)
+        {
+            <button type="button" class="text-link" disabled="@(browser.Page == 0)"
+                    @onclick="() => browser.Move(browser.Page - 1)">Previous items</button>
+        }
+        <span role="status">@browser.Matches.Length @(browser.Matches.Length == 1 ? "entry" : "entries")
+            @if (browser.PageCount > 1) { <text> · Page @(browser.Page + 1) of @browser.PageCount</text> }
+        </span>
+        @if (browser.PageCount > 1)
+        {
+            <button type="button" class="text-link" disabled="@(browser.Page + 1 == browser.PageCount)"
+                    @onclick="() => browser.Move(browser.Page + 1)">Next items</button>
+        }
+    </div>
+    @if (browser.Filtered)
+    {
+        <button type="button" class="text-link" @onclick="browser.Clear">Clear filters</button>
+    }
+    @if (browser.Matches.Length == 0)
+    {
+        <p class="desk-note">No matching items in this viewpoint.</p>
+    }
+    @foreach (var group in browser.Rows.GroupBy(item => item.Kind))
+    {
+        <h3>@(group.Key switch
+        {
+            PossessionBrowser.Group.Carried => "Carried items",
+            PossessionBrowser.Group.Visible => "Visible here",
+            _ => "Where you left things"
+        })</h3>
+        @foreach (var item in group)
+        {
+            <article class="note-row">
+                <div>@item.Text</div>
+                @if (item.Visit is { } visit)
+                {
+                    var open = ReferenceEquals(item, browser.Expanded);
+                    <small>@if (visit.Chapter > 0) { <text>Chapter @View.ChapterLabel(visit.Chapter) · </text> }@visit.Location · Turn @visit.Turn</small>
+                    <button type="button" class="text-link" aria-expanded="@(open ? "true" : "false")"
+                            @onclick="() => browser.Toggle(item)">@(open ? "Hide passage" : "Read passage")</button>
+                    @if (open)
+                    {
+                        <NotebookPassage @key="item" Blocks="browser.Passage" View="View" Turn="visit.Turn" MediaToken="@MediaToken" />
+                    }
+                }
+            </article>
+        }
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public ReadingView View { get; set; } = null!;
+    [Parameter] public int Segment { get; set; }
+    [Parameter] public int SeenThrough { get; set; }
+    [Parameter] public string? MediaToken { get; set; }
+    [Parameter] public string InitialItem { get; set; } = "";
+    private PossessionBrowser browser = null!;
+    protected override void OnInitialized() => browser = new(View, Segment, SeenThrough, InitialItem);
+}

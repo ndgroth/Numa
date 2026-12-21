@@ -1,0 +1,274 @@
+@namespace Numa.Web.Components.Pages
+<section class="reading-desk reader-explore" aria-labelledby="explore-heading">
+    <header class="desk-heading">
+        <h2 id="explore-heading">Explore</h2>
+        <span class="quiet-count explore-time"><StoryClock View="View" /></span>
+    </header>
+    <p class="desk-note explore-before-arrival">Keep reading to explore the next scene.</p>
+    @if (SceneAvailable && View.Notes is not null)
+    {
+        <nav class="notebook-tabs reader-cast" aria-label="Explore this reading">
+            @foreach (var section in Enum.GetValues<NotebookSection>())
+            {
+                <button type="button" aria-haspopup="dialog" data-observe="@section.ToString().ToLowerInvariant()"
+                        @onclick="() => Browse.InvokeAsync(section)">@section</button>
+            }
+        </nav>
+    }
+    <div class="explore-columns">
+        <div>
+            <section class="explore-section">
+                <h3>Surroundings</h3>
+                <p class="explore-location">@View.Location</p>
+                @if (SceneAvailable)
+                {
+                    @if (View.CanChangeEnvironment && View.Environment is { } environment)
+                    {
+                        <p><strong>@environment.Title</strong> · @environment.Summary</p>
+                    }
+                    @if (View.Surroundings.Count > 0)
+                    {
+                        @Notes(View.Surroundings)
+                    }
+                    @if (View.Situations.Count > 0)
+                    {
+                        <h4>Current situation</h4>
+                        @Notes(View.Situations)
+                    }
+                }
+            </section>
+            @if (SceneAvailable && (View.Portraits.Count > 0 || HasContacts || View.Relationships.Count > 0))
+            {
+                <section class="explore-section reader-cast">
+                    <h3>People</h3>
+                    @if (View.Portraits.Count > 0)
+                    {
+                        <ul class="explore-portraits" aria-label="Cast portraits">
+                            @foreach (var person in View.Portraits)
+                            {
+                                var url = MediaToken is null ? person.Url : $"{person.Url}?source={MediaToken}";
+                                var fullLength = person.Url.EndsWith("-full-length.png", StringComparison.Ordinal);
+                                <li>
+                                    <button type="button" aria-haspopup="dialog" class="explore-person" aria-label="@($"About {person.Name}")"
+                                            @onclick="() => Person.InvokeAsync(person.Name)">
+                                        <span class="dialogue-portrait" data-full-length="@(fullLength ? "true" : "false")">
+                                            <img src="@url" alt="" loading="lazy" decoding="async" />
+                                        </span>
+                                        <span>@ReaderName.Display(person.Name)</span>
+                                    </button>
+                                </li>
+                            }
+                        </ul>
+                    }
+                    @if (HasContacts)
+                    {
+                        <h4>How to communicate</h4>
+                        <ul class="explore-contacts">
+                            @foreach (var contact in View.Contacts)
+                            {
+                                <li>
+                                    <button type="button" class="text-link" disabled="@Busy" @onclick="() => Contact.InvokeAsync(contact.Id)">
+                                        @(contact.CanSpeak ? "Speak to" : "Signal to") @contact.Name
+                                    </button>
+                                    <span>@contact.CommunicationSummary</span>
+                                </li>
+                            }
+                        </ul>
+                    }
+                    @if (View.Relationships.Count > 0)
+                    {
+                        <h4>Relationships</h4>
+                        @Notes(View.Relationships)
+                    }
+                </section>
+            }
+            <section class="explore-section">
+                <h3>Carried items <span class="quiet-count">@View.Inventory.Count</span></h3>
+                @if (View.Inventory.Count == 0)
+                {
+                    <p class="desk-note">You are carrying no recorded items.</p>
+                }
+                else
+                {
+                    @Notes(View.Inventory)
+                }
+            </section>
+            @if (SceneAvailable && !View.Ended && HasPlans)
+            {
+                <section class="explore-section">
+                    <h3>Plans and time</h3>
+                    @if (View.Sequence?.Next is { } step)
+                    {
+                        <p><strong>Next step</strong> · @step</p>
+                    }
+                    @if (ActivePlans is { } plans)
+                    {
+                        @if (View.Context is { NarrativeTime: true, RelativeTime: false } clock)
+                        {
+                            <p class="desk-note">Time for waits and deadlines · @clock.Time</p>
+                        }
+                        @foreach (var line in plans.Time)
+                        {
+                            <p class="desk-note">@line</p>
+                        }
+                        <IntentionPanel @key="View.Revision" Plans="plans" Busy="Busy" Run="Correct" Draft="Draft" />
+                    }
+                </section>
+            }
+        </div>
+        <div>
+            <section class="explore-section">
+                <h3>What you know</h3>
+                @if (discoveries.Count > 0)
+                {
+                    @Notes(discoveries)
+                }
+                else
+                {
+                    <p class="desk-note">Discoveries from this reading will appear here.</p>
+                }
+            </section>
+            @if (SceneAvailable && View.Concepts.Count > 0)
+            {
+                <section class="explore-section">
+                    <h3>Rules discovered here</h3>
+                    @foreach (var entry in View.Concepts)
+                    {
+                        <details>
+                            <summary>@entry.Label · @entry.Value</summary>
+                            <p class="desk-note">@entry.Basis</p>
+                            @if (entry.Evidence.Length > 0)
+                            {
+                                <blockquote>@entry.Evidence</blockquote>
+                            }
+                        </details>
+                    }
+                </section>
+            }
+            @if (View.Plans is { } evidence)
+            {
+                @if (evidence.Connections.Count > 0)
+                {
+                    <details class="explore-section">
+                        <summary>Connections and evidence</summary>
+                        @Notes(evidence.Connections)
+                    </details>
+                }
+                @if (evidence.Causes.Count > 0)
+                {
+                    <details class="explore-section">
+                        <summary>What changed and why</summary>
+                        @Notes(evidence.Causes)
+                    </details>
+                }
+                @if (evidence.Recollections.Count > 0)
+                {
+                    <details class="explore-section">
+                        <summary>From other viewpoints · reader only</summary>
+                        <p class="desk-note">The current character may be unaware of these events.</p>
+                        @Notes(evidence.Recollections)
+                    </details>
+                }
+            }
+            @if (SceneAvailable && View.CorrectionTargets.Count > 0)
+            {
+                <details class="explore-section">
+                    <summary>Correct a detail in this reading</summary>
+                    <p class="desk-note">This records a new turn. Earlier journal entries keep their original wording.</p>
+                    <form class="custom-form" @onsubmit="CorrectDetail" @onsubmit:preventDefault>
+                        <label>Detail
+                            <select @bind="correctionKey" @bind:after="ResetReplacement" disabled="@Busy">
+                                <option value="">Choose a detail</option>
+                                @foreach (var entry in View.CorrectionTargets)
+                                {
+                                    <option value="@entry.Key">@entry.Label · @entry.Current</option>
+                                }
+                            </select>
+                        </label>
+                        @if (View.CorrectionTargets.FirstOrDefault(c => c.Key == correctionKey) is { } selected)
+                        {
+                            @if (selected.Alternatives.Count > 0)
+                            {
+                                <label>Correct state
+                                    <select @bind="replacement" disabled="@Busy">
+                                        <option value="">Choose a state</option>
+                                        @foreach (var option in selected.Alternatives)
+                                        {
+                                            <option value="@option">@option</option>
+                                        }
+                                    </select>
+                                </label>
+                            }
+                            else
+                            {
+                                <label>Correct value
+                                    <input @bind="replacement" @bind:event="oninput" maxlength="240" required disabled="@Busy" />
+                                </label>
+                            }
+                            <button type="submit" class="button button-secondary" disabled="@(Busy || string.IsNullOrWhiteSpace(replacement))">Save correction</button>
+                        }
+                    </form>
+                </details>
+            }
+        </div>
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public ReadingView View { get; set; } = null!;
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public int SourceSegment { get; set; }
+    [Parameter] public string? MediaToken { get; set; }
+    [Parameter, EditorRequired] public EventCallback<string> Correct { get; set; }
+    [Parameter] public EventCallback<string> Draft { get; set; }
+    [Parameter, EditorRequired] public EventCallback<string> Contact { get; set; }
+    [Parameter, EditorRequired] public EventCallback<NotebookSection> Browse { get; set; }
+    [Parameter, EditorRequired] public EventCallback<string> Person { get; set; }
+
+    private bool SceneAvailable => View.Personas.Count == 0 &&
+        (View.SourceSegments.Count == 0 || View.SourceSegments.ElementAtOrDefault(SourceSegment) is { AfterParagraph: null });
+    private bool HasContacts => !View.Ended && View.Contacts.Count > 0;
+    private ReaderPlans? ActivePlans => View.CanPlan && !View.Ended ? View.Plans : null;
+    private bool HasPlans => View.Sequence?.Next is not null || ActivePlans is not null;
+    private const int PreviewCount = 5;
+    private ReadingView? current;
+    private IReadOnlyList<string> discoveries = [];
+    private string correctionKey = "", replacement = "";
+
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(current, View)) return;
+        current = View;
+        correctionKey = replacement = "";
+        var grouped = View.Relationships.Concat(View.Surroundings).ToHashSet(StringComparer.Ordinal);
+        if (ActivePlans is { } plans) grouped.UnionWith(plans.Time);
+        discoveries = View.KnownFacts.Where(fact => !grouped.Contains(fact)).ToArray();
+    }
+
+    private static RenderFragment Notes(IReadOnlyList<string> entries) => @<div>
+        <ul class="facts">
+            @foreach (var entry in entries.Take(PreviewCount))
+            {
+                <li>@entry</li>
+            }
+        </ul>
+        @if (entries.Count > PreviewCount)
+        {
+            <details>
+                <summary>@(entries.Count - PreviewCount) more</summary>
+                <ul class="facts">
+                    @foreach (var entry in entries.Skip(PreviewCount))
+                    {
+                        <li>@entry</li>
+                    }
+                </ul>
+            </details>
+        }
+    </div>;
+
+    private void ResetReplacement() => replacement = "";
+
+    private Task CorrectDetail() => Busy || !SceneAvailable || correctionKey.Length == 0 || string.IsNullOrWhiteSpace(replacement)
+        ? Task.CompletedTask
+        : Correct.InvokeAsync($"correct:{correctionKey}={replacement.Trim()}");
+}

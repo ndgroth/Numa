@@ -1,0 +1,139 @@
+@namespace Numa.Web.Components.Pages
+@using Numa.Core
+
+<section class="shared-history" aria-label="@(Saved ? "Saved passages" : "Reading journal")">
+    <div class="history-heading">
+        <h2>@(Saved ? "Saved passages" : "My journal")</h2>
+        <button type="button" class="text-link" @onclick="() => SavedChanged.InvokeAsync(!Saved)">
+            @(Saved ? "Search my journal" : "Search saved pages")
+        </button>
+    </div>
+    <p class="desk-note" role="status">
+        @Reading.Memories.Length of @SharedReading.MaximumMarksPerReader pages saved privately.
+        @if (Reading.AtMarkLimit)
+        {
+            <span>Remove a saved page to make room.</span>
+            @if (!Saved)
+            {
+                <button class="text-link" type="button" @onclick="() => SavedChanged.InvokeAsync(true)">Manage saved pages</button>
+            }
+        }
+    </p>
+    @if (browser.Total == 0)
+    {
+        <p class="desk-note">@(Saved ? "Use the pin to remember a page." : "Your earlier pages and completed scenes will appear here.")</p>
+    }
+    else
+    {
+        <form class="history-search" role="search" @onsubmit="Search" @onsubmit:preventDefault>
+            <label>@(Saved ? "Find a saved page" : "Find a scene, passage or choice")
+                <input type="search" maxlength="@SharedHistoryBrowser.QueryLimit" @bind="draft" @bind:event="oninput" />
+            </label>
+            <button type="submit" class="button button-secondary">Find</button>
+            @if (browser.HasChoices)
+            {
+                <label class="history-check">
+                    <input type="checkbox" checked="@browser.ChoicesOnly" @onchange="() => browser.Filter(draft, !browser.ChoicesOnly)" />
+                    Only scenes where I made a choice
+                </label>
+            }
+        </form>
+        <div class="history-heading">
+            <span class="desk-note" role="status">
+                @browser.Count @(Saved ? (browser.Count == 1 ? "page" : "pages") : (browser.Count == 1 ? "scene" : "scenes"))
+                @if (browser.Query.Length > 0) { <text> matching “@browser.Query”</text> }
+            </span>
+            @if (draft.Length > 0 || browser.Query.Length > 0 || browser.ChoicesOnly || browser.Batch != 0)
+            {
+                <button type="button" class="text-link" @onclick="Clear">Clear filters</button>
+            }
+        </div>
+        @if (browser.Count == 0)
+        {
+            <p class="desk-note">Try a shorter phrase or clear your filters.</p>
+        }
+        @foreach (var row in browser.Visible)
+        {
+            var entry = row.Entry;
+            <details @key="(Saved, (object?)entry.FirstPage ?? row)">
+                <summary>
+                    @if (row.Earlier) { <small>Earlier in this scene</small> }
+                    <SharedPassage Text="@entry.Title" Query="@browser.Query" Inline />
+                    @if (entry.Choice is { } choice)
+                    {
+                        <small>You chose “<SharedPassage Text="@choice" Query="@browser.Query" Inline />”</small>
+                    }
+                </summary>
+                @if (entry.Pages.Length > 1)
+                {
+                    <div class="history-pages" role="group" aria-label="Pages in this scene">
+                        <button type="button" class="text-link" disabled="@(row.Page == 0)" @onclick="() => row.Move(row.Page - 1)">Previous page</button>
+                        <span role="status">Page @(row.Page + 1) of @entry.Pages.Length</span>
+                        <button type="button" class="text-link" disabled="@(row.Page + 1 == entry.Pages.Length)" @onclick="() => row.Move(row.Page + 1)">Next page</button>
+                        @if (row.Hits.Length > 1 || row.Hits.Length == 1 && row.Hits[0] != row.Page)
+                        {
+                            <button type="button" class="text-link" @onclick="row.NextHit">Next matching page</button>
+                        }
+                    </div>
+                }
+                <SharedPassage Text="@entry.Pages[row.Page]" Query="@browser.Query" />
+                @if (row.Target is { } target)
+                {
+                    var displayed = Reading;
+                    var saved = displayed.Saved(target);
+                    <button class="text-link history-pin" type="button"
+                            disabled="@(Busy || !ChangeMark.HasDelegate || !saved && displayed.AtMarkLimit)"
+                            @onclick="() => ChangeMark.InvokeAsync(new(displayed, target, !saved))">
+                        <ReaderIcon Name="@(saved ? ReaderIconName.Pinned : ReaderIconName.Pin)" />
+                        @(saved ? "Remove saved page" : "Save this page")
+                    </button>
+                }
+            </details>
+        }
+        @if (browser.Batches > 1)
+        {
+            <div class="history-pages" role="group" aria-label="Journal results">
+                <button type="button" class="text-link" disabled="@(browser.Batch == 0)" @onclick="() => browser.Move(browser.Batch - 1)">Newer</button>
+                <span role="status">Page @(browser.Batch + 1) of @browser.Batches</span>
+                <button type="button" class="text-link" disabled="@(browser.Batch + 1 == browser.Batches)" @onclick="() => browser.Move(browser.Batch + 1)">Older</button>
+            </div>
+        }
+    }
+</section>
+
+@code {
+    public readonly record struct MarkChange(SharedView Displayed, SharedPage Page, bool Save)
+    {
+        internal SharedCommand Command =>
+            Displayed.Command(Save ? SharedMove.Remember : SharedMove.Forget) with { TargetPage = Page };
+    }
+    [Parameter, EditorRequired] public SharedView Reading { get; set; } = null!;
+    [Parameter] public bool Saved { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public EventCallback<MarkChange> ChangeMark { get; set; }
+    [Parameter] public EventCallback<bool> SavedChanged { get; set; }
+    private string draft = "";
+    private SharedHistoryBrowser browser = null!;
+    private (bool Saved, int Section, int Pages, int Entries, int MarkVersion)? source;
+
+    protected override void OnParametersSet()
+    {
+        // A live presence or chat update leaves the past unchanged. The
+        // parent keys this panel by reading, reader and current seat.
+        var current = (Saved, Reading.Section, Reading.EarlierPages.Length,
+            Saved ? Reading.Memories.Length : Reading.History.Length, Saved ? Reading.MarkVersion : 0);
+        if (source == current) return;
+        var samePanel = source?.Saved == Saved;
+        source = current;
+        var previous = browser;
+        browser = new(Reading, Saved, samePanel ? previous.Query : draft, samePanel && previous.ChoicesOnly);
+        if (samePanel) browser.Move(previous.Batch);
+    }
+
+    private void Search() => browser.Filter(draft, browser.ChoicesOnly);
+    private void Clear()
+    {
+        draft = "";
+        browser.Filter("", false);
+    }
+}

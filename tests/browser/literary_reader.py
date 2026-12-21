@@ -26,17 +26,122 @@ HTML = f"""<!doctype html><html data-layout="spread">{CSS}
  <numa-illustration-size></numa-illustration-size>
  <button class="viewpoint-card"><img width="40" height="46" src="{ART}actor.svg"></button>
 </aside>
-<div data-paginate data-page-key="abc/2/0" data-chapter-opening="1" class="scene-column">
+<div data-paginate data-page-key="abc/2/0" data-page-turn="3" data-chapter-opening="1" class="scene-column">
 <article class="scene-text"><div data-passage>{PROSE}</div><div data-page-text tabindex="-1" hidden></div></article>
 <nav data-page-controls hidden class="page-controls">
 <button data-previous-page class="page-button">Previous</button><span data-page-position></span>
 <button data-next-page class="page-button">Next</button><button data-reread class="page-button" hidden>Reread</button></nav>
-<div class="scene-decisions"><button>Choose</button></div>
+<div class="scene-decisions" tabindex="-1">
+ <div id="reader-choices" class="choice-list"><button class="choice" data-choice-key="1">Choose</button></div>
+ <div class="custom-prompt"><input id="custom-action" aria-label="Write your own action"></div>
+</div>
 </div></div></div></main>
 <dialog class="reader-gallery"><a href="{ART}plate.svg?plate=true&turn=0" data-gallery-photo>
 <img alt="First" src="{ART}plate.svg?plate=true&turn=0"><strong>First</strong></a>
 <a href="{ART}second.svg?plate=true&turn=1" data-gallery-photo>
-<img alt="Second" src="{ART}second.svg?plate=true&turn=1"><strong>Second</strong></a></dialog></html>"""
+<img alt="Second" src="{ART}thumbnail.svg?plate=true&turn=1"><strong>Second</strong></a></dialog></html>"""
+
+
+def check_decision_timing(page):
+    prose = '<p data-voice>The boat is leaving.</p>' + '<p data-voice>White foam covers the water.</p>' * 70
+    prose += '<p data-voice>She handed him a timetable.</p>'
+    options = ('<button class="choice" data-choice-terms="boat">Leave the boat</button>'
+               '<button class="choice" data-choice-terms="timetable">Check the timetable</button>'
+               '<button class="choice" data-choice-terms="boat" data-choice-first="359">Compare boat times</button>'
+               '<button class="choice" data-choice-terms="timetable" data-choice-first="1" data-choice-last="4">Catch the boat</button>'
+               '<div class="source-intervention"><button>Ask the captain</button></div>')
+    html = HTML.replace(PROSE, prose).replace('abc/2/0', 'timing/1/0').replace('>Choose</button>', '>Choose</button>' + options)
+    page.route("**/timing", lambda r: r.fulfill(body=html, content_type="text/html"))
+    page.goto("http://numa.test/timing")
+    forward = page.locator("[data-next-page]")
+    expect(forward).to_be_visible()
+    timetable = page.locator('[data-choice-terms="timetable"]:not([data-choice-first])')
+    timed = page.locator('[data-choice-first="359"]')
+    early = page.locator('[data-choice-last="4"]')
+    expect(timed).to_be_hidden()
+    expect(early).to_be_visible()
+    assert page.evaluate("numaPages.choicePage('timing/1/0').start") == 0
+    assert page.evaluate("numaPages.choicePage('outdated/1/0')") is None
+    stop = page.locator(".source-intervention")
+    expect(timetable).to_be_hidden()
+    expect(stop).to_be_hidden()
+    expect(page.get_by_role("button", name="Leave the boat")).to_be_visible()
+    expect(page.get_by_label("Write your own action")).to_be_visible()
+    while forward.is_visible():
+        expect(timetable).to_be_hidden()
+        expect(stop).to_be_hidden()
+        forward.click()
+    expect(timetable).to_be_visible()
+    expect(timed).to_be_visible()
+    expect(early).to_be_hidden()
+    expect(stop).to_be_visible()
+    page.locator("[data-previous-page]").click()
+    expect(timed).to_be_hidden()
+    expect(timetable).to_be_hidden()
+    expect(stop).to_be_hidden()
+
+
+def check_chapter_outcome(page):
+    heading = """<div class="scene-title">
+<span class="chapter-number" data-departure>Chapter 4</span>
+<span class="chapter-number" data-destination>Chapter 5</span>
+<h1><span data-departure>The crossing</span><span data-destination>Homecoming</span></h1></div>
+<div class="reading-shortcuts"><button>Read chapter 6</button></div>
+<div class="scene-context"><p class="scene-location">
+<span data-departure>Jetty</span><span data-destination>House</span></p>
+<span class="story-moment">Night</span></div>"""
+    outcome = "Lee tied the boat to the jetty."
+    words = [f"word{i}" for i in range(600)]
+    prose = f'<p data-voice>{outcome}</p><p data-voice data-arrival>{" ".join(words)}</p>'
+    markup = HTML.replace(PROSE, prose).replace("<h1>The crossing</h1>", heading)
+    markup = markup.replace('data-chapter-opening="1"', 'data-chapter-opening="5" data-chapter-outcome')
+    markup = markup.replace('class="page-button">Next</button>', 'class="page-button"><span>Next</span></button>')
+    for width in (1500, 390):
+        body = markup.replace("abc/2/0", f"crossing{width}/5/0")
+        page.route(f"**/crossing{width}", lambda r: r.fulfill(body=body, content_type="text/html"))
+        page.set_viewport_size({"width": width, "height": 800})
+        page.goto(f"http://numa.test/crossing{width}")
+        text = page.locator("[data-page-text]")
+        position = page.locator("[data-page-position]")
+        forward = page.locator("[data-next-page]")
+        expect(text).to_have_text(outcome)
+        expect(position).to_contain_text("Page 1 of")
+        expect(page.locator(".chapter-number:visible")).to_have_text("Chapter 4")
+        expect(page.locator("h1")).to_have_text("The crossing", use_inner_text=True)
+        expect(page.locator(".scene-location")).to_have_text("Jetty", use_inner_text=True)
+        expect(page.locator(".reading-shortcuts")).to_be_hidden()
+        expect(page.locator(".story-moment")).to_be_hidden()
+        expect(page.locator(".scene-decisions")).to_be_hidden()
+        expect(forward).to_have_text("Next chapter")
+        expect(forward).to_have_accessible_name("Next chapter")
+        forward.click()
+        expect(text.locator(".chapter-start")).to_have_count(1)
+        expect(page.locator(".chapter-number:visible")).to_have_text("Chapter 5")
+        expect(page.locator("h1")).to_have_text("Homecoming", use_inner_text=True)
+        expect(page.locator(".scene-location")).to_have_text("House", use_inner_text=True)
+        expect(page.locator(".reading-shortcuts")).to_be_visible()
+        expect(page.locator(".story-moment")).to_be_visible()
+        expect(page.locator(".scene-decisions")).to_be_visible()
+        expect(position).to_contain_text("Pages 2–3 of" if width > 1000 else "Page 2 of")
+        page.reload()
+        expect(text.locator(".chapter-start")).to_have_count(1)
+        page.locator("[data-previous-page]").click()
+        expect(text).to_have_text(outcome)
+        expect(page.locator(".chapter-number:visible")).to_have_text("Chapter 4")
+        received = []
+        while forward.is_visible():
+            forward.click()
+            received.extend(text.inner_text().split())
+        assert received == words
+
+    # A normal Continue link already turned the chapter. Its brief transition
+    # and opening share a screen, without another Next chapter click.
+    body = HTML.replace(PROSE, prose).replace("abc/2/0", "continue/5/0")
+    page.route("**/ordinary", lambda r: r.fulfill(body=body, content_type="text/html"))
+    page.goto("http://numa.test/ordinary")
+    expect(page.locator("[data-page-text]")).to_contain_text("word0")
+    expect(page.locator("[data-next-page]")).to_have_text("Next")
+    expect(page.locator(".scene-decisions")).to_be_visible()
 
 
 def check_drop_cap(page):
@@ -205,9 +310,7 @@ def check_insets(page, original, read):
 
 def check_position(page, original):
     word = original.index("line7_24")
-    markup = HTML.replace("abc/2/0", "position/2/1").replace("line7_24", "Theodore").replace(
-        "<main ", '<script src="/reader-theme.js" data-themes="day night"></script>'
-                  '<style>html[data-theme=night] .scene-text p {letter-spacing:.08em}</style><main ')
+    markup = HTML.replace("abc/2/0", "position/2/1").replace("line7_24", "Theodore")
     page.route("**/position", lambda route: route.fulfill(body=markup, content_type="text/html"))
     page.set_viewport_size({"width": 1366, "height": 855})
     page.goto("http://numa.test/position")
@@ -220,12 +323,19 @@ def check_position(page, original):
         window.bind = () => numaPages.bindProse(document.querySelector('[data-paginate]'),
             {invokeMethodAsync:async (...args) => window.calls.push(args)}, ['Theodore']);
         window.bind();
+        // The reader records the selected source segment separately from its
+        // word anchor. A bookmark can change the revision on the same turn.
+        numaPages.remember('position', 3, 1);
         window.reflows = 0;
         document.addEventListener('numa-reader-page', () => window.reflows++);
     }""")
     assert root.evaluate("(e,w)=>numaPages.seekForSpeech(e,w)", word)
     name.focus()
-    page.evaluate("window.reflows = 0; numaTheme.apply('night',false)")
+    page.evaluate("""() => {
+        window.reflows = 0;
+        document.documentElement.dataset.tracking = "open";
+        document.dispatchEvent(new Event("numa-reading-text-size"));
+    }""")
     page.wait_for_function("window.reflows > 0")
     expect(name).to_be_focused()
     # A modal retains focus and the mounted opener until closed. A narrower
@@ -253,8 +363,10 @@ def check_position(page, original):
     }""")
     expect(text.locator(".book-leaf").first).to_be_visible()
     expect(name).to_be_visible()
-    assert page.evaluate("numaPages.restore('position',3)") == "1"
-    assert page.evaluate("localStorage.getItem('numa.page.position')") == f"position/3/1|{word}"
+    assert page.evaluate("numaPages.restore('position', 3, 3)") == "1"
+    saved = page.evaluate("JSON.parse(localStorage.getItem('numa.page.position'))")
+    assert saved["turn"] == 3 and saved["active"] == 1
+    assert saved["parts"][1]["word"] == word and saved["parts"][1]["seen"] > word
     # Remount the authorized segment, simulating reconnect.
     page.evaluate("""() => {
         const old = document.querySelector('[data-paginate]');
@@ -269,7 +381,17 @@ def check_position(page, original):
     expect(text.locator(".book-leaf")).to_have_count(0)
     expect(name).to_be_visible()
     assert page.evaluate("window.calls") == []
-    assert page.evaluate("numaPages.restore('position',4)") is None
+    assert page.evaluate("numaPages.restore('position', 4, 4)") == "0"
+    # Old bookmarks were keyed by revision. Migrate the page, its word and
+    # the seen boundary once, without applying the bookmark to a later turn.
+    legacy = page.evaluate("""() => {
+        localStorage.setItem('numa.source.legacy', '5/1');
+        localStorage.setItem('numa.page.legacy', 'legacy/5/1|8');
+        sessionStorage.setItem('numa.seen.legacy', 'legacy/5/1|24');
+        return [numaPages.restore('legacy', 3, 5), JSON.parse(localStorage.getItem('numa.page.legacy')),
+                numaPages.restore('legacy', 4, 6)];
+    }""")
+    assert legacy == ["1", {"turn": 3, "active": 1, "parts": [None, {"word": 8, "seen": 24}]}, "0"]
     # A role or revision may change before the mutation observer runs. Even on
     # the last screen, an old spoken proposal must never reach the bridge.
     assert root.evaluate("(e,w)=>numaPages.seekForSpeech(e,w)", len(original) - 1)
@@ -320,6 +442,13 @@ def main():
             Array.from({length:500},(_,turn)=>({turn,kind:'scene',word:0}))))""")
         batch = page.evaluate("numaIllustrations.seen('long',false,18)")
         assert batch["more"] and len(batch["items"]) == 18 and batch["items"][0]["turn"] == 481
+        # A damaged mark must not make the entire batch fail Int32 deserialization.
+        page.evaluate("""localStorage.setItem('numa.pictures.damaged', JSON.stringify(
+            [[2,0],[2147483648,1],[0,2147483648],[-1,1],[0,-1],[0,1.5],[3,7]]
+                .map(([turn,word]) => ({turn,kind:'speaker',word}))))""")
+        restored = page.evaluate("numaIllustrations.seen('damaged',true)")
+        assert restored["items"] == [{"turn": 3, "kind": "speaker", "word": 7},
+                                     {"turn": 2, "kind": "speaker", "word": 0}]
         assert "svg" not in page.evaluate("localStorage.getItem('numa.pictures.abc')")
 
         # Reconstruct the spoken text in reading order. Both leaves must map to
@@ -328,16 +457,18 @@ def main():
         original = page.locator("[data-passage]").evaluate(read)
         seen = []
         pager = page.locator("[data-page-controls]")
+        actions = page.locator(".scene-decisions")
         y = pager.bounding_box()["y"]
         while True:
             assert abs(y - pager.bounding_box()["y"]) <= 1
             seen.extend(text.evaluate(read))
+            expect(actions.get_by_role("button", name="Choose")).to_be_visible()
+            expect(actions.get_by_label("Write your own action")).to_be_visible()
+            assert actions.bounding_box()["y"] >= pager.bounding_box()["y"] + pager.bounding_box()["height"] - 1
             if page.locator("[data-next-page]").is_hidden():
                 break
-            assert page.locator(".scene-decisions").is_hidden()
             page.locator("[data-next-page]").click()
         assert seen == original
-        assert page.locator(".scene-decisions").is_visible()
         page.locator("[data-reread]").click()
         expect(text.locator(".chapter-start")).to_have_count(1)
         width = page.get_by_role("separator", name="Illustration width")
@@ -365,9 +496,26 @@ def main():
         expect(viewer).to_have_count(0)
         page.evaluate("document.querySelector('.reader-gallery').showModal()")
         page.locator("[data-gallery-photo]").first.click()
+        page.route("**/art/second.svg*", lambda r: r.abort(), times=1)
         page.get_by_role("button", name="Next illustration").click()
+        caption = viewer.get_by_role("status")
+        expect(caption).to_contain_text("Couldn’t load illustration")
+        expect(canvas).to_be_hidden()
+        page.keyboard.press("+")
+        viewer.get_by_role("button", name="Retry image").click()
+        expect(canvas).to_be_visible()
+        photo.evaluate("img => img.decode()")
+        expect(caption).to_have_text("2 / 2 · Second")
+        expect(viewer.get_by_role("button", name="Zoom in")).to_be_visible()
         expect(viewer.locator("img")).to_have_attribute("alt", "Second")
-        page.get_by_role("button", name="Close illustration").click()
+        canvas.click()
+        expect(viewer.get_by_role("button", name="Fit to screen")).to_be_visible()
+        canvas.click()
+        expect(viewer.get_by_role("button", name="Zoom in")).to_be_visible()
+        # The portrait is letterboxed. Dismiss only the picture, leaving its gallery open.
+        canvas.click(position={"x": 4, "y": 400})
+        expect(viewer).to_have_count(0)
+        expect(page.locator(".reader-gallery")).to_be_visible()
         page.keyboard.press("Escape")
         page.set_viewport_size({"width":390, "height":740})
         expect(text.locator(".book-leaf")).to_have_count(0)
@@ -376,6 +524,8 @@ def main():
         check_insets(page, original, read)
         check_position(page, original)
         check_drop_cap(page)
+        check_chapter_outcome(page)
+        check_decision_timing(page)
         assert not errors, errors
         browser.close()
         print("Passed two-page text, inline photos, gallery, zoom, focus, resume, reconnect and stale confirmations.")

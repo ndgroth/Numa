@@ -1,0 +1,149 @@
+@namespace Numa.Web.Components.Pages
+@if (View.Contacts.Count > 0 && !Conversing)
+{
+    @if (View.Contacts.Count > 1)
+    {
+        <details class="contact-finder" @key="browser">
+            <summary>Find someone @if (browser.Filtered) { <text> · @browser.Matches.Count of @View.Contacts.Count</text> }</summary>
+            <div class="contact-filters" role="search" aria-label="People in this scene">
+                <label>Contact name
+                    <input type="search" maxlength="100" autocomplete="off" disabled="@Busy"
+                           @bind="browser.Query" @bind:event="oninput" @bind:after="browser.Filter" />
+                </label>
+                <label>Communication
+                    <select @bind="browser.Via" @bind:after="browser.Filter" disabled="@Busy">
+                        <option value="Any">Any method</option>
+                        @if (browser.HasSpeech) { <option value="Speech">Speech</option> }
+                        @if (browser.HasSignals) { <option value="Signal">Gesture or signal</option> }
+                        @if (browser.HasSignalOnly && browser.HasSpeech)
+                        {
+                            <option value="SignalOnly">Gestures and signals only</option>
+                        }
+                    </select>
+                </label>
+                @if (browser.Languages.Length > 0 && browser.Via != ContactBrowser.Method.SignalOnly)
+                {
+                    <label>Understands
+                        <select @bind="browser.Language" @bind:after="browser.Filter" disabled="@Busy">
+                            <option value="">All languages</option>
+                            @foreach (var language in browser.Languages)
+                            {
+                                <option value="@language">@language</option>
+                            }
+                        </select>
+                    </label>
+                }
+                @if (browser.CompareReplies && browser.Via != ContactBrowser.Method.SignalOnly)
+                {
+                    <label>Reply to speech
+                        <select @bind="browser.Response" @bind:after="browser.Filter" disabled="@Busy">
+                            <option value="Any">Any reply method</option>
+                            <option value="Spoken">Spoken reply possible</option>
+                            <option value="WithoutSpeech">No spoken reply</option>
+                        </select>
+                    </label>
+                }
+            </div>
+            <div class="contact-results">
+                <small role="status">@(browser.Matches.Count == 0 ? "No matching contacts" :
+                    browser.Matches.Count == 1 ? "1 contact" : $"{browser.Matches.Count} contacts")</small>
+                @if (browser.Filtered)
+                {
+                    <button class="text-link" type="button" disabled="@Busy" @onclick="browser.Clear">Clear filters</button>
+                }
+            </div>
+        </details>
+    }
+    <div class="reader-contacts" role="group" aria-label="People you can address">
+        @foreach (var (index, person) in browser.Matches.Index())
+        {
+            var selected = Target == person.Id;
+            <button type="button" class="reader-contact" @key="person.Id" disabled="@Busy"
+                    aria-label="@($"{Verb(person)} {ReaderName.Display(person.Name)}")" aria-describedby="@($"contact-methods-{index}")"
+                    aria-pressed="@(selected ? "true" : "false")" aria-controls="prompt-mode custom-action"
+                    @onclick="() => TargetChanged.InvokeAsync(selected ? string.Empty : person.Id)">
+                @if (portraits.TryGetValue(person.Id, out var portrait) && !string.IsNullOrEmpty(portrait))
+                {
+                    <span class="dialogue-portrait" data-full-length="@(portrait.EndsWith("-full-length.png", StringComparison.Ordinal) ? "true" : "false")">
+                        <img @key="portrait" src="@(MediaToken is null ? portrait : $"{portrait}?source={MediaToken}")"
+                             width="40" height="46" alt="" loading="lazy" decoding="async"
+                             @onerror="() => portraits.Remove(person.Id)" />
+                    </span>
+                }
+                else
+                {
+                    <span class="dialogue-portrait" aria-hidden="true">@System.Globalization.StringInfo.GetNextTextElement(ReaderName.Display(person.Name))</span>
+                }
+                <span>@ReaderName.Display(person.Name)<small id="contact-methods-@index">@person.CommunicationSummary</small></span>
+                <span class="contact-check" aria-hidden="true">✓</span>
+            </button>
+        }
+    </div>
+}
+<div class="dialogue-controls">
+    <label>Prompt
+        <select id="prompt-mode" value="@Target" disabled="@Busy"
+                @onchange="e => TargetChanged.InvokeAsync(e.Value?.ToString() ?? string.Empty)">
+            <option value="">Write your own action</option>
+            @if (View.CanChangeEnvironment)
+            {
+                <option value="@EnvironmentPrompt.Target">Change environment</option>
+            }
+            @foreach (var person in Conversing || Target.Length > 0 ? View.Contacts : browser.Matches)
+            {
+                <option value="@person.Id">@Verb(person) @ReaderName.Display(person.Name)</option>
+            }
+        </select>
+    </label>
+    @if (View.Contacts.FirstOrDefault(p => p.Id == Target) is { Modes.Count: > 1 } contact)
+    {
+        <label>How to communicate
+            <select id="dialogue-mode" @key="contact.Id" value="@Mode" disabled="@Busy"
+                    @onchange="e => ModeChanged.InvokeAsync(e.Value?.ToString())">
+                @foreach (var option in contact.Modes)
+                {
+                    <option value="@option.Id">@option.Label</option>
+                }
+            </select>
+        </label>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ReadingView View { get; set; } = null!;
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public bool Conversing { get; set; }
+    [Parameter] public string? MediaToken { get; set; }
+    [Parameter] public string Target { get; set; } = "";
+    [Parameter] public EventCallback<string> TargetChanged { get; set; }
+    [Parameter] public string? Mode { get; set; }
+    [Parameter] public EventCallback<string?> ModeChanged { get; set; }
+
+    private ContactBrowser browser = null!;
+    private ReadingView? current;
+    private readonly Dictionary<string, string> portraits = new(StringComparer.Ordinal);
+
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(View, current)) return;
+        current = View;
+        browser = new(View.Contacts);
+        portraits.Clear();
+        if (View.Contacts.Count == 0 || View.Portraits.Count == 0) return;
+
+        // The authorized cast has display names only. Avoid guessing a face
+        // for a masked person, a new encounter, or a shared name.
+        var cast = View.Portraits.ToLookup(p => p.Name, StringComparer.Ordinal);
+        foreach (var group in View.Contacts.GroupBy(p => p.Name, StringComparer.Ordinal))
+        {
+            if (group.Count() != 1 || cast[group.Key].Count() != 1) continue;
+            var id = group.First().Id;
+            if (id.StartsWith("alias:", StringComparison.Ordinal) || id.StartsWith("world:", StringComparison.Ordinal)) continue;
+            portraits[id] = cast[group.Key].First().Url;
+        }
+    }
+
+    private string Verb(DialoguePartner person) =>
+        !person.CanSpeak || person.Id == Target && person.Modes.Any(m => m.Id == Mode && m.Signal)
+            ? "Signal to" : "Speak to";
+}

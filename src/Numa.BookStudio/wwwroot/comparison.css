@@ -1,0 +1,1 @@
+.comparison-filter:has(input:checked) + #comparison-steps .comparison-match { display: none; }

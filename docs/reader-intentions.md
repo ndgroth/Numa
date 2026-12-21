@@ -1,6 +1,6 @@
 # Plans, viewpoints and story time
 
-Open **Plans and time** under the choices in a playable character scene. The reader and Studio use the same commands. A saved instruction belongs to the current character and reading. It does not give that character access to a tool, another person’s knowledge or an unavailable action.
+In a playable character scene, open **Explore → Wait and plan**. In the Studio preview, use **Plans and time** for the same commands. A saved instruction belongs to the current character and reading. It does not give that character access to a tool, another person’s knowledge or an unavailable action.
 
 [Planning and concurrent actions](decision-planning.md) explains prerequisite steps, numeric goals and doing two compatible things at once. [Agreements](society.md) covers offers, revisions and deadlines. The optional [reader-only panel](narrative-depth.md) keeps earlier viewpoints separate from the current character's knowledge.
 
@@ -84,4 +84,4 @@ The following example assumes a playable scene called `quay` containing the quot
 
 Give each viewpoint its own perception of a simultaneous occurrence. Switching perspectives preserves the minute and uses the new character’s evidence, language, sensory access, age and personal instructions. A zero interval schedules a routine once. A positive interval repeats it. A long jump records the most recent occurrence and the repetition count without iterating over every minute. A flashback needs a previously visited scene for this viewpoint and leaves the physical clock unchanged.
 
-[ReaderIntentionChecks](../tests/Numa.Checks/ReaderIntentionChecks.cs) exercises both application paths, private plans, clarification, deadlines, age progression, same-event role changes, director review and forks using a fictional calendar and controlled provider responses.
+[ReaderIntentionChecks](../tests/Numa.Checks/Application/Choices/ReaderIntentionChecks.cs) exercises both application paths, private plans, clarification, deadlines, age progression, same-event role changes, director review and forks using a fictional calendar and controlled provider responses.

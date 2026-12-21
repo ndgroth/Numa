@@ -1,0 +1,195 @@
+using Numa.Core;
+
+namespace Numa.Web.Services;
+
+// Host policy supplies the writer and menu. Applying, rendering and auditing
+// a turn use the same path for a persisted reading and an editorial preview.
+public sealed class ReaderTurn(
+    Func<StoryWriter?> writerForRequest,
+    Func<PublishedBook, Reading, string?, Task<List<ChoiceCard>>> menuForScene,
+    Func<SavedRun, string?, string?, StoryWriter?> writerForDetour,
+    IWorldSearch? search = null,
+    ILocalActionInterpreter? localInterpreter = null,
+    Action<string>? stage = null)
+{
+    internal static SavedRun Open(PublishedBook published, Reading state, List<ChoiceCard> menu)
+    {
+        var scene = published.Scene(state.SceneId);
+        var opening = new Moment(scene.Title, scene.Id, scene.Location, scene.Chapter, state.Minute, [.. state.Facts],
+            ReaderActions.Opening(scene, state), PassageLayout.Illustration(scene, state), null, "authored", menu, scene.ViewpointId,
+            [.. state.PersonalItems], [.. state.CharacterMemories], [.. state.CharacterBeliefs], [.. state.CharacterTraits])
+            { ArrivalIndex = SceneContinuity.ArrivalIndex(scene, state), ChangedClaims = SceneContinuity.ChangedClaims(scene, state) };
+        return new(state, published.Digest, [CharacterReading.Open(published, state, opening)], []);
+    }
+
+    public static bool OffersViewpoint(PublishedBook book, SavedRun reading, string? actionId)
+    {
+        if (actionId is null || reading.Moments[^1].Detour is not null) return false;
+        var scene = book.Scene(reading.State.SceneId);
+        return PovChoices.ForOpening(book.Book, scene).Concat(SourceReading.SectionViewpoints(book.Book, scene.At(reading.State)))
+            .Any(role => role.Action.Id == actionId);
+    }
+
+    public async Task<SavedRun> AdvanceAsync(PublishedBook book, SavedRun save, TurnSubmission submission, string? request,
+        GenerationMode? automatic = null, ChoicePage? page = null)
+    {
+        var (_, _, actionId, choosingPersona, dialogueTarget, intervention) = submission;
+        var environment = submission.ChangeEnvironment;
+        var before = save.State;
+        var origin = book.Scene(before.SceneId);
+        if (environment && (actionId != null || dialogueTarget != null || intervention != null ||
+            submission.DialogueMode != null || request == null))
+            throw new InvalidOperationException("Describe one change to the environment.");
+        if (intervention != null && (request != null || dialogueTarget != null))
+            throw new InvalidOperationException("Choose a supplied intervention.");
+
+        // Only the saved menu is allowed to assume a completed section.
+        // Related actions from a notebook need the reader's actual position.
+        var related = submission.RelatedLabel != null;
+        save = SourceReading.ForInput(book, save, submission.SourcePart, intervention, actionId,
+            custom: request != null || related, requiresEnd: dialogueTarget != null || environment || related);
+        // Intermediate source decisions stay local even when the reading
+        // has automatic writing enabled.
+        StoryWriter? RequestWriter() => automatic != null && SourceReading.CurrentCut(save) != null ? null : writerForRequest();
+        var current = save.Moments[^1];
+        SavedRun Audit(SavedRun candidate) => ReaderActions.Audit(book, before, candidate);
+        Task<List<ChoiceCard>> LocalMenu(PublishedBook edition, Reading state) => menuForScene(edition, state, null);
+
+        var available = StoryEngine.Available(book.Book, before);
+        if (SourceReading.CurrentCut(save) == null)
+            available = ReadingControls.AfterInterventions(origin, available);
+        if (page != null && !choosingPersona && !environment && dialogueTarget == null && intervention == null)
+            available = page.Available(book, save, available, actionId, request);
+        if (SourceReading.CurrentCut(save) == null && !environment && intervention == null && !choosingPersona && actionId == null &&
+            await ReaderDetours.TryWorldSpeechAsync(book, before, dialogueTarget, request, submission.DialogueMode, writerForRequest) is { } spoken)
+            return Audit(await ReaderDetours.WorldMomentAsync(book, save, spoken, request, LocalMenu));
+
+        ReaderActions.CheckDetour(save, environment || dialogueTarget != null || intervention != null);
+        if (available.Count == 0 && current.Detour is null)
+            throw new InvalidOperationException("This reading has reached an ending.");
+        if (!environment && !related && !choosingPersona && dialogueTarget is null && intervention is null &&
+            request is null && actionId is not null && !available.Any(a => a.Id == actionId) &&
+            ReadingGeography.TryWalk(book, save, origin, actionId) is { } walked)
+            return Audit(await ReaderDetours.WorldMomentAsync(book, save, walked, null, LocalMenu));
+        if (choosingPersona && !OffersViewpoint(book, save, actionId))
+            throw new InvalidOperationException("That character is unavailable here.");
+        if (intervention is int offset) SourceReading.CheckAction(origin, current, offset, actionId);
+        if (submission.RelatedLabel is { } label)
+        {
+            if (request != null || choosingPersona || intervention != null || dialogueTarget != null || environment ||
+                current.Detour != null || SourceReading.CurrentCut(save) != null)
+                throw new InvalidOperationException("Choose an available action.");
+            // Recreate the same public choices against the current saved reading.
+            // The original menu remains the record of what was suggested.
+            var decisions = MenuComposer.Decisions(book.Book, before, current.Menu ?? MenuComposer.Local(book, before), available);
+            if (!ReaderSubjects.AdditionalChoices(book.Book, origin.At(before), before, available, decisions)
+                .Any(c => c.Id == actionId && c.Label == label))
+                throw new InvalidOperationException("That action is no longer available.");
+            current = current with { Menu = decisions };
+        }
+        else if (intervention is null && !choosingPersona && request is null && current.Menu is { } offered)
+        {
+            var decisions = current.Detour is null ? MenuComposer.Decisions(book.Book, before, offered, available) : offered;
+            if (current.Detour == null && actionId?.StartsWith("report-",StringComparison.Ordinal) == true &&
+                !decisions.Any(c => c.Id == actionId) && offered.FirstOrDefault(c => c.Id == actionId) is { } old &&
+                ReaderActions.SavedQuestion(available,old) is { } question)
+                actionId = question.Id;
+            var navigation = current.Detour is null && available.Any(a => a.Id == actionId && ReadingControls.PassageLink(a));
+            if (!navigation && !decisions.Any(choice => choice.Id == actionId) &&
+                !OffersMapJourney(book, save, available, actionId))
+                throw new InvalidOperationException("That suggestion is not on the current page.");
+            current = current with { Menu = decisions };
+        }
+
+        if (!environment && dialogueTarget is null && (current.Detour is not null || actionId == ReaderDetours.FollowDetour))
+            return Audit(await ReaderDetours.ContinueAsync(writerForDetour(save, actionId, request), save, book, request, actionId, LocalMenu));
+
+        stage?.Invoke("start");
+        StoryAction action;
+        ActionSequence? plan = null;
+        Reading next;
+        if (environment)
+            (action, next) = await ReaderActions.ChangeEnvironmentAsync(book, save, request!, writerForRequest);
+        else if (dialogueTarget is not null)
+            (action, next) = await ReaderActions.SpeakAsync(book, save, dialogueTarget, request ?? "", writerForRequest, submission.DialogueMode);
+        else if (request is not null)
+        {
+            var resolved = await ReaderActions.CustomTurnAsync(book, save,
+                available.Where(a => !ReadingControls.Utility(a)).ToList(), request, RequestWriter, search, localInterpreter);
+            if (resolved.Detour is { } detour)
+                return Audit(await ReaderDetours.RecordAsync(save, book, LocalMenu, detour, detour.Title, detour.Passage, request, false));
+            (action, next, plan) = (resolved.Action!, resolved.State!, resolved.Sequence);
+            intervention = SourceReading.CurrentCut(save);
+        }
+        else
+        {
+            (action, next) = ReaderActions.ApplyChoice(book.Book, before, available,
+                actionId ?? throw new InvalidOperationException("Choose an action."), intervention, current);
+        }
+        if (action.WorldAction != null)
+            return Audit(await ReaderDetours.WorldMomentAsync(book, save, next, request, LocalMenu));
+
+        var destination = book.Scene(next.SceneId);
+        // The moment stores the final menu. An earlier marker may instead have
+        // its own decisions, or only viewpoint links and no decisions at all.
+        if (save.Input?.Choices is { } markerChoices)
+            current = current with { Menu = [.. markerChoices] };
+        next = ReaderActions.RememberMenu(next, current);
+        stage?.Invoke("resolve");
+        var (text, source, speech) = await ReaderActions.RenderAsync(book, save, action, next, plan?.Next ?? request,
+            () => intervention is null && automatic != GenerationMode.Hybrid ? writerForRequest() : null,
+            fullyDynamic: automatic == GenerationMode.FullyDynamic);
+        var sourceOffset = next.SceneId == before.SceneId ? intervention : null;
+        var changes = SceneContinuity.ChangedClaims(destination, next);
+        int? readThrough = null;
+        ChapterExcerpt? narration = null;
+        if (origin.ReplyReturn is { } reply && next.SceneId == reply.SourceId && origin.Actions.Any(a => a.Id == action.Id))
+        {
+            // Only the quoted answer changes. Its dialogue tag and the remaining
+            // chapter stay attached, even when the new line is a different length.
+            sourceOffset = reply.End;
+            var opening = SceneContinuity.SavedOpening(destination, null, changes);
+            text += opening.Passage[opening.Position(reply.End)..];
+        }
+        else if (sourceOffset is int remaining) text = SourceReading.ResumeAfter(text, destination, remaining, changes);
+        else if (next.SceneId == before.SceneId && next.Environment == null && next.Branch == null &&
+            changes is null && SceneContinuity.ArrivalIndex(destination, next) == null &&
+            page?.Remainder(book, save) is { } paused)
+        {
+            readThrough = paused.Through;
+            sourceOffset = paused.Offset;
+            if (current.Narration is { } link) narration = new(link.SceneId, text.Length + 2);
+            text += "\n\n" + paused.Remainder;
+        }
+        stage?.Invoke("render");
+        // Automatic spending covers the requested interaction only. Do not
+        // commission another scene or a menu after a successful resolution.
+        var personalize = automatic == null && intervention is null && origin.ReplyReturn == null &&
+            ReaderActions.CanPersonalize(request, action);
+        var menu = await menuForScene(book, next, personalize ? request : null);
+        stage?.Invoke("menu");
+        var moment = new Moment(action.Label, destination.Id, destination.Location, destination.Chapter, next.Minute,
+            [.. next.Facts], text, PassageLayout.Illustration(destination, next), request, source, menu, origin.ViewpointId,
+            [.. next.PersonalItems], [.. next.CharacterMemories], [.. next.CharacterBeliefs], [.. next.CharacterTraits])
+        {
+            GeneratedSpeech = speech, ArrivalIndex = SceneContinuity.ArrivalIndex(destination, next),
+            ChangedClaims = changes, SourceOffset = sourceOffset, Narration = narration,
+            Sequence = ActionSequence.After(book.Book, current.Sequence, plan, origin, destination, action, before, next)
+        };
+        moment = CharacterReading.Open(book, next, moment, action);
+        var updated = save with { State = next, Moments = SourceReading.Append(save, moment, origin, intervention) };
+        if (readThrough != null) updated.Moments[^2] = current with { ReadThrough = readThrough };
+        if (personalize && plan is null && !environment && action.Id != "speak-to-character" &&
+            !destination.Ending && origin.ViewpointId == destination.ViewpointId && updated.Moments.Count >= 3 &&
+            writerForRequest() is { } proposer)
+        {
+            updated = await ReaderDetours.OfferConsequenceAsync(proposer, book, updated);
+            stage?.Invoke("consider-detour");
+        }
+        return Audit(updated);
+    }
+
+    private static bool OffersMapJourney(PublishedBook book, SavedRun save, IReadOnlyList<StoryAction> available, string? actionId) =>
+        actionId is not null && save.Moments[^1].Detour is null && SourceReading.CurrentCut(save) is null &&
+        book.Guide.Geography?.Destination(save.State.SceneId, actionId) is not null && available.Any(action => action.Id == actionId);
+}

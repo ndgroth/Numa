@@ -1,0 +1,98 @@
+/* A soft key from the upper left and gentler fill behind the prose.
+   Keep the light below the whole page, including portraits and illustrations. */
+body:has(numa-lighting) { isolation: isolate; }
+numa-lighting {
+    display: block;
+    position: fixed;
+    pointer-events: none;
+    inset: 0;
+    z-index: -1;
+    contain: strict;
+    background-color: var(--ambient-wall, transparent);
+    --ambient-fade: 0s;
+}
+numa-lighting::before, numa-lighting::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+}
+numa-lighting::before {
+    background-color: var(--ambient-window, transparent);
+    mask-image: radial-gradient(ellipse 84% 98% at 8% 0%, black, transparent);
+}
+numa-lighting::after {
+    background-color: var(--ambient-page, transparent);
+    mask-image: radial-gradient(ellipse 55% 83% at 66% 53%, black 8%, transparent);
+}
+@media (max-width: 800px) {
+    numa-lighting::after { mask-image: radial-gradient(ellipse 80% 75% at 48% 54%, black, transparent); }
+}
+@media (prefers-reduced-motion: no-preference) {
+    :root:not([data-motion=instant], [data-fade=instant]) numa-lighting { --ambient-fade: 6s; }
+    :root:not([data-motion=instant])[data-fade=cinematic] numa-lighting { --ambient-fade: 10s; }
+}
+numa-lighting[hidden], :root[data-contrast=true] numa-lighting,
+.reading-room:not([data-panel=Read], [data-panel=Act]) numa-lighting { display: none; }
+@media (forced-colors: active), (prefers-contrast: more), print {
+    numa-lighting { display: none; }
+}
+
+/* The toolbar and dialogs live outside the reading room. Scope their ink to
+   the visible lighting element, so navigation restores daylight immediately. */
+@media screen and (forced-colors: none) and (not (prefers-contrast: more)) {
+    :root:not([data-contrast=true]):has(:is(.reading-room:is([data-panel=Read],[data-panel=Act]), .pair-reading) numa-lighting:not([hidden])) {
+        --strongest-ink: black;
+        --strong-ink: #101b26;
+        --strong-muted: #1d2b37;
+        --strong-accent: #511620;
+        &:has(numa-lighting[data-reversed]) {
+            color-scheme: dark;
+            --mud-palette-primary: #bcd5ef;
+            --mud-palette-primary-darken: #d7e6f4;
+            --mud-palette-primary-text: #101622;
+            --mud-palette-secondary: #f3a899;
+            --mud-palette-secondary-darken: #ffbaa7;
+            --mud-palette-text-primary: #e8e9ed;
+            --mud-palette-text-secondary: #b7c4d2;
+            --mud-palette-background: #090e17;
+            --mud-palette-background-gray: #212d3e;
+            --mud-palette-surface: #141d2a;
+            --mud-palette-divider: #384859;
+            --mud-palette-lines-inputs: #8293a5;
+            --strongest-ink: white;
+            --strong-ink: #fcfdff;
+            --strong-muted: #e2e9f2;
+            --strong-accent: #ffded4;
+            --dialog-shade: #04070e;
+            --dialogue-portrait-background: var(--tint);
+            --dialogue-portrait-border: var(--line);
+            --dialogue-initial-ink: var(--navy);
+            --reading-status-ink: var(--ink);
+            --reading-status-muted: var(--muted);
+            --reading-status-surface: color-mix(in srgb, var(--surface) 94%, transparent);
+            --reading-status-ring: var(--line);
+            --reading-status-spinner-track: var(--control-line);
+            --reading-status-spinner-head: var(--red);
+            --sound-ink: var(--ink);
+            --sound-border: var(--control-line);
+            --sound-surface: var(--surface);
+            --sound-button-background: color-mix(in srgb, var(--surface) 88%, transparent);
+            --sound-button-active-background: var(--tint);
+            --sound-button-opacity: 1;
+            --sound-icon-filter: brightness(0) invert(1) brightness(.85);
+            --sound-focus: var(--red);
+        }
+        &:has(numa-lighting[data-emphasis=raised]) {
+            --ink: var(--strong-ink);
+            --muted: var(--strong-muted);
+            --navy: var(--strong-ink);
+            --red-ink: var(--strong-accent);
+        }
+        &:has(numa-lighting[data-emphasis=full]) {
+            --ink: var(--strongest-ink);
+            --muted: var(--strongest-ink);
+            --navy: var(--strongest-ink);
+            --red-ink: var(--strongest-ink);
+        }
+    }
+}

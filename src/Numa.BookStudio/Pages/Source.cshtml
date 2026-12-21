@@ -1,16 +1,116 @@
 @page "/manuscripts/{id:guid}/source"
 @model SourceModel
-@{ ViewData["Title"]=Model.Chapter.Title; }
-<div class="intro"><a asp-page="/Project" asp-route-id="@Model.Book.Id">← Back to manuscript</a><p class="kicker">@Model.Book.Title · Source</p><h1>@Model.Chapter.Title</h1></div>
-<section class="paper reader">
-    @foreach(var p in Model.Chapter.Paragraphs.Skip((Model.Batch-1)*25).Take(25))
+@{
+    ViewData["Title"] = Model.Searching ? "Manuscript search" : SourceModel.Preview(Model.Chapter.Title);
+
+    async Task ChapterChoice(string name, int? selected, bool optional)
     {
-        <p id="@p.Id">@p.Text</p><small>@p.Id
-        @if (p.Page > 0)
+        if (Model.Chapters.Count <= SourceModel.ChapterMenuLimit)
         {
-            <text> · </text><a asp-page="/Project" asp-page-handler="Pdf" asp-route-id="@Model.Book.Id" asp-fragment="@($"page={p.Page}")" target="_blank" rel="noopener">PDF page @p.Page@if(p.EndPage!=p.Page){<text>–@p.EndPage</text>}</a>
+            <select name="@name">
+                @if (optional) { <option value="">All chapters</option> }
+                @foreach (var chapter in Model.Chapters)
+                {
+                    <option value="@chapter.Number" selected="@(selected == chapter.Number)">@chapter.Number · @SourceModel.Preview(chapter.Title)</option>
+                }
+            </select>
         }
-        </small>
+        else
+        {
+            <input type="number" min="1" max="@Model.Chapters.Count" name="@name" value="@selected"
+                   required="@(!optional)" placeholder="@(optional ? "All chapters" : "Chapter number")" />
+        }
     }
-</section>
-<div class="actions">@if(Model.Batch>1){<a asp-page="/Source" asp-route-id="@Model.Book.Id" asp-route-section="@Model.Chapter.Number" asp-route-batch="@(Model.Batch-1)">Previous paragraphs</a>}@if(Model.Batch*25<Model.Chapter.Paragraphs.Count){<a asp-page="/Source" asp-route-id="@Model.Book.Id" asp-route-section="@Model.Chapter.Number" asp-route-batch="@(Model.Batch+1)">Next paragraphs</a>}</div>
+}
+<div class="intro">
+    <a asp-page="/Project" asp-route-id="@Model.Book.Id">← Back to manuscript</a>
+    <p class="kicker">@Model.Book.Title · Source</p>
+    <h1>@ViewData["Title"]</h1>
+</div>
+<form method="get" class="review-filters source-jump">
+    <label>Jump to chapter@{ await ChapterChoice("section", Model.Chapter.Number, false); }</label>
+    <button type="submit">Open chapter</button>
+</form>
+<form method="get" class="review-filters source-search" role="search">
+    <input type="hidden" name="section" value="@Model.Chapter.Number" />
+    <label>Find in manuscript<input type="search" name="q" value="@Model.Query" maxlength="@SourceModel.QueryLimit" required /></label>
+    <label>Search within@{ await ChapterChoice("chapter", Model.SearchChapter, true); }</label>
+    <button type="submit">Find phrase</button>
+    @if (Model.Query.Length > 0)
+    {
+        <a asp-page="/Source" asp-route-id="@Model.Book.Id" asp-route-section="@Model.Chapter.Number"
+           asp-route-batch="@(Model.Searching ? 1 : Model.Batch)">Clear search</a>
+    }
+</form>
+@if (Model.Searching)
+{
+    if (Model.Matches == 0)
+    {
+        <p>No matching paragraphs. Try a shorter phrase or search all chapters.</p>
+    }
+    else
+    {
+        <h2>@Model.Matches @(Model.Matches == 1 ? "matching paragraph" : "matching paragraphs")</h2>
+        <ol class="source-results" start="@((Model.Batch - 1) * SourceModel.PageSize + 1)">
+            @foreach (var hit in Model.Results)
+            {
+                <li class="source-result">
+                    <small>@hit.Chapter · @hit.Title · @hit.Id</small>
+                    <p>@hit.Before<mark>@hit.Match</mark>@hit.After</p>
+                    <a asp-page="/Source" asp-route-id="@Model.Book.Id" asp-route-paragraph="@hit.Id" asp-fragment="@hit.Id"
+                       asp-route-q="@Model.Query" asp-route-chapter="@Model.SearchChapter" asp-route-returnPage="@Model.Batch">Read in context</a>
+                </li>
+            }
+        </ol>
+        <nav class="source-nav actions" aria-label="Search results">
+            @if (Model.Batch > 1)
+            {
+                <a asp-page="/Source" asp-route-id="@Model.Book.Id" asp-route-section="@Model.Chapter.Number"
+                   asp-route-q="@Model.Query" asp-route-chapter="@Model.SearchChapter" asp-route-batch="@(Model.Batch - 1)">Previous results</a>
+            }
+            <span>Page @Model.Batch of @Model.Batches</span>
+            @if (Model.Batch < Model.Batches)
+            {
+                <a asp-page="/Source" asp-route-id="@Model.Book.Id" asp-route-section="@Model.Chapter.Number"
+                   asp-route-q="@Model.Query" asp-route-chapter="@Model.SearchChapter" asp-route-batch="@(Model.Batch + 1)">Next results</a>
+            }
+        </nav>
+    }
+}
+else
+{
+    if (Model.ReturnPage != null)
+    {
+        <a asp-page="/Source" asp-route-id="@Model.Book.Id" asp-route-section="@Model.Chapter.Number"
+           asp-route-q="@Model.Query" asp-route-chapter="@Model.SearchChapter" asp-route-batch="@Model.ReturnPage">Back to matches</a>
+    }
+    <section class="paper reader source-reading">
+        @foreach (var p in Model.Chapter.Paragraphs.Skip((Model.Batch - 1) * SourceModel.PageSize).Take(SourceModel.PageSize))
+        {
+            <p id="@p.Id">@foreach (var part in Model.Highlight(p.Text))
+                {
+                    if (part.Match) {<mark>@part.Text</mark>}
+                    else {<text>@part.Text</text>}
+                }</p>
+            <small>@p.Id
+            @if (p.Page > 0)
+            {
+                <text> · </text><a asp-page="/Project" asp-page-handler="Pdf" asp-route-id="@Model.Book.Id" asp-fragment="@($"page={p.Page}")" target="_blank" rel="noopener">PDF page @p.Page@if(p.EndPage!=p.Page){<text>–@p.EndPage</text>}</a>
+            }
+            </small>
+        }
+    </section>
+    <nav class="source-nav actions" aria-label="Source paragraphs">
+        @if (Model.Previous is { } previous)
+        {
+            <a asp-page="/Source" asp-route-id="@Model.Book.Id" asp-route-section="@previous.Section" asp-route-batch="@previous.Batch"
+               asp-route-q="@Model.Query" asp-route-chapter="@Model.SearchChapter" asp-route-returnPage="@Model.ReturnPage">@previous.Label</a>
+        }
+        <span>Chapter @Model.Chapter.Number of @Model.Chapters.Count · Page @Model.Batch of @Model.Batches</span>
+        @if (Model.Next is { } next)
+        {
+            <a asp-page="/Source" asp-route-id="@Model.Book.Id" asp-route-section="@next.Section" asp-route-batch="@next.Batch"
+               asp-route-q="@Model.Query" asp-route-chapter="@Model.SearchChapter" asp-route-returnPage="@Model.ReturnPage">@next.Label</a>
+        }
+    </nav>
+}

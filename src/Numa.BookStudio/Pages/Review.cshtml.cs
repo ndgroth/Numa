@@ -7,6 +7,7 @@ using Numa.Web.Services;
 namespace Numa.BookStudio.Pages;
 
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+[RequestSizeLimit(RouteEvidence.MaximumBytes + 64 * 1024)]
 public sealed class ReviewModel(StudioWorkspace workspace, IMemoryCache packages, PlaytestEdition playtest) : PageModel
 {
     public static IReadOnlyList<(string Id, string Title)> Tabs { get; } =
@@ -48,6 +49,22 @@ public sealed class ReviewModel(StudioWorkspace workspace, IMemoryCache packages
     public int Batches => Math.Max(1, (Total + PageSize - 1) / PageSize);
     public IReadOnlyList<ReviewEntry> Records { get; private set; } = [];
     [BindProperty(SupportsGet = true)] public string? CompareRole { get; set; }
+    [BindProperty(SupportsGet = true)] public string? CompareScene { get; set; }
+    [BindProperty(SupportsGet = true)] public string? Pattern { get; set; }
+    [BindProperty(SupportsGet = true)] public int? MinGap { get; set; }
+    [BindProperty(SupportsGet = true)] public string? RouteOrder { get; set; }
+    [BindProperty(SupportsGet = true)] public string? InspectRole { get; set; }
+    [BindProperty(SupportsGet = true)] public int ScenePage { get; set; }
+    internal bool Filtering => Query.Length > 0 || Chapter.HasValue || RouteFilters.Count > 0;
+    internal Dictionary<string, string> RouteFilters { get; } = [];
+    // The anchor tag helper adds its own route values to the supplied dictionary.
+    // Give each link a fresh copy so a comparison cannot change the next link.
+    internal Dictionary<string, string> RecordLink => new(RouteFilters)
+    {
+        ["id"] = Id, ["tab"] = Tab, ["q"] = Query, ["chapter"] = Chapter?.ToString() ?? ""
+    };
+    internal IReadOnlyList<RouteScene> SceneRows { get; private set; } = [];
+    internal int ScenePages { get; private set; }
     [BindProperty(SupportsGet = true)] public string? FirstChoice { get; set; }
     [BindProperty(SupportsGet = true)] public string? SecondChoice { get; set; }
     internal RouteComparison? Comparison { get; private set; }
@@ -55,13 +72,26 @@ public sealed class ReviewModel(StudioWorkspace workspace, IMemoryCache packages
     public int? SourceChapter { get; private set; }
     public (string Title, string Text)? SourceText { get; private set; }
     private IReadOnlyDictionary<string, int>? paragraphs;
+    private PublishedBook? reviewedEdition;
+    private string? expectedDownloadDigest;
+    internal string? ReplayDigest => reviewedEdition?.Digest;
+    internal RouteReplayResult? ReplayResult { get; private set; }
+    internal string? ReplayError { get; private set; }
+    internal VirtualReaderReview? ReaderReview { get; private set; }
+    internal bool VirtualReportCurrent { get; private set; }
+    [BindProperty(SupportsGet = true)] public string? ReaderQuery { get; set; }
+    [BindProperty(SupportsGet = true)] public string? ReaderStatus { get; set; }
+    [BindProperty(SupportsGet = true)] public string? ReaderMode { get; set; }
+    [BindProperty(SupportsGet = true)] public string? PairStatus { get; set; }
+    [BindProperty(SupportsGet = true)] public string? Path { get; set; }
+    [BindProperty(SupportsGet = true)] public int TracePage { get; set; }
 
     public int? SectionFor(string paragraph) => paragraphs?.TryGetValue(paragraph, out var chapter) == true ? chapter : null;
 
     public string? ReplayCommand(VirtualPath path)
     {
-        if (Project?.Build is null || Report?.VirtualReaders?.Version != 1 || path.Mode != "offline" ||
-            path.Status == "skipped" || string.IsNullOrEmpty(path.Id) ||
+        if (Project?.Build is null || !VirtualReportCurrent || !VirtualReaders.HasOfflineReplay(path) ||
+            string.IsNullOrEmpty(path.Id) ||
             path.Id.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_' or '.'))) return null;
         var directory = workspace.BuildPath(Project);
         if (directory.Any(char.IsControl) || directory.IndexOfAny(['‘','’','‚','‛']) >= 0) return null;
@@ -77,6 +107,7 @@ public sealed class ReviewModel(StudioWorkspace workspace, IMemoryCache packages
         var query = q?.Trim() ?? "";
         Query = query[..Math.Min(query.Length, 160)];
         PublishedBook? published = null;
+        StoryPackage? playablePackage = null;
         StudioDraft? draft = null;
         ImportedBook? source = null;
         AuthoredReview? authored = null;
@@ -125,7 +156,7 @@ public sealed class ReviewModel(StudioWorkspace workspace, IMemoryCache packages
             }
             if (Project.Build is not null)
             {
-                try { published = StudioEditionCache.Get(packages, workspace.BuildPath(Project)); }
+                try { (published, playablePackage) = StudioEditionCache.GetBuild(packages, workspace.BuildPath(Project)); }
                 catch (Exception ex) when (StudioEditionCache.IsPackageError(ex)) { BuildError = ex.Message; }
                 if (Tab is "overview" or "quality")
                 {
@@ -180,6 +211,17 @@ public sealed class ReviewModel(StudioWorkspace workspace, IMemoryCache packages
             }
         }
         CanPlay = published is not null;
+        if (Tab == "overview" && Report?.VirtualReaders is { } readers)
+        {
+            ReaderReview = new(readers, ReaderQuery, ReaderStatus, ReaderMode, PairStatus, Path, TracePage);
+            VirtualReportCurrent = playablePackage != null && readers.Version == 1 &&
+                readers.BookId == playablePackage.Book.Id && readers.Edition == playablePackage.Book.Edition &&
+                readers.Digest == VirtualReaders.StoryDigest(playablePackage);
+        }
+        reviewedEdition = published;
+        if (expectedDownloadDigest != null && published?.Digest != expectedDownloadDigest)
+            return published == null ? NotFound() :
+                StatusCode(409, "The edition changed. Open the comparison again to download its evidence.");
         HasDraft = draft is not null;
         var book = published?.Book;
         if (draft?.VoiceAnalysis is { } voice && source is not null &&
@@ -197,15 +239,26 @@ public sealed class ReviewModel(StudioWorkspace workspace, IMemoryCache packages
         }
         else if (!SourceChapter.HasValue && Tab != "paired")
         {
+            if (Tab == "routes")
+            {
+                if (Pattern is "none" or "single" or "repeated" or "mixed" or "every") RouteFilters["pattern"] = Pattern;
+                else Pattern = null;
+                if (MinGap is > 0) RouteFilters["minGap"] = MinGap.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                else MinGap = null;
+                if (RouteOrder is "coverage" or "chapters" or "name") RouteFilters["routeOrder"] = RouteOrder;
+                else RouteOrder = null;
+            }
             if (Tab == "routes" && published != null && CompareRole is { Length: > 0 } role)
             {
                 try
                 {
-                    var search = await MatchedHistory.SearchRouteAsync(published, role, FirstChoice, SecondChoice, token, Chapter);
+                    var search = await MatchedHistory.SearchRouteAsync(published, role, FirstChoice, SecondChoice, token,
+                        Chapter, CompareScene);
                     Comparison = search.Comparison;
                     if (Comparison == null)
                     {
-                        var where = Chapter is int number ? $" in chapter {ChapterLabel(number)}" : "";
+                        var where = CompareScene != null ? " in the selected scene" :
+                            Chapter is int number ? $" in chapter {ChapterLabel(number)}" : "";
                         ComparisonMessage = $"No two scene choices appeared together{where} on the paths tested. " +
                             (search.Limited ? "Studio reached a search limit. Other paths may still have a pair." :
                                 search.TriedObservation ? "Studio checked the menu again after an action in the same scene." :
@@ -223,12 +276,60 @@ public sealed class ReviewModel(StudioWorkspace workspace, IMemoryCache packages
                 "speech" when book is not null => SpeechEntries(book, source, token),
                 _ => new BookReviewRecords(draft, book, published?.Guide, authored).Get(Tab)
             };
-            var matches = entries.Where(entry => entry.Matches(Query, Chapter, SectionFor)).ToList();
+            var filtered = entries.Where(entry => entry.Matches(Query, Chapter, SectionFor));
+            if (Tab == "routes")
+                filtered = RouteDetails.Order(filtered.Where(e => e.Route?.Matches(Pattern, MinGap) == true &&
+                    (Chapter == null || e.Chapters.Contains(Chapter.Value))), RouteOrder);
+            var matches = filtered.ToList();
             Total = matches.Count;
             Batch = Math.Clamp(batch, 1, Batches);
             Records = matches.Skip((Batch - 1) * PageSize).Take(PageSize).ToArray();
+            if (Tab == "routes" && InspectRole != null &&
+                Records.FirstOrDefault(e => e.Id == InspectRole)?.Route is { } route)
+            {
+                var scenes = route.Scenes.Where(s => Chapter == null || s.Chapter == Chapter).ToArray();
+                ScenePages = Math.Max(1, (scenes.Length + RouteDetails.PageSize - 1) / RouteDetails.PageSize);
+                // Open on the longest gap, even if it is deep into a novel.
+                var focus = Array.FindIndex(scenes, s => s.LongestStretch);
+                ScenePage = ScenePage > 0 ? Math.Min(ScenePage, ScenePages) : Math.Max(0, focus) / RouteDetails.PageSize + 1;
+                SceneRows = scenes.Skip((ScenePage - 1) * RouteDetails.PageSize).Take(RouteDetails.PageSize).ToArray();
+            }
         }
         return Page();
+    }
+
+    public async Task<IActionResult> OnGetComparisonEvidenceAsync(string id, int? chapter, string? digest,
+        CancellationToken token)
+    {
+        if (string.IsNullOrEmpty(digest) || !ModelState.IsValid) return BadRequest();
+        expectedDownloadDigest = digest;
+        var review = await OnGetAsync(id, "routes", null, chapter, token: token);
+        if (review is not PageResult) return review;
+        if (Comparison is not { } pair) return NotFound();
+        Response.Headers.XContentTypeOptions = "nosniff";
+        return File(RouteEvidence.Write(Project?.BookId ?? Id, Title, Edition, pair), "application/json", "numa-route-comparison.json");
+    }
+
+    public async Task<IActionResult> OnPostReplayEvidenceAsync(string id, IFormFile? evidence, string? digest, CancellationToken token)
+    {
+        CompareRole = null;
+        var review = await OnGetAsync(id, "routes", null, null, token: token);
+        if (review is not PageResult || reviewedEdition == null) return NotFound();
+        if (digest != reviewedEdition.Digest)
+            ReplayError = "The edition changed. Choose comparison evidence for the current edition.";
+        else if (!ModelState.IsValid || evidence is not { Length: > 0 and <= RouteEvidence.MaximumBytes })
+            ReplayError = "Choose a Studio comparison JSON file of up to one MiB.";
+        else
+        {
+            try
+            {
+                await using var input = evidence.OpenReadStream();
+                ReplayResult = await RouteEvidence.ReplayAsync(reviewedEdition, input, token);
+            }
+            catch (InvalidDataException ex) { ReplayError = ex.Message; }
+            catch (System.Text.Json.JsonException) { ReplayError = "The file does not match the Studio comparison evidence format."; }
+        }
+        return review;
     }
 
     public async Task<IActionResult> OnPostPairedAsync(Guid id, string expected, int proposal, bool approved, CancellationToken token)

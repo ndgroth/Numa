@@ -1,7 +1,7 @@
 @using Numa.Web.Services
 @model Numa.BookStudio.Pages.PreviewModel
 @{
-    var roles = Model.PickingRole ? Model.CastChoices : Model.SectionRoles;
+    var roles = Model.PickingRole ? Model.Picker.Choices : Model.SectionRoles;
     var chapters = Model.Coverage(roles[0].Person.Id).TotalChapters;
     var portraits = Model.Portraits.Select(p => p.File).ToHashSet(StringComparer.Ordinal);
 }
@@ -25,16 +25,17 @@
     {
         var coverage = Model.Coverage(role.Person.Id);
         var intro = Model.Introduction(role.Person);
+        var name = Model.PickingRole ? Model.Picker.Names.GetValueOrDefault(role.Person.Id, role.Person.Name) : role.Person.Name;
         <div class="coverage-row">
-            <button type="button" class="coverage-info" aria-haspopup="dialog" aria-label="About @role.Person.Name" data-profile="@intro.Description">
+            <button type="button" class="coverage-info" aria-haspopup="dialog" aria-label="About @name" data-profile="@intro.Description">
                 @{ var photo = Numa.Core.PovChoices.OpeningPortrait(Model.Edition, role.Person, role.Action); }
                 @if (photo is {} portrait && portraits.Contains(portrait))
                 {
                     <img alt="" loading="lazy" src="@Url.Page("/Preview", "Art", new { id = Model.Id, build = Model.Build, name = portrait })" />
                 }
-                <span><span class="profile-name">@role.Person.Name</span><small>@intro.Role</small></span>
+                <span><span class="profile-name">@name</span><small>@intro.Role</small></span>
             </button>
-            <button class="choice coverage-choose" name="action" value="@role.Action.Id" aria-label="@role.Person.Name">
+            <button class="choice coverage-choose" name="action" value="@role.Action.Id" aria-label="@name">
                 @if (chapters > 0)
                 {
                     <span class="coverage-track" style="--chapters:@chapters" aria-hidden="true" title="@coverage.Detail">

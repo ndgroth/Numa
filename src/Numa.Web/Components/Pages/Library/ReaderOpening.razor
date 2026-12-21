@@ -1,0 +1,218 @@
+@namespace Numa.Web.Components.Pages
+<section class="persona-picker reader-opening" aria-label="Choose a viewpoint">
+    <div class="opening-paths">
+        @if (View.Personas.FirstOrDefault(p => !p.IsManuscript) is { } lead)
+        {
+            <button type="button" class="opening-path opening-lead" data-scene-request disabled="@Busy"
+                    @onclick="() => Choose.InvokeAsync(lead.ActionId)">
+                @if (lead.PortraitUrl is { } portrait)
+                {
+                    <span class="dialogue-portrait" data-full-length="@(portrait.EndsWith("-full-length.png", StringComparison.Ordinal) ? "true" : "false")">
+                        <img src="@portrait" alt="" />
+                    </span>
+                }
+                else
+                {
+                    <ReaderIcon Name="@ReaderIconName.Account" />
+                }
+                <span><strong>Live the story</strong><small>Make decisions as @lead.DisplayName.</small></span>
+            </button>
+        }
+        @if (View.Personas.FirstOrDefault(p => p.IsManuscript) is { } manuscript)
+        {
+            <button type="button" class="opening-path" data-scene-request disabled="@Busy"
+                    @onclick="() => Choose.InvokeAsync(manuscript.ActionId)">
+                <ReaderIcon Name="@ReaderIconName.BookOpen" />
+                <span><strong>Read the novel</strong><small>@manuscript.DisplayName · In chapter order</small></span>
+            </button>
+        }
+        @if (View.Personas.Any(p => !p.IsManuscript))
+        {
+            <button type="button" class="opening-path" disabled="@Busy" @onclick="ToggleCast"
+                    aria-controls="opening-characters" aria-expanded="@(browsing ? "true" : "false")">
+                <ReaderIcon Name="@ReaderIconName.Fork" />
+                <span><strong>@(View.Personas.Count(p => !p.IsManuscript) > 1 ? "Choose another perspective" : "Meet the character")</strong>
+                    <small>@(browsing ? "Hide the cast" : "Explore the cast")</small></span>
+            </button>
+        }
+    </div>
+    <div id="opening-characters" hidden="@(!browsing)">
+    <div class="opening-search">
+        <label for="persona-filter">Find a character</label>
+        <input id="persona-filter" @ref="searchBox" type="search" maxlength="160" placeholder="Name, alias or role"
+               @bind="routes.Query" @bind:event="oninput" @bind:after="routes.Filter" />
+        @if (View.TotalChapters > 1 && View.Personas.Any(person => person.StartingChapter > 1))
+        {
+            <label class="opening-first"><input type="checkbox" @bind="routes.FirstOnly" @bind:after="routes.Filter" /> Starts in chapter @View.ChapterLabel(1)</label>
+        }
+    </div>
+    <div class="opening-tools">
+        @if (View.TotalChapters > 1)
+        {
+            <label>Appears in chapter
+                @if (View.TotalChapters <= OpeningRoutes.MenuLimit)
+                {
+                    <select @bind="routes.Chapter" @bind:after="routes.Filter">
+                        <option value="">All chapters</option>
+                        @for (int i = 1; i <= View.TotalChapters; i++)
+                        {
+                            var label = View.ChapterLabel(i);
+                            <option value="@label">@label</option>
+                        }
+                    </select>
+                }
+                else
+                {
+                    <input type="search" maxlength="12" placeholder="@($"e.g. {View.ChapterLabel(1)}")"
+                           @bind="routes.Chapter" @bind:event="oninput" @bind:after="routes.Filter" />
+                }
+            </label>
+        }
+        <label>Order routes
+            <select @bind="routes.Sort" @bind:after="routes.Filter">
+                <option value="Impact">Story impact</option>
+                <option value="Authored">Book order</option>
+                @if (View.TotalChapters > 1) { <option value="FirstChapter">Earliest start</option> }
+                <option value="Coverage">@(View.TotalChapters > 0 ? "Most chapters" : "Most scenes")</option>
+            </select>
+        </label>
+        @if (View.Personas.Count > 1)
+        {
+            <button type="button" class="button button-secondary" aria-expanded="@(comparing ? "true" : "false")"
+                    @onclick="ToggleComparison">@(comparing ? "Close comparison" : "Compare routes")</button>
+        }
+        @if (routes.Filtered)
+        {
+            <button type="button" class="text-link" @onclick="routes.Clear">Show all routes</button>
+        }
+    </div>
+    @if (comparing)
+    {
+        var overlap = routes.Overlap();
+        <section class="opening-comparison" aria-label="Compare routes" tabindex="-1" @ref="comparison">
+            <div class="opening-pair">
+                @foreach (var route in routes.Selected)
+                {
+                    <div @key="route.ActionId">
+                        <strong>@route.DisplayName</strong>
+                        @if (route.StartingChapter > 0) { <span>Starts in chapter @View.ChapterLabel(route.StartingChapter)</span> }
+                        <span>@route.Coverage.Summary</span>
+                        @if (routes.Selected.Count == 2 && View.TotalChapters > 0)
+                        {
+                            var unique = route.Coverage.Count - overlap.Count;
+                            <span>@unique @(unique == 1 ? "chapter" : "chapters") only on this route</span>
+                        }
+                        <div>
+                            <button type="button" class="text-link" disabled="@Busy" data-scene-request
+                                    aria-label="@($"Choose {route.DisplayName}")" @onclick="() => Choose.InvokeAsync(route.ActionId)">Choose</button>
+                            <button type="button" class="text-link" aria-label="@($"Remove {route.DisplayName} from comparison")"
+                                    @onclick="() => routes.Toggle(route)">Remove</button>
+                        </div>
+                    </div>
+                }
+            </div>
+            <div role="status">
+                @if (routes.Selected.Count < 2)
+                {
+                    @(routes.Selected.Count == 0 ? "Check two routes below to compare them." : "Check one more route. You can change the filters without losing your selection.")
+                }
+                else if (View.TotalChapters == 0)
+                {
+                    <text>This book has no numbered chapters.</text>
+                }
+                else if (overlap.Count == 0)
+                {
+                    <text>These routes cover different chapters.</text>
+                }
+                else
+                {
+                    <strong>@overlap.Count @(overlap.Count == 1 ? "chapter" : "chapters") in common</strong>
+                    <span> · @overlap.Labels</span>
+                }
+            </div>
+        </section>
+    }
+    @{ var matches = routes.Matches; }
+    <div class="coverage-chart">
+        <div class="opening-chart-tools">
+            <span class="quiet-count" role="status">@matches.Count @(matches.Count == 1 ? "route" : "routes")</span>
+            @if (matches.Count > 0 && View.TotalChapters > 0)
+            {
+                <label class="coverage-options"><input type="checkbox" class="coverage-toggle" /> Show chapter lists</label>
+            }
+        </div>
+        @if (matches.Count > 0 && View.TotalChapters > 0)
+        {
+            <CoverageAxis Chapters="@View.TotalChapters" Labels="@View.ChapterLabels" />
+        }
+        @foreach (var persona in matches.Take(routes.Limit))
+        {
+            <div @key="persona.ActionId" class="@(comparing ? "opening-selectable" : null)">
+                @if (comparing)
+                {
+                    var selected = routes.Selected.Contains(persona);
+                    <label>
+                        <input type="checkbox" aria-label="@($"Compare {persona.DisplayName}")" checked="@selected"
+                               disabled="@(Busy || (!selected && routes.Selected.Count == 2))" @onchange="() => Compare(persona)" />
+                    </label>
+                }
+                <CoverageRow Person="persona" Busy="Busy"
+                             StartLabel="@(persona.StartingChapter > 0 ? View.ChapterLabel(persona.StartingChapter) : null)"
+                             Choose="() => Choose.InvokeAsync(persona.ActionId)" />
+            </div>
+        }
+    </div>
+    @if (matches.Count > routes.Limit)
+    {
+        <button type="button" class="button button-secondary" @onclick="routes.More">More characters</button>
+    }
+    @if (matches.Count == 0)
+    {
+        <p class="desk-note">No matching characters.</p>
+    }
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public ReadingView View { get; set; } = null!;
+    [Parameter, EditorRequired] public EventCallback<string> Choose { get; set; }
+    [Parameter] public bool Busy { get; set; }
+
+    private ElementReference searchBox, comparison;
+    private ReadingView? opening;
+    private OpeningRoutes routes = null!;
+    private bool comparing, browsing, focusSearch;
+
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(opening, View)) return;
+        opening = View;
+        routes = new(View);
+        comparing = browsing = focusSearch = false;
+    }
+
+    private void ToggleCast()
+    {
+        browsing = !browsing;
+        focusSearch = browsing;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!focusSearch) return;
+        focusSearch = false;
+        await searchBox.FocusAsync();
+    }
+
+    private void ToggleComparison()
+    {
+        comparing = !comparing;
+        routes.ClearComparison();
+    }
+
+    private async Task Compare(PersonaCard person)
+    {
+        routes.Toggle(person);
+        if (routes.Selected.Count == 2) await comparison.FocusAsync();
+    }
+}

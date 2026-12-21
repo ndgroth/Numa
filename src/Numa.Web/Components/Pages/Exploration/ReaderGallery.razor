@@ -1,0 +1,206 @@
+@namespace Numa.Web.Components.Pages
+@inject IJSRuntime JS
+@implements IDisposable
+@using Microsoft.AspNetCore.Components.Sections
+
+@if (View.Personas.Count == 0)
+{
+    <SectionContent SectionName="reader-gallery">
+        @if (View.Artwork is not null)
+        {
+            <button class="shelf-link gallery-button" aria-label="Illustration gallery" title="Illustration gallery"
+                    type="button" aria-haspopup="dialog" data-close-menu disabled="@Busy" @onclick="Open">
+                <svg viewBox="0 0 24 24" class="reader-icon" aria-hidden="true" fill="none" stroke="currentColor"
+                     stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><use href="/images/controls/reader.svg#gallery" /></svg>
+                <span class="tool-label">Illustration gallery</span>
+            </button>
+        }
+    </SectionContent>
+    @if (openFailed)
+    {
+        <span role="alert">Couldn’t open the gallery. Select Illustration gallery to retry.</span>
+    }
+    @if (gallery is { } current)
+    {
+        <dialog @key="current" class="reader-gallery" @ref="dialog" aria-labelledby="gallery-title"
+                closedby="any" @onclose="() => Clear(current)" @onclick:stopPropagation>
+            <div class="gallery-inner">
+                <div class="gallery-heading">
+                    <div>
+                        <p class="edition">@View.BookTitle</p>
+                        <h2 id="gallery-title">Illustration gallery</h2>
+                    </div>
+                    <button type="button" class="gallery-close" autofocus aria-label="Close gallery" @onclick="() => Close(current)">×</button>
+                </div>
+                <div class="gallery-tabs" role="group" aria-label="Gallery views">
+                    <button type="button" aria-pressed="@(!current.Portraits ? "true" : "false")" disabled="@current.Loading"
+                            @onclick="() => current.LoadAsync(JS, false)">Scenes</button>
+                    <button type="button" aria-pressed="@(current.Portraits ? "true" : "false")" disabled="@current.Loading"
+                            @onclick="() => current.LoadAsync(JS, true)">Character appearances</button>
+                </div>
+                @if (current.Loaded > 0)
+                {
+                    <div class="gallery-filters">
+                        <label class="gallery-filter">@(current.Portraits ? "Search scenes or characters" : "Search scenes")
+                            <input type="search" maxlength="100" @bind="current.Query" @bind:event="oninput" @bind:after="current.Filter" />
+                        </label>
+                        <label class="gallery-filter">Chapter
+                            <select @bind="current.Chapter" @bind:after="current.Filter">
+                                <option value="">All chapters</option>
+                                @foreach (var chapter in current.Chapters)
+                                {
+                                    <option value="@chapter">@View.ChapterLabel(chapter)</option>
+                                }
+                            </select>
+                        </label>
+                        @if (current.Portraits)
+                        {
+                            <label class="gallery-filter">Character
+                                <select @bind="current.Person" @bind:after="current.Filter">
+                                    <option value="">All characters</option>
+                                    @foreach (var name in current.People)
+                                    {
+                                        <option value="@name">@name</option>
+                                    }
+                                </select>
+                            </label>
+                        }
+                        <label class="gallery-filter">Order
+                            <select @bind="current.Order" @bind:after="current.Filter">
+                                <option value="@GalleryOrder.Newest">Newest first</option>
+                                <option value="@GalleryOrder.Reading">Reading order</option>
+                            </select>
+                        </label>
+                        @if (current.Filtered)
+                        {
+                            <button type="button" class="text-link" @onclick="current.ClearFilters">Clear filters</button>
+                        }
+                    </div>
+                }
+                <div class="gallery-navigation">
+                    @if (current.Loaded > 0)
+                    {
+                        <span role="status">@current.Total of @current.Loaded loaded · Page @(current.Page + 1) of @current.Pages</span>
+                        @if (current.Pages > 1)
+                        {
+                            <button type="button" class="text-link" disabled="@(current.Page == 0)" @onclick="() => current.Move(current.Page - 1)">Previous page</button>
+                            <button type="button" class="text-link" disabled="@(current.Page + 1 >= current.Pages)" @onclick="() => current.Move(current.Page + 1)">Next page</button>
+                        }
+                    }
+                    @if (current.Loading)
+                    {
+                        <span role="status">Loading illustrations…</span>
+                    }
+                    else if (current.Failed)
+                    {
+                        <span role="alert">Couldn’t load the requested illustrations.</span>
+                        <button class="button button-secondary" type="button" @onclick="() => current.RetryAsync(JS)">Retry loading</button>
+                    }
+                    else if (current.More)
+                    {
+                        <button class="button button-secondary" type="button"
+                                @onclick="() => current.LoadAsync(JS, current.Portraits, true)">Load earlier @(current.Portraits ? "appearances" : "scenes")</button>
+                    }
+                </div>
+                @if (current.More)
+                {
+                    <p class="gallery-empty">Filters apply to loaded illustrations. Load earlier ones to search further back.</p>
+                }
+                @if (current.Total == 0 && !current.Loading && !current.Failed)
+                {
+                    <p class="gallery-empty">@(current.Filtered ? "No loaded illustrations match these filters." :
+                        current.Portraits ? "Portraits appear here as you meet characters in this reading." :
+                        "Scene illustrations will appear here as you read.")</p>
+                }
+                else if (current.Total > 0)
+                {
+                    <ol class="@(current.Portraits ? "appearance-timeline" : "scene-gallery")">
+                        @foreach (var picture in current.Pictures)
+                        {
+                            <li @key="picture">
+                                @if (current.IsUnavailable(picture))
+                                {
+                                    <div class="gallery-unavailable">
+                                        <span role="status">Couldn’t load @(picture.Person ?? picture.Scene) · Chapter @View.ChapterLabel(picture.Chapter) · Turn @picture.Turn</span>
+                                        <button class="button button-secondary" type="button" @onclick="() => current.RetryImage(picture)"
+                                                aria-label="Retry image for @(picture.Person ?? picture.Scene), turn @picture.Turn">Retry image</button>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <a href="@picture.Url" data-gallery-photo aria-haspopup="dialog">
+                                        <img src="@picture.Url" alt="@(picture.Person ?? picture.Scene)" loading="lazy"
+                                             decoding="async" @onerror="() => current.ImageFailed(picture)" />
+                                        <span>
+                                            <small>Chapter @View.ChapterLabel(picture.Chapter) · Turn @picture.Turn</small>
+                                            <strong>@(picture.Person ?? picture.Scene)</strong>
+                                            @if (current.Portraits) { <span>@picture.Scene</span> }
+                                        </span>
+                                    </a>
+                                }
+                            </li>
+                        }
+                    </ol>
+                }
+            </div>
+        </dialog>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public ReadingView View { get; set; } = null!;
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public int SourceSegment { get; set; }
+    [Parameter] public string? MediaToken { get; set; }
+
+    private ElementReference dialog;
+    private GalleryBrowser? gallery;
+    private bool present, openFailed;
+
+    protected override void OnParametersSet()
+    {
+        if (gallery is { } current && !current.BelongsTo(View, SourceSegment, MediaToken)) Clear(current);
+    }
+
+    internal Task Open()
+    {
+        if (Busy || gallery is not null || View.Artwork is null) return Task.CompletedTask;
+        openFailed = false;
+        gallery = new(View, SourceSegment, MediaToken);
+        present = true;
+        return gallery.LoadAsync(JS, null);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!present || gallery is not { } current) return;
+        present = false;
+        try { await JS.InvokeVoidAsync("numaPages.dialog", dialog, true); }
+        catch (Exception ex) when (ex is JSDisconnectedException or JSException or OperationCanceledException)
+        {
+            if (gallery != current) return;
+            Clear(current);
+            openFailed = true;
+            StateHasChanged();
+        }
+    }
+
+    private async Task Close(GalleryBrowser current)
+    {
+        if (gallery != current) return;
+        current.Close();
+        try { await JS.InvokeVoidAsync("numaPages.dialog", dialog, false); }
+        catch (Exception ex) when (ex is JSDisconnectedException or JSException or OperationCanceledException) { }
+        finally { Clear(current); }
+    }
+
+    private void Clear(GalleryBrowser current)
+    {
+        if (gallery != current) return;
+        current.Close();
+        gallery = null;
+        present = false;
+    }
+
+    public void Dispose() => gallery?.Close();
+}

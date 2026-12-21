@@ -2,9 +2,17 @@
 const root = document.documentElement;
 const key = "numa.display.v1";
 const presetKey = "numa.modes.v1";
+const lightingDefaults = { lighting:"atmosphere", intensity:35, fade:"slow",
+    weatherlight:true, interiorlight:true, protectcontrast:true };
+const lightingHelp = {
+    fixed:"Keep the standard light page at every hour.",
+    time:"Follow the story from steel-blue dawn through daylight to black after midnight.",
+    atmosphere:"Follow the story’s time of day, weather and indoor light."
+};
 const defaults = { layout:"illustrated", face:"classic", spacing:"regular", margins:"standard",
+    tracking:"regular", wordgap:"regular", paragraphs:"regular", weight:"regular", alignment:"start",
     motion:"soft", hide:true, hints:false, changes:true, clock:true, duration:true, contrast:false,
-    confirm:true, shortcuts:false };
+    confirm:true, shortcuts:false, ...lightingDefaults };
 const modes = {
     classic: { layout:"text", face:"book", clock:false, changes:false, duration:false },
     interactive: { hints:true, hide:false },
@@ -25,18 +33,40 @@ const help = {
 function read(key) {
     try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
 }
+// Built-in modes and presets saved before lighting existed keep the reader's
+// current lighting preferences. Only a preset with its own settings changes them.
+function lightingPreferences(saved, fallback = lightingDefaults) {
+    const level = saved?.intensity;
+    const flag = name => typeof saved?.[name] === "boolean" ? saved[name] : fallback[name];
+    return {
+        lighting: Object.hasOwn(lightingHelp, saved?.lighting) ? saved.lighting : fallback.lighting,
+        intensity: Number.isInteger(level) && level >= 0 && level <= 100 ? level : fallback.intensity,
+        fade: ["instant","slow","cinematic"].includes(saved?.fade) ? saved.fade : fallback.fade,
+        weatherlight: flag("weatherlight"), interiorlight: flag("interiorlight"), protectcontrast: flag("protectcontrast")
+    };
+}
 const stored = read(key);
 let presets = read(presetKey);
 if (!Array.isArray(presets)) presets = [];
 presets = presets.filter(p => p && typeof p.name === "string" && p.name.length <= 40 && p.settings).slice(0,20);
-let settings = { ...defaults, ...stored };
+let settings = { ...defaults, ...stored, ...lightingPreferences(stored) };
 let mode = typeof settings.mode === "string" ? settings.mode : "custom";
 
-function apply() {
-    for (const name of Object.keys(defaults)) root.dataset[name] = settings[name];
+function notifyLighting(preview) {
+    document.dispatchEvent(new CustomEvent("numa-lighting-change", { detail: { preview } }));
+}
+function apply(lightingOnly = false) {
+    for (const name of Object.keys(lightingOnly ? lightingDefaults : defaults)) root.dataset[name] = settings[name];
     root.dataset.readingMode = mode.startsWith("saved-") ? "custom" : mode;
+    notifyLighting(lightingOnly);
+    if (lightingOnly) return;
     showTools();
     document.dispatchEvent(new Event("numa-reading-text-size"));
+}
+function showIntensity(slider) {
+    const percent = slider.value + "%";
+    slider.setAttribute("aria-valuetext", percent);
+    document.getElementById("lighting-percent").textContent = percent;
 }
 function syncControls(panel) {
     if (!panel) return;
@@ -46,6 +76,11 @@ function syncControls(panel) {
         const name = control.dataset.appearance;
         if (control.type === "checkbox") control.checked = settings[name] === true;
         else control.value = settings[name];
+    }
+    const slider = panel.querySelector('[data-appearance="intensity"]');
+    if (slider) {
+        showIntensity(slider);
+        panel.querySelector("#lighting-help").textContent = lightingHelp[settings.lighting];
     }
     const picker = panel.querySelector("#reader-mode");
     for (const option of picker.querySelectorAll("[data-saved]")) option.remove();
@@ -63,9 +98,9 @@ function syncControls(panel) {
     play.hidden = settings.layout !== "cinema" || !player || !player.cinemaButton || player.cinemaButton.hidden ||
         player.cinemaButton.disabled || player.source?.value === "openRouter";
 }
-function persist(panel) {
+function persist(panel, lightingOnly = false) {
     try { localStorage.setItem(key, JSON.stringify({ ...settings, mode })); } catch {}
-    apply();
+    apply(lightingOnly);
     syncControls(panel);
 }
 function profile(panel, id) {
@@ -73,7 +108,7 @@ function profile(panel, id) {
     const preset = id.startsWith("saved-") ? presets[Number(id.slice(6))]?.settings : modes[id];
     if (preset) {
         const { size, ...options } = preset;
-        settings = { ...defaults, ...options, confirm: settings.confirm };
+        settings = { ...defaults, ...options, ...lightingPreferences(options, settings), confirm: settings.confirm };
         window.numaTextSize.set(size ?? 100);
     }
     panel.querySelector("#preset-status").textContent = "";
@@ -85,6 +120,14 @@ document.addEventListener("beforetoggle", event => {
 document.addEventListener("numa-size-adjusted", () => {
     mode = "custom";
     persist(document.getElementById("reading-text-size"));
+});
+// Preview during a drag. Save on change without repaginating the passage.
+document.addEventListener("input", event => {
+    const slider = event.target;
+    if (!slider.matches('#reading-lighting [data-appearance="intensity"]')) return;
+    root.dataset.intensity = slider.value;
+    showIntensity(slider);
+    notifyLighting(true);
 });
 document.addEventListener("change", event => {
     const control = event.target;
@@ -104,16 +147,25 @@ document.addEventListener("change", event => {
     if (control.id === "reader-mode") return profile(panel, control.value);
     const name = control.dataset.appearance;
     if (!Object.hasOwn(defaults, name)) return;
-    settings[name] = control.type === "checkbox" ? control.checked : control.value;
+    settings[name] = control.type === "checkbox" ? control.checked :
+        control.type === "range" ? control.valueAsNumber : control.value;
     if (name !== "confirm") mode = "custom";
     panel.querySelector("#preset-status").textContent = "";
-    persist(panel);
+    persist(panel, Object.hasOwn(lightingDefaults, name));
 });
 document.addEventListener("numa-audio-mode-changed", event => {
     const control = document.querySelector("#reading-text-size [data-audio-mode]");
     if (control) control.value = event.detail.mode;
 });
 document.addEventListener("click", event => {
+    // Close the account layer before the native button opens the appearance panel.
+    // Otherwise the menu stays underneath it or the modal makes the controls inert.
+    const opener = event.target.closest('[popovertarget="reading-text-size"][popovertargetaction="show"]');
+    if (opener) {
+        opener.closest(":popover-open")?.hidePopover();
+        opener.closest("dialog[open]")?.close();
+        return;
+    }
     const panel = event.target.closest("#reading-text-size");
     if (!panel) return;
     if (event.target.closest("[data-start-cinema]")) {
@@ -164,19 +216,20 @@ function showTools(event) {
     if (event?.detail?.reason === "speech") return;
     clearTimeout(timer);
     root.removeAttribute("data-quiet-reading");
-    if (!settings.hide || !document.querySelector('.reading-room[data-panel="Read"]')) return;
+    const reading = '.reading-room[data-panel="Read"],.pair-reading';
+    if (!settings.hide || !document.querySelector(reading)) return;
     timer = setTimeout(() => {
-        const room = document.querySelector('.reading-room[data-panel="Read"]');
-        if (!room || room.querySelector(".persona-picker, dialog[open]") ||
+        const room = document.querySelector(reading);
+        if (!room || room.querySelector('.persona-picker, dialog[open], [data-actions-open], .pair-tools:not([data-panel="None"])') ||
             document.querySelector(':popover-open, dialog[open], .navigation-toggle[aria-expanded=true]') ||
             document.activeElement?.closest("input, textarea, select, .scene-decisions") ||
             document.querySelector(".masthead :focus-visible, .reader-tabs :focus-visible") ||
             document.querySelector("#reading-playback > div")?.shadowRoot?.querySelector("details[open]") ||
             document.querySelector("#reading-sound > div")?.shadowRoot?.querySelector("[data-open]")) return;
-        const text = room.querySelector("[data-page-text]");
+        const text = room.querySelector("[data-page-text],.pair-text");
         if (text && text.getBoundingClientRect().bottom > 40) root.setAttribute("data-quiet-reading", "");
     }, 4800);
 }
-for (const name of ["pointermove", "pointerdown", "focusin", "keydown", "scroll", "numa-reader-page", "toggle"])
+for (const name of ["pointermove", "pointerdown", "focusin", "keydown", "scroll", "numa-reader-page", "numa-shared-screen", "toggle"])
     document.addEventListener(name, showTools, {capture:true, passive:true});
 apply();

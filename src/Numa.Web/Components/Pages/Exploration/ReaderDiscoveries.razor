@@ -1,0 +1,164 @@
+@namespace Numa.Web.Components.Pages
+<div class="mail-filters">
+    <label class="note-search">Search discoveries
+        <input type="search" placeholder="Person, place, topic or words" maxlength="100"
+               @bind="browser.Query" @bind:event="oninput" @bind:after="Filter" />
+    </label>
+    <label class="note-search">Show
+        <select @bind="browser.Kind" @bind:after="Filter">
+            <option value="">All discoveries</option>
+            <option value="conflict">Conflicting accounts</option>
+            <option value="stale">Out of date</option>
+            @foreach (var kind in Enum.GetValues<DiscoveryKind>())
+            {
+                <option value="@kind">@Label(kind)</option>
+            }
+        </select>
+    </label>
+</div>
+@if (browser.HasVisits || browser.Topics.Count > 0)
+{
+    <details class="discovery-options">
+        <summary>Filter by source and order</summary>
+        <div class="mail-filters">
+            @if (browser.Chapters.Count > 0)
+            {
+                <label class="note-search">Chapter
+                    <select @bind="browser.Chapter" @bind:after="Filter">
+                        <option value="0">All chapters</option>
+                        @foreach (var chapter in browser.Chapters)
+                        {
+                            <option value="@chapter">Chapter @View.ChapterLabel(chapter)</option>
+                        }
+                    </select>
+                </label>
+            }
+            @if (browser.Locations.Count > 0)
+            {
+                <label class="note-search">Place
+                    <select @bind="browser.Location" @bind:after="Filter">
+                        <option value="">All places</option>
+                        @foreach (var location in browser.Locations)
+                        {
+                            <option value="@location">@location</option>
+                        }
+                    </select>
+                </label>
+            }
+            @if (browser.Topics.Count > 0)
+            {
+                <label class="note-search">Topic
+                    <select @bind="browser.Topic" @bind:after="Filter">
+                        <option value="">All topics</option>
+                        @foreach (var topic in browser.Topics)
+                        {
+                            <option value="@topic">@topic</option>
+                        }
+                    </select>
+                </label>
+            }
+        </div>
+        @if (browser.HasVisits)
+        {
+            <label><input type="checkbox" @bind="browser.WithPassage" @bind:after="Filter" /> Only entries with a readable passage</label>
+            <label><input type="checkbox" @bind="browser.OldestFirst" @bind:after="Filter" /> Oldest first in story order</label>
+        }
+    </details>
+}
+@if (browser.Filtered)
+{
+    <button type="button" class="text-link" @onclick="Clear">Clear filters</button>
+}
+@if (browser.HasMore)
+{
+    <p class="desk-note" role="status">Found @browser.Matches.Count so far. More passages are available to check.</p>
+    <button type="button" class="button button-secondary mail-more" @onclick="browser.LoadMore">Check more passages</button>
+}
+@if (browser.Matches.Count == 0)
+{
+    @if (!browser.HasMore)
+    {
+        <p role="status" class="desk-note">@(browser.Filtered
+            ? "No matching discoveries in this viewpoint. Try a broader search or clear the filters." : "New discoveries will appear as you read.")</p>
+    }
+}
+else
+{
+    <div class="mail-pages">
+        <button type="button" class="text-link" disabled="@(page == 0)" @onclick="() => Page(page - 1)">@(browser.OldestFirst ? "Older" : "Newer")</button>
+        <span role="status">@browser.Matches.Count @(browser.Matches.Count == 1 ? "entry" : "entries") · Page @(page+1) of @PageCount</span>
+        <button type="button" class="text-link" disabled="@(page+1 == PageCount)" @onclick="() => Page(page + 1)">@(browser.OldestFirst ? "Newer" : "Older")</button>
+    </div>
+}
+@foreach (var entry in browser.Matches.Skip(page * PageSize).Take(PageSize))
+{
+    <article class="note-row">
+        <small>@Label(entry.Kind)@if (entry.Topic != null) { <text> · @entry.Topic</text> }</small>
+        <div>@entry.Text</div>
+        @if (entry.Visit is { } visit)
+        {
+            var open = ReferenceEquals(expanded, entry);
+            <small>@if (visit.Chapter > 0) { <text>Chapter @View.ChapterLabel(visit.Chapter) · </text> }@visit.Location · Turn @visit.Turn</small>
+            <button type="button" class="text-link" aria-expanded="@(open ? "true" : "false")"
+                    @onclick="() => Toggle(entry)">@(open ? "Hide passage" : "Read passage")</button>
+            @if (open)
+            {
+                <NotebookPassage @key="entry" Blocks="blocks" View="View" Turn="visit.Turn" MediaToken="@MediaToken" />
+            }
+        }
+    </article>
+}
+
+@code {
+    [Parameter, EditorRequired] public ReadingView View { get; set; } = null!;
+    [Parameter] public int Segment { get; set; }
+    [Parameter] public int SeenThrough { get; set; }
+    [Parameter] public string? MediaToken { get; set; }
+
+    private const int PageSize = 10;
+    private DiscoveryBrowser browser = null!;
+    private int page;
+    private int PageCount => (browser.Matches.Count + PageSize - 1) / PageSize;
+    private Discovery? expanded;
+    private IReadOnlyList<PassageBlock> blocks = [];
+
+    protected override void OnInitialized() => browser = new(View, Segment, SeenThrough);
+
+    private void Clear()
+    {
+        browser.Clear();
+        Page(0);
+    }
+
+    private void Filter()
+    {
+        browser.Filter();
+        Page(0);
+    }
+
+    private void Page(int number)
+    {
+        page = Math.Clamp(number, 0, Math.Max(0, PageCount - 1));
+        expanded = null;
+        blocks = [];
+    }
+
+    private void Toggle(Discovery entry)
+    {
+        expanded = ReferenceEquals(expanded, entry) ? null : entry;
+        blocks = expanded == null ? [] : browser.Passage(entry);
+    }
+
+    private static string Label(DiscoveryKind kind) => kind switch
+    {
+        DiscoveryKind.Learned => "What you learned",
+        DiscoveryKind.Firsthand => "Firsthand observations",
+        DiscoveryKind.Report => "Reports from others",
+        DiscoveryKind.ToAnswer => "Waiting for your answer",
+        DiscoveryKind.AwaitingReply => "Questions still open",
+        DiscoveryKind.Overheard => "Overheard and partly heard",
+        DiscoveryKind.Change => "Observed changes",
+        DiscoveryKind.Connection => "Connections and evidence",
+        _ => "Other observations"
+    };
+}

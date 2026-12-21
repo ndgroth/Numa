@@ -28,4 +28,4 @@ The reader checks ownership and the saved edition before starting a separate rea
 
 The sequel starts on its own clock at revision zero. It restores the actual state and each observer's most recent report before opening events. Unseen changes remain private. Retain compatible stage IDs for continuing arcs and provide a way forward for readers who never made a given commitment.
 
-The new reading holds a reference to its predecessor and a snapshot of the shared state. Raw conversations, private notes, unfinished commands, branch proposals and future passages stay out of that snapshot. See the [linked volume tests](../tests/Numa.Checks/SequenceAndVolumeChecks.cs).
+The new reading holds a reference to its predecessor and a snapshot of the shared state. Raw conversations, private notes, unfinished commands, branch proposals and future passages stay out of that snapshot. See the [linked volume tests](../tests/Numa.Checks/Core/Continuity/SequenceAndVolumeChecks.cs).

@@ -1,0 +1,26 @@
+@namespace Numa.Web.Components.Pages
+@if (Outlook is { } weather && (weather.Today != null || weather.Tomorrow != null))
+{
+    var today = WeatherOutlook.DisplayName(weather.Today);
+    var tomorrow = WeatherOutlook.DisplayName(weather.Tomorrow);
+    var description = $"Now · {today ?? "Unknown"}. Tomorrow · {tomorrow ?? "Unknown"}.";
+    <span class="story-weather" role="img" aria-label="@description" title="@description">
+        @if (today != null)
+        {
+            <img data-weather-now="@weather.Today" src="@Assets[$"images/weather/{weather.Today}.svg"]" alt="" width="24" height="24" />
+        }
+        else
+        {
+            <span aria-hidden="true">–</span>
+        }
+        @if (tomorrow != null)
+        {
+            <span aria-hidden="true" class="weather-divider">/</span>
+            <img data-weather-tomorrow="@weather.Tomorrow" src="@Assets[$"images/weather/{weather.Tomorrow}.svg"]" alt="" width="24" height="24" />
+        }
+    </span>
+}
+
+@code {
+    [Parameter, EditorRequired] public WeatherOutlook? Outlook { get; set; }
+}

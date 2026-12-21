@@ -41,18 +41,18 @@ Report the number of independent successes for **each** task. Require five obser
 
 ## Automated coverage
 
-Run the [offline fixture](../tests/browser/first_reader.py) with Python and Playwright Chromium. It exercises the production pager, notes and theme scripts at all three viewport sizes. It checks touch events, keyboard input, focus after a note jump, highlights in a spread and the text exposed through the browser accessibility tree. A human screen-reader session is still required.
+Run the [offline fixture](../tests/browser/first_reader.py) with Python and Playwright Chromium. It exercises the production pager, notes and text size controls at all three viewport sizes. It checks touch events, keyboard input, focus after a note jump, highlights in a spread and the text exposed through the browser accessibility tree. A human screen-reader session is still required.
 
 ```powershell
 python tests/browser/first_reader.py
 ```
 
-Run the integration suites only on a disposable loopback Numa server seeded with the current *Gold Rush* and *Tom Sawyer* editions. The commands create fixture accounts and readings. The bookshelf suite also deletes its own temporary readings. Supply a test redemption code through `NUMA_THEME_TEST_PROMOTION_CODE` when needed. The shared chapter test needs two separate readers with book access.
+Run the integration suites only on a disposable loopback Numa server seeded with the current *Gold Rush* and *Tom Sawyer* editions. The commands create fixture accounts and readings. The bookshelf suite also deletes its own temporary readings. Supply a test redemption code through `NUMA_TEST_PROMOTION_CODE` when needed. The shared chapter test needs two separate readers with book access.
 
 ```powershell
 $origin = 'http://127.0.0.1:16684'
 python tests/browser/library_openings.py $origin
-python tests/browser/reader_themes.py $origin
+python tests/browser/reader_appearance.py $origin
 python tests/browser/personal_notes.py $origin
 python tests/browser/read_together.py $origin --chapters
 python tests/browser/read_together.py $origin

@@ -1,6 +1,6 @@
 @inject ReaderStartup Startup
 <!DOCTYPE html>
-<html lang="en" data-theme="@(AccountTheme ?? ReaderThemes.Default)" data-account-theme="@AccountTheme">
+<html lang="en">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -12,7 +12,6 @@
     {
         <script src="@Assets["reading-diagnostics.js"]"></script>
     }
-    <script src="@Assets["reader-theme.js"]" data-themes="@string.Join(' ', ReaderThemes.All)"></script>
     <script src="@Assets["reader-text-size.js"]"></script>
     <link rel="icon" type="image/svg+xml" href="@Assets["images/corporate/numa-symbol.svg"]" />
     <link rel="stylesheet" href="@Assets["_content/MudBlazor/MudBlazor.min.css"]" />
@@ -20,12 +19,14 @@
     <link rel="stylesheet" href="@Assets["dialogue.css"]" />
     <link rel="stylesheet" href="@Assets["coverage.css"]" />
     <link rel="stylesheet" href="@Assets["reading-status.css"]" />
-    <link rel="stylesheet" href="@Assets["theme-picker.css"]" />
     <link rel="stylesheet" href="@Assets["reader.css"]" />
     <link rel="stylesheet" href="@Assets["reader-contacts.css"]" />
     <link rel="stylesheet" href="@Assets["reader-explore.css"]" />
     <link rel="stylesheet" href="@Assets["reading-journal.css"]" />
     <link rel="stylesheet" href="@Assets["library.css"]" />
+    <link rel="stylesheet" href="@Assets["catalogue-discovery.css"]" />
+    <link rel="stylesheet" href="@Assets["shared-setup.css"]" />
+    <link rel="stylesheet" href="@Assets["shared-history.css"]" />
     <link rel="stylesheet" href="@Assets["reading-display.css"]" />
     <link rel="stylesheet" href="@Assets["viewpoint.css"]" />
     <link rel="stylesheet" href="@Assets["reading-context.css"]" />
@@ -35,6 +36,16 @@
     <link rel="stylesheet" href="@Assets["cinematic.css"]" />
     <link rel="stylesheet" href="@Assets["reader-tools.css"]" />
     <link rel="stylesheet" href="@Assets["literary.css"]" />
+    <link rel="stylesheet" href="@Assets["ambient-light.css"]" />
+    <link rel="stylesheet" href="@Assets["bookshelf.css"]" />
+    <link rel="stylesheet" href="@Assets["solo.css"]" />
+    <link rel="stylesheet" href="@Assets["together.css"]" />
+    <link rel="stylesheet" href="@Assets["navigation.css"]" />
+    @if (HttpContext is { } request && ChapterJumpService.Available(request))
+    {
+        <link rel="stylesheet" href="@Assets["chapter-jump.css"]" />
+        <script type="module" src="@Assets["chapter-jump.js"]"></script>
+    }
     <HeadOutlet @rendermode="new InteractiveServerRenderMode(prerender: false)" />
 </head>
 <body>
@@ -47,13 +58,18 @@
             data-starting="@(InitialProgress is null ? null : "true")" data-blazor="@Assets["_framework/blazor.web.js"]"></script>
     <script type="module" src="@Assets["reader-pages.js"]"></script>
     <script type="module" src="@Assets["reading-display.js"]"></script>
+    <script type="module" src="@Assets["ambient-light.js"]"></script>
     <script type="module" src="@Assets["illustrations.js"]"></script>
     <script src="@Assets["personal-notes.js"]"></script>
     <script src="@Assets["reader-tools.js"]"></script>
     <script type="module" src="@Assets["reader-image.js"]"></script>
     <script type="module" src="@Assets["reading-status.js"]"></script>
     <script type="module" src="@Assets["sharing.js"]"></script>
+    <script type="module" src="@Assets["dialogs.js"]"></script>
     <script type="module" src="@Assets["character-profile.js"]"></script>
+    <script type="module" src="@Assets["together.js"]"></script>
+    <script type="module" src="@Assets["shared-display.js"]"></script>
+    <script type="module" src="@Assets["navigation.js"]"></script>
     <script src="@Assets["_content/MudBlazor/MudBlazor.min.js"]"></script>
 </body>
 </html>
@@ -61,5 +77,4 @@
 @code {
     [Parameter] public StartupProgress? InitialProgress { get; set; }
     [CascadingParameter] private HttpContext? HttpContext { get; set; }
-    private string? AccountTheme => HttpContext is { } context ? ReaderSetup.AccountTheme(context) : null;
 }

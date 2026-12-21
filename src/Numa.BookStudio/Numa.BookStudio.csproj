@@ -9,13 +9,14 @@
     <Content Include="../Numa.Web/wwwroot/dialogue.css" Link="wwwroot/dialogue.css" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../Numa.Web/wwwroot/cinematic.css" Link="wwwroot/cinematic.css" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../Numa.Web/wwwroot/coverage.css" Link="wwwroot/coverage.css" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../Numa.Web/wwwroot/dialogs.js" Link="wwwroot/dialogs.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../Numa.Web/wwwroot/character-profile.js" Link="wwwroot/character-profile.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../Numa.Web/wwwroot/reading-status.css" Link="wwwroot/reading-status.css" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../Numa.Web/wwwroot/reading-status.js" Link="wwwroot/reading-status.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Compile Remove="*.cs" />
-    <Compile Include="Program.cs;PlaytestEdition.cs" />
-    <Compile Include="../Numa.Web/Services/SoundAssetEndpoints.cs" Link="Hosting/SoundAssetEndpoints.cs" />
-    <Compile Include="../Numa.Web/Services/ApplicationImages.cs" Link="Hosting/ApplicationImages.cs" />
+    <Content Include="../../scripts/Import-Foley.py;../../scripts/foley_ucs.py;../../scripts/foley_segments.py;../../scripts/ucs-v*.csv"
+             Link="scripts/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <Compile Include="../Numa.Web/Services/Media/SoundAssetEndpoints.cs" Link="Hosting/SoundAssetEndpoints.cs" />
+    <Compile Include="../Numa.Web/Services/Media/ApplicationImages.cs" Link="Hosting/ApplicationImages.cs" />
     <ProjectReference Include="../Numa.BookProcessing/Numa.BookProcessing.csproj" />
     <ProjectReference Include="../Numa.Infrastructure/Numa.Infrastructure.csproj" />
     <ProjectReference Include="../Numa.Providers.OpenRouter/Numa.Providers.OpenRouter.csproj" />

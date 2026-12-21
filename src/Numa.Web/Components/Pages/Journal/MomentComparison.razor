@@ -1,0 +1,79 @@
+@namespace Numa.Web.Components.Pages
+@using static Numa.Web.Services.PeopleHistory
+
+<section class="moment-comparison" aria-label="Compare moments">
+    <button type="button" class="text-link" @onclick="Back">Back to history</button>
+    <p class="desk-note" role="status">
+        @if (Pair.First.Minute == Pair.Last.Minute)
+        {
+            <text>Same story minute · shown in history order</text>
+        }
+        else
+        {
+            var elapsed = Pair.Last.Minute - Pair.First.Minute;
+            <text>@elapsed story @(elapsed == 1 ? "minute" : "minutes") apart</text>
+        }
+    </p>
+    <h4>First moment</h4>
+    @ChildContent(Pair.First)
+    <h4>Second moment</h4>
+    @ChildContent(Pair.Last)
+    <h4>Between these moments · @Pair.Between.Count</h4>
+    @if (HasOlder)
+    {
+        <small>Only loaded dialogue is included. To look further back, return to history and include earlier visits.</small>
+    }
+    @if (Pair.Between.Count == 0)
+    {
+        <p class="desk-note">No other records between these entries.</p>
+    }
+    else
+    {
+        <label class="note-search">Intervening records
+            <select @bind="kind" @bind:after="Filter">
+                <option value="">All types (@Pair.Between.Count)</option>
+                @foreach (var group in counts)
+                {
+                    <option value="@group.Key">@RelationshipTimeline.Category(group.Key) (@group.Value)</option>
+                }
+            </select>
+        </label>
+        @if (matches.Count > PageSize)
+        {
+            <div class="mail-pages" role="group" aria-label="Intervening records pages">
+                <button type="button" class="text-link" disabled="@(start == 0)" @onclick="() => start -= PageSize">Previous</button>
+                <span role="status">@(start + 1)–@Math.Min(matches.Count, start + PageSize) of @matches.Count</span>
+                <button type="button" class="text-link" disabled="@(start + PageSize >= matches.Count)" @onclick="() => start += PageSize">Next</button>
+            </div>
+        }
+        @foreach (var item in matches.Skip(start).Take(PageSize))
+        {
+            @ChildContent(item)
+        }
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public RelationshipReview.Comparison Pair { get; set; } = null!;
+    [Parameter, EditorRequired] public RenderFragment<Interaction> ChildContent { get; set; } = null!;
+    [Parameter, EditorRequired] public EventCallback Back { get; set; }
+    [Parameter] public bool HasOlder { get; set; }
+
+    private const int PageSize = 4;
+    private int start;
+    private InteractionKind? kind;
+    private IReadOnlyList<Interaction> matches = [];
+    private KeyValuePair<InteractionKind, int>[] counts = [];
+
+    protected override void OnInitialized()
+    {
+        counts = Pair.Between.CountBy(e => e.Kind).OrderBy(g => g.Key).ToArray();
+        Filter();
+    }
+
+    private void Filter()
+    {
+        start = 0;
+        matches = kind == null ? Pair.Between : Pair.Between.Where(e => e.Kind == kind).ToArray();
+    }
+}

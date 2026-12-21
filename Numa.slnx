@@ -2,20 +2,16 @@
   <Configurations>
     <Platform Name="x64" />
   </Configurations>
-  <Folder Name="/src/">
-    <Project Path="src/Numa.Core/Numa.Core.csproj">
-      <Platform Project="x64" />
-    </Project>
-    <Project Path="src/Numa.Application/Numa.Application.csproj">
-      <Platform Project="x64" />
-    </Project>
-    <Project Path="src/Numa.Infrastructure/Numa.Infrastructure.csproj">
-      <Platform Project="x64" />
-    </Project>
-    <Project Path="src/Numa.Providers.OpenRouter/Numa.Providers.OpenRouter.csproj">
-      <Platform Project="x64" />
-    </Project>
+  <Folder Name="/Apps/">
     <Project Path="src/Numa.Web/Numa.Web.csproj" DefaultStartup="true">
+      <Platform Project="x64" />
+    </Project>
+    <Project Path="src/Numa.BookStudio/Numa.BookStudio.csproj">
+      <Platform Project="x64" />
+    </Project>
+  </Folder>
+  <Folder Name="/Authoring/">
+    <Project Path="src/Numa.Art/Numa.Art.csproj">
       <Platform Project="x64" />
     </Project>
     <Project Path="src/Numa.Author/Numa.Author.csproj">
@@ -24,14 +20,33 @@
     <Project Path="src/Numa.BookProcessing/Numa.BookProcessing.csproj">
       <Platform Project="x64" />
     </Project>
-    <Project Path="src/Numa.BookStudio/Numa.BookStudio.csproj">
+  </Folder>
+  <Folder Name="/Engine/">
+    <Project Path="src/Numa.Application/Numa.Application.csproj">
       <Platform Project="x64" />
     </Project>
-    <Project Path="src/Numa.Art/Numa.Art.csproj">
+    <Project Path="src/Numa.Core/Numa.Core.csproj">
+      <Platform Project="x64" />
+    </Project>
+    <Project Path="src/Numa.Foley/Numa.Foley.csproj">
       <Platform Project="x64" />
     </Project>
   </Folder>
-  <Folder Name="/tests/">
+  <Folder Name="/Integrations/">
+    <Project Path="src/Numa.Infrastructure/Numa.Infrastructure.csproj">
+      <Platform Project="x64" />
+    </Project>
+    <Project Path="src/Numa.Providers.OpenRouter/Numa.Providers.OpenRouter.csproj">
+      <Platform Project="x64" />
+    </Project>
+  </Folder>
+  <Folder Name="/Solution Items/">
+    <File Path="Directory.Build.props" />
+    <File Path="global.json" />
+    <File Path="README.md" />
+    <File Path="docs/solution-layout.md" />
+  </Folder>
+  <Folder Name="/Tests/">
     <Project Path="tests/Numa.Checks/Numa.Checks.csproj">
       <Platform Project="x64" />
     </Project>

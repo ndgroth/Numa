@@ -1,0 +1,15 @@
+@namespace Numa.Web.Components.Pages
+@if (View.Context is { } clock)
+{
+    var fallback = clock.TimeUnspecified ? (CalendarLink ? "Calendar" : "Time unspecified") : clock.Time;
+    <numa-story-time data-fallback="@fallback" data-elapsed="@(clock.RelativeTime && View.Minute > 0 ? "" : null)">@fallback</numa-story-time>
+}
+else
+{
+    @(View.Context?.Time ?? $"Story minute {View.Minute}")
+}
+
+@code {
+    [Parameter, EditorRequired] public ReadingView View { get; set; } = null!;
+    [Parameter] public bool CalendarLink { get; set; }
+}

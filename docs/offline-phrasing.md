@@ -15,9 +15,9 @@ The reader and Studio resolve requests against the current viewpoint's eligible 
 
 ## Boundaries
 
-- The [movement vocabulary](../src/Numa.Core/CommandPhrasing.cs) translates a bounded set of whole, simple place names only across English and French movement verbs. It does not infer a destination from part of a name, remove a colour or quantity, translate spoken dialogue or grant an ability. Conflicting choices require confirmation.
-- [Sequence handling](../src/Numa.Core/ActionSequence.cs) distinguishes a later verb such as “before leaving” from a condition such as “before noon”. Quoted words remain part of the conversation. The ordinary sequence rules recheck eligibility after each turn and stop the plan at an interruption.
-- [Preparatory choices](../src/Numa.Core/PreparatoryActions.cs) use public labels only, with at most four options. Asking about a signal, permission or a letter cannot establish that a signal arrived, the owner consented or the letter contains the desired information. The player must explicitly choose the supported alternative.
+- The [movement vocabulary](../src/Numa.Core/Actions/Intentions/CommandPhrasing.cs) translates a bounded set of whole, simple place names only across English and French movement verbs. It does not infer a destination from part of a name, remove a colour or quantity, translate spoken dialogue or grant an ability. Conflicting choices require confirmation.
+- [Sequence handling](../src/Numa.Core/Actions/ActionSequence.cs) distinguishes a later verb such as “before leaving” from a condition such as “before noon”. Quoted words remain part of the conversation. The ordinary sequence rules recheck eligibility after each turn and stop the plan at an interruption.
+- [Preparatory choices](../src/Numa.Core/Actions/Intentions/PreparatoryActions.cs) use public labels only, with at most four options. Asking about a signal, permission or a letter cannot establish that a signal arrived, the owner consented or the letter contains the desired information. The player must explicitly choose the supported alternative.
 - A proposed movement keeps the destination’s complete name. A qualifier such as “North” or “Two” cannot disappear when the reader asks for another way to get there.
 
-[Regression checks](../tests/Numa.Checks/BroaderIntentChecks.cs) exercise actual Studio submissions, both languages, eligibility, timing, recipient and ownership mismatches, and the unchanged parent on a clarification.
+[Regression checks](../tests/Numa.Checks/Application/Intent/BroaderIntentChecks.cs) exercise actual Studio submissions, both languages, eligibility, timing, recipient and ownership mismatches, and the unchanged parent on a clarification.

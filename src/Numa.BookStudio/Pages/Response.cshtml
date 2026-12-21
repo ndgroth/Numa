@@ -7,7 +7,7 @@
     ViewData["Title"] = $"Review story responses · {book.Title}";
 }
 <div class="intro">
-    <a asp-page="/Relationships" asp-route-id="@book.Id" asp-route-q="@Model.Q" asp-route-batch="@Model.Batch"
+    <a asp-page="/Relationships" asp-all-route-data="@Model.Filters.RouteValues()" asp-route-id="@book.Id" asp-route-q="@Model.Q" asp-route-batch="@Model.Batch"
        asp-fragment="@("relationship-" + Model.Entry)">Back to relationship review</a>
     <p class="kicker">Private cast review · @book.Title</p>
     <h1>@profile.Actor toward @profile.Subject</h1>
@@ -73,14 +73,14 @@
         <div class="actions" role="group" aria-label="Approved response pages">
             @if (Model.PageNumber > 1)
             {
-                <a asp-page="/Response" asp-route-id="@book.Id" asp-route-entry="@Model.Entry" asp-route-q="@Model.Q"
+                <a asp-page="/Response" asp-all-route-data="@Model.Filters.RouteValues()" asp-route-id="@book.Id" asp-route-entry="@Model.Entry" asp-route-q="@Model.Q"
                    asp-route-batch="@Model.Batch" asp-route-chapters="@Model.Chapters" asp-route-effect="@Model.Effect"
                    asp-route-pageNumber="@(Model.PageNumber - 1)">Previous</a>
             }
             <span>Page @Model.PageNumber of @Model.ApprovalPages</span>
             @if (Model.PageNumber < Model.ApprovalPages)
             {
-                <a asp-page="/Response" asp-route-id="@book.Id" asp-route-entry="@Model.Entry" asp-route-q="@Model.Q"
+                <a asp-page="/Response" asp-all-route-data="@Model.Filters.RouteValues()" asp-route-id="@book.Id" asp-route-entry="@Model.Entry" asp-route-q="@Model.Q"
                    asp-route-batch="@Model.Batch" asp-route-chapters="@Model.Chapters" asp-route-effect="@Model.Effect"
                    asp-route-pageNumber="@(Model.PageNumber + 1)">Next</a>
             }
@@ -97,6 +97,10 @@ else
     @if (Model.Limited || !string.IsNullOrEmpty(Model.Chapters))
     {
         <form method="get" class="review-filters">
+            @foreach (var pair in Model.Filters.RouteValues())
+            {
+                <input type="hidden" name="@pair.Key" value="@pair.Value" />
+            }
             <input type="hidden" name="q" value="@Model.Q" />
             <input type="hidden" name="batch" value="@Model.Batch" />
             <label>Limit the lists to these chapter numbers, separated by commas
@@ -113,6 +117,10 @@ else
     else
     {
         <form method="get" class="review-filters">
+            @foreach (var pair in Model.Filters.RouteValues())
+            {
+                <input type="hidden" name="@pair.Key" value="@pair.Value" />
+            }
             <input type="hidden" name="q" value="@Model.Q" />
             <input type="hidden" name="batch" value="@Model.Batch" />
             <input type="hidden" name="chapters" value="@Model.Chapters" />

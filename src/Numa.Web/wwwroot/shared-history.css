@@ -1,0 +1,44 @@
+.shared-history { padding-block-start: .5rem; overflow-wrap: anywhere; }
+.shared-history .history-heading, .shared-history .history-pages {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .35rem 1rem;
+}
+.shared-history .history-heading h2 { margin: 0; }
+.shared-history .history-search {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end;
+    gap: .5rem .75rem; margin-block: .75rem; padding: 1rem; border-radius: 8px; background: var(--tint);
+}
+.history-search label { display: grid; min-width: 0; gap: .4rem; font: 600 .9rem/1.35 var(--sans); }
+.history-search :is(input[type=search], select) {
+    width: 100%; min-width: 0; padding: .6rem .8rem; min-height: 44px;
+    background: var(--surface); color: var(--ink); font: 400 1rem/1.35 var(--sans);
+    border: 1px solid var(--control-line); border-radius: 5px;
+}
+.history-search .button { min-height: 44px; }
+.history-search .history-check {
+    display: flex; align-items: center; grid-column: 1/-1;
+    gap: .6rem; padding-block: .25rem; font-weight: 400; cursor: pointer;
+}
+.history-check input { flex-shrink: 0; width: 1.1rem; height: 1.1rem; margin: 0; }
+.shared-history details { border-top: 1px solid var(--line); }
+.shared-history summary { font-weight: 600; line-height: 1.45; }
+.shared-history summary small { display: block; padding-inline-start: 1.1rem; font-weight: 400; }
+.shared-history mark { color: var(--ink); background: color-mix(in srgb, var(--navy) 22%, var(--surface)); text-decoration: underline; text-underline-offset: .15em; }
+.shared-history .history-pages { color: var(--muted); font: .9rem/1.4 var(--sans); }
+.shared-history .history-pages button:disabled { opacity: .5; cursor: default; }
+.pair-shell .history-pin {
+    display: inline-flex; gap: .4rem; align-items: center; min-height: 44px;
+    border: 0; background: transparent; padding: .3rem 0;
+}
+.shared-history details p { font-family: var(--serif); white-space: pre-line; }
+.shared-thread .history-search { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.shared-thread .history-check { grid-column: auto; }
+.shared-thread .history-pages { margin-bottom: .65rem; }
+.shared-thread .thread-filters { border: 0; }
+.shared-thread .pair-line { white-space: pre-wrap; }
+@media (max-width: 520px) {
+    .shared-thread .history-search { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 420px) {
+    .shared-history .history-search { padding: .75rem; gap: .4rem; }
+    .shared-history .history-pages { justify-content: flex-start; }
+}

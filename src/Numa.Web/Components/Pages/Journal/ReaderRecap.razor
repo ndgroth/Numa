@@ -1,0 +1,119 @@
+@namespace Numa.Web.Components.Pages
+@inject IJSRuntime JS
+@implements IDisposable
+@using Microsoft.AspNetCore.Components.Sections
+
+@if (View.History.Count > 1 && View.Personas.Count == 0 && View.Context != null)
+{
+    <button type="button" class="recap-toggle @(Returning ? "recap-returning" : "")"
+            title="Review this reading" aria-haspopup="dialog" aria-controls="reading-recap"
+            disabled="@Busy" data-close-menu @onclick="Open">
+        Previously… @if (Returning) { <small>@DaysAway @(DaysAway == 1 ? "day ago" : "days ago")</small> }
+    </button>
+    <SectionContent SectionName="reading-recap-dialog">
+    <dialog @ref="dialog" closedby="any" id="reading-recap" class="viewpoint-profile reading-recap"
+            aria-labelledby="recap-heading" @onclose="Clear">
+        @if (showing && View.Notes?.Value is { } notes)
+        {
+            <header class="viewpoint-profile-head">
+                <div>
+                    <p class="edition">@View.BookTitle @if (View.Chapter > 0) { <text> · Chapter @View.ChapterLabel(View.Chapter)</text> }</p>
+                    <h2 id="recap-heading">Previously…</h2>
+                    <p>@if ((notes.Viewpoint ?? View.ViewpointName) is { } name) { <text>@name · </text> }@View.Location</p>
+                </div>
+                <button type="button" class="profile-dismiss" aria-label="Close recap" autofocus @onclick="Close">×</button>
+            </header>
+            <div class="viewpoint-body">
+                <section>
+                    <h3>Where you left off</h3>
+                    <p>@View.SceneTitle</p>
+                    <p class="recap-time"><StoryClock View="View" /></p>
+                </section>
+                <RecapDecisions View="View" Complete="Complete" Busy="@(Busy || leaving)" Revisit="OpenDecision" />
+                @if (Complete)
+                {
+                    @Group("Your plans", Plans)
+                    @Group("In progress", notes.Progress)
+                    @Group("Current situation", View.Situations)
+                }
+                <RecapFollowUps View="View" Complete="Complete" Busy="@(Busy || leaving)"
+                                Browse="OpenSection" Person="OpenPerson" />
+                <button type="button" class="button button-secondary" @onclick="Close">Return to reading</button>
+            </div>
+        }
+    </dialog>
+    </SectionContent>
+}
+
+@code {
+    [Parameter, EditorRequired] public ReadingView View { get; set; } = null!;
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public int SourceSegment { get; set; }
+    [Parameter, EditorRequired] public EventCallback<int> Revisit { get; set; }
+    [Parameter] public EventCallback<NotebookSection> Browse { get; set; }
+    [Parameter] public EventCallback<string> Person { get; set; }
+
+    private ElementReference dialog;
+    private bool showing, present, reviewed;
+    private int DaysAway => View.Context is { } context ? (DateTimeOffset.UtcNow - context.SavedAt).Days : 0;
+    private bool Returning => !reviewed && DaysAway >= 1;
+    private bool Complete => View.SourceSegments.Count == 0 ||
+        View.SourceSegments.ElementAtOrDefault(SourceSegment) is { AfterParagraph: null };
+    private bool leaving, disposed;
+    private IEnumerable<string> Plans => (View.Sequence?.Next is { } step ? new[] { step } : [])
+        .Concat(View.Plans?.Intentions.Select(item => item.Label) ?? []);
+
+    private static RenderFragment Group(string title, IEnumerable<string> lines) => @<text>
+        @{ var items = lines.Distinct().Take(4).ToArray(); }
+        @if (items.Length > 0)
+        {
+            <section><h3>@title</h3><ul>@foreach (var item in items) { <li>@item</li> }</ul></section>
+        }
+    </text>;
+
+    private void Open()
+    {
+        if (Busy || leaving || View.Context is null || View.Notes?.Value is null) return;
+        showing = present = reviewed = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!present) return;
+        present = false;
+        try { await JS.InvokeVoidAsync("numaPages.dialog", dialog, true); }
+        catch (JSDisconnectedException) { }
+    }
+
+    private async Task Close()
+    {
+        try { await JS.InvokeVoidAsync("numaPages.dialog", dialog, false); }
+        catch (JSDisconnectedException) { }
+    }
+
+    private Task OpenDecision(int turn) => Navigate(() => Revisit.InvokeAsync(turn));
+    private Task OpenSection(NotebookSection section) =>
+        Complete ? Navigate(() => Browse.InvokeAsync(section)) : Task.CompletedTask;
+    private Task OpenPerson(string name) =>
+        Complete ? Navigate(() => Person.InvokeAsync(name)) : Task.CompletedTask;
+
+    // Close the modal before opening another one. The page can change
+    // while the browser is acknowledging the close.
+    private async Task Navigate(Func<Task> destination)
+    {
+        if (Busy || !showing || leaving || disposed) return;
+        var page = (View.Id, View.Revision, SourceSegment);
+        leaving = true;
+        try
+        {
+            await JS.InvokeVoidAsync("numaPages.dialog", dialog, false);
+            if (!disposed && !Busy && page == (View.Id, View.Revision, SourceSegment))
+                await destination();
+        }
+        catch (JSDisconnectedException) { }
+        finally { leaving = false; }
+    }
+
+    private void Clear() => showing = false;
+    public void Dispose() => disposed = true;
+}

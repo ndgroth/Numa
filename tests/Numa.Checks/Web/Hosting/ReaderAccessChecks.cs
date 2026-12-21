@@ -1,0 +1,164 @@
+using System.Security.Claims;
+using System.Text;
+using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Npgsql;
+using Numa.Web.Services;
+
+namespace Numa.Checks;
+
+internal static class ReaderAccessChecks
+{
+    internal static async Task CheckLoginAsync(PostgresReadingStore database, string connectionString)
+    {
+        var owner = "access-check-" + Guid.NewGuid().ToString("N");
+        await database.CreateAccountAsync(owner, "Account check", $"{owner}@example.invalid", "FR", "fixture", null,
+            ["quay-check", "quay-check", "railway-check", $"upload-{Guid.NewGuid():N}"]);
+        try
+        {
+            Check.That((await database.OwnedBookIdsAsync(owner)).SequenceEqual(["quay-check", "railway-check"]),
+                "one account registration grants each starter title once and excludes inaccessible uploads");
+            Check.That(await database.IsAccountActiveAsync(owner),
+                "session validation recognises a new account");
+            var results = await Task.WhenAll(Enumerable.Range(0, 7).Select(_ => database.RecordAccountLoginAsync(owner, false)));
+            var locked = await database.AccountAsync(owner);
+            Check.That(results.Count(recorded => recorded) == 5 && locked?.LockedUntil != null &&
+                !await database.RecordAccountLoginAsync(owner, true),
+                "competing requests cannot advance a locked account or clear its lock early");
+            await using var connection = new NpgsqlConnection(connectionString);
+            await connection.OpenAsync();
+            await using var expire = new NpgsqlCommand("""
+                UPDATE numa_reader.accounts SET locked_until = now() - interval '1 second'
+                WHERE id=$1
+                """, connection);
+            expire.Parameters.AddWithValue(owner);
+            await expire.ExecuteNonQueryAsync();
+            Check.That(await database.RecordAccountLoginAsync(owner, false) &&
+                await database.AccountAsync(owner) is { FailedAttempts: 1, LockedUntil: null } &&
+                await database.RecordAccountLoginAsync(owner, true) &&
+                await database.AccountAsync(owner) is { FailedAttempts: 0, LockedUntil: null },
+                "an expired lock starts a fresh attempt counter and the next successful sign-in clears it");
+        }
+        finally { await database.DeleteAccountAsync(owner); }
+        Check.That(!await database.IsAccountActiveAsync(owner) && !await database.RecordAccountLoginAsync(owner, true),
+            "a deleted account cannot retain a session or finish a concurrent sign-in");
+        Console.WriteLine("Passed concurrent PostgreSQL account lockout, expiry, retry and deletion checks.");
+    }
+
+    internal static async Task RunAsync()
+    {
+        using var valid = new StringReader(new string('s', 128) + "\r\n");
+        Check.That((await AdministratorSetup.ReadSecretAsync(valid)).Length == 128, "the deployed administrator setup accepts a piped secret");
+        foreach (var value in new[] { "", "too-short", new string('s', 129), "one-password\nsecond-line" })
+        {
+            using var invalid = new StringReader(value);
+            await Check.ThrowsAsync<InvalidOperationException>(() => AdministratorSetup.ReadSecretAsync(invalid),
+                "administrator setup refuses invalid input before opening a database connection");
+        }
+        var root = Directory.CreateTempSubdirectory("numa-reader-access-");
+        try
+        {
+            var source = CommunicationChecks.WriteCatalog(root.FullName);
+            var row = CatalogStorageChecks.ReadPackages(root.FullName, source).Single();
+            var priced = row with { Metadata = """{"priceCents":725}"""u8.ToArray() };
+            var catalog = new BookCatalog();
+            catalog.Replace([priced]);
+            foreach (var invalid in new[] { "null", """{"priceCents":-1}""", """{"currency":"E2R"}""" })
+                Check.Throws<InvalidDataException>(() => catalog.Replace([priced with { Metadata = Encoding.UTF8.GetBytes(invalid) }]),
+                    "invalid stored listing terms cannot silently replace a paid edition with a free one");
+            var asset = priced.Assets.First();
+            Check.Throws<InvalidOperationException>(() => catalog.Replace([priced with { Assets = [] }]),
+                "a catalogue refresh requires every referenced asset");
+            Check.Throws<InvalidOperationException>(() => catalog.Replace([priced with { Assets = [..priced.Assets, asset] }]),
+                "a catalogue refresh rejects duplicate asset names");
+            Check.Throws<InvalidOperationException>(() => catalog.Replace([priced with { Assets = [asset with { Hash = [1] }] }]),
+                "a catalogue refresh rejects a malformed asset digest");
+            Check.That(catalog.Current(row.Id).Digest == row.Digest, "a rejected refresh preserves the active edition");
+            var store = new MemoryStore();
+            using var provider = new ProviderStub();
+            using var http = new HttpClient(provider);
+            var (writer, menus) = ProviderStub.Services(http, false);
+            var settings = new ConfigurationBuilder().AddInMemoryCollection().Build();
+            var promotions = new BookPromotions(settings);
+            var guest = new ReaderLibrary(catalog, store, new TestIdentity("guest"), writer, menus, promotions: promotions);
+            var buyer = new ReaderLibrary(catalog, store, new TestIdentity("buyer", registered: true), writer, menus,
+                promotions: promotions);
+            var id = row.Id;
+            Check.That(guest.Books().Count == 0 && (await guest.BooksForReaderAsync()).Count == 0 &&
+                (await buyer.CatalogueForReaderAsync()).Single().CatalogueOnly,
+                "a price without the catalogue flag cannot grant a guest or starter entitlement");
+            await Check.ThrowsAsync<InvalidOperationException>(() => guest.StartAsync(id), "a guest needs an entitlement to start a paid title");
+            const string trial = "station-test-pass";
+            settings["Numa:Promotions:elsewhere"] = trial;
+            Check.That(!buyer.AcceptsPromotion(id) && await buyer.RedeemPromotionAsync(id, trial) == PromotionRedemption.BookUnavailable,
+                "promotions are disabled by default and cannot cross titles");
+            var key = $"Numa:Promotions:{id}";
+            settings[key] = trial;
+            Check.That(buyer.AcceptsPromotion(id) && await guest.RedeemPromotionAsync(id, trial) == PromotionRedemption.AccountRequired &&
+                await buyer.RedeemPromotionAsync(id, "wrong-code") == PromotionRedemption.InvalidCode &&
+                (await store.OwnedBookIdsAsync("buyer")).Count == 0 &&
+                !JsonSerializer.Serialize(buyer.Catalogue()).Contains(trial, StringComparison.OrdinalIgnoreCase),
+                "only a configured code for this title can unlock it and catalogue data omits the code");
+            catalog.Replace([priced with { UploadStatus = "approved", UploadPriceCents = 725 }]);
+            Check.That(!buyer.AcceptsPromotion(id) && await buyer.RedeemPromotionAsync(id, trial) == PromotionRedemption.BookUnavailable,
+                "a publisher promotion cannot redeem an author's upload");
+            catalog.Replace([priced]);
+            var active = buyer.WithProgress(_ => { });
+            Check.That(await active.RedeemPromotionAsync(id, trial) == PromotionRedemption.Redeemed,
+                "configured promotions work in the normal reading service");
+            var reading = await buyer.StartAsync(id);
+            settings[key] = "";
+            Check.That(!buyer.AcceptsPromotion(id) && (await buyer.GetAsync(reading.Id)).Id == reading.Id,
+                "removing a promotion leaves the original entitlement intact");
+            await CheckExportsAsync(catalog, store, reading);
+            catalog.Replace([priced with { Metadata = """{"priceCents":725,"includedWithAccount":true}"""u8.ToArray() }]);
+            Check.That(!catalog.Current(id).Metadata.RequiresPurchase && guest.Books().Single().Id == id,
+                "explicit inclusion still works for a title with a list price");
+        }
+        finally { root.Delete(true); }
+        Console.WriteLine("Passed paid shelf access, server-configured promotions, account boundaries and private journal exports.");
+    }
+
+    private static async Task CheckExportsAsync(BookCatalog catalog, MemoryStore store, ReadingView reading)
+    {
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Production });
+        builder.Logging.ClearProviders();
+        builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
+        builder.Services.AddSingleton<IReadingStore>(store);
+        builder.Services.AddSingleton(catalog);
+        builder.Services.AddSingleton<ReaderMediaScope>();
+        builder.Services.AddSingleton(_ => new PostgresReadingStore("Host=127.0.0.1;Port=1;Database=numa_reader_test;Username=numa_reader_app"));
+        await using var app = builder.Build();
+        Check.That(!AccountEndpoints.AllowsAccount("numa-demo-reader-01", app.Environment) &&
+            AccountEndpoints.AllowsAccount("buyer", app.Environment),
+            "production sign-in and cookie revalidation reject demonstration accounts");
+        app.MapNumaAssets();
+        var export = ((IEndpointRouteBuilder)app).DataSources.SelectMany(s => s.Endpoints).OfType<RouteEndpoint>()
+            .Single(e => e.RoutePattern.RawText == "/readings/{id:guid}/export").RequestDelegate!;
+        async Task<(int Status, string Body)> Request(string owner)
+        {
+            using var body = new MemoryStream();
+            var context = new DefaultHttpContext
+            {
+                RequestServices = app.Services,
+                User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, owner)], "test"))
+            };
+            context.Request.RouteValues = new() { ["id"] = reading.Id.ToString() };
+            context.Request.Method = "GET";
+            context.Response.Body = body;
+            await export(context);
+            Check.That(context.Response.Headers.CacheControl == "private, no-store" &&
+                context.Response.Headers.XContentTypeOptions == "nosniff", "a journal response is private");
+            return (context.Response.StatusCode, Encoding.UTF8.GetString(body.ToArray()));
+        }
+        Check.That(await Request("stranger") == (404, "") &&
+            await Request("buyer") is (200, { Length: > 0 }), "only the reading owner receives its journal");
+    }
+}

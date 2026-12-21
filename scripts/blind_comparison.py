@@ -15,7 +15,7 @@ SPEAKERS, PER_SPEAKER, READERS = 4, 8, 32
 PAIRS = SPEAKERS * PER_SPEAKER
 DRAWS = 4000
 SCALES = ("voice", "continuity", "dialogue")
-TEMPLATE = Path(__file__).resolve().parents[1] / "tests/Numa.Checks/Review.html"
+TEMPLATE = Path(__file__).resolve().parents[1] / "tests/Numa.Checks/Playtests/Pilot/Review.html"
 
 
 def require(condition, message):

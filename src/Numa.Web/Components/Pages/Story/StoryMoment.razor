@@ -1,0 +1,27 @@
+@namespace Numa.Web.Components.Pages
+@if (View.Context != null)
+{
+    <div class="story-moment">
+        @if (AtCut)
+        {
+            <TimeOfDayIcon /><StoryClock View="View" />
+        }
+        else
+        {
+            var label = View.Context.TimeUnspecified ? "Open calendar" : $"Open calendar, {View.Context.Time}";
+            <button type="button" title="Open calendar" aria-label="@label" disabled="@Busy" @onclick="() => Browse.InvokeAsync(NotebookSection.Calendar)">
+                <TimeOfDayIcon /><StoryClock View="View" CalendarLink="true" />
+            </button>
+            <numa-page-weather data-tomorrow="@View.Context.Weather.Tomorrow"
+                               data-tomorrow-name="@WeatherOutlook.DisplayName(View.Context.Weather.Tomorrow)"></numa-page-weather>
+            <StoryWeather Outlook="View.Context.Weather" />
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public ReadingView View { get; set; } = null!;
+    [Parameter, EditorRequired] public EventCallback<NotebookSection> Browse { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public bool AtCut { get; set; }
+}

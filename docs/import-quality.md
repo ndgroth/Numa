@@ -68,4 +68,4 @@ The automatic import playtest records a source hash and paragraph references in 
 
 Older reports stay readable. If a matching saved quality section is unavailable, the quality page can check the current draft locally without replacing the old report or requesting a model.
 
-[Import quality checks](../tests/Numa.Checks/ImportQualityChecks.cs) cover evidence classifications, cast exclusions, directed links, setting coverage, manuscript navigation, preview isolation and compatibility.
+[Import quality checks](../tests/Numa.Checks/BookProcessing/Import/ImportQualityChecks.cs) cover evidence classifications, cast exclusions, directed links, setting coverage, manuscript navigation, preview isolation and compatibility.

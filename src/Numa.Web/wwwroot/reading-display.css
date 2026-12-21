@@ -1,10 +1,7 @@
-/* Typography and controls share the existing theme and text-size preference. */
 .text-size-panel:popover-open {
     display: block;
-    width: min(20rem, calc(100vw - 2rem));
-    max-height: calc(100dvh - 4.5rem);
-    padding: .8rem 1rem;
-    overflow: auto;
+    width: min(23rem, calc(100vw - 2rem));
+    padding: 1rem;
 }
 .size-steppers, .reading-settings label {
     display:flex;
@@ -17,6 +14,10 @@
 .size-steppers button { width:36px; }
 .reading-settings { display:grid; border-top:1px solid var(--line); padding-top:.6rem; gap:.3rem; }
 .reading-settings label { min-height: 38px; }
+.reading-type { border-block:1px solid var(--line); padding-block:.2rem; }
+.reading-type summary { cursor:pointer; padding:.55rem 0; color:var(--navy); font:600 .9rem/1.45 var(--sans); }
+.reading-type[open] { padding-bottom:.55rem; }
+.reading-type label + label { margin-top:.3rem; }
 .reading-settings select {
     background:var(--paper);
     color:var(--ink);
@@ -29,6 +30,25 @@
 }
 .reading-settings input { width:1rem; height:1rem; }
 .reading-settings p {font:.82rem/1.5 var(--sans);color:var(--muted);}
+.lighting-settings select { width:58%; min-width:0; }
+.lighting-settings p { margin:.3rem 0 .45rem; }
+.lighting-settings input { accent-color:var(--navy); }
+.lighting-settings input[type=range] { flex:1; min-width:0; height:2.5rem; cursor:pointer; }
+#lighting-percent { min-width:4.5ch; text-align:end; font-variant-numeric:tabular-nums; }
+.lighting-contrast-note, .lighting-motion-note,
+[data-lighting=fixed] .lighting-adjustments,
+[data-lighting=time] .lighting-atmosphere { display:none; }
+[data-contrast=true] .lighting-contrast-note, [data-motion=instant] .lighting-motion-note { display:block; }
+@media (prefers-contrast:more), (forced-colors:active) {
+    .lighting-contrast-note { display:block; }
+}
+@media (prefers-reduced-motion:reduce) {
+    .lighting-motion-note { display:block; }
+}
+@media (max-width:350px) {
+    .lighting-settings label:has(select) { display:grid; }
+    .lighting-settings select { width:100%; }
+}
 .text-size-panel .restore-reading {width:auto; justify-self:start; font-size:.86rem;}
 .reading-room {
     --reading-font:var(--serif);
@@ -47,6 +67,22 @@
 }
 .reading-room .scene-text { max-width:none; margin-inline: var(--inset); touch-action:pan-y pinch-zoom; }
 .reading-room .scene-text p { font-family:inherit; line-height:inherit; }
+/* Apply the same metrics to the original, the measuring copy and the page.
+   Speaker labels, buttons and editorial headings keep their own typography. */
+[data-tracking=open] .reading-room { --letter-gap:.055em; }
+[data-tracking=wide] .reading-room { --letter-gap:.12em; }
+[data-wordgap=open] .reading-room { --word-gap:.08em; }
+[data-wordgap=wide] .reading-room { --word-gap:.16em; }
+[data-paragraphs=compact] .reading-room { --paragraph-gap:.4em; }
+[data-paragraphs=open] .reading-room { --paragraph-gap:1.45em; }
+.reading-room :is(.scene-text, .journal-passage) p {
+    letter-spacing:var(--letter-gap,normal);
+    word-spacing:var(--word-gap,normal);
+}
+[data-weight=bold] .reading-room :is(.scene-text, .journal-passage) p { font-weight:700; }
+[data-alignment=justify] .reading-room :is(.scene-text, .journal-passage) p:not(.dialogue-words,.document-line,.correspondence) {
+    text-align:justify;
+}
 [data-layout=text] .reading-room :is(.scene-plate, .dialogue-line .dialogue-portrait) {display:none;}
 [data-layout=text] .reading-room .scene-grid,
 [data-layout=text] .reading-room .dialogue-line {grid-template-columns:minmax(0,1fr);}
@@ -88,6 +124,7 @@
     white-space:inherit;
     font:inherit;
     letter-spacing:inherit;
+    word-spacing:inherit;
     background:none;
     color:inherit;
     padding:0;

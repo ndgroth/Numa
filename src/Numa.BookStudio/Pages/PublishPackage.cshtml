@@ -1,0 +1,37 @@
+@page
+@model PublishPackageModel
+@{ ViewData["Title"] = "Review prepared edition"; }
+<div class="intro">
+    <p class="kicker"><a asp-page="/Index">Manuscripts</a></p>
+    <h1>Review prepared edition</h1>
+</div>
+<section class="paper">
+    @if (Model.Summary is not null) { <p>@Model.Summary</p> }
+    @if (Model.Error is not null)
+    {
+        <p class="notice" role="alert">@Model.Error</p>
+        <a asp-page="/PublishPackage">Check the shelf again</a>
+    }
+    else if (Model.Result is not null)
+    {
+        <p class="notice" role="status">@Model.Result</p>
+    }
+    else if (Model.Confirmation is not null)
+    {
+        @if (Model.Published)
+        {
+            <p>This edition is already on the shelf. You can refresh the source snapshot and verify the stored recordings.</p>
+        }
+        else
+        {
+            <p class="notice">Publishing replaces the previous edition and permanently removes its personal and shared readings, including notes and bookmarks.</p>
+        }
+        <p>Studio uses the prepared routes and recordings. This action uses no paid services.</p>
+        <form method="post">
+            <input type="hidden" name="confirmation" value="@Model.Confirmation" />
+            <input type="hidden" name="fingerprint" value="@Model.Fingerprint" />
+            <input type="hidden" name="baseDigest" value="@Model.BaseDigest" />
+            <button type="submit">@(Model.Published ? "Refresh and verify" : "Publish and verify")</button>
+        </form>
+    }
+</section>

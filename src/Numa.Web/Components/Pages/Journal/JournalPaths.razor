@@ -1,0 +1,191 @@
+@namespace Numa.Web.Components.Pages
+@inject ReaderLibrary Library
+@implements IDisposable
+
+@if (paths is null)
+{
+    @if (error is null) { <p role="status" class="desk-note">Finding your saved paths…</p> }
+    else { <p role="alert" class="feedback">@error</p> }
+}
+else
+{
+    <form class="path-name-editor" @onsubmit="SaveName" @onsubmit:preventDefault>
+        <label for="path-name">Name this path</label>
+        <input id="path-name" type="text" maxlength="80" placeholder="@($"Path {currentNumber}")" @bind="draft"
+               @bind:event="oninput" disabled="@naming" />
+        <button type="submit" class="button button-secondary" disabled="@(naming || draft.Trim() == currentName)">
+            @(draft.Trim().Length == 0 && currentName.Length > 0 ? "Remove name" : "Save name")
+        </button>
+        @if (notice is not null) { <span role="status">@notice</span> }
+    </form>
+    <div class="path-workspace">
+        <section class="path-map" aria-label="Saved paths in this edition">
+            @Branches(0)
+            @if (paths.Truncated)
+            {
+                <p class="desk-note">Showing @paths.Nodes.Count saved paths, including this reading.</p>
+            }
+        </section>
+        <section class="path-comparison" aria-label="Compare saved paths">
+            @if (loading)
+            {
+                <p class="desk-note" role="status">Opening the saved passages…</p>
+            }
+            else if (error is not null)
+            {
+                <p class="feedback" role="alert">@error</p>
+            }
+            else if (other is not null && comparing is not null && comparison is not null)
+            {
+                <div class="path-heading">
+                    <h3>Compare paths</h3>
+                    <a class="text-link" href="@($"/read/{other.Id:D}")">Open @(comparing.Name ?? $"path {comparing.Number}") <ReaderIcon Name="@ReaderIconName.Next" /></a>
+                </div>
+                @if (comparing.SharedTurn is int shared)
+                {
+                    <button class="path-link" type="button" @onclick="() => Revisit.InvokeAsync(shared)">
+                        @(shared == 0 ? "Revisit the opening" : $"Revisit the split at turn {shared}")
+                    </button>
+                }
+                else
+                {
+                    <p class="desk-note">These paths have separate starts on this map.</p>
+                }
+                <PathComparisonPanel @key="(View.Id,View.Revision,other.Id,other.Revision,SourceSegment)"
+                    View="View" Other="other" CurrentName="@Label(currentNumber)" OtherName="@Label(comparing.Number)"
+                    Comparison="comparison" SourceSegment="SourceSegment" MediaToken="@MediaToken" />
+            }
+            else
+            {
+                <h3>@(paths.Nodes.Count == 1 ? "Try another choice" : "Compare paths")</h3>
+                <p class="desk-note">
+                    @if (paths.Nodes.Count > 1)
+                    {
+                        <text>Select a path to compare your choices and their consequences. Both readings stay saved.</text>
+                    }
+                    else
+                    {
+                        <text>Revisit a passage and choose <strong>Start a new path</strong>. Your original reading stays here so you can compare the two.</text>
+                    }
+                </p>
+                <button class="path-link" type="button" @onclick="() => Revisit.InvokeAsync(Math.Max(0, View.History.Count - 2))">
+                    @(View.History.Count > 1 ? "Revisit the last decision" : "Revisit the opening")
+                </button>
+            }
+        </section>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public ReadingView View { get; set; } = null!;
+    [Parameter] public int SourceSegment { get; set; }
+    [Parameter] public string? MediaToken { get; set; }
+    [Parameter, EditorRequired] public EventCallback<int> Revisit { get; set; }
+
+    private readonly CancellationTokenSource lifetime = new();
+    private ReadingPaths? paths;
+    private ILookup<int, JournalPath> branches = null!;
+    private int currentNumber;
+    private string currentName = "", draft = "";
+    private string? notice;
+    private bool naming;
+    private string Label(int number)
+    {
+        var name = number == currentNumber ? currentName : paths?.Nodes[number - 1].Name;
+        return string.IsNullOrWhiteSpace(name) ? $"Path {number}" : name;
+    }
+    private JournalPath? comparing;
+    private ReadingView? other;
+    private PathComparison? comparison;
+    private bool loading;
+    private string? error;
+    private static string Point(int index) => index == 0 ? "Opening" : $"Turn {index}";
+
+    private RenderFragment Branches(int parent) => @<ol>
+        @foreach (var path in branches[parent])
+        {
+            var active = View.Id == path.Id;
+            var selected = comparing?.Id == path.Id;
+            <li @key="path.Id" class="@(path.Depth > 5 ? "path-deep" : null)">
+                <button type="button" class="path-item" aria-current="@(active ? "true" : null)"
+                        aria-pressed="@(selected ? "true" : "false")" disabled="@(active || loading)"
+                        @onclick="() => Compare(path)">
+                    <span class="path-label">@Label(path.Number) <strong>@(active ? "Current" : selected ? "Comparing" : "Compare")</strong></span>
+                    @if (path.ParentNumber is int origin && path.ForkTurn is int split)
+                    {
+                        <span class="path-origin">From @Label(origin) · @Point(split)</span>
+                    }
+                    <span class="path-scene">@path.Scene</span>
+                    @if (path.Turns > 0 && path.Action != path.Scene)
+                    {
+                        <span class="path-latest">@path.Action</span>
+                    }
+                </button>
+                @if (branches.Contains(path.Number)) { @Branches(path.Number) }
+            </li>
+        }
+    </ol>;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            paths = await Library.PathsAsync(View.Id, lifetime.Token);
+            currentNumber = paths.Nodes.Single(node => node.Id == View.Id).Number;
+            currentName = draft = paths.Nodes[currentNumber - 1].Name ?? "";
+            // Keep the current family in sight without renumbering paths on each visit.
+            branches = paths.Nodes.OrderByDescending(row => row.SharedTurn).ToLookup(row => row.ParentNumber ?? 0);
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is KeyNotFoundException or InvalidOperationException or System.Data.Common.DbException)
+        {
+            error = "Saved paths are unavailable. Reopen Paths to try again.";
+        }
+    }
+
+    private async Task SaveName()
+    {
+        if (naming) return;
+        naming = true;
+        notice = null;
+        try
+        {
+            await Library.NamePathAsync(View.Id, draft, lifetime.Token);
+            currentName = draft = draft.Trim();
+            notice = currentName.Length > 0 ? "Name saved." : "Name removed.";
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.Data.Common.DbException)
+        {
+            notice = "The name could not be saved. Reopen Paths and try again.";
+        }
+        finally { naming = false; }
+    }
+
+    private async Task Compare(JournalPath path)
+    {
+        if (loading || path.Id == View.Id) return;
+        loading = true;
+        error = null;
+        comparing = path;
+        other = null;
+        comparison = null;
+        try
+        {
+            other = await Library.GetAsync(path.Id);
+            comparison = new(View, other, path.SharedTurn);
+        }
+        catch (Exception ex) when (ex is KeyNotFoundException or InvalidOperationException or System.Data.Common.DbException)
+        {
+            comparing = null;
+            error = "This path is unavailable. Reopen Paths to refresh the list.";
+        }
+        finally { loading = false; }
+    }
+
+    public void Dispose()
+    {
+        lifetime.Cancel();
+        lifetime.Dispose();
+    }
+}

@@ -2,7 +2,7 @@
 
 ## During a reading
 
-From a playable character scene, choose **Plans and time**, switch to **Free** and select **Insert tracking prompt**. Describe a single action grounded in the visible passage. For example, a story might establish that two hums bind an echo. The reader can enter `Track: Hum twice` even if there was never an authored choice for this custom.
+From a playable character scene, open **Explore → Wait and plan**, switch **Narrative freedom** to **Free** and select **Insert tracking prompt**. Describe a single action grounded in the visible passage. For example, a story might establish that two hums bind an echo. The reader can enter `Track: Hum twice` even if there was never an authored choice for this custom.
 
 Live review is required for discovery. A normal free-form request can also lead to discovery. Scenes with explicit capabilities use feasibility review. In legacy scenes without those rules the existing side-scene request can instead propose a persistent mechanism. Both routes require independent review and the same local checks. The first proposed step must reproduce the complete action submitted, including qualifiers. The first call proposes the source phrase, the new concept, its states and possible transitions. A separate review checks the evidence and the whole request. The first approved action applies immediately. An unsupported proposal leaves the current reading untouched.
 
@@ -63,8 +63,8 @@ With semantic recall enabled, a typed request for a side scene can retrieve the 
 
 The reader and Book Studio use local Ollama embeddings when `Numa:Ai:SemanticRecall:Enabled` is true. In Development this follows `Numa:Ai:Enabled` by default. The default local model is `bge-m3`, with `Numa:Ai:SemanticRecall:Model` available for another locally installed model. PostgreSQL reuses candidate embeddings across requests and ranks only the candidates the story engine has cleared for the current viewpoint, branch and audience. The authored path and existing recall serve readers when semantic ranking is unavailable. [pgvector provisioning](postgres.md#story-memory-vectors)
 
-The [Gold Rush experience check](../tests/Numa.Checks/StoryMemoryExperienceChecks.cs) exercises an earned callback, a fork where the memory was never learned and a dialogue paraphrase. Run the [checks executable](memory-retrieval-benchmark.md#reproduce) with `--memory-experience --postgres` to exercise the main path with local embeddings and pgvector.
+The [Gold Rush experience check](../tests/Numa.Checks/Application/Reading/StoryMemoryExperienceChecks.cs) exercises an earned callback, a fork where the memory was never learned and a dialogue paraphrase. Run the [checks executable](memory-retrieval-benchmark.md#reproduce) with `--memory-experience --postgres` to exercise the main path with local embeddings and pgvector.
 
 The reader learns pace, exploration, dialogue and guidance from up to 64 recent turns in this reading. After eight decisions between alternatives, it can adjust suggestion ranking and prose direction. This preference history follows a fork. The reader can still select any available action. Background work prepares only reusable local indexes and style summaries for the current scene and up to two likely destinations. No future content enters the current model request. See [cinematic reading](cinematic-reading.md) for audio preparation.
 
-The [emergent behaviour checks](../tests/Numa.Checks/EmergentChecks.cs) cover discovery, disclosure, transfer, correction, several event deadlines, body constraints, memory retrieval, literary checks, and save isolation.
+The [emergent behaviour checks](../tests/Numa.Checks/Core/Stories/EmergentChecks.cs) cover discovery, disclosure, transfer, correction, several event deadlines, body constraints, memory retrieval, literary checks, and save isolation.

@@ -6,13 +6,22 @@
 @inject IJSRuntime JS
 @implements IDisposable
 
-<PageTitle>@(view is null ? "Reading" : view.SceneTitle + " · " + view.BookTitle) · Numa</PageTitle>
-<ReadingStatus @ref="status" @key="Id" ReadingId="Id" Loading="@(view is null && !missing)" Completed="completedRequests" />
+@{
+    var departure = sourceSegment == 0 && view?.Departure is { } prior &&
+        (CurrentSegment?.Blocks ?? view.Passage).Any(block => block.BeginsArrival) ? prior : null;
+}
+<PageTitle>@(view is null ? "Reading" : departure is null ? view.SceneTitle + " · " + view.BookTitle : view.BookTitle) · Numa</PageTitle>
+<ReadingStatus @ref="status" @key="Id" ReadingId="Id" Loading="@(view is null && !missing && !recovery.Interrupted)" Completed="completedRequests" />
 @if (view is null)
 {
     <section class="notice-page">
-        <h1>@(missing ? "Reading unavailable" : "Opening your reading…")</h1>
-        @if (missing)
+        <h1>@(missing || recovery.Interrupted ? "Reading unavailable" : "Opening your reading…")</h1>
+        @if (recovery.Interrupted)
+        {
+            <p role="alert">Couldn’t load your reading. You can try opening it again.</p>
+            <button type="button" class="button button-secondary" disabled="@recovery.Checking" @onclick="CheckReading">@(recovery.Checking ? "Checking…" : "Try again")</button>
+        }
+        else if (missing)
         {
             <p>@(error ?? "This reading could not be found in your library.")</p>
             <a class="text-link" href="/bookshelf"><ReaderIcon Name="@ReaderIconName.Previous" /> Return to the bookshelf</a>
@@ -22,11 +31,13 @@
 else
 {
     var blocks = CurrentSegment?.Blocks ?? view.Passage;
+    var displayed = view;
     var atCut = CurrentSegment?.AfterParagraph is not null;
     var viewpoint = atCut ? null : view.Viewpoint;
     var hasIllustration = illustration.Url is not null;
     <div class="reading-room @(FocusActive ? "is-focused" : "") @(view.Personas.Count > 0 ? "choosing-character" : "")"
          data-panel="@panel" data-revision="@view.Revision">
+        <AmbientLight View="displayed" Segment="sourceSegment" />
         <header class="reader-heading">
             <div class="scene-title">
                 <p class="edition">
@@ -34,121 +45,141 @@ else
                     @if (view.Chapter > 0 && view.Personas.Count == 0)
                     {
                         <span aria-hidden="true">/</span>
-                        <span class="chapter-number">@ChapterPosition(view)</span>
+                        @if (departure is not null)
+                        {
+                            <span class="chapter-number" data-departure>@ChapterPosition(view, departure.Chapter)</span>
+                        }
+                        <span class="chapter-number" data-destination>@ChapterPosition(view, view.Chapter)</span>
                     }
                 </p>
-                <h1 tabindex="-1" @ref="sceneHeading">@view.SceneTitle</h1>
+                <h1 tabindex="-1" @ref="sceneHeading">
+                    @if (departure is not null)
+                    {
+                        <span data-departure>@departure.Title</span>
+                    }
+                    <span data-destination>@view.SceneTitle</span>
+                </h1>
             </div>
-            @if (view.Personas.Count == 0)
+            @if (panel != ReaderTab.Read)
             {
-                <ReadingShortcuts @key="PageKey" View="view" Busy="@(busy || review is not null || checkingReview)" Segment="CurrentSegment"
-                                  Choose="Choose" SelectPersona="ChoosePersona" KeepReading="() => ShowSegment(sourceSegment + 1)" />
+                <button class="return-to-story button button-secondary" type="button" disabled="@busy" @onclick="() => SwitchPanel(ReaderTab.Read)">
+                    <ReaderIcon Name="@ReaderIconName.Previous" /> Return to reading
+                </button>
             }
-            <div class="scene-context">
-                <p class="scene-location">@view.Location</p>
-                @if (view.Viewpoint is null && view.Personas.Count == 0 && CurrentSegment?.AfterParagraph is null)
-                {
-                    <StoryWeather View="view" Busy="busy" />
-                }
-            </div>
+            else if (view.Personas.Count == 0)
+            {
+                <div class="scene-context">
+                    <p class="scene-location">
+                        @if (departure is not null)
+                        {
+                            <span data-departure>@departure.Location</span>
+                        }
+                        <span data-destination>@view.Location</span>
+                    </p>
+                    @if (viewpoint is null)
+                    {
+                        <StoryMoment View="view" Busy="busy" Browse="OpenSection" AtCut="atCut" />
+                    }
+                </div>
+            }
             <numa-reader-image @ref="imageLoader" @key="Id" data-url="@illustration.Url" hidden></numa-reader-image>
             @if (illustration.Preparing)
             {
                 <p class="illustration-progress" role="status">Preparing illustration…</p>
             }
         </header>
-        <nav class="reader-nav" aria-label="Reading tools">
-            <div class="reader-tabs">
-                @foreach (var tab in Enum.GetValues<ReaderTab>())
-                {
-                    if (tab == ReaderTab.Act && (view.Ended || view.Personas.Count > 0)) continue;
-                    if (tab == ReaderTab.Map && !CanOpenMap) continue;
-                    <button type="button" class="reader-tab @(panel == tab ? "selected" : "")" disabled="@busy"
-                            data-observe="@tab.ToString().ToLowerInvariant()" aria-pressed="@(panel == tab ? "true" : "false")"
-                            @onclick="() => SwitchPanel(tab)">@tab</button>
-                }
-            </div>
-            <ReaderRecap @key="view.Id" View="view" Busy="busy" SourceSegment="sourceSegment" Revisit="OpenDecision" />
-            @if (view.Personas.Count == 0 && CurrentSegment?.AfterParagraph is null)
-            {
-                <div class="investigation-links">
-                    @foreach (var section in new[] { NotebookSection.People, NotebookSection.Places, NotebookSection.Discoveries })
+        <SectionContent SectionName="reader-tools">
+            <nav class="reader-nav" aria-label="Reading tools">
+                <div class="reader-tabs">
+                    @foreach (var tab in Enum.GetValues<ReaderTab>())
                     {
-                        if (section == NotebookSection.Places && CanOpenMap) continue;
-                        <button type="button" class="text-link" data-observe="@section.ToString().ToLowerInvariant()"
-                                disabled="@busy" @onclick="() => OpenSection(section)">@section</button>
+                        if (tab == ReaderTab.Map && !CanOpenMap || tab == ReaderTab.Explore && displayed.Personas.Count > 0) continue;
+                        <button type="button" class="reader-tab @(panel == tab ? "selected" : "")"
+                                disabled="@(busy || tab == ReaderTab.Map && (review is not null || checkingReview || recovery.Interrupted))"
+                                aria-haspopup="@(tab == ReaderTab.Map ? "dialog" : null)"
+                                data-observe="@tab.ToString().ToLowerInvariant()" aria-pressed="@(panel == tab ? "true" : "false")"
+                                @onclick="() => SwitchPanel(tab)">@tab</button>
                     }
                 </div>
-            }
-                @if (restoredDraft && panel != ReaderTab.Act)
-            {
-                <button class="text-link draft-link" type="button" disabled="@busy" @onclick="() => { SwitchPanel(ReaderTab.Act); focusInput = true; }">Resume draft</button>
-            }
-            <small class="save-state" role="status" aria-label="Reading progress" title="Reading progress">@(busy ? "Saving…" : error is null ? "Saved" : "")</small>
-        </nav>
-        <SectionContent SectionName="reader-gallery">
-            <ReaderGallery @key="view.Id" View="view" Busy="busy" SourceSegment="sourceSegment" MediaToken="@MediaToken" />
+                @if (displayed.Personas.Count == 0)
+                {
+                    <ReadingShortcuts @key="PageKey" View="displayed" Busy="@(busy || review is not null || checkingReview)" Segment="CurrentSegment"
+                                      Choose="Choose" SelectPersona="ChoosePersona" KeepReading="() => ShowSegment(sourceSegment + 1)" />
+                    @if (!atCut)
+                    {
+                        <div class="investigation-links">
+                            @foreach (var section in new[] { NotebookSection.People, NotebookSection.Places, NotebookSection.Discoveries })
+                            {
+                                if (section == NotebookSection.Places && CanOpenMap) continue;
+                                <button type="button" class="text-link" data-close-menu data-observe="@section.ToString().ToLowerInvariant()"
+                                        disabled="@busy" @onclick="() => OpenSection(section)">@section</button>
+                            }
+                        </div>
+                    }
+                    <ReaderRecap @key="(nameof(ReaderRecap), PageKey)" View="displayed" Busy="busy" SourceSegment="sourceSegment"
+                                 Revisit="OpenDecision" Browse="OpenSection" Person="OpenPerson" />
+                }
+                @if (restoredDraft)
+                {
+                    <button class="text-link draft-link" type="button" data-close-menu disabled="@busy" @onclick="() => ShowActions(edit: true)">Resume draft</button>
+                }
+                <small class="save-state" role="status" aria-label="Reading progress">@(recovery.Status ?? (busy ? "Saving…" : error is null ? "Saved" : ""))</small>
+            </nav>
         </SectionContent>
-        <SectionContent SectionName="book-navigation">
-            <button type="button" class="shelf-link bookmark-button" disabled="@(busy || IsBookmarked)" @onclick="SaveBookmark"
-                    aria-label="@(IsBookmarked ? "Bookmarked" : "Bookmark")" title="@(IsBookmarked ? "Bookmarked" : "Bookmark")">
-                <ReaderIcon Name="@(IsBookmarked ? ReaderIconName.Pinned : ReaderIconName.Pin)" />
-            </button>
-            <button type="button" class="shelf-link" aria-label="Reconsider last decision" data-observe="reconsider"
-                    title="Reconsider last decision in a new reading" data-scene-request
-                    disabled="@(busy || view.History.Count < 2)" @onclick="() => Fork(view.History.Count - 2)">
-                <ReaderIcon Name="@ReaderIconName.Fork" />
-            </button>
-        </SectionContent>
-        <SectionContent SectionName="reading-actions">
-            @if (panel == ReaderTab.Read)
-            {
-                <button type="button" class="shelf-link focus-button" data-toggle-focus aria-pressed="@(focused ? "true" : "false")"
-                        aria-label="@(focused ? "Exit focus" : "Focus")"
-                        title="@(focused ? "Exit focus (Esc)" : "Focus on the story")" @onclick="() => focused = !focused">
-                    <ReaderIcon Name="@ReaderIconName.BookOpen" />
-                </button>
-            }
-        </SectionContent>
-        @if (view.Personas.Count == 0 && !view.Ended && CurrentSegment?.AfterParagraph is null)
+        @* Keep modal dialogs and spending notices outside the collapsible book menu. *@
+        <SectionOutlet SectionName="reading-recap-dialog" />
+        <ReaderGallery @key="view.Id" View="view" Busy="busy" SourceSegment="sourceSegment" MediaToken="@MediaToken" />
+        @if (view.Personas.Count == 0 && !view.Ended && (!atCut || view.Generation.Mode != GenerationMode.Authored))
         {
             <AuthorizeView>
                 <Authorized Context="account">
                     @if (account.User.HasClaim("numa.account", "true"))
                     {
-                        <SectionContent SectionName="prompt-options">
-                            <button type="button" class="shelf-link prompt-toggle" popovertarget="reader-ai-options"
-                                    aria-label="Live AI options" title="Live AI and credits" aria-pressed="@(paidAi ? "true" : "false")"
-                                    disabled="@busy">AI</button>
-                        </SectionContent>
-                        <div popover class="tool-panel" id="reader-ai-options" role="group" aria-label="Live AI and credits">
-                            <div class="mode-heading">
-                                <strong>Live AI and credits</strong>
-                                <button type="button" class="tool-close" aria-label="Close Live AI options"
-                                        popovertarget="reader-ai-options" popovertargetaction="hide">×</button>
-                            </div>
-                            <label>
-                                <input type="checkbox" @bind="paidAi" disabled="@busy" />
-                                Live AI for this prompt · up to €@PromptLimit
-                            </label>
-                            <p>You’ll review the prompt before spending credits. Saved choices are free.</p>
-                            @if (view.CanRequestChapter)
-                            {
-                                <button type="button" disabled="@busy" popovertarget="reader-ai-options"
-                                        popovertargetaction="hide" @onclick="PrepareChapter">Insert next chapter prompt</button>
-                            }
-                            <a href="/credits">AI credits <ReaderIcon Name="@ReaderIconName.Next" /></a>
-                        </div>
+                        <ReaderGeneration @key="PageKey" View="displayed" Busy="@(busy || review is not null || checkingReview)"
+                                          AtCut="atCut" @bind-OneShot="paidAi" PrepareChapter="PrepareChapter"
+                                          Save="settings => ChangeGeneration(displayed, settings)" />
                     }
                 </Authorized>
             </AuthorizeView>
         }
+        <AuthorizeView Context="developer">
+            @if (developer.User.HasClaim(ChapterJumpService.LocalDeveloper, "true"))
+            {
+                <ChapterJump @key="view.Id" View="view" Busy="@(busy || review is not null || checkingReview || recovery.Interrupted)" />
+            }
+        </AuthorizeView>
+        <SectionContent SectionName="book-navigation">
+            @if (displayed.History.Count >= 2)
+            {
+                <button type="button" class="shelf-link" data-observe="reconsider" data-close-menu
+                        title="Reconsider last decision in a new reading" data-scene-request
+                        disabled="@busy" @onclick="() => Fork(displayed.History.Count - 2)">
+                    <ReaderIcon Name="@ReaderIconName.Fork" /><span class="tool-label">Reconsider last decision</span>
+                </button>
+            }
+        </SectionContent>
+        <SectionContent SectionName="reading-actions">
+            @if (panel == ReaderTab.Read && displayed.Personas.Count == 0)
+            {
+                <button type="button" class="shelf-link focus-button" data-toggle-focus aria-pressed="@(focused ? "true" : "false")"
+                        aria-label="@(focused ? "Exit focus" : "Focus")"
+                        title="@(focused ? "Exit focus (Esc)" : "Focus on the story")" @onclick="ToggleFocus">
+                    <ReaderIcon Name="@ReaderIconName.BookOpen" />
+                    <span class="tool-label">@(focused ? "Exit focus" : "Focus")</span>
+                </button>
+            }
+        </SectionContent>
         @if (review is { } pending)
         {
-            <dialog @ref="reviewDialog" class="decision-review" aria-labelledby="review-title" @onclose="CancelReview"
+            <dialog @ref="reviewDialog" class="decision-review" aria-labelledby="review-title" closedby="any" @onclose="CancelReview"
                     data-voice-review="@(pending.Paid ? null : "unpaid")">
-                <h2 id="review-title">@(pending.Paid ? "Review Live AI prompt" : pending.Warning == "Ending" ? "End this reading?" : "Take a new branch?")</h2>
+                <h2 id="review-title">@(pending.Paid ? "Review Live AI prompt" : pending.ChapterJump != null ? "Change chapter?" :
+                    pending.Warning == "Ending" ? "End this reading?" : "Take a new branch?")</h2>
                 <blockquote>@pending.Label</blockquote>
+                @if (pending.ChapterJump != null)
+                {
+                    <p>@pending.ChapterJump.</p>
+                }
                 @if (pending.Warning is not null)
                 {
                     <p>This changes the path permanently. You can revisit this point in a separate reading.</p>
@@ -167,17 +198,30 @@ else
         <numa-sound data-toolbar="reading-sound" data-plan="@MediaUrl($"/readings/{Id:D}/sound/{view.Revision}")" data-reading="@Id"
                         data-turn="@view.History.Count" data-active="@(panel == ReaderTab.Read && !view.Ended ? "yes" : "no")"></numa-sound>
 
-        @if (error is not null && (!errorAtChoices || panel is ReaderTab.Map or ReaderTab.Explore or ReaderTab.Journal))
+        @if (recovery.Interrupted)
+        {
+            <div class="feedback" role="alert">
+                <p>We couldn’t confirm the latest save. Check the saved passage before choosing again. This won’t repeat your action.</p>
+                <button class="button button-secondary" type="button" disabled="@recovery.Checking" @onclick="CheckReading">
+                    @(recovery.Checking ? "Checking…" : "Check saved passage")
+                </button>
+            </div>
+        }
+        else if (error is not null && (!errorAtChoices || panel is ReaderTab.Map or ReaderTab.Explore or ReaderTab.Journal))
         {
             <div class="feedback" role="alert">
                 <p>@error</p>
             </div>
         }
+        else if (view.GenerationNotice is { } notice)
+        {
+            <div class="generation-notice" role="status">@notice <a class="text-link" href="/credits">AI credits</a></div>
+        }
 
         @* Keep the actual picture mounted across turns. A no-store plate may
            be unavailable if a new image and the network both fail. *@
         <div class="scene-grid @(hasIllustration ? "" : viewpoint is null ? "text-only" : "portrait-only")" @key="(view.Id, view.ViewpointId)"
-             hidden="@(panel is ReaderTab.Journal or ReaderTab.Explore or ReaderTab.Map)">
+             hidden="@(panel is ReaderTab.Journal or ReaderTab.Explore)">
             @if (hasIllustration || viewpoint is not null)
             {
                 <aside class="scene-rail" aria-label="Scene and viewpoint">
@@ -200,6 +244,7 @@ else
             }
             <div class="scene-column" @key="(view.Id, view.History.Count, sourceSegment)" data-paginate @ref="passageColumn"
                  data-page-turn="@view.History.Count"
+                 data-chapter-outcome="@(departure is null ? null : "")"
                  data-voice-cut="@(CurrentSegment?.AfterParagraph is null ? null : "")"
                  data-page-key="@PageKey" data-chapter-opening="@(sourceSegment == 0 && view.OpensChapter ? view.ChapterLabel(view.Chapter) : null)">
                 <numa-read-aloud data-toolbar="reading-playback" data-narrator="@blocks.FirstOrDefault()?.Narrator"
@@ -231,27 +276,44 @@ else
                     <button class="page-button" type="button" data-next-page aria-label="Next page" aria-keyshortcuts="ArrowRight">
                         <span>Next</span> <ReaderIcon Name="@ReaderIconName.Next" />
                     </button>
+                    <PageContinuation View="view" Segment="CurrentSegment"
+                                      Busy="@(busy || review is not null || checkingReview || recovery.Interrupted)"
+                                      Choose="Choose" KeepReading="() => ShowSegment(sourceSegment + 1)" />
                     <button class="page-button reread" type="button" data-reread aria-label="Reread passage" hidden>
                         <ReaderIcon Name="@ReaderIconName.Restart" /> <span>Reread</span>
                     </button>
                 </nav>
-                @if (panel == ReaderTab.Act)
+                @if (actionsOpen)
                 {
-                    <div class="arrival-wait">
-                        <p>Keep reading to reach the next scene.</p>
-                        <button class="button button-secondary" @onclick="() => SwitchPanel(ReaderTab.Read)">Back to reading</button>
-                    </div>
+                    <div class="decision-backdrop" aria-hidden="true" @onclick="CloseActions"></div>
                 }
-                <div class="scene-decisions">
-                    @if (FocusActive && !view.Ended && view.Personas.Count == 0)
+                <div class="scene-decisions" tabindex="-1" data-actions-open="@(actionsOpen ? "" : null)">
+                    @if (!actionsOpen && !view.Ended && view.Personas.Count == 0)
                     {
-                        <button class="button button-primary open-actions" disabled="@busy"
-                                data-listen-choices="@FocusChoiceLabels(view)" @onclick="() => SwitchPanel(ReaderTab.Act)">
-                            Show choices <ReaderIcon Name="@ReaderIconName.Next" />
+                        <button type="button" class="decision-toggle open-actions" disabled="@busy" data-show-choices
+                                aria-keyshortcuts="ArrowDown" @ref="decisionToggle"
+                                data-listen-choices="@FocusChoiceLabels(view)" data-listen-windows="@FocusChoiceWindows(view)"
+                                @onclick="() => ShowActions(edit: restoredDraft)">
+                            @(restoredDraft ? "Resume draft" : ConversationPartner is { } speaking ? $"Continue with {speaking.Name}" :
+                                FocusActive ? "Show choices" : "What can I do?") <ReaderIcon Name="@ReaderIconName.Expand" />
                         </button>
                     }
                     else
                     {
+                        @if (actionsOpen)
+                        {
+                            <button type="button" class="decision-close" data-close-choices disabled="@busy" @onclick="CloseActions">
+                                <ReaderIcon Name="@ReaderIconName.Collapse" /> Back to story
+                            </button>
+                            @if (alternatives is null && actionBrowser is null && ConversationPartner is null)
+                            {
+                                <div class="unread-actions">
+                                    <p>Keep reading to discover more choices.</p>
+                                    <button type="button" class="button button-secondary" disabled="@busy" data-action-page
+                                            aria-label="Continue to next page">Next page <ReaderIcon Name="@ReaderIconName.Next" /></button>
+                                </div>
+                            }
+                        }
                         @if (sourceSegment>0)
                         {
                             <button class="text-link" type="button" disabled="@busy" @onclick="()=>ShowSegment(sourceSegment-1)">Earlier passage</button>
@@ -264,13 +326,9 @@ else
                                     <button type="button" class="button button-primary" data-scene-request disabled="@busy"
                                             @onclick="() => Intervene(cut, answer.Id)">@answer.Label</button>
                                 }
-                                <details open="@(panel == ReaderTab.Act || alternatives is not null)">
-                                    <summary>Act here</summary>
-                                    <ReaderDecisions View="view" Segment="moment" Busy="busy" Choose="id => Intervene(cut, id)"
-                                                     Run="RunResponse" Alternatives="alternatives" ToggleAlternatives="ToggleAlternatives"
-                                                     Revise="ReviseRequest" />
-                                </details>
-                                <button type="button" class="button button-secondary" disabled="@busy" @onclick="()=>ShowSegment(sourceSegment+1)">Keep reading</button>
+                                <ReaderDecisions View="view" Segment="moment" Busy="busy" Choose="id => Intervene(cut, id)"
+                                                 Run="RunResponse" Alternatives="alternatives" ToggleAlternatives="ToggleAlternatives"
+                                                 Revise="ReviseRequest" />
                             </div>
                         }
                         else
@@ -328,22 +386,30 @@ else
                         }
                         @if (!view.Ended && view.Personas.Count == 0)
                         {
-                            <form @key="DraftKey" class="custom-form" data-scene-request @onsubmit="SubmitCustom" @onsubmit:preventDefault>
+                            var displayedChoices = atCut ? CurrentSegment!.Choices : actionBrowser?.Choices ?? view.Choices;
+                            var numberedHelp = view.Guidance == "guided" && !paidAi && (alternatives?.Labels.Count ?? displayedChoices.Count) > 0;
+                            var planningHelp = !atCut && view.CanPlan && view.Guidance != "light";
+                            <div @key="DraftKey" class="custom-prompt">
                                 @if (!atCut && (view.Contacts.Count > 0 || view.CanChangeEnvironment))
                                 {
-                                    <ReaderContacts View="view" Busy="busy" MediaToken="@MediaToken" Target="@dialogueTarget" Conversing="@(ConversationPartner != null)"
-                                                    TargetChanged="SelectTarget" Mode="@dialogueMode" ModeChanged="SelectMode" />
+                                    <details class="action-targets" open="@(dialogueTarget.Length > 0 || ConversationPartner is not null)">
+                                        <summary>@(ChangingEnvironment ? "Change environment" : CurrentContact is { } contact ? $"Contact · {contact.Name}" :
+                                            view.Contacts.Count > 0 ? (view.CanChangeEnvironment ? "Talk or change the scene" : "Talk to someone") : "Change environment")</summary>
+                                        <ReaderContacts View="view" Busy="busy" MediaToken="@MediaToken" Target="@dialogueTarget" Conversing="@(ConversationPartner != null)"
+                                                        TargetChanged="SelectTarget" Mode="@dialogueMode" ModeChanged="SelectMode" />
+                                    </details>
                                     @if (ChangingEnvironment)
                                     {
                                         <small class="environment-help" id="environment-help">@EnvironmentPrompt.Help</small>
                                     }
                                     else if (Signalling)
                                     {
-                                        <small class="signal-help" id="signal-help">@view.SignalHelp</small>
+                                        <small class="signal-help" id="signal-help">@(CurrentMode?.AudibleOnly == true ? view.AudibleSignalHelp : view.SignalHelp)</small>
                                     }
                                 }
-                                else { <label for="custom-action">Write your own action</label> }
-                                <div class="input-row">
+                                <label for="custom-action">@PromptLabel</label>
+                                @* Enter in a contact search must never submit a drafted action. *@
+                                <form class="custom-form input-row" data-scene-request @onsubmit="SubmitCustom" @onsubmit:preventDefault>
                                     <input id="custom-action" @ref="actionInput" @key="(dialogueTarget, dialogueMode)" aria-label="@PromptLabel"
                                            data-draft="@DraftKey" data-target="@dialogueTarget" data-mode="@dialogueMode"
                                            list="@(dialogueTarget.Length == 0 && alternatives is null && !paidAi ? "action-matches" : null)"
@@ -353,15 +419,33 @@ else
                                     <datalist id="action-matches">
                                         @if (dialogueTarget.Length == 0 && alternatives is null && !paidAi && customText.Trim().Length >= 2)
                                         {
-                                            @foreach (var match in (atCut ? CurrentSegment!.Choices : actionBrowser?.Choices ?? view.Choices).Select(c => c.Label)
+                                            @foreach (var match in displayedChoices.Select(c => c.Label)
                                                 .Where(label => label.Contains(customText.Trim(), StringComparison.OrdinalIgnoreCase)).Distinct().Take(4))
                                             {
                                                 <option value="@match"></option>
                                             }
                                         }
                                     </datalist>
-                                </div>
-                            </form>
+                                </form>
+                                @if (dialogueTarget.Length == 0 && (numberedHelp || planningHelp))
+                                {
+                                    <details class="writing-help">
+                                        <summary>Writing tips</summary>
+                                        @if (numberedHelp)
+                                        {
+                                            <p>Type “the last option” or “la dernière option” to review the last choice shown here.</p>
+                                        }
+                                        @if (planningHelp)
+                                        {
+                                            <p>Separate up to six actions with “then”. You decide after each step.</p>
+                                            @if (view.Guidance == "guided")
+                                            {
+                                                <p>In Free mode, start an action with “Track:” to ask for a new rule based on this passage. New rules require live review.</p>
+                                            }
+                                        }
+                                    </details>
+                                }
+                            </div>
                         }
                         @if (!atCut && !view.Ended)
                         {
@@ -377,24 +461,9 @@ else
                                     </button>
                                 </div>
                             }
-                            @if (dialogueTarget.Length == 0 && view.CanPlan)
-                            {
-                                @if (view.Plans is { } plans)
-                                {
-                                    <IntentionPanel @key="view.Revision" Plans="plans" Busy="busy" Run="ContinueSequence" Draft="DraftInstruction" />
-                                }
-                                @if (view.Guidance!="light")
-                                {
-                                    <small>Separate up to six actions with “then”. You decide after each step.</small>
-                                }
-                                @if (view.Guidance=="guided")
-                                {
-                                    <small>In Free mode, start an action with “Track:” to ask for a new rule based on this passage. New rules require live review.</small>
-                                }
-                            }
                         }
                     }
-                    @if (error is not null && errorAtChoices && panel is ReaderTab.Read or ReaderTab.Act)
+                    @if (error is not null && errorAtChoices && panel == ReaderTab.Read)
                     {
                         <div class="feedback" role="alert"><p>@error</p>
                             @foreach (var option in clarification)
@@ -409,33 +478,28 @@ else
         </div>
         @if (panel == ReaderTab.Journal)
         {
-            <ReadingJournal @key="journalVisit" View="view" Busy="busy" SourceSegment="sourceSegment"
-                            InitialTurn="journalTurn" MediaToken="@MediaToken" Fork="Fork" />
+            <ReadingJournal @key="(view.Id, journalVisit)" View="view" Busy="busy" SourceSegment="sourceSegment"
+                            InitialTurn="journalTurn" MediaToken="@MediaToken" Fork="Fork" Bookmark="ChangeBookmark" />
         }
         else if (panel == ReaderTab.Explore)
         {
             <ReaderExplore View="view" Busy="busy" SourceSegment="sourceSegment" MediaToken="@MediaToken"
-                           Correct="ContinueSequence" Contact="ContactFromExplore" Browse="OpenSection" Person="OpenPerson" />
+                           Correct="ContinueSequence" Draft="PrepareAction" Contact="ContactFromExplore" Browse="OpenSection" Person="OpenPerson" />
         }
-        else if (panel == ReaderTab.Map && CanOpenMap)
+        else if (panel == ReaderTab.Map && CanOpenMap && view.Geography?.Value is { } map)
         {
-            @if (view.Geography?.Value is { } map)
-            {
-                <ReaderGeography @key="(ReaderTab.Map, PageKey)" Map="map" Busy="busy" Travel="UseJourney" />
-                @if (view.Notes?.Value is { } notes)
+            <ReaderMapDialog @key="(ReaderTab.Map, PageKey)" Map="map" Busy="busy" Travel="UseJourney"
+                             Close="() => SwitchPanel(ReaderTab.Read)">
+                @if (view.Notes is not null)
                 {
                     <details class="geography-visit-history">
                         <summary>Visited places and observations</summary>
-                        <ReaderMap View="view" Notes="notes" />
+                        <ReaderMap View="view" Segment="sourceSegment" />
                     </details>
                 }
-            }
-            else if (view.Notes?.Value is { } notes)
-            {
-                <ReaderMap View="view" Notes="notes" />
-            }
+            </ReaderMapDialog>
         }
-        <PersonalNotes @key="view.Id" View="view" SourceSegment="sourceSegment" />
+        <PersonalNotes @key="(nameof(PersonalNotes), PageKey)" View="view" SourceSegment="sourceSegment" />
         <ReaderNotebook @ref="notebook" @key="PageKey" View="view" Busy="busy" SourceSegment="sourceSegment"
                         MediaToken="@MediaToken" Contact="ContactFromExplore" Choose="UseChoice" />
     </div>
@@ -444,14 +508,16 @@ else
 @code {
     [Parameter] public Guid Id { get; set; }
 
-    private enum ReaderTab { Read, Act, Map, Explore, Journal }
+    private enum ReaderTab { Read, Map, Explore, Journal }
     private ReaderTab panel;
     private int journalVisit;
     private int? journalTurn;
-    private bool CanOpenMap => view is { Geography: not null, Personas.Count: 0 } && CurrentSegment?.AfterParagraph is null;
-    private bool focused, focusInput;
+    private bool CanOpenMap => view is { Personas.Count: 0 } && CurrentSegment?.AfterParagraph is null &&
+        view.Geography?.Value is not null;
+    private bool focused, focusInput, actionsOpen, focusToggle;
+    private ElementReference decisionToggle;
     private bool FocusActive => focused && panel == ReaderTab.Read;
-    // Focus replaces the visible choice list with one button. Expose only
+    // The closed panel still supports spoken choices. Expose only
     // labels for this section, never IDs or suggestions after an intervention.
     private string FocusChoiceLabels(ReadingView reading)
     {
@@ -461,10 +527,18 @@ else
             : (actionBrowser?.Choices ?? reading.Choices).Select(choice => choice.Label).Take(4);
         return System.Text.Json.JsonSerializer.Serialize(labels);
     }
+    private string? FocusChoiceWindows(ReadingView reading)
+    {
+        if (reading.ChoiceWindows is not { } spans || alternatives != null ||
+            CurrentSegment?.AfterParagraph != null) return null;
+        return System.Text.Json.JsonSerializer.Serialize(
+            (actionBrowser?.Choices ?? reading.Choices).Take(4).Select(c => spans.GetValueOrDefault(c.Id)),
+            System.Text.Json.JsonSerializerOptions.Web);
+    }
     private ElementReference actionInput;
-    private static string ChapterPosition(ReadingView reading) =>
-        $"Chapter {reading.ChapterLabel(reading.Chapter)}" +
-        (reading.TotalChapters > 1 && reading.Chapter <= reading.TotalChapters ? $" of {reading.TotalChapters}" : "");
+    private static string ChapterPosition(ReadingView reading, int chapter) =>
+        $"Chapter {reading.ChapterLabel(chapter)}" +
+        (reading.TotalChapters > 1 && chapter <= reading.TotalChapters ? $" of {reading.TotalChapters}" : "");
 
     private ReaderDecisions.Responses? alternatives;
     private ActionBrowser? actionBrowser;
@@ -569,8 +643,7 @@ else
     {
         if (busy || view is null || view.Ended || !view.Contacts.Any(p => p.Id == target)) return;
         SelectTarget(target);
-        SwitchPanel(ReaderTab.Act);
-        focusInput = true;
+        ShowActions(edit: true);
     }
 
     private void SetView(ReadingView result)
@@ -586,7 +659,9 @@ else
             view.Location != result.Location || view.SceneTitle != result.SceneTitle ||
             result.SourceSegments.Count > 0 || !result.Contacts.Any(p => p.Id == partner.Id && p.Name == partner.Name)))
             EndConversation();
-        var keepEnvironmentDraft = ChangingEnvironment && result.CanChangeEnvironment && view?.Revision == result.Revision;
+        var keepEnvironmentDraft = ChangingEnvironment && result.CanChangeEnvironment && view is { } prior &&
+            !ReadingRecovery.Changed(prior, result);
+        if (view?.Generation != result.Generation) paidAi = false;
         view = result;
         illustration.Show(view,sourceSegment,MediaToken);
         if (CurrentMode is null && !keepEnvironmentDraft)
@@ -595,16 +670,19 @@ else
             dialogueMode = null;
         }
     }
-    private bool busy;
+    private ReadingRecovery recovery = new();
+    private bool updating;
+    private bool busy => updating || recovery.Blocked;
     private int completedRequests;
     private bool missing;
     private bool startupDismissed;
     private bool focusScene;
     private ElementReference sceneHeading;
-    private bool IsBookmarked => view is not null && view.Bookmarks.Any(b => b.Index == (view.History.LastOrDefault()?.Index ?? 0));
 
     protected override async Task OnParametersSetAsync()
     {
+        recovery = new();
+        checkingReview = updating = false;
         missing = false;
         error = null;
         ClearPendingInput();
@@ -618,48 +696,68 @@ else
         panel = ReaderTab.Read;
         illustration.Show(null);
         view = null;
-        await Load();
-        await RestoreDrafts();
+        if (await Load()) await RestoreDrafts();
     }
 
-    private async Task Load()
+    private async Task CheckReading()
     {
-        var id = Id;
+        if (!recovery.Interrupted || updating || recovery.Checking) return;
+        var previous = view;
+        if (!await Load()) return;
+        if (previous is null) await RestoreDrafts();
+        else if (!ReadingRecovery.Changed(previous, view!))
+        {
+            errorAtChoices = false;
+            error = "You’re still on the same passage. Check your bookmarks or bookshelf before repeating a request.";
+        }
+    }
+
+    private async Task<bool> Load()
+    {
+        var visit = recovery;
+        var previous = view;
         try
         {
-            var result = await Library.WithSnapshot(view).OpenAsync(id);
-            if (Id == id)
+            var result = await visit.LoadAsync(Library, Id, previous);
+            if (visit != recovery || result is null) return false;
+            var moved = previous is not null && ReadingRecovery.Changed(previous, result);
+            if (moved)
             {
-                if(view?.History.Count!=result.History.Count) sourceSegment=0;
-                SetView(result);
-                if(result.SourceSegments.Count>0)
-                {
-                    try
-                    {
-                        var stored=await JS.InvokeAsync<string?>("numaPages.restore",id.ToString("N"),result.History.Count,result.Revision);
-                        if(view==result && int.TryParse(stored,out var index) && index>=0 && index<result.SourceSegments.Count)
-                        {
-                            sourceSegment=index;
-                            illustration.Show(view,sourceSegment,MediaToken);
-                        }
-                    }
-                    catch(JSException) { }
-                }
+                sourceSegment = 0;
+                EndConversation();
+                ClearPendingInput();
+                SwitchPanel(ReaderTab.Read);
             }
+            SetView(result);
+            if ((previous is null || moved) && result.SourceSegments.Count > 0)
+            {
+                try
+                {
+                    var stored = await JS.InvokeAsync<string?>("numaPages.restore", result.Id.ToString("N"), result.History.Count, result.Revision);
+                    if (view == result && int.TryParse(stored, out var index) && index >= 0 && index < result.SourceSegments.Count)
+                    {
+                        sourceSegment = index;
+                        illustration.Show(view, sourceSegment, MediaToken);
+                    }
+                }
+                catch (JSException) { }
+            }
+            return visit == recovery && view == result;
         }
         catch (Exception ex) when (ex is KeyNotFoundException or InvalidOperationException)
         {
-            if (Id != id) return;
+            if (visit != recovery) return false;
             missing = true;
             view = null;
             illustration.Show(null);
             error = ex is InvalidOperationException ? ex.Message : null;
+            return false;
         }
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!startupDismissed && (view is not null || missing))
+        if (!startupDismissed && (view is not null || missing || recovery.Interrupted))
         {
             startupDismissed = true;
             try { await JS.InvokeVoidAsync("numaStartup.ready"); }
@@ -707,6 +805,11 @@ else
             focusInput = focusScene = false;
             await actionInput.FocusAsync();
         }
+        else if (focusToggle && view is not null)
+        {
+            focusToggle = false;
+            await decisionToggle.FocusAsync();
+        }
         else if (focusScene && view is not null)
         {
             focusScene = false;
@@ -726,15 +829,43 @@ else
         return accepted;
     }
 
-    public void Dispose() => imageReceiver?.Dispose();
+    public void Dispose()
+    {
+        recovery = new();
+        imageReceiver?.Dispose();
+    }
 
     private void SwitchPanel(ReaderTab next)
     {
+        if (next == ReaderTab.Map && (!CanOpenMap || busy || review is not null || checkingReview || recovery.Interrupted)) return;
         panel = next;
         journalTurn = null;
-        if (next == ReaderTab.Act) restoredDraft = false;
-        focusScene = true;
+        focusScene = next != ReaderTab.Map;
         error = null;
+    }
+
+    private void ShowActions(bool edit = false)
+    {
+        SwitchPanel(ReaderTab.Read);
+        actionsOpen = true;
+        if (edit) restoredDraft = false;
+        focusInput = edit;
+        // The directional navigation controller focuses the first available
+        // choice as the panel opens. Explicit edits go to the text input.
+        focusScene = false;
+    }
+
+    private void CloseActions()
+    {
+        if (busy) return;
+        actionsOpen = false;
+        focusToggle = true;
+    }
+
+    private void ToggleFocus()
+    {
+        focused = !focused;
+        if (focused) actionsOpen = false;
     }
 
     private void OpenDecision(int turn)
@@ -791,7 +922,15 @@ else
         else if (index >= 4) return false;
         else
         {
-            if (ReaderActions.SpokenChoice(actionBrowser?.Choices ?? view.Choices, index, label) is not { } choice) return false;
+            var offered = actionBrowser?.Choices ?? view.Choices;
+            if (view.ChoiceWindows is { } spans)
+            {
+                var page = await ChoicePageAsync(key);
+                if (page == null || key != PageKey || busy) return false;
+                offered = offered.Where(c => !spans.TryGetValue(c.Id, out var span) ||
+                    span.Overlaps(page.Start, page.End)).ToArray();
+            }
+            if (ReaderActions.SpokenChoice(offered, index, label) is not { } choice) return false;
             if (actionBrowser is null) await UseChoice(choice);
             else await ChooseRelated(choice);
         }
@@ -829,12 +968,15 @@ else
         Decide(view?.Choices.FirstOrDefault(c => c.Id == actionId)?.Label ?? "", false, view?.DecisionHints.GetValueOrDefault(actionId),
             (reader, v) => reader.ChooseAsync(v.Id, v.Revision, actionId, v.SubmissionId, InputPart));
 
-    private Task UseJourney(ReadingMapJourney journey) =>
-        view is { Ended: false } && !busy && CanOpenMap &&
-        view.Geography?.Value?.Journeys.Contains(journey) == true
-            ? Decide(journey.Label, false, view.DecisionHints.GetValueOrDefault(journey.ActionId),
-                (reader, v) => reader.ChooseAsync(v.Id, v.Revision, journey.ActionId, v.SubmissionId, InputPart))
-            : Task.CompletedTask;
+    private Task UseJourney(ReadingMapJourney journey)
+    {
+        if (panel != ReaderTab.Map || view is not { Ended: false } || busy || !CanOpenMap ||
+            view.Geography?.Value?.Journeys.Any(option => ReferenceEquals(option, journey)) != true)
+            return Task.CompletedTask;
+        SwitchPanel(ReaderTab.Read);
+        return Decide(journey.Label, false, view.DecisionHints.GetValueOrDefault(journey.ActionId),
+            (reader, v) => reader.ChooseAsync(v.Id, v.Revision, journey.ActionId, v.SubmissionId, InputPart));
+    }
 
     private Task RunResponse(string label)
     {
@@ -849,7 +991,9 @@ else
             (reader, v) => reader.CustomAsync(v.Id, v.Revision, step, v.SubmissionId, sourcePart:InputPart));
 
     private Task Intervene(int offset,string actionId) =>
-        Update((reader, v) => reader.InterveneAsync(v.Id, v.Revision, offset, actionId, v.SubmissionId, InputPart), advance: true);
+        Decide(CurrentSegment?.Choices.FirstOrDefault(c => c.Id == actionId)?.Label ?? "", false,
+            view?.DecisionHints.GetValueOrDefault(actionId),
+            (reader, v) => reader.InterveneAsync(v.Id, v.Revision, offset, actionId, v.SubmissionId, InputPart));
 
     private async Task ShowSegment(int index)
     {
@@ -866,11 +1010,13 @@ else
         focusScene=true;
     }
 
-    private void PrepareChapter()
+    private void PrepareChapter() => PrepareAction(ReaderDetours.ChapterRequest);
+
+    private void PrepareAction(string prefix)
     {
-        SwitchPanel(ReaderTab.Act);
+        ShowActions(edit: true);
         SelectTarget("");
-        DraftInstruction(ReaderDetours.ChapterRequest);
+        DraftInstruction(prefix);
     }
 
     private void DraftInstruction(string prefix)
@@ -902,8 +1048,15 @@ else
         DraftInstruction(request);
     }
 
-    private Task SaveBookmark() =>
-        Update((reader, v) => reader.BookmarkAsync(v.Id, v.Revision));
+    private Task ChangeBookmark(ReadingJournal.BookmarkChange change) =>
+        ReferenceEquals(view, change.Displayed)
+            ? Update((reader, v) => reader.SetBookmarkAsync(v.Id, v.Revision, v.History.Count - 1, change.Turn, change.Saved))
+            : Task.CompletedTask;
+
+    private Task ChangeGeneration(ReadingView displayed, GenerationSettings settings) =>
+        ReferenceEquals(view, displayed)
+            ? Update((reader, v) => reader.SetGenerationAsync(v.Id, v.Revision, settings))
+            : Task.CompletedTask;
 
     private Task Fork(int index) =>
         Update((reader, v) => reader.ForkAsync(v.Id, index));
@@ -915,18 +1068,25 @@ else
         string? request = null)
     {
         if (busy || view is null || review is not null || checkingReview) return;
-        var requestedId = Id;
+        var visit = recovery;
+        var current = view;
         var draftKey = DraftKey;
-        busy = true;
+        updating = true;
         error = null;
         clarification = [];
         errorAtChoices = false;
         creditError = false;
         try
         {
-            var current = view;
-            var result = await status.RunAsync(reader => operation(reader.WithSnapshot(current), current));
-            if (Id != requestedId) return;
+            ChoicePage? page = null;
+            if (advance && current.ChoiceWindows != null && panel == ReaderTab.Read)
+            {
+                page = await ChoicePageAsync(PageKey)
+                    ?? throw new InvalidOperationException("Wait for the passage to finish opening.");
+                if (visit != recovery) return;
+            }
+            var result = await status.RunAsync(reader => operation(reader.WithSnapshot(current, page), current));
+            if (visit != recovery) return;
             if (result.Id != Id)
             {
                 Navigation.NavigateTo($"/read/{result.Id:D}");
@@ -936,7 +1096,7 @@ else
             SetView(result);
             if (advance)
             {
-                panel = ConversationPartner is not null ? ReaderTab.Act : ReaderTab.Read;
+                panel = ReaderTab.Read;
                 focusScene = true;
                 try { await JS.InvokeVoidAsync("numaReaderTools.forget", draftKey); }
                 catch (JSException) { }
@@ -944,50 +1104,49 @@ else
         }
         catch (AiCreditsException ex)
         {
-            if (Id != requestedId) return;
+            if (visit != recovery) return;
             error = ex.Message;
-            creditError = errorAtChoices = true;
+            creditError = true;
+            errorAtChoices = advance;
         }
         catch (Numa.Core.ClarificationNeeded ex)
         {
-            if (Id != requestedId) return;
+            if (visit != recovery) return;
             // Both a follow-up list and a clarification replace the suggestions.
             // Neither is a failed turn. Other surfaces keep their inline feedback.
             var options = ex.Options.Take(Numa.Core.StoryEngine.MaximumSuggestions).ToArray();
             if (view is { Ended: false, Personas.Count: 0 } &&
-                panel is ReaderTab.Read or ReaderTab.Act && options.Length > 0)
+                panel == ReaderTab.Read && options.Length > 0)
             {
                 actionBrowser = null;
                 alternatives = new(ex.Message, options, dialogueTarget.Length == 0 ? request : null);
-                if (FocusActive) SwitchPanel(ReaderTab.Act);
+                if (!actionsOpen) ShowActions();
                 return;
             }
             clarification = options;
             error = ex.Message;
             errorAtChoices = true;
         }
-        catch (InvalidOperationException ex)
+        catch (Exception ex) when (ReadingFailure.IsInterruption(ex))
         {
-            if (Id != requestedId) return;
-            await Load();
-            if (!missing)
-            {
-                error = ex.Message;
-                errorAtChoices = advance && !view!.Ended;
-            }
+            visit.Interrupt();
         }
-        catch (KeyNotFoundException)
+        catch (Exception ex) when (ex is InvalidOperationException or KeyNotFoundException)
         {
-            if (Id != requestedId) return;
-            await Load();
-            if (!missing) error = "That option is unavailable in this reading.";
+            if (visit != recovery || !await Load()) return;
+            var changed = current.Revision != view!.Revision;
+            error = changed ? "This reading changed in another tab. The latest saved passage is open." :
+                ex is KeyNotFoundException ? "That option is unavailable in this reading." : ex.Message;
+            errorAtChoices = !changed && advance && !view.Ended && view.Personas.Count == 0;
         }
         finally
         {
-            busy = false;
-            // Synchronous completions and errors can render without ever
-            // publishing an intermediate stage to the browser.
-            completedRequests++;
+            if (visit == recovery)
+            {
+                updating = false;
+                // Synchronous completions may never publish an intermediate stage.
+                completedRequests++;
+            }
         }
     }
 }

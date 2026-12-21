@@ -1,0 +1,13 @@
+@namespace Numa.Web.Components.Pages
+@using Numa.Core
+
+<ol class="agreement-steps">
+    @foreach (var step in Entry.Steps)
+    {
+        <li><small>Story minute @step.Minute</small>@step.Description</li>
+    }
+</ol>
+
+@code {
+    [Parameter, EditorRequired] public AgreementTimeline Entry { get; set; } = null!;
+}

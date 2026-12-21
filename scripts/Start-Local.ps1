@@ -1,5 +1,6 @@
 [CmdletBinding()]
-param([switch]$DatabaseOnly, [switch]$Background, [int]$DatabasePort = 0, [switch]$RestartReader)
+param([switch]$DatabaseOnly, [switch]$Background, [int]$DatabasePort = 0, [switch]$RestartReader,
+    [switch]$Status)
 
 $ErrorActionPreference = 'Stop'
 $numaRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
@@ -9,9 +10,14 @@ $numaLocal = Join-Path $numaRoot 'local'
 $numaData = Join-Path $numaLocal 'postgres'
 $numaMarker = Join-Path $numaLocal 'postgres-owner.json'
 $numaWebMarker = Join-Path $numaLocal 'reader-process.json'
+$numaWebProject = Join-Path $numaRoot 'src\Numa.Web'
+$numaRuntime = Join-Path $numaLocal 'reader-runtime'
 $numaDiagnostics = Join-Path $numaExternal 'local\reading-diagnostics'
 $numaSecrets = Join-Path $numaLocal 'credentials'
-$numaBin = Join-Path $env:ProgramFiles 'PostgreSQL\18\bin'
+# A 32-bit Windows PowerShell host redirects ProgramFiles to Program Files (x86).
+# The cluster and its ownership checks must use the same native PostgreSQL tools.
+$numaProgramFiles = if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles }
+$numaBin = Join-Path $numaProgramFiles 'PostgreSQL\18\bin'
 $numaPort = 55432
 $numaWebPort = 5088
 $numaUrl = "http://127.0.0.1:$numaWebPort"
@@ -36,12 +42,20 @@ function Assert-NumaPath([string]$Path, [string]$Boundary = $numaLocal) {
     }
 }
 
-function Enter-NumaLock {
+function Enter-NumaLock([int]$WaitSeconds = 0) {
     Assert-NumaPath $numaLocal
     [void][IO.Directory]::CreateDirectory($numaLocal)
     $lock = Join-Path $numaLocal 'launcher.lock'
     Assert-NumaPath $lock
-    return [IO.File]::Open($lock, 'OpenOrCreate', 'ReadWrite', 'None')
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    while ($true) {
+        try { return [IO.File]::Open($lock, 'OpenOrCreate', 'ReadWrite', 'None') }
+        catch [IO.IOException] {
+            if (($_.Exception.GetBaseException().HResult -band 0xffff) -ne 32) { throw }
+            if ($timer.Elapsed.TotalSeconds -ge $WaitSeconds) { throw 'Another Numa launcher holds the startup lock. A leftover lock file alone is harmless.' }
+            Start-Sleep -Milliseconds 100
+        }
+    }
 }
 
 function New-NumaProcess([string]$Exe, [string[]]$Arguments, [hashtable]$Variables = @{}) {
@@ -68,13 +82,21 @@ function New-NumaProcess([string]$Exe, [string[]]$Arguments, [hashtable]$Variabl
     return $info
 }
 
+function Start-NumaProcess([Diagnostics.ProcessStartInfo]$Info) {
+    try { return [Diagnostics.Process]::Start($Info) }
+    catch {
+        # Arguments and environment can contain private database configuration.
+        throw "Cannot start '$($Info.FileName)' in '$($Info.WorkingDirectory)'. $($_.Exception.GetBaseException().Message)"
+    }
+}
+
 function Invoke-PgTool([string]$Name, [string[]]$Arguments, [hashtable]$Variables = @{}, [string]$InputText = '') {
     $Variables['LC_ALL'] = 'C'
     $info = New-NumaProcess (Join-Path $numaBin ($Name + '.exe')) $Arguments $Variables
     $info.RedirectStandardOutput = $true
     $info.RedirectStandardError = $true
     $info.RedirectStandardInput = $true
-    $proc = [Diagnostics.Process]::Start($info)
+    $proc = Start-NumaProcess $info
     try {
         $stdout = $proc.StandardOutput.ReadToEndAsync()
         $stderr = $proc.StandardError.ReadToEndAsync()
@@ -92,9 +114,13 @@ function Invoke-PgTool([string]$Name, [string[]]$Arguments, [hashtable]$Variable
 }
 
 function Get-NumaListeners([int]$Port) {
-    $active = [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()
-    if ($active | Where-Object Port -eq $Port) {
-        return @(Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction Stop)
+    try {
+        $active = [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()
+        if ($active | Where-Object Port -eq $Port) {
+            return @(Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction Stop)
+        }
+    } catch {
+        throw "Cannot inspect Windows TCP listeners on port $Port in this session. Port ownership is unknown. $($_.Exception.GetBaseException().Message)"
     }
 }
 
@@ -309,15 +335,15 @@ SELECT CASE WHEN
     return $appPassword
 }
 
+. (Join-Path $PSScriptRoot 'Numa-Reader.ps1')
+
 function Get-NumaWebProcess {
-    Assert-NumaPath $numaWebMarker
     $rows = @(Get-NumaListeners $numaWebPort)
-    if (!(Test-Path -LiteralPath $numaWebMarker -PathType Leaf)) {
+    $record = Get-NumaWebRecord
+    if (!$record) {
         if ($rows.Count) { throw "A foreign process is using reader port $numaWebPort." }
         return $null
     }
-    $record = Get-Content -Raw -LiteralPath $numaWebMarker | ConvertFrom-Json
-    if ($record.project -ne $numaRoot -or $record.sid -ne $numaSid.Value -or $record.url -ne $numaUrl) { throw 'Reader ownership marker does not match.' }
     $webPid = [int]$record.process
     $proc = Get-Process -Id $webPid -ErrorAction SilentlyContinue
     if (!$proc -or $proc.StartTime.ToUniversalTime().Ticks.ToString() -ne $record.started) {
@@ -325,9 +351,10 @@ function Get-NumaWebProcess {
         return $null
     }
     $live = Get-CimInstance Win32_Process -Filter "ProcessId = $webPid"
-    $expectedDll = Join-Path $numaRoot 'src\Numa.Web\bin\Debug\net11.0\Numa.Web.dll'
+    $expectedDll = Get-NumaReaderDll $record.slot
+    $command = '^\s*(?:"[^"]+"|\S+)\s+"?' + [regex]::Escape($expectedDll) + '"?(?:\s|$)'
     if (!$live -or $live.ExecutablePath -ne (Get-Command dotnet.exe).Source -or
-        $live.CommandLine.IndexOf($expectedDll, [StringComparison]::OrdinalIgnoreCase) -lt 0 -or
+        $live.CommandLine -notmatch $command -or
         (Invoke-CimMethod -InputObject $live -MethodName GetOwnerSid).Sid -ne $numaSid.Value) { throw 'Reader PID does not match the Numa application.' }
     foreach ($row in $rows) {
         if ($row.LocalAddress -ne '127.0.0.1' -or $row.OwningProcess -ne $webPid) { throw "A foreign process is using reader port $numaWebPort." }
@@ -336,8 +363,9 @@ function Get-NumaWebProcess {
 }
 
 function Stop-NumaWeb($Reader) {
-    $Reader.Kill()
+    if (!$Reader.HasExited) { $Reader.Kill() }
     $Reader.WaitForExit()
+    Remove-NumaWebRecord $Reader.Id
     $journal = Join-Path $numaDiagnostics 'reader.jsonl'
     Assert-NumaPath $journal $numaExternal
     if (Test-Path -LiteralPath $journal -PathType Leaf) {
@@ -349,36 +377,59 @@ function Stop-NumaWeb($Reader) {
 
 function Start-NumaWeb([string]$Password) {
     $already = Get-NumaWebProcess
-    if ($already -and !$RestartReader) { Write-Host "Numa reader is running at $numaUrl"; return $already }
-    if ($already) { Stop-NumaWeb $already }
-    $project = Join-Path $numaRoot 'src\Numa.Web'
-    $dll = Join-Path $project 'bin\Debug\net11.0\Numa.Web.dll'
-    & dotnet build (Join-Path $project 'Numa.Web.csproj') --nologo -warnaserror | Out-Host
-    if ($LASTEXITCODE -ne 0) { throw 'Reader build failed.' }
+    if ($already -and !$RestartReader) { Write-Host "Numa reader is running at $numaUrl (dotnet PID $($already.Id))"; return $already }
+    $prior = Get-NumaWebRecord
+    $slot = if ($prior.slot -eq 'a') { 'b' } else { 'a' }
+    # The original launcher ran directly from Debug. Migrate it using the
+    # existing x64 solution output so a build failure leaves it running.
+    $legacy = $already -and !$prior.slot
+    Build-NumaReader -UseX64:$legacy
+    $dll = Copy-NumaReaderRuntime -Slot $slot -UseX64:$legacy
     $vars = @{
         'Numa__Database__ConnectionString' = "Host=127.0.0.1;Port=$numaPort;Database=$numaDb;Username=$numaApp;Password=$Password;SSL Mode=Disable"
         'ASPNETCORE_ENVIRONMENT' = 'Development'
+        'Numa__StopAfterLastTab' = 'true'
         'Numa__Data__Path' = $numaExternal
         'Numa__Diagnostics__Directory' = $numaDiagnostics
     }
     foreach ($path in @($numaDiagnostics, (Join-Path $numaDiagnostics 'reader.jsonl'), (Join-Path $numaDiagnostics 'reader.previous.jsonl'))) {
         Assert-NumaPath $path $numaExternal
     }
-    $info = New-NumaProcess (Get-Command dotnet.exe).Source @($dll, '--urls', $numaUrl, '--contentRoot', $project) $vars
-    $info.WorkingDirectory = $project
-    $reader = [Diagnostics.Process]::Start($info)
-    $record = @{ project=$numaRoot; process=$reader.Id; started=$reader.StartTime.ToUniversalTime().Ticks.ToString(); sid=$numaSid.Value; url=$numaUrl }
-    [IO.File]::WriteAllText($numaWebMarker, ($record | ConvertTo-Json), $numaUtf8)
+    $info = New-NumaProcess (Get-Command dotnet.exe).Source @($dll, '--urls', $numaUrl, '--contentRoot', $numaWebProject) $vars
+    $info.WorkingDirectory = $numaWebProject
+    $current = Get-NumaWebProcess
+    if ($current) {
+        if (!$already -or $current.Id -ne $already.Id -or $current.StartTime -ne $already.StartTime) { throw 'The reader changed during the build.' }
+        Stop-NumaWeb $current
+    }
+    $reader = Start-NumaProcess $info
+    $ready = $false
+    try {
+        Write-NumaWebRecord @{ project=$numaRoot; process=$reader.Id; started=$reader.StartTime.ToUniversalTime().Ticks.ToString(); sid=$numaSid.Value; url=$numaUrl; slot=$slot }
+        Wait-NumaReaderReady $reader
+        $ready = $true
+        Write-Host "Numa reader is ready at $numaUrl (dotnet PID $($reader.Id))"
+        return $reader
+    } finally {
+        if (!$ready) {
+            # Only the child created above can be cleaned up on failed startup.
+            if (!$reader.HasExited) { $reader.Kill(); $reader.WaitForExit() }
+            Remove-NumaWebRecord $reader.Id
+        }
+    }
+}
+
+function Wait-NumaReaderReady($Reader) {
     $timeout = [Diagnostics.Stopwatch]::StartNew()
     do {
         if ($reader.HasExited) { throw "Numa reader exited during startup (exit $($reader.ExitCode))." }
-        if ([Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() | Where-Object Port -eq $numaWebPort) {
-            [void](Get-NumaWebProcess)
+        if (@(Get-NumaListeners $numaWebPort).Count) {
+            if ((Get-NumaWebProcess).Id -ne $reader.Id) { throw 'Reader ownership changed during startup.' }
             $state = Invoke-RestMethod -Uri "$numaUrl/_numa/startup" -TimeoutSec 12
             if ($state.failed) { throw "Numa reader startup failed at: $($state.message)" }
             if ($state.ready) {
                 $response = Invoke-WebRequest -UseBasicParsing -Uri "$numaUrl/bookshelf" -TimeoutSec 12
-                if ($response.StatusCode -eq 200) { Write-Host "Numa reader is ready at $numaUrl"; return $reader }
+                if ($response.StatusCode -eq 200) { return }
             }
         }
         Start-Sleep -Milliseconds 250
@@ -387,7 +438,8 @@ function Start-NumaWeb([string]$Password) {
 }
 
 if ($MyInvocation.InvocationName -ne '.') {
-    $lock = Enter-NumaLock
+    if ($Status) { Show-NumaReaderStatus; return }
+    $lock = Enter-NumaLock -WaitSeconds 5
     try {
         Select-NumaPort -Requested $DatabasePort
         $connectionPassword = Start-NumaDatabase

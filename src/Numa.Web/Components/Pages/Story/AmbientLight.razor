@@ -1,0 +1,21 @@
+@namespace Numa.Web.Components.Pages
+@using System.Text.Json
+
+<numa-lighting aria-hidden="true" data-plan="@plan"></numa-lighting>
+
+@code {
+    [Parameter, EditorRequired] public ReadingView View { get; set; } = null!;
+    [Parameter] public int Segment { get; set; }
+
+    private (Guid Reading, int Turn, int Part)? previous;
+    private string? plan;
+
+    protected override void OnParametersSet()
+    {
+        var key = (View.Id, View.History.Count, Segment);
+        if (previous == key) return;
+        previous = key;
+        var cues = View.LightingAt(Segment);
+        plan = cues.Count == 0 ? null : JsonSerializer.Serialize(cues, JsonSerializerOptions.Web);
+    }
+}

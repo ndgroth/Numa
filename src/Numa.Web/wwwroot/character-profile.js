@@ -8,6 +8,7 @@ document.addEventListener("click", event => {
     const name = trigger.querySelector(".profile-name").textContent;
     const dialog = document.createElement("dialog");
     dialog.className = "character-profile";
+    dialog.setAttribute("closedby", "any");
     dialog.setAttribute("aria-label", name);
     const add = (tag, text, className) => {
         const element = document.createElement(tag);
@@ -42,12 +43,6 @@ document.addEventListener("click", event => {
         if (choose.isConnected) choose.click();
     };
     dialog.onclose = () => dialog.remove();
-    dialog.onclick = e => {
-        if (e.target !== dialog) return;
-        const bounds = dialog.getBoundingClientRect();
-        if (e.clientX < bounds.left || e.clientX > bounds.right ||
-            e.clientY < bounds.top || e.clientY > bounds.bottom) dialog.close();
-    };
     row.append(dialog);
     dialog.showModal();
 });

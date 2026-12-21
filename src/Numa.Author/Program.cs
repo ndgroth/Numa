@@ -16,6 +16,7 @@ internal static class Program
         Numa.Author reanalyse <editionDirectory> <newEdition> [proposals.json]
         Numa.Author enrich <editionDirectory> <newEdition> [proposals.json]
         Numa.Author review-sound <editionDirectory> <newEdition>
+        Numa.Author review-weather <editionDirectory> <report.json>
         Numa.Author attach-sounds <editionDirectory> <newEdition> <recordingDirectory>
         Numa.Author review-rules <editionDirectory> <report.json>
         Numa.Author review-graph <editionDirectory> <report.json>
@@ -27,6 +28,7 @@ internal static class Program
         Numa.Author live <editionDirectory> <installed-ollama-model> <attempt-count> <report.json>
         Numa.Author live-story <editionDirectory> <installed-ollama-model> <attempt-count> <report.json>
         Numa.Author replay <editionDirectory> <path-id> [report.json]
+        Numa.Author replay-comparison <editionDirectory> <evidence.json> [report.json]
         Numa.Author brief <editionDirectory> <chapter> [--author]
         Numa.Author draft <editionDirectory> <source-md> <reviewed-changes.json>
         Numa.Author index-baseline <editionDirectory> <source-md>
@@ -67,6 +69,9 @@ internal static class Program
                     var references = await SemanticIndex.WriteAsync(StoryPackage.Load(graphEdition),graphFile);
                     Console.WriteLine($"{references} source-backed relation candidates for editorial review.");
                     return 0;
+                case ["review-weather", var weatherEdition, var weatherFile]:
+                    await WeatherReview.WriteAsync(weatherEdition, weatherFile);
+                    return 0;
                 case ["review-rules",var editionFolder,var reportFile]:
                     var proposals = await EditionRuleReview.WriteAsync(StoryPackage.Load(editionFolder),reportFile);
                     Console.WriteLine($"{proposals} possible conditions and thresholds for editorial review.");
@@ -79,6 +84,7 @@ internal static class Program
                 case ["sample", _, _, _]:
                 case ["stress", _, _]:
                 case ["replay", _, _] or ["replay", _, _, _]:
+                case ["replay-comparison", _, _] or ["replay-comparison", _, _, _]:
                     return await PlaytestCommand.RunAsync(args);
                 case ["validate", var directory]:
                     var edition = LoadEdition(directory);

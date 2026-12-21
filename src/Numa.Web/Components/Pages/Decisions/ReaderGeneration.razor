@@ -1,0 +1,169 @@
+@namespace Numa.Web.Components.Pages
+@using System.Globalization
+@using Microsoft.AspNetCore.Components.Sections
+@inject ReaderLibrary Library
+
+<SectionContent SectionName="prompt-options">
+    <button type="button" class="shelf-link prompt-toggle" popovertarget="reader-ai-options"
+            aria-label="Live AI options" title="Live AI and credits" aria-pressed="@(Automatic || OneShot ? "true" : "false")"
+            disabled="@Busy" @onclick="Open"><span aria-hidden="true">AI</span><span class="tool-label">Live AI options</span></button>
+</SectionContent>
+@if (Automatic)
+{
+    <button type="button" class="generation-active" popovertarget="reader-ai-options" disabled="@Busy" @onclick="Open">
+        @Name(Current.Mode) · up to @Euro(Current.TurnLimitCents) per turn
+    </button>
+}
+<div popover class="tool-panel generation-panel" id="reader-ai-options" role="group" aria-label="Live AI and credits">
+    <div class="mode-heading">
+        <strong>Live AI and credits</strong>
+        <button type="button" class="tool-close" aria-label="Close Live AI options"
+                popovertarget="reader-ai-options" popovertargetaction="hide">×</button>
+    </div>
+    <div class="generation-mode">
+        <label class="mode-picker">This reading
+            <select id="generation-mode" @bind="mode" @bind:after="CheckSpend" disabled="@Busy" aria-describedby="generation-help">
+                <option value="@GenerationMode.Authored">Authored</option>
+                <option value="@GenerationMode.Hybrid">Hybrid</option>
+                <option value="@GenerationMode.FullyDynamic">Fully dynamic</option>
+            </select>
+        </label>
+        <p id="generation-help" aria-live="polite">
+            @switch (mode)
+            {
+                case GenerationMode.Authored:
+                    <text>Use prepared passages and local rules. No automatic AI charges.</text>
+                    break;
+                case GenerationMode.Hybrid:
+                    <text>AI can write replies and side scenes for your own requests. Prepared choices keep their original wording.</text>
+                    break;
+                case GenerationMode.FullyDynamic:
+                    <text>AI can write replies, side scenes and fresh prose for suggested choices. The manuscript, fixed dialogue and story outcomes stay intact.</text>
+                    break;
+            }
+        </p>
+        @if (mode != GenerationMode.Authored)
+        {
+            var proposed = Proposed;
+            <div class="generation-limits">
+                <label>Per turn (€)
+                    <input type="number" inputmode="decimal" min="0.01" max="@Amount(AiCreditAccess.PromptLimitCents)" step="0.01"
+                           @bind="turnLimit" @bind:event="oninput" disabled="@Busy" required />
+                </label>
+                <label>Whole reading (€)
+                    <input type="number" inputmode="decimal" min="0.01" max="@Amount(GenerationSettings.MaximumReadingLimitCents)" step="0.01"
+                           @bind="readingLimit" @bind:event="oninput" disabled="@Busy" required />
+                </label>
+            </div>
+            @if (proposed is null)
+            {
+                <p class="generation-error" role="alert">Enter at least €0.01 in whole cents, up to @Euro(AiCreditAccess.PromptLimitCents) per turn and @Euro(GenerationSettings.MaximumReadingLimitCents) per reading.</p>
+            }
+            <p class="generation-spend" role="status">
+                @if (spend is long used)
+                {
+                    <text>@Euro(used) spent or reserved for automatic AI.</text>
+                    @if (proposed is not null && used >= proposed.ReadingLimitCents)
+                    {
+                        <strong>This limit leaves no credit for automatic AI.</strong>
+                    }
+                }
+                else if (checking)
+                {
+                    <text>Checking this reading’s spending…</text>
+                }
+                else
+                {
+                    <text>Couldn’t load spending. Reopen this panel to try again.</text>
+                }
+            </p>
+            @if (View.Plans?.Freedom == Numa.Core.NarrativeFreedom.Faithful)
+            {
+            <p>Faithful follows prepared routes. To allow new prose, open Explore → Wait and plan and choose Guided or Free.</p>
+            }
+            <p class="generation-consent">
+                Eligible turns use credits without asking again, even after reopening this reading. Checks can cost credits even when you see the prepared text.
+            </p>
+            <button type="button" class="button button-primary" disabled="@(Busy || spend is null || proposed is null || proposed == Current)"
+                    popovertarget="reader-ai-options" popovertargetaction="hide" @onclick="SaveMode">
+                @(mode == Current.Mode ? "Save spending limits" : $"Enable {Name(mode)}")
+            </button>
+        }
+        @if (Automatic)
+        {
+            <button type="button" class="button button-secondary" disabled="@Busy" popovertarget="reader-ai-options"
+                    popovertargetaction="hide" @onclick="Disable">Switch to Authored</button>
+        }
+        else if (mode == GenerationMode.Authored && !AtCut)
+        {
+            <label class="generation-once">
+                <input type="checkbox" @bind:get="OneShot" @bind:set="(bool value) => OneShotChanged.InvokeAsync(value)" disabled="@Busy" />
+                Live AI for this prompt · up to @Euro(AiCreditAccess.PromptLimitCents)
+            </label>
+            <p>You’ll review the prompt before spending credits. Saved choices are free.</p>
+        }
+    </div>
+    @if (View.CanRequestChapter && !AtCut)
+    {
+        <button type="button" disabled="@Busy" popovertarget="reader-ai-options"
+                popovertargetaction="hide" @onclick="PrepareChapter">Insert next chapter prompt</button>
+    }
+    <a href="/credits">AI credits <ReaderIcon Name="@ReaderIconName.Next" /></a>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ReadingView View { get; set; } = null!;
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public bool AtCut { get; set; }
+    [Parameter] public bool OneShot { get; set; }
+    [Parameter] public EventCallback<bool> OneShotChanged { get; set; }
+    [Parameter] public EventCallback PrepareChapter { get; set; }
+    [Parameter] public EventCallback<GenerationSettings> Save { get; set; }
+
+    private GenerationSettings Current => View.Generation;
+    private bool Automatic => Current.Mode != GenerationMode.Authored;
+    private GenerationMode mode;
+    private string turnLimit = "", readingLimit = "";
+    private long? spend;
+    private bool checking;
+
+    private static string Name(GenerationMode value) => value == GenerationMode.FullyDynamic ? "Fully dynamic" : value.ToString();
+    private static string Amount(long cents) => (cents / 100m).ToString("0.00", CultureInfo.InvariantCulture);
+    private static string Euro(long cents) => $"€{Amount(cents)}";
+
+    private static int? Cents(string text, int limit) =>
+        decimal.TryParse(text, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var value) &&
+        value >= .01m && value <= limit / 100m && decimal.Round(value, 2) == value ? (int)(value * 100m) : null;
+
+    private GenerationSettings? Proposed =>
+        Cents(turnLimit, AiCreditAccess.PromptLimitCents) is int turn &&
+        Cents(readingLimit, GenerationSettings.MaximumReadingLimitCents) is int reading
+            ? new GenerationSettings(mode, turn, reading) : null;
+
+    private Task Open()
+    {
+        mode = Current.Mode;
+        turnLimit = Amount(Current.TurnLimitCents);
+        readingLimit = Amount(Current.ReadingLimitCents);
+        spend = null;
+        return CheckSpend();
+    }
+
+    private async Task CheckSpend()
+    {
+        if (checking || spend.HasValue || mode == GenerationMode.Authored) return;
+        checking = true;
+        try { spend = await Library.ReadingSpendAsync(View.Id); }
+        catch (Exception ex) when (ReadingFailure.IsInterruption(ex) || ex is AiCreditsException or InvalidOperationException or KeyNotFoundException)
+        {
+            spend = null;
+        }
+        finally { checking = false; }
+    }
+
+    private Task SaveMode() => !Busy && spend.HasValue && mode != GenerationMode.Authored && Proposed is { } settings && settings != Current
+        ? Save.InvokeAsync(settings) : Task.CompletedTask;
+
+    private Task Disable() => !Busy && Automatic
+        ? Save.InvokeAsync(Current with { Mode = GenerationMode.Authored }) : Task.CompletedTask;
+}

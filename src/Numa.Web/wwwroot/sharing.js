@@ -41,15 +41,21 @@ document.addEventListener("change", event => {
 document.addEventListener("submit", event => {
     if (!event.target.matches("[data-manuscript-upload]")) return;
     const submit = event.target.querySelector("[type=submit]");
+    if (submit.disabled) {
+        event.preventDefault();
+        return;
+    }
     submit.disabled = true;
-    submit.querySelector("span").textContent = "Uploading…";
+    const label = submit.querySelector("span");
+    submit.dataset.originalLabel = label.textContent;
+    label.textContent = event.target.dataset.manuscriptUpload || "Uploading…";
 });
 
 window.addEventListener("pageshow", event => {
     if (!event.persisted) return;
-    const submit = document.querySelector("[data-manuscript-upload] [type=submit]");
-    if (submit) {
+    for (const submit of document.querySelectorAll("[data-manuscript-upload] [data-original-label]")) {
         submit.disabled = false;
-        submit.querySelector("span").textContent = "Upload PDF";
+        submit.querySelector("span").textContent = submit.dataset.originalLabel;
+        delete submit.dataset.originalLabel;
     }
 });

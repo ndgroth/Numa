@@ -1,0 +1,340 @@
+{
+  "version": 1,
+  "packs": [
+    {
+      "pack": "800 Game Sound Effects",
+      "optional": true,
+      "licence": "CC0",
+      "access": "cc0",
+      "archives": [
+        {
+          "archive": "800-game-sound-effects.zip",
+          "sha256": "124edf4a9fed86eb31d6d42ab6c4b5658f7d5137ae4aedc46253e5d383619dcd",
+          "recordings": 800,
+          "creditsFile": "LICENSES.txt",
+          "creditsSha256": "16764833a00a360f21a197f986c2bd166e5f2853c1628f6e528297ca6ce22137"
+        }
+      ],
+      "naming": "numbered"
+    },
+    {
+      "pack": "AustralWaves",
+      "optional": true,
+      "licence": "CC0",
+      "access": "cc0",
+      "archives": [
+        {
+          "archive": "AustralWaves_CC0_Starter_Pack_v1.zip",
+          "sha256": "875868e56a3551effeb224047eb536b16c3a04b89cb7e0a487598345ce36f56b",
+          "recordings": 10,
+          "members": {
+            "AustralWaves_CC0_Starter_Pack/01_WEATHER_28-rain-city-perspective-02c50e.flac": {
+              "title": "city rain"
+            },
+            "AustralWaves_CC0_Starter_Pack/02_WEATHER_18-wind-strong-5e60db.flac": {
+              "title": "strong wind"
+            },
+            "AustralWaves_CC0_Starter_Pack/03_AMBIENCE_kananadwart-cebc3a.flac": {
+              "title": "outdoor wilderness ambience"
+            },
+            "AustralWaves_CC0_Starter_Pack/04_WATER_watrsurfoceanwavessurfbeachrollingsurfonto.flac": {
+              "title": "ocean waves coastal surf beach"
+            },
+            "AustralWaves_CC0_Starter_Pack/05_WATER_stream1-4fd2c8.flac": {
+              "title": "flowing stream"
+            },
+            "AustralWaves_CC0_Starter_Pack/06_ANIMALS_mixed-birds-dee104.mp3": {
+              "title": "mixed birdsong"
+            },
+            "AustralWaves_CC0_Starter_Pack/07_ANIMALS_frogsatend-683883.flac": {
+              "title": "pond frogs"
+            },
+            "AustralWaves_CC0_Starter_Pack/08_FIRE_fire-crackling-01-f06ff5.mp3": {
+              "title": "crackling fire"
+            },
+            "AustralWaves_CC0_Starter_Pack/09_FOLEY_ceramic-clank-and-sliding-over-wooden-tabl.mp3": {
+              "title": "ceramic clank sliding on wooden table"
+            },
+            "AustralWaves_CC0_Starter_Pack/10_OBJECTS_metal-clanking-b5aa37.mp3": {
+              "title": "metal clanking"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "pack": "Sonniss GDC 2026",
+      "optional": true,
+      "licence": "Sonniss GDC 2.0",
+      "access": "local",
+      "archives": [
+        {
+          "archive": "Sonniss.com-GDC2026-GameAudioBundle1of5.zip",
+          "sha256": "2a3ef965b3c3926567aa577a964350794e05962e0e511028eb1ebfa874aaba25",
+          "recordings": 82
+        },
+        {
+          "archive": "Sonniss.com-GDC2026-GameAudioBundle2of5.zip",
+          "sha256": "16d228bc015a87c2efed1e36f66c46c52f1f4a00a4f23f261c01547536fce191",
+          "recordings": 130
+        },
+        {
+          "archive": "Sonniss.com-GDC2026-GameAudioBundle3of5.zip",
+          "sha256": "3a47c891dc094ed9ce7cde77f2e0114e5e0dc9b13a3dd558f326736c3db665d7",
+          "recordings": 65
+        },
+        {
+          "archive": "Sonniss.com-GDC2026-GameAudioBundle4of5.zip",
+          "sha256": "b1427b177e93d46e095f5c5ac38c176a0799c8e30f0013157094a995d1835d04",
+          "recordings": 24
+        },
+        {
+          "archive": "Sonniss.com-GDC2026-GameAudioBundle5of5.zip",
+          "sha256": "9c53d2e4b46495c0ba8d409082115cc8cbd6b45b8e25041da145e07115f5e1c7",
+          "recordings": 46
+        }
+      ],
+      "naming": "ucs"
+    },
+    {
+      "pack": "100 CC0 SFX 2 by rubberduck",
+      "optional": true,
+      "licence": "CC0",
+      "access": "cc0",
+      "archives": [
+        {
+          "archive": "local/sound-sources/100-cc0-sfx-2/sfx_100_v2.zip",
+          "sha256": "0fc61b4494e2e893c0c015ced4877b3f689c7d84a48cb61daecd7ddb52db797b",
+          "recordings": 100
+        }
+      ]
+    },
+    {
+      "pack": "Book Flip Sounds by Voltiment555",
+      "optional": true,
+      "licence": "CC0",
+      "access": "cc0",
+      "archives": [
+        {
+          "archive": "local/sound-sources/book-flip-sounds/BookFlip_SFX.zip",
+          "sha256": "aa59a4f7a1f0aa1d1cbcb9561cf1120f2cc66a07ff49b7cc7dc8810ccb9646fe",
+          "recordings": 13,
+          "members": {
+            "BookFlip1.wav": {
+              "title": "Book page turn 1",
+              "keywords": "paper flip rustle pages"
+            },
+            "BookFlip2.wav": {
+              "title": "Book page turn 2",
+              "keywords": "paper flip rustle pages"
+            },
+            "BookFlip3.wav": {
+              "title": "Book page turn 3",
+              "keywords": "paper flip rustle pages"
+            },
+            "BookFlip4.wav": {
+              "title": "Book page turn 4",
+              "keywords": "paper flip rustle pages"
+            },
+            "BookFlip5.wav": {
+              "title": "Book page turn 5",
+              "keywords": "paper flip rustle pages"
+            },
+            "BookFlip6.wav": {
+              "title": "Book page turn 6",
+              "keywords": "paper flip rustle pages"
+            },
+            "BookFlip7.wav": {
+              "title": "Book page turn 7",
+              "keywords": "paper flip rustle pages"
+            },
+            "BookFlip8.wav": {
+              "title": "Book page turn 8",
+              "keywords": "paper flip rustle pages"
+            },
+            "BookFlip9.wav": {
+              "title": "Book page turn 9",
+              "keywords": "paper flip rustle pages"
+            },
+            "BookFlip10.wav": {
+              "title": "Book page turn 10",
+              "keywords": "paper flip rustle pages"
+            },
+            "BookFlip11.wav": {
+              "title": "Book page turn 11",
+              "keywords": "paper flip rustle pages"
+            },
+            "BookFlip12.wav": {
+              "title": "Book page turn 12",
+              "keywords": "paper flip rustle pages"
+            },
+            "BookFlip13.wav": {
+              "title": "Book page turn 13",
+              "keywords": "paper flip rustle pages"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "pack": "Rain by Ylmir",
+      "optional": true,
+      "licence": "CC0",
+      "access": "cc0",
+      "archives": [
+        {
+          "archive": "local/sound-sources/rain-loopable/Rain MP3.zip",
+          "sha256": "89c275fda7759584b471985af370386eff25a87ee7babfccd4e9d0ac2210c6df",
+          "recordings": 4,
+          "members": {
+            "1.mp3": {
+              "title": "Rain loop 1",
+              "keywords": "rainfall weather ambience"
+            },
+            "2.mp3": {
+              "title": "Rain loop 2",
+              "keywords": "rainfall weather ambience"
+            },
+            "3.mp3": {
+              "title": "Rain loop 3",
+              "keywords": "rainfall weather ambience"
+            },
+            "4.mp3": {
+              "title": "Rain loop 4",
+              "keywords": "rainfall weather ambience"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "pack": "Horse gallop by congusbongus",
+      "optional": true,
+      "licence": "CC BY 4.0",
+      "access": "local",
+      "archives": [
+        {
+          "archive": "local/sound-sources/horse-gallop-on-different-surfaces/archive.zip",
+          "sha256": "8cafb1ffb6cf17428c32735f2303bd94faa5fe8876eef1d921d2a7d04a84be77",
+          "recordings": 6,
+          "members": {
+            "blocky.mp3": {
+              "title": "Horse gallop, blocky",
+              "catId": "FEETHors",
+              "keywords": "hoofbeats by congusbongus. Derived from Horse (Galloping) by moodyfingers (CC BY 4.0) https://freesound.org/people/moodyfingers/sounds/717604/"
+            },
+            "clicky.mp3": {
+              "title": "Horse gallop, clicky",
+              "catId": "FEETHors",
+              "keywords": "hoofbeats by congusbongus. Derived from cartoon horse gallop.wav by martian (CC0 1.0) https://freesound.org/people/martian/sounds/393857/"
+            },
+            "grass.mp3": {
+              "title": "Horse gallop, grass",
+              "catId": "FEETHors",
+              "keywords": "hoofbeats by congusbongus. Derived from SRS_Foley_Horse_Galloping.wav by StephenSaldanha (CC0 1.0) https://freesound.org/people/StephenSaldanha/sounds/165532/"
+            },
+            "ground.mp3": {
+              "title": "Horse gallop, ground",
+              "catId": "FEETHors",
+              "keywords": "hoofbeats by congusbongus. Derived from Single Horse Galopp by D4XX (CC0 1.0) https://freesound.org/people/D4XX/sounds/564628/"
+            },
+            "hall.mp3": {
+              "title": "Horse gallop, hall",
+              "catId": "FEETHors",
+              "keywords": "hoofbeats by congusbongus. Derived from Horse Galloping Steady Pace SFX.wav by Twigy233 (CC BY 4.0) https://freesound.org/people/Twigy233/sounds/683471/"
+            },
+            "muffled.mp3": {
+              "title": "Horse gallop, muffled",
+              "catId": "FEETHors",
+              "keywords": "hoofbeats by congusbongus. Derived from SFX - Horse - Trot.wav by MrFizzywig (CC0 1.0) https://freesound.org/people/MrFizzywig/sounds/581834/"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "pack": "Ambient Bird Sounds by isaiah658",
+      "optional": true,
+      "licence": "CC0",
+      "access": "cc0",
+      "archives": [
+        {
+          "archive": "local/sound-sources/ambient-bird-sounds/birds-isaiah658.ogg",
+          "sha256": "359e4e3f9da9d75aac64cede511c7e3ef8b461f9d9f8c230f8f80e44c4b3e35f",
+          "recordings": 1,
+          "members": {
+            "birds-isaiah658.ogg": {
+              "title": "Ambient birdsong",
+              "catId": "AMBBird",
+              "keywords": "source:birds wildlife outdoor birds"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "pack": "Fireplace Sound Loop by PagDev",
+      "optional": true,
+      "licence": "CC0",
+      "access": "cc0",
+      "archives": [
+        {
+          "archive": "local/sound-sources/fireplace-sound-loop/fire.wav",
+          "sha256": "85ca0cc60d0c037fff8b185e31ad1fcdbda6ce45eee17c3ee1318d1b8f59e330",
+          "recordings": 1,
+          "members": {
+            "fire.wav": {
+              "title": "Crackling fireplace loop",
+              "catId": "FIRECrkl",
+              "keywords": "source:hearth fire hearth"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "pack": "Freesound ambience",
+      "optional": true,
+      "licence": "CC0",
+      "access": "cc0",
+      "archives": [
+        {
+          "archive": "local/sound-sources/crowd.mp3",
+          "sha256": "987b1c01044bb2233878688f37723e40696eae854cffb39e7ddd27f7634d3665",
+          "recordings": 1,
+          "members": {
+            "crowd.mp3": {
+              "title": "Small crowd walla",
+              "catId": "CRWDWalla",
+              "keywords": "source:murmur IENBA 653920 chatter murmur Freesound preview"
+            }
+          }
+        },
+        {
+          "archive": "local/sound-sources/room.mp3",
+          "sha256": "46027add09df2a0d796cd73420df4cf8c3fce858090d242b3296d9b253e3cc32",
+          "recordings": 1,
+          "members": {
+            "room.mp3": {
+              "title": "Soft indoor room tone",
+              "catId": "AMBRoom",
+              "keywords": "RIFORKA 801025 interior Freesound preview"
+            }
+          }
+        },
+        {
+          "archive": "local/sound-sources/wind.mp3",
+          "sha256": "e83241dd2780ebb9771e6163deac01e731c2d0d9cea8f987755df45fbaa681e6",
+          "recordings": 1,
+          "members": {
+            "wind.mp3": {
+              "title": "Strong wind in forest trees",
+              "catId": "WINDVege",
+              "keywords": "teadrinker 403051 rustling leaves Freesound preview"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

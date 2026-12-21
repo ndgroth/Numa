@@ -8,6 +8,7 @@ import re
 from uuid import uuid4
 
 from playwright.sync_api import expect, sync_playwright
+from first_reader import open_book_menu, reach_scene, show_actions, show_cast
 
 
 def run(base, journal, promotion, main_viewpoint, alternate_viewpoint, edition):
@@ -35,6 +36,7 @@ def run(base, journal, promotion, main_viewpoint, alternate_viewpoint, edition):
         def start(viewpoint):
             page.goto(base + "/bookshelf")
             button("Start a new reading of Gold Rush").click()
+            show_cast(page)
             page.locator("#persona-filter").fill(viewpoint)
             button(viewpoint).click()
             expect(page.locator(".persona-picker")).to_have_count(0)
@@ -58,15 +60,21 @@ def run(base, journal, promotion, main_viewpoint, alternate_viewpoint, edition):
                 expect(page).to_have_url(re.compile(r"/bookshelf$"))
 
             reading = start(main_viewpoint)
-            for target in ["Journal", "Explore", "Read", "Explore", "Read", "Act"]:
+            for target in ["Journal", "Explore", "Read", "Explore", "Read"]:
+                open_book_menu(page)
                 button(target).click()
                 expect(page.locator(".reading-room")).to_have_attribute("data-panel", target)
+            show_actions(page)
             page.locator("#custom-action").fill(marker)
             for _ in range(3):
-                choice = page.locator("#reader-choices [data-choice-key='1']").first
-                if not choice.is_visible():
-                    button("Act").click()
-                    expect(choice).to_be_visible()
+                reach_scene(page)
+                show_actions(page)
+                while page.locator("[data-action-page]").is_visible():
+                    page.locator("[data-action-page]").click()
+                    expect(page.locator("[data-show-choices]")).to_be_visible()
+                    show_actions(page)
+                choice = page.locator("#reader-choices .choice:visible").first
+                expect(choice).to_be_visible()
                 revision = page.locator(".reading-room").get_attribute("data-revision")
                 choice.click()
                 expect(page.locator(".reading-room")).not_to_have_attribute("data-revision", revision)
@@ -84,7 +92,7 @@ def run(base, journal, promotion, main_viewpoint, alternate_viewpoint, edition):
             assert marker not in log and password not in log
             events = [r["data"] for r in rows if r["kind"] == "browser" and r["data"].get("reading") == reading]
             observed = {(e["kind"], e["target"]) for e in events}
-            assert {("click", "journal"), ("click", "explore"), ("view", "act"), ("fault", "script"),
+            assert {("click", "journal"), ("click", "explore"), ("view", "read"), ("click", "choice-1"), ("fault", "script"),
                     ("wait", "turn-complete")} <= observed, observed
             assert any(e["kind"] == "route" and e["target"] == "read" and e.get("ms", 0) > 0 for e in events), events
             turns = [r["data"]["tags"] for r in rows

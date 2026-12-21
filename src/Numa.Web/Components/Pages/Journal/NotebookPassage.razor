@@ -1,0 +1,36 @@
+@namespace Numa.Web.Components.Pages
+@if (Blocks.Count == 0)
+{
+    <p class="desk-note" role="status">No complete paragraph is available here yet.</p>
+}
+else
+{
+    @if (Blocks.Count > PageSize)
+    {
+        <div class="mail-pages">
+            <button type="button" class="text-link" disabled="@(start == 0)"
+                    @onclick="() => start -= PageSize">Previous paragraphs</button>
+            <span role="status">@(start+1)–@Math.Min(start+PageSize,Blocks.Count) of @Blocks.Count</span>
+            <button type="button" class="text-link" disabled="@(start + PageSize >= Blocks.Count)"
+                    @onclick="() => start += PageSize">Next paragraphs</button>
+        </div>
+    }
+    <div class="journal-passage">
+        <PassageText Blocks="Blocks.Skip(start).Take(PageSize).ToArray()" ReadingId="View.Id"
+                     Turn="Turn" Source="@(Turn == View.History.Count - 1 ? MediaToken : null)" />
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public ReadingView View { get; set; } = null!;
+    [Parameter, EditorRequired] public IReadOnlyList<PassageBlock> Blocks { get; set; } = [];
+    [Parameter, EditorRequired] public int Turn { get; set; }
+    [Parameter] public string? MediaToken { get; set; }
+    [Parameter] public int FocusBlock { get; set; }
+    private const int PageSize = 8;
+    private int start;
+
+    internal static int PageFor(int block) => block / PageSize;
+    protected override void OnInitialized() =>
+        start = PageFor(Math.Clamp(FocusBlock, 0, Math.Max(0, Blocks.Count - 1))) * PageSize;
+}

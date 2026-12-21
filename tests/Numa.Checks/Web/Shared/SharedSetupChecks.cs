@@ -1,0 +1,108 @@
+using System.Net;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Numa.Web.Components.Pages;
+using Numa.Web.Services;
+
+namespace Numa.Checks;
+
+internal static class SharedSetupChecks
+{
+    internal static Task RunAsync()
+    {
+        var captain = new PersonaCard("a", "Zoë", ["Zed"], null, 2) { Introduction = new("Captain", "Long biography") };
+        var pilot = new PersonaCard("b", "Erin", [], null, 2);
+        var mate = new PersonaCard("c", "Kit", [], null, 2);
+        var pair = new SharedBook("port", "At sea", "1.0", "Pier", ["Zoë", "Erin"], "", "pair", ["a", "b"], 1);
+        var group = pair with
+        {
+            Roles = ["Kit", "Erin", "Zoë"], RoleIds = ["c", "b", "a"], Route = "Storm",
+            Fingerprint = "group", JointDecisions = 4
+        };
+        var picker = new SharedRoutePicker(new([pair, group], [captain, pilot, mate]));
+        var first = picker.Review;
+        Check.That(first is { Seat: 0, Role: "Zoë", InSync: false, Story.Fingerprint: "pair" } &&
+            picker.Sizes is [2, 3], "keep the default invitation and supported group sizes");
+        foreach (var query in new[] { "zoe", "zed", "captain" })
+        {
+            picker.Query = query;
+            picker.Filter();
+            Check.That(picker.Hosts.SequenceEqual([captain]) && picker.Review == first,
+                "match the public role, alias and accent-free name without changing the invitation");
+        }
+        picker.MostDecisions = true;
+        picker.InSync = true;
+        picker.Filter();
+        Check.That(picker.Review is { Seat: 2, Story.JointDecisions: 4, InSync: true } &&
+            picker.OtherRoles(group) == "Kit, Erin", "recompute the reviewed seat, other players and pace per story");
+        picker.Partner = 0;
+        picker.Filter();
+        Check.That(picker.Hosts.Length == 0 && picker.Review == null && picker.Stories.Length == 0,
+            "exclude the preferred partner and remove the previous invitation");
+        picker.Query = "";
+        picker.GroupSize = 2;
+        picker.Filter();
+        Check.That(picker.Hosts.SequenceEqual([pilot]) && picker.Review == null,
+            "match the exact interactive cast before comparing joint decisions and wait for an explicit new host");
+        picker.ChooseHost(pilot);
+        picker.ChooseHost(captain);
+        picker.ChooseStory(group);
+        Check.That(picker.Review is { Seat: 1, Role: "Erin", Story.Fingerprint: "pair" },
+            "ignore stale clicks for a filtered role or route");
+        picker.Reset();
+        Check.That(!picker.Filtered && picker.Review is { Role: "Erin", InSync: true },
+            "reset filters while preserving a compatible selection and pace");
+        var chapters = new SharedRoutePicker(new([group with { IsChapterReading = true, JointDecisions = 0 }],
+            [captain, pilot, mate]));
+        chapters.GroupSize = 2;
+        chapters.Filter();
+        Check.That(chapters.Sizes is [2, 3] && chapters.Review?.Story.Roles.Length == 3,
+            "smaller reading groups keep the full chapter cast");
+        chapters.GroupSize = 4;
+        chapters.Filter();
+        Check.That(chapters.Review == null && chapters.Hosts.Length == 0, "reject oversized groups");
+        Console.WriteLine("Passed shared setup search, compatible partners, group size, decision preference and invitation review.");
+        return Task.CompletedTask;
+    }
+
+    private sealed class TestNavigation : NavigationManager
+    {
+        public TestNavigation() => Initialize("https://localhost/", "https://localhost/together/start/gold-rush");
+    }
+
+    internal static async Task GoldRushAsync(BookCatalog catalog)
+    {
+        const string owner = "shared-setup";
+        const string id = "gold-rush";
+        var store = new MemoryStore();
+        await store.GrantBookAsync(owner, id, default);
+        using var provider = new ProviderStub();
+        using var http = new HttpClient(provider);
+        var (writer, menus) = ProviderStub.Services(http, false);
+        var library = new ReaderLibrary(catalog, store, new TestIdentity(owner, registered: true), writer, menus);
+        await using var unopened = new PostgresReadingStore("Host=127.0.0.1;Port=1;Database=numa_reader_test;Username=numa_reader_app");
+        var shared = new SharedLibrary(library, catalog, unopened, new EphemeralDataProtectionProvider());
+        var picker = new SharedRoutePicker(await shared.SetupAsync(id));
+        var invitation = picker.Review!;
+        await using var services = new ServiceCollection().AddLogging().AddSingleton(shared)
+            .AddSingleton<NavigationManager>(new TestNavigation()).BuildServiceProvider();
+        await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
+        var html = await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            var result = await renderer.RenderComponentAsync<StartTogether>(ParameterView.FromDictionary(
+                new Dictionary<string, object?> { [nameof(StartTogether.BookId)] = id }));
+            return WebUtility.HtmlDecode(result.ToHtmlString());
+        });
+        Check.That(invitation.Story.IsChapterReading && html.Contains("Find your character") &&
+            html.Contains("Preferred partner character") && html.Contains("Room for") &&
+            html.Contains("<details class=\"shared-advanced\">") && html.Contains("class=\"shared-roles\"") &&
+            html.Contains("Review invitation") && html.Contains($"<dd>{invitation.Role}</dd>") &&
+            html.Contains($"Open seats ({invitation.Story.Roles.Length - 1})") && html.Contains(picker.OtherRoles(invitation.Story)) &&
+            html.Contains("Create invitation") && !html.Contains("Most joint decisions") && provider.Calls == 0,
+            "render the actual chapter invitation with its reviewed role and unclaimed seats, without provider calls");
+        Console.WriteLine("Passed Gold Rush shared setup and invitation rendering.");
+    }
+}

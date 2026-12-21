@@ -29,7 +29,7 @@ The `results` field groups responses by input type and status. For free requests
 
 For `live-story`, `writing.final` counts the last decision for each invocation of the writer. `writing.repairs` counts reasons for requesting another draft and `writing.recovered` counts approved replacements. Some actions bypass the writer entirely. See [reviewing live narration](writing-quality.md) for individual reasons. The local grammar limits passage and quote fields to 900 characters because the local service rejected a 2,400-character schema. The application still checks the full writing contract.
 
-The [bilingual fixture](../tests/Numa.Checks/IntentCorpus.cs) and [resolution checks](../tests/Numa.Checks/ResolutionChecks.cs) run offline with the normal checks. They separate clear actions from requests that cannot safely select a single outcome. [The December comparison](model-comparison.md) includes separately authorized OpenRouter calls on those synthetic scenes. Neither CLI command uses that service.
+The [bilingual fixture](../tests/Numa.Checks/Application/Intent/IntentCorpus.cs) and [resolution checks](../tests/Numa.Checks/Application/Intent/ResolutionChecks.cs) run offline with the normal checks. They separate clear actions from requests that cannot safely select a single outcome. [The December comparison](model-comparison.md) includes separately authorized OpenRouter calls on those synthetic scenes. Neither CLI command uses that service.
 
 [Input diagnostics and the long autonomous trial](decision-planning.md) describe the aggregate `inputReview` findings and an independent, explicitly budgeted synthetic campaign. The local commands above remain on the loopback service.
 

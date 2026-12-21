@@ -1,0 +1,63 @@
+@namespace Numa.Web.Components.Pages
+<div class="reading-shortcuts" role="group" aria-label="Reading shortcuts">
+    <label for="reading-character">Character</label>
+    <select @key="View.SubmissionId" id="reading-character" class="reading-persona" aria-label="Reading as" title="Change viewpoint"
+            value="" disabled="@(Busy || (AtCut ? Segment!.Viewpoints.Count : View.SectionPersonas.Count) == 0)"
+            @onchange="ChangePersona">
+        <option value="">@(View.ViewpointId == "source-narrator" ? View.ViewpointName ?? "The complete book" :
+            ReaderName.Display((AtCut ? null : View.Viewpoint?.Name) ?? View.ViewpointName ?? "Complete book"))</option>
+        @if (AtCut)
+        {
+            @foreach (var person in Segment!.Viewpoints)
+            {
+                <option value="@person.Id">@ReaderName.Display(person.Label)</option>
+            }
+        }
+        else
+        {
+            @foreach (var person in View.SectionPersonas)
+            {
+                <option value="@person.ActionId">@person.DisplayName</option>
+            }
+        }
+    </select>
+    <button type="button" disabled="@Busy" data-personal-open="Remember" data-close-menu
+            aria-haspopup="dialog" aria-label="Remember this page"><ReaderIcon Name="ReaderIconName.Pin" /><span class="icon-label">Remember this page</span></button>
+    <button type="button" disabled="@Busy" data-personal-open="Recall" data-close-menu
+            aria-haspopup="dialog" aria-label="Recall saved passages"><ReaderIcon Name="ReaderIconName.Journal" /><span class="icon-label">Saved passages</span></button>
+    @if (AtCut)
+    {
+        <button type="button" disabled="@Busy" data-close-menu aria-label="Keep reading"
+                @onclick="KeepReading"><ReaderIcon Name="ReaderIconName.Next" /><span class="icon-label">Keep reading</span></button>
+    }
+    else
+    {
+        @if (View.RejoinBook is { } back)
+        {
+            <button type="button" disabled="@Busy" data-close-menu aria-label="@back.Label"
+                    data-scene-request @onclick="() => Choose.InvokeAsync(back.Id)"><ReaderIcon Name="ReaderIconName.BookOpen" /><span class="icon-label">@back.Label</span></button>
+        }
+        @if (View.ContinueReading is { } forward)
+        {
+            <button type="button" disabled="@Busy" data-close-menu aria-label="@forward.Label"
+                    data-scene-request @onclick="() => Choose.InvokeAsync(forward.Id)"><ReaderIcon Name="ReaderIconName.Next" /><span class="icon-label">@forward.Label</span></button>
+        }
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ReadingView View { get; set; } = null!;
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public SourceSegment? Segment { get; set; }
+    private bool AtCut => Segment?.AfterParagraph != null;
+    [Parameter, EditorRequired] public EventCallback<string> Choose { get; set; }
+    [Parameter, EditorRequired] public EventCallback<string> SelectPersona { get; set; }
+    [Parameter, EditorRequired] public EventCallback KeepReading { get; set; }
+
+    private Task ChangePersona(ChangeEventArgs args)
+    {
+        if (Busy || args.Value is not string { Length: > 0 } id) return Task.CompletedTask;
+        var offered = AtCut ? Segment!.Viewpoints.Any(p => p.Id == id) : View.SectionPersonas.Any(p => p.ActionId == id);
+        return offered ? SelectPersona.InvokeAsync(id) : Task.CompletedTask;
+    }
+}

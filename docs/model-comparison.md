@@ -6,7 +6,7 @@ The original 2,100-response run used a local model to play the reader. The offli
 
 ## Can the model identify the intended action?
 
-The [synthetic workshop](../tests/Numa.Checks/IntentCorpus.cs) has two closed boxes, a map and an open door to a courtyard. In each language, six requests name a single action. Six require abstention because of ambiguity, negation, an unavailable action or multiple steps. An invalid reply earns no credit, even when abstention was expected. Each model saw all 24 cases, including those a normal reading could resolve offline.
+The [synthetic workshop](../tests/Numa.Checks/Application/Intent/IntentCorpus.cs) has two closed boxes, a map and an open door to a courtyard. In each language, six requests name a single action. Six require abstention because of ambiguity, negation, an unavailable action or multiple steps. An invalid reply earns no credit, even when abstention was expected. Each model saw all 24 cases, including those a normal reading could resolve offline.
 
 | Interpretation and writing setup | Correct action | Correct abstention | Total | Approved passages |
 | --- | ---: | ---: | ---: | ---: |
@@ -15,9 +15,9 @@ The [synthetic workshop](../tests/Numa.Checks/IntentCorpus.cs) has two closed bo
 | GPT-5.5, OpenRouter | 12/12 | 12/12 | 24/24 | 8/8 |
 | GPT-6.2 Astra for reasoning and Claude Opus 4.6 for prose, OpenRouter | 12/12 | 12/12 | 24/24 | 7/8 |
 
-The first three rows used [StoryWriter](../src/Numa.Application/StoryWriter.cs) with matching first-request text and schema fingerprints. Each used a single model for interpretation, writing and separate review calls. The comparison limited interpretation to 96 output tokens and prose and review to 320. Local generation used a fixed seed schedule. GPT-5.5 used reasoning effort `none`.
+The first three rows used [StoryWriter](../src/Numa.Application/Generation/StoryWriter.cs) with matching first-request text and schema fingerprints. Each used a single model for interpretation, writing and separate review calls. The comparison limited interpretation to 96 output tokens and prose and review to 320. Local generation used a fixed seed schedule. GPT-5.5 used reasoning effort `none`.
 
-The last row exercised [Numa's OpenRouter client](../src/Numa.Providers.OpenRouter/OpenRouterClient.cs) with the saved model IDs and effort settings. It used the same scenes, requests and expected outcomes with application message formatting, JSON object interpretation, structured prose and review, and the application's usual output limits. A test handler enforced price ceilings, disabled provider fallback and recorded costs. The live path uses the reasoning role for free-form interpretation. The separate menu selection role was outside this test.
+The last row exercised [Numa's OpenRouter client](../src/Numa.Providers.OpenRouter/Client/OpenRouterClient.cs) with the saved model IDs and effort settings. It used the same scenes, requests and expected outcomes with application message formatting, JSON object interpretation, structured prose and review, and the application's usual output limits. A test handler enforced price ceilings, disabled provider fallback and recorded costs. The live path uses the reasoning role for free-form interpretation. The separate menu selection role was outside this test.
 
 Phi selected the wrong box once and chose an action in five cases requiring abstention. Qwen's three errors were missed French actions. A model's suggested match now requires confirmation, and eligibility is checked again when the reader accepts.
 
@@ -31,7 +31,7 @@ In two local story runs with the updated criteria, Phi fell back to prepared wor
 
 ## What changed offline?
 
-[Resolution checks](../tests/Numa.Checks/ResolutionChecks.cs) use the ordinary Studio path. Previously 4 of the 12 clear requests ran directly, 4 prompted for clarification and 4 were missed. Now 7 run directly and 5 resolve after confirmation. The other 12 never silently become a single guessed choice. For a clear sequence, only the first step runs and the reader decides whether to continue.
+[Resolution checks](../tests/Numa.Checks/Application/Intent/ResolutionChecks.cs) use the ordinary Studio path. Previously 4 of the 12 clear requests ran directly, 4 prompted for clarification and 4 were missed. Now 7 run directly and 5 resolve after confirmation. The other 12 never silently become a single guessed choice. For a clear sequence, only the first step runs and the reader decides whether to continue.
 
 The earlier 471 requests were not retained verbatim. A fresh sample used 70 locally generated requests per edition. Both builds received identical wording, scene and menu for each of the 350 cases.
 

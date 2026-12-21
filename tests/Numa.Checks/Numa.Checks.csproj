@@ -8,10 +8,11 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="../../src/Numa.Core/Numa.Core.csproj" />
+    <Using Include="Numa.Foley" />
     <ProjectReference Include="../../src/Numa.BookStudio/Numa.BookStudio.csproj" />
-    <ProjectReference Include="../../src/Numa.Web/Numa.Web.csproj" />
+    <ProjectReference Include="../../src/Numa.Web/Numa.Web.csproj" Aliases="global,reader" />
   </ItemGroup>
   <ItemGroup>
-    <EmbeddedResource Include="Review.html" LogicalName="Numa.Review.html" />
+    <EmbeddedResource Include="Playtests/Pilot/Review.html" LogicalName="Numa.Review.html" />
   </ItemGroup>
 </Project>

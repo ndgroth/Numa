@@ -43,4 +43,4 @@ For richer effects, group two to eight authored `eventRules` under the same `pla
 
 The engine selects the first feasible alternative in edition order and checks again on every committed turn through the deadline. It records a private reason each time the choice changes. Only the final option has effects. If the reader now controls that actor or no option is feasible at the deadline, the plan expires. Plans cannot invent extra actions. Older drafts and cached reviews can be reused without new proposals.
 
-[Development checks](../tests/Numa.Checks/DevelopmentChecks.cs) cover the normal Studio and reader paths, including separate outcomes after a fork.
+[Development checks](../tests/Numa.Checks/Core/Characters/DevelopmentChecks.cs) cover the normal Studio and reader paths, including separate outcomes after a fork.

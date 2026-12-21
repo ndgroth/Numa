@@ -109,7 +109,7 @@ export function attachCommands(player,choices,createSpeaker) {
         listen();
     }
     async function enable() {
-        if (player.dataset.busy==="yes" || document.hidden || player.source.value==="openRouter") {
+        if (player.dataset.busy==="yes" || document.hidden || player.source.value!=="device") {
             enabled.checked=false;
             player.message.textContent="Select Device to use voice control while reading.";
             return;
@@ -321,7 +321,7 @@ export function attachCommands(player,choices,createSpeaker) {
         clearTimeout(previous.expire);
         previous.cancel();
         if (!document.hidden && readingId(player)===previous.id && player.pages?.dataset.pageKey!==previous.key &&
-            player.dataset.busy!=="yes" && player.source.value!=="openRouter") {
+            player.dataset.busy!=="yes" && player.source.value==="device") {
             attach(previous.mic);
             const start=()=>{if (active() && !player.speaker && !player.toggle.disabled) void player.read(previous.mic.cinematic);};
             if (player.toggle.disabled) document.addEventListener("numa-reader-page",start,{signal,once:true});

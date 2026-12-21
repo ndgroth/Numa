@@ -1,0 +1,134 @@
+.pair-shell { overflow-wrap: anywhere; }
+.pair-shell .story-moment { color:var(--muted); gap:.4rem; font:500 .9rem/1.35 var(--sans); }
+.pair-intro .story-moment { margin-top:.4rem; }
+.pair-reading .reader-heading .story-moment { margin-inline-end:auto; }
+.pair-shell :is(.button, .text-link, summary) { scroll-margin-block: 5rem; }
+.pair-shell button, .pair-shell summary { min-height: 2.75rem; }
+.pair-lobby { margin-bottom: 1rem; }
+.pair-lobby .shared-cast li { padding-block: .35rem; }
+.pair-lobby .shared-cast li + li { border-top: 1px solid var(--line); }
+.pair-shell .shared-cast strong { margin: 0; }
+.shared-cast button { margin-left: auto; }
+.pair-lobby .book-actions { margin-top: 1rem; }
+.pair-lobby .desk-note { margin: .75rem 0 0; }
+.pair-present { margin-top: .75rem; border-top: 1px solid var(--line); padding-block: .65rem; }
+.pair-present a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+.pair-shell .pair-present .desk-note { margin: 0; }
+
+.pair-reading { margin-block: clamp(.6rem, 2dvh, 1.5rem) 2rem; }
+.pair-reading .reader-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .1rem 1rem;
+    padding-block: .55rem 0;
+}
+.pair-reading .reader-heading h1 {
+    width: 100%;
+    font-size: clamp(1.7rem, 3.2vw, 2.5rem);
+    letter-spacing: -.035em;
+    margin: .15rem 0;
+}
+.pair-reading .reader-heading p { margin: 0 auto 0 0; }
+.pair-reading .reading-shortcuts { gap: .4rem; }
+.pair-reading .reading-persona { font-weight: 600; color: var(--ink); min-height: 2.75rem; padding-left: 0; }
+.pair-reading .reading-shortcuts .icon-button {
+    display: inline-flex;
+    width: auto;
+    align-items: center;
+    gap: .4rem;
+    padding-inline: .35rem;
+    font-size: .9rem;
+    font-weight: 600;
+    color: var(--navy);
+}
+.pair-cast summary {
+    cursor: pointer;
+    width: fit-content;
+    padding-block: .65rem;
+    color: var(--navy);
+    font: 600 .9rem/1.5 var(--sans);
+}
+.pair-cast .desk-note { margin-block: .6rem 1rem; }
+.pair-cast > .button { margin: .2rem .35rem .2rem 0; }
+.pair-reading .pair-progress {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .45rem 1.5rem;
+    padding-block: .65rem;
+}
+.pair-reading .pair-progress > div {
+    flex: 1 1 15rem;
+    grid-template-columns: auto minmax(1.5rem, 1fr) auto;
+    gap: .65rem;
+    padding: 0;
+}
+.pair-reading .pair-progress progress { height: .22rem; }
+.pair-reading .pair-progress span { font-variant-numeric: tabular-nums; }
+.pair-reading .pair-tools { margin-top: 1rem; padding-block: .45rem; }
+.pair-reading .pair-tools > .book-actions { margin: 0; }
+.pair-reading .pair-tools > .pair-close-panel { margin-bottom: .75rem; }
+.pair-reading .pair-turn .pair-card { padding: .8rem 1rem; }
+.pair-reading .pair-turn .pair-card :is(h2, p, strong) { margin: 0; }
+.pair-reading .pair-turn .pair-card .button { margin: .75rem 0 0; }
+.pair-reading .pair-turn h2 { margin: 0; }
+.pair-reading .pair-turn .choice { border-radius: .45rem; }
+.pair-reading .pair-turn, .pair-reading .pair-send { margin-top: .75rem; }
+.pair-reading .pair-send { align-items: center; }
+.pair-reading .pair-line { white-space: pre-line; }
+
+numa-shared-page { display: block; min-width: 0; }
+numa-shared-page .pair-text {
+    display: flow-root;
+    line-height: 1.55;
+    margin: 1.2rem 0;
+    overflow-wrap: anywhere;
+    scroll-margin-top: 4.5rem;
+}
+numa-shared-page .pair-text:focus { outline: none; }
+numa-shared-page .pair-text p { margin: 0; line-height: inherit; }
+numa-shared-page .pair-text p + p { margin-top: .8em; }
+.pair-screens:not([hidden]) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .45rem;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+}
+.pair-screens .button { padding-inline: .8rem; }
+.pair-screens [data-screen-next]:disabled { visibility: hidden; }
+numa-shared-page[data-paged] .pair-turn > .button { display: flex; width: fit-content; margin-left: auto; }
+
+/* CSS fragments the original paragraphs and speaker highlights into local
+   screens. Only the server control after the last screen advances the group. */
+numa-shared-page[data-paged] .pair-text {
+    column-count: 1;
+    column-fill: auto;
+    column-gap: 24px;
+    overflow: hidden;
+    height: var(--screen-height);
+    margin: 0 0 .75rem;
+    font-size: calc(clamp(1.3rem, 1.75vw, 3rem) * var(--reading-text-scale, 1));
+    line-height: 1.5;
+}
+numa-shared-page[data-continues] .pair-turn { visibility: hidden; }
+html[data-tv] .pair-reading { max-width: min(76vw, 95rem); margin-block: .5rem; }
+html[data-tv] .pair-reading .reader-heading { padding-top: 0; }
+html[data-tv] .pair-reading .pair-progress { margin-bottom: .65rem; }
+html[data-tv] .pair-reading .pair-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+html[data-tv] .pair-reading .pair-actions :is(h2, small) { grid-column: 1 / -1; }
+html[data-tv] .pair-reading .pair-tools { margin-top: .55rem; padding: 0; }
+html[data-tv] .pair-tools .text-link, html[data-tv] .pair-reading .pair-progress > div,
+html[data-tv] .pair-reading .reading-shortcuts :is(select, .icon-button),
+html[data-tv] .pair-reading summary { font-size: 1.05rem; }
+@media (max-width: 520px) {
+    .pair-reading .pair-progress > div { font-size: .85rem; }
+    .pair-reading .reading-shortcuts { width: 100%; }
+    .pair-reading .reading-persona { max-width: 38%; }
+    .pair-reading .reading-shortcuts .icon-button { padding-inline: .2rem; }
+    .pair-screens .button { padding-inline: .45rem; }
+    html[data-tv] .pair-reading { max-width: none; }
+}

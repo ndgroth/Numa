@@ -31,6 +31,19 @@
     for (const button of document.querySelectorAll(".splash [data-reload]"))
         button.addEventListener("click", () => location.reload());
 
+    function pause(milliseconds, signal) {
+        return new Promise(resolve => {
+            if (signal.aborted) return resolve();
+            const timer = setTimeout(finish, milliseconds);
+            signal.addEventListener("abort", finish, { once: true });
+            function finish() {
+                clearTimeout(timer);
+                signal.removeEventListener("abort", finish);
+                resolve();
+            }
+        });
+    }
+
     // Only a replacement host or rejected circuit requires a new document.
     async function watch(panel, signal) {
         let since = panel === splash ? started : Date.now(), activeInstance = instance;
@@ -64,7 +77,25 @@
                 update(panel, status.step, status.message, elapsedTime(elapsed), elapsed >= 45);
             } else if (panel === splash && status.instance === instance) {
                 update(splash, 9, "Opening the reader");
-                await openReader();
+                // Readiness can change between the poll and the cookie request.
+                // Return to the same loop so a replacement host is detected too.
+                try {
+                    const session = await fetch("/_numa/session", {
+                        cache: "no-store", signal: AbortSignal.any([signal, AbortSignal.timeout(15000)])
+                    });
+                    if (signal.aborted) return;
+                    if (session.status === 503) {
+                        const seconds = Number(session.headers.get("Retry-After"));
+                        const delay = Number.isInteger(seconds) && seconds > 0 ? Math.min(seconds, 30) : 2;
+                        update(splash, 8, "Waiting for the library to reconnect", elapsedTime(elapsed), elapsed >= 45);
+                        await pause(delay * 1000, signal);
+                        continue;
+                    }
+                    if (!session.ok) throw new Error("Session unavailable");
+                    openReader();
+                } catch {
+                    if (!signal.aborted) failed();
+                }
                 return;
             } else if (status.instance !== instance ||
                 panel.classList.contains("components-reconnect-rejected")) {
@@ -80,7 +111,7 @@
                 update(panel, 10, failed ? "The connection was interrupted" : "Restoring your session",
                     failed ? "Reload to return to your last save." : "", true);
             }
-            await new Promise(resolve => setTimeout(resolve, failures ? Math.min(failures * 1000, 5000) : status.ready ? 1500 : 500));
+            await pause(failures ? Math.min(failures * 1000, 5000) : status.ready ? 1500 : 500, signal);
         }
     }
 
@@ -107,7 +138,7 @@
         }
     };
 
-    async function openReader() {
+    function openReader() {
         document.dispatchEvent(new Event("numa-reader-start"));
         timeout = setTimeout(() => {
             splash.querySelector("[data-detail]").textContent = "Taking longer than expected. You can reload this page.";
@@ -115,23 +146,13 @@
         }, 20000);
 
         try {
-            if (script.dataset.starting) {
-                const session = await fetch("/_numa/session", { cache: "no-store", signal: AbortSignal.timeout(15000) });
-                if (!session.ok) throw new Error("Session unavailable");
-                const { theme } = await session.json();
-                if (theme) {
-                    document.documentElement.dataset.accountTheme = theme;
-                    window.numaTheme.apply(theme, false);
-                }
-            }
-
             window.numaStartup.stage(10, location.pathname.startsWith("/read/") ?
                 "Restoring your reading" : /^\/(bookshelf\/?)?$/i.test(location.pathname) ?
                     "Loading your bookshelf" : "Loading your page");
 
             // Sound endpoints require the ready host. Audio is optional.
-            void import("/sound-library/reading-sound.js?v=29").catch(console.warn);
-            void import("/sound-library/read-aloud.js?v=23").catch(console.warn);
+            void import("/sound-library/reading-sound.js?v=42").catch(console.warn);
+            void import("/sound-library/read-aloud.js?v=27").catch(console.warn);
             const blazor = document.createElement("script");
             blazor.src = script.dataset.blazor;
             blazor.onerror = failed;
@@ -139,20 +160,24 @@
         } catch {
             failed();
         }
+    }
 
-        function failed() {
-            clearTimeout(timeout);
-            update(splash, 9, "Unable to open the reader", "Reload this page to try again.", true);
-        }
+    function failed() {
+        clearTimeout(timeout);
+        update(splash, 9, "Unable to open the reader", "Reload this page to try again.", true);
     }
 
     document.addEventListener("DOMContentLoaded", () => {
         if (script.dataset.starting) {
             const loading = new AbortController();
-            window.addEventListener("pagehide", () => loading.abort(), { once: true });
+            window.addEventListener("pagehide", () => {
+                loading.abort();
+                clearTimeout(timeout);
+                clearInterval(clock);
+            }, { once: true });
             void watch(splash, loading.signal);
         } else {
-            void openReader();
+            openReader();
         }
     }, { once: true });
 

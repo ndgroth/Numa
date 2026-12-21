@@ -82,7 +82,7 @@ Use only a viewpoint's disclosed, visible evidence. Scenes with intervening sour
 
 ## Verification
 
-The offline suite includes [media behavior](../tests/Numa.Checks/AdaptiveMediaChecks.cs), [asset serving and review](../tests/Numa.Checks/AdaptiveMediaChecks.Assets.cs) and [passage boundaries](../tests/Numa.Checks/PassageMediaChecks.cs). These checks use synthetic states and existing fixture bytes. The browser checks run with Playwright Chromium and Node.
+The offline suite includes [media behavior](../tests/Numa.Checks/Media/Presentation/AdaptiveMediaChecks.cs), [asset serving and review](../tests/Numa.Checks/Media/Presentation/AdaptiveMediaChecks.Assets.cs) and [passage boundaries](../tests/Numa.Checks/Media/Presentation/PassageMediaChecks.cs). These checks use synthetic states and existing fixture bytes. The browser checks run with Playwright Chromium and Node.
 
 ```powershell
 python tests/browser/read_aloud.py

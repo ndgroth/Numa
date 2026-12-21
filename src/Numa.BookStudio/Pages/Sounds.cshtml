@@ -1,0 +1,439 @@
+@page
+@model SoundsModel
+@using Numa.Core
+@using Numa.Foley
+@using Numa.Web.Services
+@{
+    ViewData["Title"] = "Foley library";
+    var routes = Model.Filters();
+    var effects = StorySound.Effects.Where(StorySound.IsAudibleCue).Order(StringComparer.Ordinal).ToArray();
+    var ambiences = StorySound.Ambiences.Where(StorySound.IsAudibleCue).Order(StringComparer.Ordinal).ToArray();
+}
+<link rel="stylesheet" href="~/sounds.css" asp-append-version="true" />
+<div class="intro">
+    @if (Model.Project is { } book)
+    {
+        <a asp-page="/Project" asp-route-id="@book.Id" asp-fragment="sound-files">Back to @book.Title</a>
+    }
+    <h1>Foley library</h1>
+    <nav class="actions" aria-label="Foley catalogues">
+        <a asp-page="/Sounds" asp-route-id="@Model.Id" aria-current="@(!Model.Packs ? "page" : null)">Shared recordings</a>
+        <a asp-page="/Sounds" asp-route-id="@Model.Id" asp-route-packs="true" aria-current="@(Model.Packs ? "page" : null)">Local packs (@Model.Library.Clips.Count.ToString("N0"))</a>
+    </nav>
+    @if (Model.Packs)
+    {
+        <p>Search local MP3s by sound, source or UCS CatID. Excerpts keep a link to their original recording.</p>
+        <p class="hint">@Model.SyncStatus</p>
+        @if (Model.Project is { Build: not null } prepared)
+        {
+            <a asp-page="/Sounds" asp-route-id="@prepared.Id" asp-route-packs="true" asp-route-kind="draft"
+               asp-fragment="catalogue">Find sounds for @prepared.Title</a>
+        }
+        <details class="foley-receipts">
+            <summary>Conversion history by archive</summary>
+            <table>
+                <thead><tr><th>Archive</th><th>Last conversion (UTC)</th><th>Sources</th><th>Excerpts</th><th>Source MB</th><th>MP3 MB</th><th>Destination</th></tr></thead>
+                <tbody>
+                @foreach (var batch in Model.Library.Clips.GroupBy(c => c.Archive))
+                {
+                    <tr>
+                        <td>@batch.Key</td>
+                        <td>@batch.Max(c => c.ConvertedUtc).UtcDateTime.ToString("yyyy-MM-dd HH:mm")</td>
+                        <td>@batch.Count(c => !c.IsTake)</td>
+                        <td>@batch.Count(c => c.IsTake)</td>
+                        <td>@((batch.Sum(c => c.SourceBytes) / 1e6).ToString("N1"))</td>
+                        <td>@((batch.Sum(c => c.AudioBytes) / 1e6).ToString("N1"))</td>
+                        <td>@(batch.First().SharedEligible ? "Shared catalogue" : "Private Studio catalogue")</td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </details>
+    }
+    else if (Model.Project is { } selected)
+    {
+        <p>Browse recordings from all books. Assign approved clips to <strong>@selected.Title</strong> for review.</p>
+    }
+    else
+    {
+        <p>Preview and approve recordings for reuse across books. To assign a clip, open the sound library from a
+            <a asp-page="/Index">manuscript</a>.</p>
+    }
+</div>
+@if (Model.Placements is { } placements)
+{
+    <div class="foley-status">
+        <strong>@Model.ReviewTitle · @placements.Edition</strong>
+        <span>@placements.Active.ToString("N0") active placements</span>
+        <a asp-page="/FoleyReview" asp-route-bookId="@Model.ReviewBook">@placements.Pending.ToString("N0") pending review</a>
+        <a href="#catalogue">Browse recordings</a>
+    </div>
+}
+@if (Model.Error is { } error)
+{
+    <p class="error" role="alert">@error</p>
+}
+@if (Model.Budget is { } budget)
+{
+    <div class="sound-workbench">
+        <section class="paper">
+            <h2>Describe a sound or scene</h2>
+            <form method="post" asp-page-handler="Generate" asp-all-route-data="@routes">
+                <label>Description
+                    <textarea name="prompt" rows="3" maxlength="1000" required
+                              placeholder="Hesitant heels on marble, soft rain on glass and distant thunder.">@Model.Prompt</textarea>
+                </label>
+                <div class="actions">
+                    <label>Duration and estimated cost
+                        <select name="seconds">
+                            @for (var seconds = 1; seconds <= 30; seconds++)
+                            {
+                                <option value="@seconds" selected="@(Model.Seconds == seconds)">
+                                    @seconds @(seconds == 1 ? "second" : "seconds") · @SoundBudget.Estimate(seconds).ToString("N0") credits
+                                </option>
+                            }
+                        </select>
+                    </label>
+                    <label class="inline"><input name="loop" type="checkbox" value="true" checked="@Model.Loop" /> Seamless loop</label>
+                </div>
+                <p class="hint">Find layers searches approved recordings locally. Generate clip sends the description, duration and loop setting to ElevenLabs. Identical requests reuse the saved take.</p>
+                @if (!Model.Configured)
+                {
+                    <p class="hint">Enable sound effects and configure the ElevenLabs API key on the server to generate clips.</p>
+                }
+                <div class="actions">
+                    <button asp-page-handler="Suggest" asp-all-route-data="@routes" asp-fragment="layers">Find layers</button>
+                    <button class="secondary" disabled="@(!Model.Configured || budget.Limit == 0)">Generate clip</button>
+                </div>
+            </form>
+        </section>
+        <section class="paper" id="credits">
+            <h2>ElevenLabs credits</h2>
+            @if (TempData["BudgetNotice"] is string budgetNotice)
+            {
+                <p class="notice" role="status">@budgetNotice</p>
+            }
+            <div class="sound-spend">
+                <strong>@budget.Spent.ToString("N0")</strong>
+                @if (budget.Limit is int limit)
+                {
+                    <span>of @limit.ToString("N0") credits</span>
+                    @if (limit > 0)
+                    {
+                        <progress value="@Math.Min(budget.Spent, limit)" max="@limit" aria-label="Monthly limit used"></progress>
+                    }
+                    @if (budget.Spent >= limit)
+                    {
+                        <small>New generation paused</small>
+                    }
+                }
+                else
+                {
+                    <span>credits · No limit</span>
+                }
+            </div>
+            <p class="hint">Numa counts estimated credits for all ElevenLabs sound effect requests this calendar month (UTC),
+                including failed attempts.</p>
+            <form method="post" asp-page-handler="Budget" asp-all-route-data="@routes" class="actions">
+                <label>Monthly limit
+                    <input type="number" name="limit" min="0" max="@(int.MaxValue)" value="@budget.Limit" placeholder="No limit" />
+                </label>
+                <button class="secondary">Save limit</button>
+            </form>
+            <p class="hint">Enter 0 to pause generation. Leave blank to remove the limit.</p>
+            <form method="post" asp-page-handler="Refresh" asp-all-route-data="@routes" class="actions">
+                <button class="secondary">Refresh balance</button>
+                @if (TempData["SoundBalance"] is string balance)
+                {
+                    <small role="status">@balance</small>
+                }
+            </form>
+        </section>
+    </div>
+    @if (Model.Suggestions is { } suggestions)
+    {
+        <section class="paper foley-suggestions" id="layers">
+            <h2>Suggested layers</h2>
+            @if (suggestions.Count==0)
+            {
+                <p>No approved recordings match. Try a shorter description with the main sounds.</p>
+            }
+            else
+            {
+                <p class="hint">Preview only. These suggestions do not change playback in any book.</p>
+                @foreach (var layer in suggestions)
+                {
+                    <div class="foley-layer">
+                        <strong>@layer.Name</strong>
+                        <span>@layer.Clip.Prompt</span>
+                        <audio controls controlslist="nodownload" preload="none" src="@layer.Clip.Url"
+                               aria-label="Listen to @layer.Name"></audio>
+                        <a asp-page="/Sounds" asp-route-id="@Model.Id" asp-route-focus="@layer.Clip.Id" asp-fragment="catalogue">View take</a>
+                    </div>
+                }
+                @if (suggestions.Count>1)
+                {
+                    <button type="button" class="secondary" data-foley-preview hidden>Play together</button>
+                    <span role="status" data-foley-message></span>
+                    <script src="~/foley-preview.js" asp-append-version="true" defer></script>
+                }
+            }
+        </section>
+    }
+}
+@if (Model.Packs || Model.Budget is not null)
+{
+    <section class="paper sound-list" id="catalogue">
+        <h2>@(Model.Packs ? $"Local recordings · UCS {Model.Library.UcsVersion}" : "Saved recordings")</h2>
+        @if (TempData["SoundNotice"] is string notice)
+        {
+            <p class="notice" role="status">@notice</p>
+        }
+        <form method="get" asp-page="/Sounds" class="review-filters" asp-fragment="catalogue">
+            @if (Model.Id is Guid id)
+            {
+                <input type="hidden" name="id" value="@id" />
+            }
+            @if (Model.Packs)
+            {
+                <input type="hidden" name="packs" value="true" />
+                <label>Search recordings
+                    <input type="search" name="search" maxlength="100" value="@Model.Search" placeholder="WATRWave, rain on glass…" />
+                </label>
+                <label>Library
+                    <select name="source">
+                        <option value="">All libraries</option>
+                        @foreach (var value in Model.Library.Clips.Select(c => c.Pack).Distinct().Order())
+                        {
+                            <option selected="@(Model.Source == value)">@value</option>
+                        }
+                    </select>
+                </label>
+                <label>UCS category
+                    <select name="category">
+                        <option value="">All categories</option>
+                        @foreach (var value in Model.Library.Clips.Select(c => c.Category).Where(x => x.Length > 0).Distinct().Order())
+                        {
+                            <option selected="@(Model.Category == value)">@value</option>
+                        }
+                    </select>
+                </label>
+                <label>Show
+                    <select name="kind">
+                        <option value="">All clips</option>
+                        @if (Model.CanSearchByMeaning)
+                        {
+                            <option value="meaning" selected="@(Model.Kind == "meaning")">By meaning (CC0)</option>
+                        }
+                        @if (Model.Project?.Build != null)
+                        {
+                            <option value="draft" selected="@(Model.Kind == "draft")">Matches for this draft</option>
+                        }
+                        <option value="original" selected="@(Model.Kind == "original")">Full recordings</option>
+                        <option value="take" selected="@(Model.Kind == "take")">Detected excerpts</option>
+                        <option value="long" selected="@(Model.Kind == "long")">Over 30 seconds</option>
+                        <option value="loop" selected="@(Model.Kind == "loop")">Marked loops</option>
+                        <option value="review" selected="@(Model.Kind == "review")">Check classification</option>
+                    </select>
+                </label>
+                <button>Search</button>
+                <a asp-page="/Sounds" asp-route-id="@Model.Id" asp-route-packs="true">Reset</a>
+            }
+            else
+            {
+            <label>Search recordings
+                <input name="search" type="search" maxlength="100" value="@Model.Search" placeholder="Keywords or prompt, e.g. rain without thunder" />
+            </label>
+            <label class="inline"><input name="approvedOnly" type="checkbox" value="true" checked="@Model.ApprovedOnly"/> Approved only</label>
+            @if (Model.CanRank)
+            {
+                <label class="inline"><input name="semantic" type="checkbox" value="true" checked="@Model.Semantic" /> Rank by meaning</label>
+            }
+            <button class="secondary">Search</button>
+            @if (Model.Focus != null || Model.Search != null || Model.ApprovedOnly || Model.Number > 1)
+            {
+                <a asp-page="/Sounds" asp-route-id="@Model.Id" asp-fragment="catalogue">Show all</a>
+            }
+            }
+        </form>
+        @if (Model.Packs)
+        {
+            <p>@Model.Matches.ToString("N0") results · @Model.Library.Clips.Count(c => !c.IsTake) full recordings · @Model.Library.Clips.Count(c => c.IsTake) detected excerpts in the library</p>
+            <p class="hint">Check the licence for each pack before publishing. Keep local-only recordings private and use them only in permitted productions.</p>
+            @if (Model.Kind == "meaning")
+            {
+                <p class="hint">Search by meaning compares your words with CC0 descriptions on this computer. It shows one recording per description, up to 30. Select All clips for alternate takes and private libraries.</p>
+            }
+            @if (Model.DraftMatches != null)
+            {
+                <p class="hint">Suggestions cover unassigned chapter cues. Preview each recording before assigning it. The assignment applies to every occurrence of that cue in the chapter.</p>
+                @if (Model.Matches == 0)
+                {
+                    <p>No full recordings match unassigned chapter cues with these filters.</p>
+                }
+            }
+            @if (Model.Id is null)
+            {
+                <p class="hint">To assign a recording, open Foley from a manuscript and choose Local packs.</p>
+            }
+        }
+        else
+        {
+        <p class="hint">Approval lets Numa reuse the clip in other scenes with the same description, duration and loop setting.</p>
+        @if (Model.Clips.Count == 0)
+        {
+            <p>@(Model.Search != null || Model.Focus != null || Model.ApprovedOnly || Model.Number > 1
+                ? "No recordings match these filters." : "Generated clips will appear here for review.")</p>
+        }
+        }
+        @foreach (var clip in Model.Clips)
+        {
+            var item = Model.Packs ? Model.Library.Find(clip.Id) : null;
+            var matches = Model.DraftMatches?[clip.Id].ToArray() ?? [];
+            var first = matches.FirstOrDefault();
+            <article class="sound-clip">
+                @if (item is not null)
+                {
+                    <div>
+                        <small>@item.Pack · @item.Licence · @TimeSpan.FromMilliseconds(item.DurationMs).ToString(@"m\:ss\.fff") @(item.Loop ? "· Loop" : "")</small>
+                        <p><strong>@item.Title</strong></p>
+                        @if (first != null)
+                        {
+                            <p>Chapter @first.Chapter · @first.Cue · @first.Description</p>
+                            @if (matches.Length > 1)
+                            {
+                                <details>
+                                    <summary>Other suggested chapters</summary>
+                                    @foreach (var match in matches.Skip(1))
+                                    {
+                                        <p>Chapter @match.Chapter · @match.Cue · @match.Description</p>
+                                    }
+                                </details>
+                            }
+                        }
+                        <p class="foley-keywords">@item.CatId · @item.Category / @item.Subcategory · @(item.Review ? "Suggested" : item.Method)</p>
+                        @if (item.IsTake)
+                        {
+                            <small>Excerpt at @TimeSpan.FromMilliseconds(item.StartMs).ToString(@"m\:ss\.fff") · Check the cut before use.</small>
+                        }
+                        <details>
+                            <summary>Source recording</summary>
+                            <p>@item.Archive</p><p>@item.Member</p>
+                            @if (item.CustomKeywords.Length > 0)
+                            {
+                                <p>@item.CustomKeywords</p>
+                            }
+                            @if (item.IsTake && Model.Original(item) is { } original)
+                            {
+                                <audio controls controlslist="nodownload" preload="none" src="@Url.Page("/Sounds", "Listen", new { clipId = original.Id })" aria-label="Full recording"></audio>
+                            }
+                        </details>
+                    </div>
+                    <audio controls controlslist="nodownload" preload="none" src="@Url.Page("/Sounds", "Listen", new { clipId = item.Id })" aria-label="Preview @item.Title"></audio>
+                }
+                else
+                {
+                <div>
+                    <small>
+                        <strong class="@(clip.Approved ? "approved" : null)">@(clip.Approved ?
+                            clip.Keywords.Split(", ").Contains("automatic") ? "Auto-added" : "Approved" : "Candidate")</strong>
+                        @if (clip.Seconds is int length)
+                        {
+                            <text> · @(length < 60 ? $"{length} s" : $"{length / 60} min {length % 60:00} s")</text>
+                        }
+                        @if (clip.Loop == true) { <text> · Loop</text> }
+                        · @clip.Created.ToString("dd MMM yyyy, HH:mm") UTC
+                    </small>
+                    <p>@clip.Prompt</p>
+                    @if (clip.Keywords.Length>0) { <p class="foley-keywords">@clip.Keywords</p> }
+                    <small>@clip.Model</small>
+                    @if (clip.Seconds is null || clip.Loop is null)
+                    {
+                        <small> · Assign manually. This recording lacks timing or loop details.</small>
+                    }
+                    <details class="foley-edit">
+                        <summary>Edit keywords</summary>
+                        <form method="post" asp-page-handler="Keywords" asp-all-route-data="@routes">
+                            <input type="hidden" name="clipId" value="@clip.Id" />
+                            <label>Keywords
+                                <input name="keywords" maxlength="240" value="@clip.Keywords" placeholder="Surface, pace, location or mood" />
+                            </label>
+                            <button class="secondary">Save keywords</button>
+                        </form>
+                    </details>
+                </div>
+                <audio controls controlslist="nodownload" preload="none" src="@clip.Url" aria-label="Preview @clip.Prompt"></audio>
+                }
+                @if (item is null && !clip.Approved)
+                {
+                    <form method="post" asp-page-handler="Approve" asp-all-route-data="@routes">
+                        <input type="hidden" name="clipId" value="@clip.Id" />
+                        <button class="secondary">Approve</button>
+                    </form>
+                }
+                else if (Model.Project is { } project)
+                {
+                    var editing = Model.EditingClip == clip.Id;
+                    var selectedCue = editing ? Model.Cue : first?.Cue;
+                    <details open="@editing">
+                        <summary>Assign to book</summary>
+                        <form method="post" asp-page-handler="Assign" asp-all-route-data="@routes">
+                            <input type="hidden" name="clipId" value="@clip.Id" />
+                            <input type="hidden" name="expectedSounds" value="@project.SoundRevision" />
+                            <input type="hidden" name="expectedBuild" value="@project.Build" />
+                            <div class="actions">
+                                <label>Sound cue
+                                    <select name="cue" required>
+                                        <option value="">Choose a cue</option>
+                                        <optgroup label="Effects">
+                                            @foreach (var cue in effects)
+                                            {
+                                                <option selected="@(selectedCue == cue)" value="@cue">@cue</option>
+                                            }
+                                        </optgroup>
+                                        <optgroup label="Ambience">
+                                            @foreach (var cue in ambiences)
+                                            {
+                                                <option selected="@(selectedCue == cue)" value="@cue">@cue</option>
+                                            }
+                                        </optgroup>
+                                    </select>
+                                </label>
+                                <label>Chapter (optional)
+                                    <input type="number" min="1" name="chapter" placeholder="Entire book" value="@(editing ? Model.Chapter : first?.Chapter)" />
+                                </label>
+                            </div>
+                            <label class="inline">
+                                <input name="replace" type="checkbox" value="true" /> Replace an existing recording for this cue and scope
+                            </label>
+                            <p class="hint">This saves a recording to @project.Title for review. The published edition stays unchanged.</p>
+                            @if (item is { SharedEligible: false })
+                            {
+                                <label class="inline"><input name="projectUse" type="checkbox" value="true" required /> For use in this production only</label>
+                            }
+                            @if (item is { IsTake: true })
+                            {
+                                <label class="inline"><input name="reviewed" type="checkbox" value="true" required /> I reviewed the excerpt</label>
+                            }
+                            <button>Assign recording</button>
+                        </form>
+                    </details>
+                }
+            </article>
+        }
+        @if (Model.Number > 1 || Model.HasNext)
+        {
+            <nav class="actions" aria-label="Recording pages">
+                @if (Model.Number > 1)
+                {
+                    <a asp-page="/Sounds" asp-all-route-data="@Model.Filters(Model.Number - 1)" asp-fragment="catalogue">Previous</a>
+                }
+                <span>Page @Model.Number</span>
+                @if (Model.HasNext)
+                {
+                    <a asp-page="/Sounds" asp-all-route-data="@Model.Filters(Model.Number + 1)" asp-fragment="catalogue">Next</a>
+                }
+            </nav>
+        }
+    </section>
+}

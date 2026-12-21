@@ -32,19 +32,56 @@ else if (PaymentNotice is { } paymentNotice)
 }
 else
 {
+    var results = discovery.Results(books, feedback, SharedBook);
 @if (!Targeted)
 {
-    <div class="catalog-search">
-        <label for="catalogue-search">Search books</label>
-        <input id="catalogue-search" type="search" @bind="search" @bind:event="oninput" placeholder="Title, author or genre" />
-    </div>
+    <section class="catalogue-discovery" role="search" aria-label="Find books">
+        <div class="catalogue-fields">
+            <label for="catalogue-search">Search books
+                <input id="catalogue-search" type="search" maxlength="160" @bind="discovery.Query" @bind:event="oninput"
+                       placeholder="Title, author, genre or description" />
+            </label>
+            @if (genres.Length > 0)
+            {
+                <label>Genre
+                    <select @bind="discovery.Genre">
+                        <option value="">All genres</option>
+                        @foreach (var genre in genres) { <option value="@genre">@genre</option> }
+                    </select>
+                </label>
+            }
+            <label>Access
+                <select @bind="discovery.Availability">
+                    <option value="All">All books</option>
+                    <option value="Shelf">In your bookshelf</option>
+                    <option value="Free">Free to start</option>
+                    <option value="Purchase">Purchase options</option>
+                </select>
+            </label>
+            <label>Sort books
+                <select @bind="discovery.Sort">
+                    <option value="Default">Catalogue order</option>
+                    <option value="HighestRated">Highest rated first</option>
+                </select>
+            </label>
+        </div>
+        <div class="catalogue-options">
+            <label><input type="checkbox" disabled="@(!feedbackReady)" @bind="discovery.Favourites" /> Favourites only</label>
+            <span class="quiet-count" role="status">@results.Count @(results.Count == 1 ? "book" : "books")</span>
+            @if (discovery.Active)
+            {
+                <button type="button" class="text-link" @onclick="() => discovery = new()">Clear filters</button>
+            }
+        </div>
+    </section>
 }
-@if (!FilteredBooks.Any())
+@if (results.Count == 0)
 {
-    <p class="desk-note">@(Targeted ? "This book is unavailable in the catalogue." : "No books match your search.")</p>
+    <p class="desk-note">@(Targeted ? "This book is unavailable in the catalogue." :
+        books.Count == 0 ? "No books are available in the catalogue." : "No books match. Try a shorter search or clear the filters.")</p>
 }
 <div class="@(Targeted ? "shared-entry" : "catalogue-grid")">
-    @foreach (var book in FilteredBooks)
+    @foreach (var book in results)
     {
         var bookFeedback = FeedbackFor(book.Id);
         var coverLabel = book.FreeToRead ? $"Read {book.Title}" : book.CatalogueOnly
@@ -104,14 +141,15 @@ else
 
 @if (selected is not null)
 {
-    <dialog @ref="purchaseDialog" class="purchase-dialog" aria-labelledby="purchase-heading" @onclose="Close">
+    <dialog @ref="purchaseDialog" class="purchase-dialog" aria-labelledby="purchase-heading"
+            closedby="@(redeeming ? "none" : "any")" @onclose="Close">
         <div class="purchase-content">
             <div class="purchase-heading">
                 <h2 id="purchase-heading">@selected.Title</h2>
                 <button type="button" class="icon-button" aria-label="Close purchase options" disabled="@redeeming" @onclick="Close">×</button>
             </div>
             <p class="purchase-total">@Price(selected)</p>
-            @if (!selected.Personal && selected.PriceCents is > 0)
+            @if (Library.AcceptsPromotion(selected.Id))
             {
                 <form @onsubmit="Redeem" @onsubmit:preventDefault>
                     <div class="purchase-fields promotion-fields">
@@ -143,6 +181,9 @@ else
                             <form method="post" action="/payments/checkout" class="purchase-actions">
                                 <AntiforgeryToken />
                                 <input type="hidden" name="book" value="@selected.Id" />
+                                <input type="hidden" name="edition" value="@selected.Edition" />
+                                <input type="hidden" name="cents" value="@selected.PriceCents" />
+                                <input type="hidden" name="currency" value="@selected.Currency" />
                                 <button type="submit" class="button button-primary" disabled="@redeeming">@(Payments.TestMode ? "Open Stripe test checkout" : "Continue to Stripe Checkout")</button>
                             </form>
                         }
@@ -164,6 +205,7 @@ else
     {
         "cancelled" => "Checkout was cancelled.",
         "pending" => "Your payment is awaiting confirmation.",
+        "changed" => "The listing changed. Review the current edition and price before checking out.",
         "unavailable" => "Checkout could not be completed. Please try again.",
         _ => null
     };
@@ -179,7 +221,8 @@ else
     private void OpenReviews(BookCard book, bool editing) { reviewBook = book; reviewEditing = editing; }
     private void CloseReviews() => reviewBook = null;
     private async Task RefreshReviewCounts() => reviewCounts = await Library.ReviewCountsAsync();
-    private string search = "";
+    private CatalogueDiscovery discovery = new();
+    private string[] genres = [];
     private BookCard? selected;
     private string promotionCode = "";
     private string? promotionError;
@@ -197,13 +240,6 @@ else
     private string? error;
     private ElementReference purchaseDialog;
 
-    private IEnumerable<BookCard> FilteredBooks => Targeted
-        ? books.Where(book => book.Shareable && book.Id == SharedBook)
-        : books.Where(book =>
-        string.IsNullOrWhiteSpace(search) ||
-        book.Title.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase) ||
-        book.Author.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase) ||
-        (book.Genres?.Any(genre => genre.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase)) ?? false));
     private BookFeedback FeedbackFor(string bookId) =>
         feedback.TryGetValue(bookId, out var value) ? value : new BookFeedback(bookId, false, 0, null, null, 0);
 
@@ -212,6 +248,7 @@ else
         try
         {
             books = await Library.CatalogueForReaderAsync();
+            genres = CatalogueDiscovery.Genres(books);
             ratings = (await Library.RatingMatrixAsync()).ToDictionary(r => (r.Country, r.MinimumAge));
             feedback = (await Library.FeedbackAsync()).ToDictionary(f => f.BookId, StringComparer.Ordinal);
             ownerCounts = await Library.BookOwnerCountsAsync();

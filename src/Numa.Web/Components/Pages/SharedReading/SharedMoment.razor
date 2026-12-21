@@ -1,0 +1,39 @@
+@namespace Numa.Web.Components.Pages
+@using System.Text.Json
+
+@if (Conditions is { } moment && (Passage != null || moment.Time != null || moment.Opening.PhaseLabel != null ||
+    moment.Weather.Today != null || moment.Weather.Tomorrow != null))
+{
+    <numa-shared-moment class="story-moment" data-plan="@plan">
+        <span class="story-phase">
+            <TimeOfDayIcon />
+            @if (Passage is null)
+            {
+                <span data-phase="@moment.Opening.PhaseLabel">@(moment.Time ?? moment.Opening.PhaseLabel ?? "At the start")</span>
+            }
+            else
+            {
+                var fallback = moment.Time ?? "Time unspecified";
+                <numa-story-time data-fallback="@fallback">@fallback</numa-story-time>
+            }
+        </span>
+        <numa-page-weather data-tomorrow="@moment.Weather.Tomorrow"
+                           data-tomorrow-name="@WeatherOutlook.DisplayName(moment.Weather.Tomorrow)"></numa-page-weather>
+        <StoryWeather Outlook="moment.Weather" />
+    </numa-shared-moment>
+}
+
+@code {
+    [Parameter, EditorRequired] public ChapterConditions? Conditions { get; set; }
+    [Parameter] public string? Passage { get; set; }
+    [Parameter] public IReadOnlyList<string> Earlier { get; set; } = [];
+
+    private string? plan;
+    protected override void OnInitialized()
+    {
+        // The parent keys the component by the displayed page. Chat, bookmarks
+        // and other readers' progress leave its cues and screen position intact.
+        if (Conditions != null && Passage != null)
+            plan = JsonSerializer.Serialize(Conditions.Cues(Passage, Earlier), JsonSerializerOptions.Web);
+    }
+}

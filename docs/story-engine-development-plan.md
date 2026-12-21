@@ -16,7 +16,7 @@ The goal is for a reader to change a story in ways the author never anticipated 
 
 - [x] **1A · Reproduce it offline.** Add a paired regression to [Numa.Checks](../tests/Numa.Checks/) using a small imported fixture with two visits to one place. Fork before the pickup. Take the item in one branch, leave it in the other, reload both and rejoin the complete book. Capture the conflicting sentence and the actual holder. Use existing test fixtures and a controlled provider. This task ends with a reproducible failing assertion.
 - [x] **1B · Identify the affected words.** At import, link state-dependent claims to stable item, person and place IDs, source spans and the conditions they assume. Start with object location. Validate each citation and prepare a neutral alternative in the book’s voice. Keep original text available for source reading.
-- [x] **1C · Resolve the passage.** Extend [SceneContinuity](../src/Numa.Core/SceneContinuity.cs) and [ReaderActions](../src/Numa.Application/ReaderActions.cs) so each branch gets the correct passage. Preserve unaffected wording, dialogue attribution, intervention positions, journal entries and page boundaries. Save the resolved text for replay.
+- [x] **1C · Resolve the passage.** Extend [SceneContinuity](../src/Numa.Core/Reading/Viewpoints/SceneContinuity.cs) and [ReaderActions](../src/Numa.Application/Actions/ReaderActions.cs) so each branch gets the correct passage. Preserve unaffected wording, dialogue attribution, intervention positions, journal entries and page boundaries. Save the resolved text for replay.
 - [x] **1D · Handle larger divergences.** If the next event requires an unavailable person, object or fact, find a credible route back to the main story. When the original outcome becomes impossible, let the branch continue independently. Keep the original route accessible from the earlier fork.
 
 **Done when** Monday mentions the button on the table only in the untouched branch. A character who missed the pickup can notice its absence without learning who took it. Verify the same behavior in the reader and Studio, after reload and with generation disabled. Repeat with a different object in another genre.
@@ -78,77 +78,77 @@ The goal is for a reader to change a story in ways the author never anticipated 
 
 **Done when** a generated passage that opens a still-locked door is rejected before display. A retry or reload preserves one consistent outcome, its exact wording and the same eligible choices.
 
-**Verified 2026-12-13.** The original reader accepted a generated opening of a locked door. [Composition checks](../tests/Numa.Checks/CompositionChecks.cs) now reject that draft before review, exercise the prepared fallback and verify the separate branch where using a key does open the door. A conditional arrival and a moved object can both change the same passage. [Dialogue and detour checks](../tests/Numa.Checks/SideSceneSafetyChecks.cs) cover speaker evidence, rejected disclosures and saved options. [Media checks](../tests/Numa.Checks/PassageMediaChecks.cs) cover the visible page, adapted art and saved speech.
+**Verified 2026-12-13.** The original reader accepted a generated opening of a locked door. [Composition checks](../tests/Numa.Checks/Application/Narration/CompositionChecks.cs) now reject that draft before review, exercise the prepared fallback and verify the separate branch where using a key does open the door. A conditional arrival and a moved object can both change the same passage. [Dialogue and detour checks](../tests/Numa.Checks/Application/Narration/SideSceneSafetyChecks.cs) cover speaker evidence, rejected disclosures and saved options. [Media checks](../tests/Numa.Checks/Media/Presentation/PassageMediaChecks.cs) cover the visible page, adapted art and saved speech.
 
-The Release build with warnings as errors and all Numa checks passed, including the 74-chapter reading. [Retry checks](../tests/Numa.Checks/TurnReplayChecks.cs) ran against the dedicated local PostgreSQL database with `NUMA_CHECK_LOCAL_POSTGRES=1`. Two concurrent submissions shared a single composition. Retrying and reopening the saved turn made zero further provider calls, and the gate event fired once. Model responses were controlled. Point 95 adds provisional live model cost and latency budgets.
+The Release build with warnings as errors and all Numa checks passed, including the 74-chapter reading. [Retry checks](../tests/Numa.Checks/Application/Journal/TurnReplayChecks.cs) ran against the dedicated local PostgreSQL database with `NUMA_CHECK_LOCAL_POSTGRES=1`. Two concurrent submissions shared a single composition. Retrying and reopening the saved turn made zero further provider calls, and the gate event fired once. Model responses were controlled. Point 95 adds provisional live model cost and latency budgets.
 
-**Cross-book regressions.** [Condition checks](../tests/Numa.Checks/ConditionLanguageChecks.cs) exercise simultaneous restrictions on distinct objects, including two with the same noun, and a French description that becomes true only after a state change. [Custody checks](../tests/Numa.Checks/CustodyContinuityChecks.cs) exercise changes of recipient and edition-supplied German and Japanese phrasing. [Disclosure checks](../tests/Numa.Checks/GenericDisclosureChecks.cs) cover unsegmented text, multiple source markers and old event memories. [Location checks](../tests/Numa.Checks/PassageClaimChecks.cs) cover a reviewed French alternative, changed object names, multiple locations in one chapter and ambiguous references. The full suite passed with the local PostgreSQL checks enabled.
+**Cross-book regressions.** [Condition checks](../tests/Numa.Checks/Core/Actions/ConditionLanguageChecks.cs) exercise simultaneous restrictions on distinct objects, including two with the same noun, and a French description that becomes true only after a state change. [Custody checks](../tests/Numa.Checks/Core/Continuity/CustodyContinuityChecks.cs) exercise changes of recipient and edition-supplied German and Japanese phrasing. [Disclosure checks](../tests/Numa.Checks/BookProcessing/Analysis/GenericDisclosureChecks.cs) cover unsegmented text, multiple source markers and old event memories. [Location checks](../tests/Numa.Checks/BookProcessing/Analysis/PassageClaimChecks.cs) cover a reviewed French alternative, changed object names, multiple locations in one chapter and ambiguous references. The full suite passed with the local PostgreSQL checks enabled.
 
 ## Manuscript-derived situations
 
 The [shared story format](story-format.md#manuscript-derived-situations) now lets Studio discover persistent circumstances from each manuscript. Their names, units and states come from evidence. Each reading keeps its own history, and the same checks govern a typed choice, a suggestion and a scheduled update.
 
-The [import checks](../tests/Numa.Checks/SituationImportChecks.cs) use controlled responses to exercise an unfamiliar mechanism, signed measurements, written quantities, changing conditions and linked payments. The [source timeline](../tests/Numa.Checks/SituationTimelineChecks.cs) checks what becomes known before and after a marker. The [engine checks](../tests/Numa.Checks/SituationChecks.cs) cover eligibility, limits and events that become obsolete. The [reader checks](../tests/Numa.Checks/SituationViewChecks.cs) verify visibility, dialogue, exact replay and isolated forks through both storage implementations.
+The [import checks](../tests/Numa.Checks/BookProcessing/Import/SituationImportChecks.cs) use controlled responses to exercise an unfamiliar mechanism, signed measurements, written quantities, changing conditions and linked payments. The [source timeline](../tests/Numa.Checks/Core/Continuity/SituationTimelineChecks.cs) checks what becomes known before and after a marker. The [engine checks](../tests/Numa.Checks/Core/Continuity/SituationChecks.cs) cover eligibility, limits and events that become obsolete. The [reader checks](../tests/Numa.Checks/Application/Choices/SituationViewChecks.cs) verify visibility, dialogue, exact replay and isolated forks through both storage implementations.
 
 ## 9. Playtest with automated virtual readers
 
-- [x] Extend the [import playtest](../src/Numa.BookStudio/EditionPlaytest.cs) with readers who follow the source, explore, contradict events, pursue relationships, move objects, switch viewpoints or use only custom prompts.
+- [x] Extend the [import playtest](../src/Numa.BookProcessing/Playtesting/EditionPlaytest.cs) with readers who follow the source, explore, contradict events, pursue relationships, move objects, switch viewpoints or use only custom prompts.
 - [x] Compare paired branches. Report contradictions, forgotten events, impossible actions, private knowledge leaks, repetition and dead ends. Include the edition, starting point, action sequence and first failing turn for replay.
 
 **Done when** the report catches deliberately seeded failures and reproduces them offline. Show which paths ran, which used live models and which were skipped. Include *Gold Rush*, the imported classics and a previously unseen manuscript.
 
-**Verified.** [The runner](../src/Numa.BookStudio/VirtualReaders.cs) uses the same navigation as Studio. [Seeded checks](../tests/Numa.Checks/SeededVirtualReaderChecks.cs) reproduce all six fault classes on fresh loads and also compile an unfamiliar manuscript. [Catalogue checks](../tests/Numa.Checks/VirtualReaderChecks.cs) cover the full authored route, the delayed event, both imported classics, edition mismatch, command replay and cancellation. The report distinguishes skipped opportunities, bounded probes and endings. Offline checks cannot establish the quality of live model responses.
+**Verified.** [The runner](../src/Numa.BookProcessing/Playtesting/VirtualReaders/VirtualReaders.cs) uses the same navigation as Studio. [Seeded checks](../tests/Numa.Checks/BookStudio/Playtesting/SeededVirtualReaderChecks.cs) reproduce all six fault classes on fresh loads and also compile an unfamiliar manuscript. [Catalogue checks](../tests/Numa.Checks/BookStudio/Playtesting/VirtualReaderChecks.cs) cover the full authored route, the delayed event, both imported classics, edition mismatch, command replay and cancellation. The report distinguishes skipped opportunities, bounded probes and endings. Offline checks cannot establish the quality of live model responses.
 
 ## 10. Let each viewpoint perceive the scene differently
 
 - [x] Apply an evidenced set of sensory channels to observations, dialogue, witnesses, available actions and media. Support senses named by the book.
 - [x] Expose only available cues and withhold masked details from generated continuations. Test the same place from two viewpoints.
 
-**Verified.** A character can detect an echo while another perceives a smell. A visual witness can miss an audible exchange. Changing the environment can mask a cue and remove the action it supports. See [world rule checks](../tests/Numa.Checks/WorldRuleChecks.cs).
+**Verified.** A character can detect an echo while another perceives a smell. A visual witness can miss an audible exchange. Changing the environment can mask a cue and remove the action it supports. See [world rule checks](../tests/Numa.Checks/Core/World/WorldRuleChecks.cs).
 
 ## 11. Persist physical consequences of the environment
 
 - [x] Apply declared effects to exposed objects by stable ID. A sheltered or carried object can avoid exposure. Preserve the resulting condition through movement, reload and journal forks.
 - [x] Restrict actions while an object has a blocking condition. Let a supported restoration remove it.
 
-**Verified.** An exposed sheet remains wet after the weather clears. Restoring it in one branch leaves the other branch unchanged. The importer validates rule citations and keeps them in the [editorial draft](../src/Numa.BookStudio/CitedSceneWorld.cs).
+**Verified.** An exposed sheet remains wet after the weather clears. Restoring it in one branch leaves the other branch unchanged. The importer validates rule citations and keeps them in the [editorial draft](../src/Numa.BookProcessing/World/Rules/CitedSceneWorld.cs).
 
 ## 12. Respect spatial access and travel time
 
 - [x] Distinguish an object being visible from the character being able to reach it. Apply the same restrictions to suggestions and typed actions.
 - [x] Bind a journey to an existing link between places. Support a prerequisite, temporary environmental barriers, an optional cited distance and the total duration. Resolve due events during the crossing.
 
-**Verified.** The [import check](../tests/Numa.Checks/WorldImportChecks.cs) preserves the intended route when choices are reordered and leaves an alternative when fog prevents crossing. The runtime checks include a seven-minute journey with an event due four minutes into it. Unconnected locations have no inferred route.
+**Verified.** The [import check](../tests/Numa.Checks/BookProcessing/Import/WorldImportChecks.cs) preserves the intended route when choices are reordered and leaves an alternative when fog prevents crossing. The runtime checks include a seven-minute journey with an event due four minutes into it. Unconnected locations have no inferred route.
 
 ## 13. Let abilities change during a reading
 
 - [x] Record when practice, instruction, equipment or a change in condition grants or removes an ability. Revalidate it at the next attempt. Demonstrate different outcomes after a fork.
 
-The [development checks](../tests/Numa.Checks/DevelopmentChecks.cs) compile cited rules, cross a threshold, fork before the change and recheck availability. Equipment and condition requirements use current custody and current knowledge.
+The [development checks](../tests/Numa.Checks/Core/Characters/DevelopmentChecks.cs) compile cited rules, cross a threshold, fork before the change and recheck availability. Equipment and condition requirements use current custody and current knowledge.
 
 ## 14. Let characters revise their own plans
 
 - [x] Give off-screen actors a choice between feasible actions. Replan when a prerequisite fails or new information reaches that actor. Preserve a reason for each decision.
 
-[Scheduled decisions](../src/Numa.Core/StoryEvents.cs) check ordered alternatives again when due. Weather, an observed report and a missed report can produce different results. A journal fork drops later decisions. Reasons stay private.
+[Scheduled decisions](../src/Numa.Core/Engine/StoryEvents.cs) check ordered alternatives again when due. Weather, an observed report and a missed report can produce different results. A journal fork drops later decisions. Reasons stay private.
 
 ## 15. Develop character responses over time
 
 - [x] Derive gradual changes in expectations, confidence and habits from repeated experiences. Verify that an isolated incident and a sustained pattern can lead to different responses.
 
-The manuscript defines each [track](../src/Numa.Core/CharacterGrowth.cs), the experiences that change it and the responses it can unlock. The tests compare one encounter with repeated practice and check whether an observer learned of the action.
+The manuscript defines each [track](../src/Numa.Core/Characters/CharacterGrowth.cs), the experiences that change it and the responses it can unlock. The tests compare one encounter with repeated practice and check whether an observer learned of the action.
 
 ## 16. Resolve complex intentions in steps
 
 - [x] Break a longer request into feasible actions with explicit stopping points. Keep completed effects when an interruption makes the remaining steps impossible.
 
-[Reader and Studio checks](../tests/Numa.Checks/SequenceAndVolumeChecks.cs) spend a limited resource and stop before spending it again. The reader chooses each next step. A switch of viewpoint clears the queue. The [mobile browser check](../tests/browser/virtual_readers.py) reloads before completing a second action.
+[Reader and Studio checks](../tests/Numa.Checks/Core/Continuity/SequenceAndVolumeChecks.cs) spend a limited resource and stop before spending it again. The reader chooses each next step. A switch of viewpoint clears the queue. The [mobile browser check](../tests/browser/virtual_readers.py) reloads before completing a second action.
 
 ## 17. Extend the world beyond prepared routes
 
 - [x] Review proposed people, places and objects against the setting. Preserve accepted additions, their origin and their effects in that reading.
 
-The [review checks](../tests/Numa.Checks/DivergenceChecks.cs) reject missing evidence and incomplete reviews. Accepting a proposal records its origin and gives the observing character a recall action. Other characters do not inherit that memory.
+The [review checks](../tests/Numa.Checks/Core/Stories/DivergenceChecks.cs) reject missing evidence and incomplete reviews. Accepting a proposal records its origin and gives the observing character a recall action. Other characters do not inherit that memory.
 
 ## 18. Support lasting narrative divergence
 
@@ -160,13 +160,13 @@ The reader marks the commitment before selection. The tests play two distinct en
 
 - [x] Check that all media reflect the same moment, viewpoint and disclosure limits. Test transitions after a changed location, audience or physical condition.
 
-[Media checks](../tests/Numa.Checks/PassageMediaChecks.cs) exercise sound and dialogue offsets after environmental edits, page boundaries, changed audiences, inaccessible portraits and incompatible illustrations. The browser checks follow the room change forward and back.
+[Media checks](../tests/Numa.Checks/Media/Presentation/PassageMediaChecks.cs) exercise sound and dialogue offsets after environmental edits, page boundaries, changed audiences, inaccessible portraits and incompatible illustrations. The browser checks follow the room change forward and back.
 
 ## 20. Maintain continuity over longer works
 
 - [x] Test histories spanning hundreds of chapters and explicitly linked volumes. Restore established entities and commitments without exposing future information.
 
-A [300-chapter fixture](../tests/Numa.Checks/SequenceAndVolumeChecks.cs) crosses a volume boundary after six reloads. Additional cases test a changed custodian, a cleared promise, a stale report, a widened audience and an unrelated room with a reused scene ID. The three principal routes reproduced in 152, 36 and 365 commands for *Gold Rush*, *Tom Sawyer* and *War and Peace* respectively. A separate offline sample of 1,000 readers per edition flagged no failures in 44,208 commands. The sample covers up to 24 commands per reader.
+A [300-chapter fixture](../tests/Numa.Checks/Core/Continuity/SequenceAndVolumeChecks.cs) crosses a volume boundary after six reloads. Additional cases test a changed custodian, a cleared promise, a stale report, a widened audience and an unrelated room with a reused scene ID. The three principal routes reproduced in 152, 36 and 365 commands for *Gold Rush*, *Tom Sawyer* and *War and Peace* respectively. A separate offline sample of 1,000 readers per edition flagged no failures in 44,208 commands. The sample covers up to 24 commands per reader.
 
 ## 21. Discover actions during play
 
@@ -198,7 +198,7 @@ A [300-chapter fixture](../tests/Numa.Checks/SequenceAndVolumeChecks.cs) crosses
 
 ## 28. Continue an independent story across chapters
 
-- [x] Carry an irreversible decision, chapter objectives and progress through additional reviewed chapters. Retain playable endings and require explicit approval for a metered continuation. [Branch checks](../tests/Numa.Checks/LivingWorldChecks.cs) cover ten successive generated chapters using controlled responses.
+- [x] Carry an irreversible decision, chapter objectives and progress through additional reviewed chapters. Retain playable endings and require explicit approval for a metered continuation. [Branch checks](../tests/Numa.Checks/Core/World/LivingWorldChecks.cs) cover ten successive generated chapters using controlled responses.
 
 ## 29. Develop shared and private memories
 
@@ -222,7 +222,7 @@ A [300-chapter fixture](../tests/Numa.Checks/SequenceAndVolumeChecks.cs) crosses
 
 ## 34. Support group conversations
 
-- [x] Coordinate several speakers with language checks, gestures, silence, indirect answers, interruptions and marked overlap. The audio player keeps the lines sequential for intelligibility. [Social checks](../tests/Numa.Checks/SocialDynamicsChecks.cs) cover perspective and hearing differences.
+- [x] Coordinate several speakers with language checks, gestures, silence, indirect answers, interruptions and marked overlap. The audio player keeps the lines sequential for intelligibility. [Social checks](../tests/Numa.Checks/Core/Characters/SocialDynamicsChecks.cs) cover perspective and hearing differences.
 
 ## 35. Adapt narrative rhythm
 
@@ -238,11 +238,11 @@ A [300-chapter fixture](../tests/Numa.Checks/SequenceAndVolumeChecks.cs) crosses
 
 ## 38. Audit changes
 
-- [x] Store a private [continuity record](../src/Numa.Core/StoryAudit.cs) on consequential turns, with subjects, changes, causal revisions, known audiences and projected differences. Reader views and model prompts exclude the private audit.
+- [x] Store a private [continuity record](../src/Numa.Core/Engine/StoryAudit.cs) on consequential turns, with subjects, changes, causal revisions, known audiences and projected differences. Reader views and model prompts exclude the private audit.
 
 ## 39. Adapt model selection
 
-- [x] Optionally select a fast or deeper model and reasoning effort within each text task according to complexity, configured time targets and estimated cost. Keep preferred models, credit limits and other roles independent. [Controlled checks](../tests/Numa.Checks/LawChecks.cs) cover alternate routing, cost and latency thresholds.
+- [x] Optionally select a fast or deeper model and reasoning effort within each text task according to complexity, configured time targets and estimated cost. Keep preferred models, credit limits and other roles independent. [Controlled checks](../tests/Numa.Checks/Core/Actions/LawChecks.cs) cover alternate routing, cost and latency thresholds.
 
 ## 40. Adversarial playtests
 
@@ -252,7 +252,7 @@ A [300-chapter fixture](../tests/Numa.Checks/SequenceAndVolumeChecks.cs) crosses
 
 ## 41. Discover new concepts while reading
 
-- [x] Propose and independently review a mechanism absent from the edition. Give it named states, transitions, prerequisites and optional holders. Commit the first action once and make supported follow-ups playable offline. A [three-person transfer](../tests/Numa.Checks/EmergentChecks.cs) checks ownership of a specific recollection.
+- [x] Propose and independently review a mechanism absent from the edition. Give it named states, transitions, prerequisites and optional holders. Commit the first action once and make supported follow-ups playable offline. A [three-person transfer](../tests/Numa.Checks/Core/Stories/EmergentChecks.cs) checks ownership of a specific recollection.
 
 ## 42. Trace indirect consequences
 
@@ -276,7 +276,7 @@ A [300-chapter fixture](../tests/Numa.Checks/SequenceAndVolumeChecks.cs) crosses
 
 ## 47. Account for physical embodiment
 
-- [x] Combine posture, occupied grips, stored and held objects, garments, energy, recovery and clearance. Validate cited physical profiles in Studio. The [body checks](../tests/Numa.Checks/EmergentChecks.cs) independently change each constraint.
+- [x] Combine posture, occupied grips, stored and held objects, garments, energy, recovery and clearance. Validate cited physical profiles in Studio. The [body checks](../tests/Numa.Checks/Core/Stories/EmergentChecks.cs) independently change each constraint.
 
 ## 48. Run a continuous story clock
 

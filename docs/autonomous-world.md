@@ -4,9 +4,9 @@ See [Independent conversations](independent-conversations.md) for shared availab
 
 ## What the tests demonstrate
 
-The [chapter 84 travel check](../tests/Numa.Checks/GeographyChecks.cs) starts the clock when Max checks the rota. An immediate cab ride to the clinic and back takes 24 minutes. Reception closes at minute 25. Waiting at the clinic adds 15 minutes, putting the return at minute 39. The van leaves at minute 36. A handoff finishing at 35 succeeds. At 36 it is interrupted.
+The [chapter 84 travel check](../tests/Numa.Checks/Application/Reading/GeographyChecks.cs) starts the clock when Max checks the rota. An immediate cab ride to the clinic and back takes 24 minutes. Reception closes at minute 25. Waiting at the clinic adds 15 minutes, putting the return at minute 39. The van leaves at minute 36. A handoff finishing at 35 succeeds. At 36 it is interrupted.
 
-The [handoff trial](../tests/Numa.Checks/GoldRushHandoffChecks.cs) loads the latest authored package on disk and changes a copy in memory. The proposed request, broken promise and Karla's action are test material. They have not been added to the published novel.
+The [handoff trial](../tests/Numa.Checks/Playtests/GoldRush/GoldRushHandoffChecks.cs) loads the latest authored package on disk and changes a copy in memory. The proposed request, broken promise and Karla's action are test material. They have not been added to the published novel.
 
 | Earlier choice | What happens while Max is away | Evidence on return |
 | --- | --- | --- |
@@ -14,7 +14,7 @@ The [handoff trial](../tests/Numa.Checks/GoldRushHandoffChecks.cs) loads the lat
 | Break a promise in her presence, then ask | The relationship requirement fails. The van leaves at 36. | A missed collection and the late work option |
 | Say nothing | No request reaches Karla. The van leaves at 36. | The same late option, with no record of a request |
 
-At the clinic Max still has the old rota in all three readings. On return an authored observation updates his knowledge, including when the arrival coincides with the deadline. The [independent handoff checks](../tests/Numa.Checks/AutonomousHandoffChecks.cs) separately cover posted messages, assigned work, a contested van space, eyewitness evidence, a later report and inspection.
+At the clinic Max still has the old rota in all three readings. On return an authored observation updates his knowledge, including when the arrival coincides with the deadline. The [independent handoff checks](../tests/Numa.Checks/Core/World/AutonomousHandoffChecks.cs) separately cover posted messages, assigned work, a contested van space, eyewitness evidence, a later report and inspection.
 
 ## Authoring in format 25
 
@@ -28,13 +28,13 @@ An event discovery may specify `sense` as `sight` or `hearing`. Set `interrupt` 
 
 Events run in story time. Opening a menu, turning a screen page, reopening a save and leaving the app closed do not move the clock. Earlier events resolve before a long action finishes. The queue orders entries by due minute, then descending priority, trigger revision and insertion order. A finishing job precedes ordinary contested actions, which precede independent initiatives and missed-arrival checks. An event records its resolution order separately from its position in the causal history.
 
-Each internal batch processes at most 64 queue entries. The enumerator retains pending work, resource claims and observations between batches. A turn drains these batches before exposing a new reading. The store saves the completed turn, resolved outcomes and future events together. No partial turn is published. A retry from the preceding save can recompute uncommitted work. The [queue checks](../tests/Numa.Checks/EventAdvanceChecks.cs) suspend twice across 131 entries, reload a pending child, compare retries and rewind to earlier revisions.
+Each internal batch processes at most 64 queue entries. The enumerator retains pending work, resource claims and observations between batches. A turn drains these batches before exposing a new reading. The store saves the completed turn, resolved outcomes and future events together. No partial turn is published. A retry from the preceding save can recompute uncommitted work. The [queue checks](../tests/Numa.Checks/Core/Planning/EventAdvanceChecks.cs) suspend twice across 131 entries, reload a pending child, compare retries and rewind to earlier revisions.
 
-Read Together uses the shared route. An occupied seat must make its own decision. A vacant seat uses its authored default or the route's first choice. Seat and vote versions reject submissions from stale tabs, including after a withdrawal or switch. The [shared checks](../tests/Numa.Checks/SharedAutonomyChecks.cs) use an in-memory store.
+Read Together uses the shared route. An occupied seat must make its own decision. A vacant seat uses its authored default or the route's first choice. Seat and vote versions reject submissions from stale tabs, including after a withdrawal or switch. The [shared checks](../tests/Numa.Checks/Web/Shared/SharedAutonomyChecks.cs) use an in-memory store.
 
 ## Requests in English and French
 
-[Request capture](../src/Numa.Core/ReaderIntentions.Capture.cs) preserves the original words, actor, addressee or object, purpose, method, exclusions, condition, fallback, stopping point and an eligible earlier action where applicable.
+[Request capture](../src/Numa.Core/Actions/Intentions/ReaderIntentions.Capture.cs) preserves the original words, actor, addressee or object, purpose, method, exclusions, condition, fallback, stopping point and an eligible earlier action where applicable.
 
 - “If Karla is alone, ask her about the letter without showing it. Otherwise wait.”
 - “Si Karla est seule, parle-lui de la lettre sans la lui montrer. Sinon, attends.”

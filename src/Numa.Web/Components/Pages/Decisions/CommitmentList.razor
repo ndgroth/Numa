@@ -1,0 +1,135 @@
+@namespace Numa.Web.Components.Pages
+@using Numa.Core
+
+@{
+    var matches = filters.Results(Notes, View?.Minute);
+    var actions = CommitmentBrowser.Actions(matches, Choose.HasDelegate ? View : null, Segment).ToLookup(c => c.ReplyAgreementOrigin);
+}
+@if (Notes.Outstanding.Count > 0)
+{
+    <details class="discovery-options commitment-filters">
+        <summary>Filter commitments · <span role="status">@matches.Length of @Notes.Outstanding.Count</span></summary>
+        <div class="mail-filters">
+            @if (people.Length > 0)
+            {
+                <label class="note-search">Person
+                    <select @bind="filters.Person" @bind:after="Collapse">
+                        <option value="">All people</option>
+                        @foreach (var person in people) { <option value="@person">@person</option> }
+                    </select>
+                </label>
+            }
+            <label class="note-search">Commitment type
+                <select @bind="filters.Kind" @bind:after="Collapse">
+                    <option value="">All commitments</option>
+                    @foreach (var kind in Notes.Outstanding.Select(n => n.Kind).Distinct())
+                    {
+                        <option value="@kind">@Title(kind)</option>
+                    }
+                </select>
+            </label>
+            @if (Notes.Outstanding.Any(n => n.MyAnswer != null))
+            {
+                <label class="note-search">Who needs to answer
+                    <select @bind="filters.Answer" @bind:after="Collapse">
+                        <option value="Any">All commitments</option>
+                        <option value="Me">Your answer needed</option>
+                        <option value="Them">Waiting for their answer</option>
+                    </select>
+                </label>
+            }
+            @if (View != null && Notes.Outstanding.Any(n => n.Deadline != null))
+            {
+                <label class="note-search">Deadline
+                    <select @bind="filters.Due" @bind:after="Collapse">
+                        <option value="Any">Any or none</option>
+                        <option value="Past">Past the deadline</option>
+                        <option value="Now">Due now</option>
+                        <option value="Upcoming">Upcoming</option>
+                        <option value="Undated">No deadline</option>
+                    </select>
+                </label>
+            }
+        </div>
+    </details>
+    @if (filters.Active)
+    {
+        <button type="button" class="text-link" @onclick="Clear">Clear commitment filters</button>
+    }
+    @if (matches.Length == 0)
+    {
+        <p class="desk-note" role="status">No commitments match these filters.</p>
+    }
+}
+@foreach (var group in matches.GroupBy(c => c.Kind))
+{
+    <h3>@Title(group.Key)</h3>
+    @foreach (var note in group)
+    {
+        <p class="note-row">@note.Text</p>
+        @if (CommitmentBrowser.Timeline(Notes, note) is { } history)
+        {
+            var open = expanded == history.Origin;
+            <button type="button" class="text-link commitment-history" aria-expanded="@(open ? "true" : "false")"
+                    @onclick="() => expanded = open ? null : history.Origin">
+                @(open ? "Hide this agreement" : "Review this agreement")
+            </button>
+            @if (open)
+            {
+                <AgreementSteps Entry="history" />
+            }
+        }
+        @if (note.Origin != null && actions.Contains(note.Origin))
+        {
+            <div class="choice-list" aria-label="Agreement choices">
+                @foreach (var choice in actions[note.Origin])
+                {
+                    <button class="choice" type="button" disabled="@Busy" data-scene-request @onclick="() => Choose.InvokeAsync(choice)">
+                        <span>@choice.Label</span><ReaderIcon Name="@ReaderIconName.Next" />
+                    </button>
+                }
+            </div>
+        }
+    }
+}
+<AgreementLog Entries="Notes.Agreements" />
+
+@code {
+    [Parameter, EditorRequired] public ViewpointNotes Notes { get; set; } = null!;
+    [Parameter] public ReadingView? View { get; set; }
+    [Parameter] public int Segment { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public EventCallback<ChoiceCard> Choose { get; set; }
+
+    private CommitmentBrowser filters = new();
+    private ViewpointNotes? previous;
+    private string[] people = [];
+    private int? expanded;
+
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(previous, Notes)) return;
+        previous = Notes;
+        people = Notes.Outstanding.Select(n => n.Person).OfType<string>()
+            .Where(p => !string.IsNullOrWhiteSpace(p)).Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.CurrentCultureIgnoreCase).ToArray();
+        Clear();
+    }
+
+    private void Collapse() => expanded = null;
+    private void Clear()
+    {
+        filters = new();
+        Collapse();
+    }
+
+    private static string Title(CommitmentKind kind) => kind switch
+    {
+        CommitmentKind.Mine => "Your commitments",
+        CommitmentKind.Theirs => "Promised to you",
+        CommitmentKind.Offer => "Pending offers",
+        CommitmentKind.Overdue => "Past the deadline",
+        CommitmentKind.Unconfirmed => "Outcomes to confirm",
+        _ => "Commitments"
+    };
+}

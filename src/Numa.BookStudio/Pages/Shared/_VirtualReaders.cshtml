@@ -1,33 +1,78 @@
 @model Numa.BookStudio.Pages.ReviewModel
 @{
-    var report = Model.Report!.VirtualReaders!;
-    var paths = report.Paths;
-    var selected = ViewContext.HttpContext.Request.Query["path"].FirstOrDefault();
-    var tested = paths.Where(p => p.Status != "skipped").ToArray();
+    var review = Model.ReaderReview!;
+    var report = review.Report;
+    var tested = report.Paths.Where(p => p.Status != "skipped").ToArray();
     string Turn(int n) => n == 0 ? "the opening" : $"turn {n}";
 }
 <section id="virtual-readers" class="virtual-readers" aria-labelledby="reader-checks">
     <h3 id="reader-checks">Virtual readers</h3>
     <p>@report.BookId · Edition @report.Edition</p>
     <p>@VirtualReaderPresentation.Summary(report)</p>
+    @if (!Model.VirtualReportCurrent)
+    {
+        <p class="notice">Replay commands are available when the report matches the current build.</p>
+    }
     <dl class="review-metrics">
         <div><dt>Offline paths</dt><dd>@tested.Count(p => p.Mode == "offline")</dd></div>
         <div><dt>Live model paths</dt><dd>@tested.Count(p => p.Mode == "live")</dd></div>
-        <div><dt>Recorded steps</dt><dd>@paths.Sum(p => p.Steps.Count).ToString("N0")</dd></div>
+        <div><dt>Recorded steps</dt><dd>@report.Paths.Sum(p => p.Steps.Count).ToString("N0")</dd></div>
         <div><dt>Paired branches</dt><dd>@report.Pairs.Count</dd></div>
     </dl>
+    <form method="get" class="review-filters" asp-page="/Review" asp-route-id="@Model.Id" asp-fragment="virtual-readers">
+        <label>Find a path
+            <input name="readerQuery" type="search" value="@review.Query" maxlength="120" placeholder="Path, scene or finding" />
+        </label>
+        <label>Path result
+            <select name="readerStatus">
+                <option value="">All results</option>
+                <option value="failed" selected="@(review.Status == "failed")">Failed</option>
+                <option value="passed" selected="@(review.Status == "passed")">Passed</option>
+                <option value="skipped" selected="@(review.Status == "skipped")">Skipped</option>
+            </select>
+        </label>
+        <label>Path mode
+            <select name="readerMode">
+                <option value="">All modes</option>
+                <option value="offline" selected="@(review.Mode == "offline")">Offline</option>
+                <option value="live" selected="@(review.Mode == "live")">Live model</option>
+            </select>
+        </label>
+        @if (report.Pairs.Count > 0)
+        {
+            <label>Comparisons
+                <select name="pairStatus">
+                    <option value="">All comparisons</option>
+                    <option value="failed" selected="@(review.PairStatus == "failed")">Failed</option>
+                    <option value="passed" selected="@(review.PairStatus == "passed")">Passed</option>
+                </select>
+            </label>
+        }
+        <button type="submit">Filter playtest</button>
+        @if (review.Filtered)
+        {
+            <a class="button secondary" asp-page="/Review" asp-route-id="@Model.Id" asp-fragment="virtual-readers">Clear filters</a>
+        }
+    </form>
     @if (report.Pairs.Count != 0)
     {
         <h4>Branch comparisons</h4>
-        @foreach (var pair in report.Pairs)
+        @if (review.Pairs.Count == 0) { <p class="hint">No comparisons match this filter.</p> }
+        @foreach (var pair in review.Pairs)
         {
             <div class="branch-comparison">
                 <strong>@(pair.Failure is null ? "Passed" : "Failed")</strong> · @pair.Comparison
                 <div>
-                    <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-path="@pair.Left" asp-fragment="@($"path-{pair.Left}")">@pair.Left</a>
+                    <a asp-page="/Review" asp-route-id="@Model.Id" asp-all-route-data="@review.Link(pair.Left, keepPathFilters: false)"
+                       asp-fragment="@($"path-{pair.Left}")">@pair.Left</a>
                     and
-                    <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-path="@pair.Right" asp-fragment="@($"path-{pair.Right}")">@pair.Right</a>
+                    <a asp-page="/Review" asp-route-id="@Model.Id" asp-all-route-data="@review.Link(pair.Right, keepPathFilters: false)"
+                       asp-fragment="@($"path-{pair.Right}")">@pair.Right</a>
                 </div>
+                @if (pair.Progress is { } progress)
+                {
+                    <p>@VirtualReaderReview.StopLabel(progress.Stop) · First at @progress.LeftScene · Second at @progress.RightScene</p>
+                }
                 @if (pair.Impact is { } impact)
                 {
                     <p>@impact.Describe()</p>
@@ -35,7 +80,7 @@
                 @foreach (var point in pair.Checkpoints ?? [])
                 {
                     <div class="branch-checkpoint">
-                        <strong>After @point.After turns</strong> · @point.Alignment
+                        <strong>@(point.After == 0 ? "After the branch action" : $"After {point.After} turns")</strong> · @point.Alignment
                         @if (point.LeftTurn is int a && point.RightTurn is int b)
                         {
                             <span> (@a / @b)</span>
@@ -51,15 +96,14 @@
             </div>
         }
     }
-    @if (paths.Count > 0) { <h4>Reading paths</h4> }
-    @foreach (var path in paths.OrderBy(p => p.Failure == null))
+    @if (report.Paths.Count > 0) { <h4>Reading paths · @review.Paths.Count of @report.Paths.Count</h4> }
+    @if (review.Paths.Count == 0) { <p class="hint">No paths match these filters.</p> }
+    @foreach (var path in review.Paths)
     {
         var failure = path.Failure;
-        var showAll = selected == path.Id;
-        var end = showAll || failure == null ? path.Steps.Count : Math.Min(failure.Turn, path.Steps.Count);
-        var start = showAll ? 0 : Math.Max(0, end - 5);
+        var trace = review.Trace(path);
         var status = path.Status switch { "passed" => "Passed", "failed" => "Failed", "skipped" => "Skipped", _ => path.Status };
-        <details class="reader-path" id="path-@path.Id" open="@(showAll || failure != null)">
+        <details class="reader-path" id="path-@path.Id" open="@(trace.Page > 0 || failure != null)">
             <summary>
                 <span class="path-status">@status</span> · @path.Strategy
                 <small> · @path.Mode@if (path.Steps.Count > 0) { <text> · @path.Steps.Count @(path.Steps.Count == 1 ? "step" : "steps")</text> }</small>
@@ -70,10 +114,14 @@
             }
             @if (!string.IsNullOrWhiteSpace(path.Note)) { <p>@path.Note</p> }
             <p class="hint">Path @path.Id · @(path.Scenario ?? "Default start") · @path.StartScene</p>
-            @if (end > start)
+            @if (path.Completion is { } completion)
             {
-                <ol class="path-sequence" start="@(start+1)">
-                    @for (int i = start; i < end; i++)
+                <p class="hint">Last scene @completion.SceneId · Turn @completion.Revision · Budget @completion.Budget commands</p>
+            }
+            @if (trace.End > trace.Start)
+            {
+                <ol class="path-sequence" start="@(trace.Start + 1)">
+                    @for (int i = trace.Start; i < trace.End; i++)
                     {
                         var step = path.Steps[i];
                         <li>
@@ -87,9 +135,26 @@
                     }
                 </ol>
             }
-            @if (end - start < path.Steps.Count)
+            @if (trace.Page == 0 && trace.End - trace.Start < path.Steps.Count)
             {
-                <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-path="@path.Id" asp-fragment="@($"path-{path.Id}")">Show all @path.Steps.Count steps</a>
+                <a asp-page="/Review" asp-route-id="@Model.Id" asp-all-route-data="@review.Link(path.Id)"
+                   asp-fragment="@($"path-{path.Id}")">Inspect @path.Steps.Count recorded steps</a>
+            }
+            else if (trace.Pages > 1)
+            {
+                <nav aria-label="Recorded step pages" class="actions">
+                    @if (trace.Page > 1)
+                    {
+                        <a asp-page="/Review" asp-route-id="@Model.Id" asp-all-route-data="@review.Link(path.Id, trace.Page - 1)"
+                           asp-fragment="@($"path-{path.Id}")">Previous steps</a>
+                    }
+                    <span>Page @trace.Page of @trace.Pages</span>
+                    @if (trace.Page < trace.Pages)
+                    {
+                        <a asp-page="/Review" asp-route-id="@Model.Id" asp-all-route-data="@review.Link(path.Id, trace.Page + 1)"
+                           asp-fragment="@($"path-{path.Id}")">Next steps</a>
+                    }
+                </nav>
             }
             @if (Model.ReplayCommand(path) is { } replay)
             {

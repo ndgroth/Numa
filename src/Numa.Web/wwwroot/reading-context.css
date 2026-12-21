@@ -45,7 +45,7 @@
     min-width: 0;
     color: var(--muted);
 }
-.story-clock button, .recap-toggle, .chapter-checkpoints button {
+.story-clock button, .story-moment button, .recap-toggle, .chapter-checkpoints button {
     background: transparent;
     border: 0;
     color: var(--navy);
@@ -53,7 +53,7 @@
     padding: .35rem;
     overflow-wrap: anywhere;
 }
-.story-clock button {
+.story-clock button, .story-moment button {
     padding: .2rem .4rem;
     font-weight: 400;
     color: inherit;
@@ -61,27 +61,25 @@
     max-width: 100%;
     min-height: 28px;
 }
-.story-clock button:hover, .recap-toggle:hover { text-decoration: underline; text-underline-offset: .22em; }
-.story-moment, .reading-room button.story-weather { display:inline-flex; align-items:center; justify-content:center; }
+.story-clock button:hover, .story-moment button:hover, .recap-toggle:hover { text-decoration: underline; text-underline-offset: .22em; }
+.story-moment, .story-weather { display:inline-flex; align-items:center; justify-content:center; }
 .story-moment { flex-wrap:wrap; max-width:100%; }
-.reading-room button.story-weather {
+.story-moment button, .story-phase { display:inline-flex; gap:.4rem; align-items:center; justify-content:center; }
+.time-of-day { display:block; width:1.2rem; height:1.2rem; flex:none; align-self:center; }
+.time-of-day path:not(.time-clock), .story-moment:has([data-phase]) .time-clock { display:none; }
+.story-moment:has(:is([data-phase="Morning"],[data-phase="Afternoon"],[data-phase="Daytime"])) .time-sun,
+.story-moment:has(:is([data-phase="Dawn"],[data-phase="Late afternoon"],[data-phase="Evening"])) .time-horizon,
+.story-moment:has(:is([data-phase="Midnight"],[data-phase="Night"],[data-phase="Before dawn"])) .time-moon { display:block; }
+.story-weather img { width:1.5rem; height:1.5rem; }
+numa-page-weather:empty, numa-page-weather[data-active] + .story-weather { display:none; }
+numa-page-weather { display:contents; }
+.story-weather {
     font: 1.24rem/1 var(--sans);
-    background:transparent; color:var(--ink); padding:.18rem .35rem;
-    gap:.3rem; min-height:32px; border:0; border-radius:.4rem;
+    color:var(--ink); padding:.18rem .35rem;
+    gap:.3rem; min-height:32px;
 }
-.reading-room button.story-weather:is(:hover,:focus-visible) { text-decoration:none; background:var(--tint); }
 .weather-divider { color:var(--muted); font:400 .94rem/1 var(--sans); }
-.weather-details {
-    width:min(19rem,calc(100vw - 2rem)); margin:auto; padding:.75rem 1rem 1rem;
-    text-align:left; color:var(--ink); background:var(--surface);
-    border:1px solid var(--line); border-radius:.6rem;
-    font: .94rem/1.5 var(--sans);
-}
-.weather-details dl { display:grid; grid-template-columns: auto 1fr; gap:.4rem 1rem; margin:0; }
-.weather-details dt { color:var(--muted); }
-.weather-details dd { margin:0; text-align:right; }
-.weather-details p { margin-top:.6rem; }
-html[data-clock=false] .story-weather, body:has([data-before-arrival], [data-paginate]:not([data-sound-end]) [data-arrival]) .story-weather { display:none; }
+html[data-clock=false] .story-moment, body:has([data-before-arrival], [data-paginate]:not([data-sound-end]) [data-arrival]) .story-moment { display:none; }
 html[data-clock="false"] .story-clock, html[data-changes="false"] .changes-toggle { display: none; }
 [data-layout=text] .viewpoint-face { align-items: center; gap: .35rem; }
 [data-layout=text] .changes-toggle { position: static; }
@@ -114,6 +112,15 @@ body:has(.reading-recap[open]) { overflow: hidden; }
 .recap-decisions strong { display: block; font-weight: 600; }
 .recap-decisions p { margin: .25rem 0 0; font: 1.06em/1.55 var(--serif); }
 .reading-recap .viewpoint-body > button { margin: .8rem 0; }
+.reading-recap .recap-link {
+    display: block; min-height: 42px; max-width: 100%; padding: .3rem 0;
+    text-align: left; white-space: normal; overflow-wrap: anywhere;
+}
+.reading-recap .recap-location { display: block; margin-bottom: .35rem; }
+.reading-recap .recap-deadline {
+    display: block; padding: .5rem .75rem; margin-block: .4rem;
+    background: var(--tint); color: var(--navy); border-radius: .4rem;
+}
 
 .chapter-checkpoints { margin-bottom: 1rem; border-bottom: 1px solid var(--line); }
 .chapter-checkpoints summary {
@@ -123,6 +130,18 @@ body:has(.reading-recap[open]) { overflow: hidden; }
     color: var(--navy);
 }
 .chapter-checkpoints summary span { margin-left: .35rem; font-size: .86rem; font-weight: 400; }
+.checkpoint-filters, .checkpoint-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: .5rem 1rem;
+}
+.checkpoint-filters .note-search { flex: 1 1 12rem; margin: 0; min-width: 0; }
+.checkpoint-bookmarks { display: flex; align-items: center; gap: .5rem; min-height: 44px; }
+.checkpoint-actions { align-items: center; margin-block: .35rem; }
+.checkpoint-actions .desk-note { margin: 0 auto 0 0; }
+.checkpoint-actions button { min-height: 44px; }
+.chapter-checkpoints li button[aria-current=step] { background: var(--tint); border-color: var(--navy); }
 .chapter-checkpoints ol {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
