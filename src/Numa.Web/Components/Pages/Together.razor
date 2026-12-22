@@ -30,6 +30,7 @@
     else if (view.Waiting || view.Invitation)
     {
         var lobby = view;
+        <numa-backdrop-source hidden book="@lobby.Book.Id"></numa-backdrop-source>
         <header class="reader-heading pair-intro">
             <img src="@view.Book.Cover" alt="" />
             <div><p class="edition">@view.Book.Title · @(view.Synchronized ? "In sync" : "At your pace")</p>

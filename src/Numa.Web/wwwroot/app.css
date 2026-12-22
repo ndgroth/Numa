@@ -138,7 +138,9 @@ h1:focus, #main-content:focus, #choices-heading:focus, [data-page-text]:focus { 
 .country-setting label { font-weight: 650; }
 .country-setting select { width: min(100%, 250px); padding: 10px 12px; border: 1px solid var(--control-line); border-radius: 4px; background: var(--surface); color: var(--ink); }
 .settings-section { padding: 22px 0; border-top: 1px solid var(--line); }
-.settings-section h2 { font-size: 1.65rem; margin-bottom: 8px; }
+.settings-dialog .purchase-heading { align-items: center; margin-bottom: 18px; }
+.settings-section h3 { font-size: 1.45rem; margin-bottom: 8px; }
+.settings-section:last-child { padding-bottom: 0; }
 .settings-section .country-setting { margin: 18px 0 0; }
 .settings-section [role="status"] { margin-top: 12px; }
 .catalogue-intro { color: var(--muted); line-height: 1.5; margin-bottom: 22px; }

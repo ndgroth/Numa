@@ -41,6 +41,52 @@ public interface IBookshelfStore
 
 public sealed partial class ReaderLibrary
 {
+    // Use the same public introductions as the opening picker. Do not start a reading.
+    public IReadOnlyList<(string Name, string Role)> OpeningCast(BookCard card)
+    {
+        if (catalog.Find(new(card.Id, card.Edition)) is not { } edition ||
+            edition.Book.FindScene("choose-viewpoint") is not { } picker) return [];
+        return Numa.Core.PovChoices.ForOpening(edition.Book, picker)
+            .Where(role => role.Person.Id != "source-narrator" && role.Action.To is { } id &&
+                edition.Book.FindScene(id)?.Chapter is 0 or 1)
+            .DistinctBy(role => role.Person.Name).Take(6)
+            .Select(role => (role.Person.Name, edition.Introduction(role.Person).Role)).ToArray();
+    }
+
+    // Restrict the home preview to the opening segment of the current turn.
+    // The reading media endpoint independently checks every image request.
+    public async Task<IReadOnlyList<BookTeaser>> ReadingTeasersAsync(RunCard run, CancellationToken token)
+    {
+        if (run.IsDebug || run.IsPicker || run.Ended) return [];
+        var window = await store.ReadWindowAsync(await OwnerAsync(), run.Id, null, 2, token);
+        var save = window.Save;
+        var edition = catalog.For(save);
+        if (edition.Book.Id != run.BookId || edition.Book.Edition != run.Edition ||
+            save.State.Revision != run.Turns) return [];
+        var scene = edition.Scene(save.State.SceneId);
+        if (scene.Interventions.Count > 0) return [];
+        var slides = new List<BookTeaser>();
+        void Add(string? file, string caption)
+        {
+            if (file != null && edition.AssetUrl(file, run.Id) is { } url &&
+                slides.All(s => s.ImageUrl != url) && PassageLayout.AllowsArt(edition, save, file, null, 0))
+                slides.Add(new(caption, url));
+        }
+        foreach (var slide in edition.Metadata.Presentation?.Slides ?? [])
+        {
+            if (slide.Public || slide.Chapter != null && slide.Chapter != scene.Chapter ||
+                slide.Viewpoint != null && slide.Viewpoint != scene.ViewpointId) continue;
+            if (slide.Image is null) slides.Add(new(slide.Text, edition.AssetUrl(edition.Book.Cover)!));
+            else Add(slide.Image, slide.Text);
+        }
+        Add(PassageLayout.CurrentIllustration(edition, save), run.Preview ?? run.SceneTitle);
+        if (run.Preview is { Length: > 0 } preview && slides.All(s => s.Text != preview))
+            slides.Add(new(preview, edition.AssetUrl(edition.Book.Cover)!));
+        foreach (var portrait in PassageLayout.Portraits(edition.Book, scene, save).Take(2))
+            Add(portrait.File, portrait.Name);
+        return slides;
+    }
+
     public async Task<IReadOnlyList<RunCard>> RunsAsync()
     {
         var owner = await OwnerAsync();

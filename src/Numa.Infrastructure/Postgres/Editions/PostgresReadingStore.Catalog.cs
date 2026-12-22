@@ -24,6 +24,19 @@ public sealed partial class PostgresReadingStore : IEditionEditorialFiles
                 """, connection, tx);
             await schema.ExecuteNonQueryAsync(token);
             await using var command = new NpgsqlCommand("""
+                CREATE TABLE IF NOT EXISTS numa_reader.shop_previews (
+                    id text PRIMARY KEY, position integer NOT NULL, metadata text NOT NULL,
+                    cover bytea NOT NULL, first_scene bytea NOT NULL, second_scene bytea NOT NULL);
+                ALTER TABLE numa_reader.shop_previews ADD COLUMN IF NOT EXISTS third_scene bytea;
+                CREATE TABLE IF NOT EXISTS numa_reader.shop_preview_photos (
+                    preview_id text NOT NULL REFERENCES numa_reader.shop_previews(id) ON DELETE CASCADE,
+                    scene integer NOT NULL CHECK (scene > 3), photo bytea NOT NULL,
+                    PRIMARY KEY (preview_id, scene));
+                CREATE TABLE IF NOT EXISTS numa_reader.shop_preview_clips (
+                    preview_id text NOT NULL REFERENCES numa_reader.shop_previews(id) ON DELETE CASCADE,
+                    scene integer NOT NULL CHECK (scene BETWEEN 1 AND 8),
+                    content_hash bytea NOT NULL, content bytea NOT NULL,
+                    PRIMARY KEY (preview_id, scene));
                 CREATE TABLE IF NOT EXISTS numa_reader.book_editions (
                     book_id text NOT NULL, edition text NOT NULL, book_bytes bytea NOT NULL, world_bytes bytea NOT NULL,
                     metadata_bytes bytea NOT NULL, digest text NOT NULL, PRIMARY KEY(book_id, edition));
@@ -457,7 +470,8 @@ public sealed partial class PostgresReadingStore : IEditionEditorialFiles
                     FROM numa_reader.book_files f LEFT JOIN numa_reader.book_file_payloads p
                         ON f.kind<>'asset' AND f.content IS NULL AND p.book_id=f.book_id AND p.content_hash=f.content_hash
                     WHERE f.book_id=$1 AND f.edition=$2 AND (f.kind IN ('world','asset')
-                        OR (f.kind='editorial' AND f.name='reader-media.json')) ORDER BY f.name
+                        OR (f.kind='editorial' AND f.name='reader-media.json')
+                        OR (f.kind='teaser' AND f.name='teaser.json')) ORDER BY f.name
                     """);
                 files.Parameters.AddWithValue(row.Id);
                 files.Parameters.AddWithValue(row.Edition);
@@ -472,20 +486,23 @@ public sealed partial class PostgresReadingStore : IEditionEditorialFiles
                 var modules = new List<StoredFile>();
                 var assets = new List<StoredAssetHash>();
                 byte[]? media=null;
+                EditionTeaser? teaser = null;
                 while (await entries.ReadAsync(token))
                 {
                     if (entries.GetString(0) == "world") modules.Add(new(entries.GetString(1), entries.GetFieldValue<byte[]>(2)));
-                    else if (entries.GetString(0)=="editorial")
+                    else if (entries.GetString(0) is "editorial" or "teaser")
                     {
-                        media=entries.GetFieldValue<byte[]>(2);
-                        if (!SHA256.HashData(media).AsSpan().SequenceEqual(entries.GetFieldValue<byte[]>(3)))
-                            throw new InvalidDataException("The saved reader media guide failed verification.");
+                        var content = entries.GetFieldValue<byte[]>(2);
+                        if (!SHA256.HashData(content).AsSpan().SequenceEqual(entries.GetFieldValue<byte[]>(3)))
+                            throw new InvalidDataException("The saved reader media manifest failed verification.");
+                        if (entries.GetString(0) == "teaser") teaser = EditionTeaser.Parse(content);
+                        else media = content;
                     }
                     else assets.Add(new(entries.GetString(1), entries.GetFieldValue<byte[]>(3)));
                 }
                 var book = HasSceneManifest(row.Book) ? await ReadSceneBytesAsync(entries, row.Book, token) : row.Book;
                 results.Add(new StoredEdition(row.Id,row.Edition,book,row.World,row.Metadata,row.Digest,modules,assets)
-                    { UploadStatus = row.Status, UploadPriceCents = row.PriceCents, ReaderMedia=media });
+                    { UploadStatus = row.Status, UploadPriceCents = row.PriceCents, ReaderMedia=media, Teaser=teaser });
             }
         }
         return results;

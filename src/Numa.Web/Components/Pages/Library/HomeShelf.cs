@@ -12,6 +12,23 @@ internal sealed class HomeShelf
     internal IReadOnlyList<Row> Rows { get; }
     private const int RowLimit = 12;
 
+    internal static IEnumerable<(string Genre, BookCard[] Books)> GenreRows(IEnumerable<BookCard> books)
+    {
+        var groups = books.SelectMany(book => (book.Genres ?? []).Distinct(StringComparer.OrdinalIgnoreCase)
+                .Select(genre => (genre, book)))
+            .GroupBy(item => item.genre, StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() >= 2).OrderByDescending(group => group.Count());
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var group in groups)
+        {
+            var titles = group.Take(RowLimit).Select(item => item.book).ToArray();
+            if (!titles.Any(book => !seen.Contains(book.Id))) continue;
+            seen.UnionWith(titles.Select(book => book.Id));
+            yield return (group.Key, titles);
+            if (seen.Count >= 36) yield break;
+        }
+    }
+
     internal HomeShelf(IReadOnlyList<ShelfListing> books, IReadOnlyDictionary<string, BookFeedback> feedback)
     {
         bool Favourite(Entry entry) => feedback.GetValueOrDefault(entry.Book.Id)?.IsFavorite == true;
@@ -36,13 +53,23 @@ internal sealed class HomeShelf
         var suggestions = entries.Where(entry => entry != Featured && unread.Contains(entry.Book.Id))
             .Select(entry => (Entry: entry, Matches: entry.Book.Genres?.Count(genres.Contains) ?? 0))
             .OrderByDescending(item => item.Matches).Take(RowLimit).ToArray();
-        Add(suggestions.Any(item => item.Matches > 0) ? "You might like" : "From your library",
-            "/bookshelf", suggestions.Select(item => item.Entry));
+        var candidates = entries.Where(e => e != Featured && unread.Contains(e.Book.Id)).ToArray();
+        var shelves = GenreRows(candidates.Select(e => e.Book)).Take(4).ToArray();
+        if (!shelves.Any(group => group.Books.Length == candidates.Length))
+            Add(suggestions.Any(item => item.Matches > 0) ? "You might like" : "From your library",
+                "/bookshelf?view=unread", suggestions.Select(item => item.Entry));
+        foreach (var group in shelves)
+        {
+            Add(group.Genre, "/bookshelf?view=unread&genre=" + Uri.EscapeDataString(group.Genre),
+                candidates.Where(e => group.Books.Contains(e.Book)));
+        }
         Add("Read together", "/bookshelf?view=together", books.Where(item => item.CanReadTogether)
             .Select(item => new Entry(item.Book, item.Open(together: true)))
             .Where(entry => entry != Featured)
             .OrderByDescending(entry => entry.Target.Activity));
         Add("Favourites", "/bookshelf?view=favourites", entries.Where(Favourite));
+        Add("Finished", "/bookshelf?view=finished", books.Where(item => item.Matches(ShelfFilter.Finished, false))
+            .Select(item => new Entry(item.Book, new("Your readings", "/bookshelf?title=" + Uri.EscapeDataString(item.Book.Id), null))));
         Rows = rows;
     }
 }

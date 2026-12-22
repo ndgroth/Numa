@@ -32,7 +32,7 @@
 else if (!signedIn)
 {
     <div class="upload-sign-in">
-        <p>@(ReviewQueue ? "Sign in with a Numa administrator account to review submissions." : "Sign in to add a manuscript to your bookshelf.")</p>
+        <p>@(ReviewQueue ? "Sign in with a Numa administrator account to review submissions." : "Sign in to upload a PDF or browse free books in English. Imports go to your private bookshelf.")</p>
         <a class="button button-primary" href="@(ReviewQueue ? "/account/sign-in" : "/account/sign-in?next=uploads")" data-enhance-nav="false">Sign in</a>
         @if (!ReviewQueue)
         {
@@ -332,8 +332,9 @@ else if (!list.Allowed && !list.RetryPending && error is null)
         "download" => "Numa could not download this book. Try again in a moment.",
         "limit" => "Enter an AI spending limit from €1 to €100.",
         "credits" => "Add AI credits before preparing a manuscript.",
-        "duplicate" => "This manuscript and its attachments are already in your uploads. Open or resume that import below.",
+        "duplicate" => "This book is already in your uploads. Open or resume it below.",
         "unavailable" => "Manuscript generation is unavailable. Try again later.",
+        "failed" when BrowseBooks => "Numa could not start this import. Please try again.",
         "failed" => "The manuscript could not be uploaded. Check your file and try again.",
         _ => null
     };

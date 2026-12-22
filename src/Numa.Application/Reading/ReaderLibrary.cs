@@ -74,7 +74,19 @@ public sealed partial class ReaderLibrary(BookCatalog catalog, IReadingStore sto
             (!hasPicker || !s.Id.StartsWith("as-", StringComparison.Ordinal))).Select(s => new ScenarioCard(s.Id, s.Title)).ToList(),
         p.Metadata.MinimumAge, p.Metadata.Genres, p.Metadata.CountryRatings, p.Metadata.CatalogueOnly || p.Metadata.RequiresPurchase, p.Metadata.Sample,
         p.Metadata.PriceCents, p.Metadata.Currency, p.Metadata.Tagline)
-        { Personal = p.UploadStatus is not null, Shareable = p.UploadStatus == "approved", PickerScenario = picker };
+        {
+            Personal = p.UploadStatus is not null, Shareable = p.UploadStatus == "approved", PickerScenario = picker,
+            BannerUrl = p.Metadata.Presentation?.Banner == true ? p.AssetUrl(p.Book.Cover) + "?preview=banner" : null,
+            HasTrailer = p.Metadata.Presentation?.Trailer == true,
+            HasAtmosphere = p.Metadata.Presentation?.Atmosphere == true,
+            SampleText = p.Metadata.Presentation?.Sample,
+            HasEditionTeaser = p.TeaserSlides.Count > 0,
+            Teasers = p.TeaserSlides.Count > 0 ? p.TeaserSlides : p.Metadata.Presentation?.Slides.Select((slide, index) => (slide, index))
+                .Where(item => item.slide.Public)
+                .Select(item => new BookTeaser(item.slide.Text,
+                    p.AssetUrl(p.Book.Cover) + (item.slide.Image is null ? "" : $"?slide={item.index}"),
+                    item.slide.Video == null ? null : p.AssetUrl(p.Book.Cover) + $"?slide={item.index}&preview=clip")).ToArray() ?? []
+        };
     }
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "BL0013", Justification = "Read the current principal at the operation boundary; no authentication state is cached.")]

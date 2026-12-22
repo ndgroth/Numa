@@ -1,18 +1,25 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.JSInterop;
 
 namespace Numa.Web.Services;
 
 public sealed record AccountSummary(string Name, string Email, string Country, DateTimeOffset Created,
     IReadOnlyList<BookCard> AvailableBooks, IReadOnlyList<BookPurchase> Purchases, bool TestPurchases);
 
-public sealed class AccountView(AuthenticationStateProvider identity, PostgresReadingStore store, ReaderLibrary library)
+public sealed class AccountView(AuthenticationStateProvider identity, PostgresReadingStore store, ReaderLibrary library, IJSRuntime js)
 {
+    public event Action<string>? CountryChanged;
+
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "BL0013", Justification = "Read the current principal at each operation boundary; no authentication state is cached.")]
     public async Task<string?> CountryAsync()
     {
         var user = (await identity.GetAuthenticationStateAsync()).User;
-        if (!user.HasClaim("numa.account", "true")) return null;
+        if (!user.HasClaim("numa.account", "true"))
+        {
+            try { return await js.InvokeAsync<string?>("localStorage.getItem", "numa.country"); }
+            catch (JSDisconnectedException) { return null; }
+        }
         var id = user.FindFirstValue(ClaimTypes.NameIdentifier);
         return id is null ? null : (await store.AccountAsync(id))?.Country;
     }
@@ -21,11 +28,21 @@ public sealed class AccountView(AuthenticationStateProvider identity, PostgresRe
     public async Task<bool> SetCountryAsync(string country)
     {
         var user = (await identity.GetAuthenticationStateAsync()).User;
-        if (!user.HasClaim("numa.account", "true")) return false;
-        var id = user.FindFirstValue(ClaimTypes.NameIdentifier) ?? throw new InvalidOperationException("Account is unavailable.");
-        if (!ReaderCountries.All.Any(c => c.Code == country)) throw new ArgumentException("Choose a country.");
-        await store.UpdateAccountCountryAsync(id, country);
-        return true;
+        var signedIn = user.HasClaim("numa.account", "true");
+        if ((signedIn || country.Length > 0) && !ReaderCountries.All.Any(c => c.Code == country))
+            throw new ArgumentException("Choose a country.");
+        if (signedIn)
+        {
+            var id = user.FindFirstValue(ClaimTypes.NameIdentifier) ?? throw new InvalidOperationException("Account is unavailable.");
+            await store.UpdateAccountCountryAsync(id, country);
+        }
+        else
+        {
+            try { await js.InvokeVoidAsync("localStorage.setItem", "numa.country", country); }
+            catch (JSDisconnectedException ex) { throw new OperationCanceledException("The reader disconnected before saving the country.", ex); }
+        }
+        CountryChanged?.Invoke(country);
+        return signedIn;
     }
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "BL0013", Justification = "Read the current principal at the operation boundary; no authentication state is cached.")]

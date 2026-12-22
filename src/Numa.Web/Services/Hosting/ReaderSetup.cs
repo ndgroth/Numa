@@ -157,7 +157,36 @@ public static class ReaderSetup
             catch (KeyNotFoundException) { return Results.NotFound(); }
         });
 
-        media.MapGet("/book-covers/{bookId}/{edition}", async (string bookId, string edition, HttpContext ctx, BookCatalog catalog, PostgresReadingStore store) =>
+        media.MapGet("/shop-backdrops", async (ReaderLibrary library, PostgresReadingStore store, CancellationToken token) =>
+        {
+            var previews = await store.ShopPreviewsAsync(token);
+            var listings = ShopPreviewPackage.Merge(library.Catalogue(), previews);
+            return Results.Ok(BookBackdrop.From(listings, previews).ToArray());
+        });
+
+        media.MapGet("/edition-teasers/{id}/{edition}/{index:int}/{hash}", async (string id, string edition,
+            int index, string hash, BookCatalog catalog, PostgresReadingStore store, CancellationToken token) =>
+        {
+            var video = hash.EndsWith(".mp4", StringComparison.Ordinal);
+            if (video) hash = hash[..^4];
+            if (hash.Length != 64 || !catalog.Latest.Any(p => p.Book.Id == id && p.Book.Edition == edition &&
+                p.Public && p.TeaserSlides.Count > 0)) return Results.NotFound();
+            var bytes = await store.EditionTeaserMediaAsync(id, edition, index, hash, video, token);
+            return video ? Clip(bytes) : bytes == null ? Results.NotFound() : Results.File(bytes, "image/jpeg");
+        });
+
+        static IResult Clip(byte[]? bytes) => bytes == null ? Results.NotFound() :
+            Results.File(bytes, "video/mp4", enableRangeProcessing: true);
+
+        media.MapGet("/shop-clips/{id}/{index:int}/{hash}", async (string id, int index, string hash,
+            PostgresReadingStore store, CancellationToken token) =>
+            Clip(await store.ShopClipAsync(id, index, hash, token)));
+
+        media.MapGet("/shop-art/{id}/{index:int}", async (string id, int index, PostgresReadingStore store, CancellationToken token) =>
+            await store.ShopArtAsync(id, index, token) is { } bytes
+                ? Results.File(bytes, "image/jpeg") : Results.NotFound());
+
+        media.MapGet("/book-covers/{bookId}/{edition}", async (string bookId, string edition, int? slide, string? preview, HttpContext ctx, BookCatalog catalog, PostgresReadingStore store) =>
         {
             try
             {
@@ -169,7 +198,33 @@ public static class ReaderSetup
                         return Results.NotFound();
                     ctx.Response.Headers.CacheControl = "private, no-store";
                 }
-                return await PictureAsync(book, book.Book.Cover, store,ctx.RequestAborted);
+                if (preview != null)
+                {
+                    if (preview == "clip" && slide is int number && book.Metadata.Presentation?.Slides is { } sequence &&
+                        number >= 0 && number < sequence.Count && sequence[number] is { Public: true, Video: { } clip })
+                        return Clip(await book.AssetBytesAsync(clip, store.BookAssetAsync, ctx.RequestAborted));
+                    if (preview == "banner" && book.Metadata.Presentation?.Banner == true && slide == null)
+                        return await PictureAsync(book, BookPresentation.Landscape, store, ctx.RequestAborted);
+                    var file = preview switch
+                    {
+                        "trailer" when book.Metadata.Presentation?.Trailer == true => BookPresentation.Movie,
+                        "atmosphere" when book.Metadata.Presentation?.Atmosphere == true => BookPresentation.Audio,
+                        _ => null
+                    };
+                    if (file is null || slide != null) return Results.NotFound();
+                    var bytes = await book.AssetBytesAsync(file, store.BookAssetAsync, ctx.RequestAborted);
+                    ctx.Response.Headers.XContentTypeOptions = "nosniff";
+                    return bytes == null ? Results.NotFound() : Results.File(bytes,
+                        file == BookPresentation.Movie ? "video/mp4" : "audio/mpeg", enableRangeProcessing: true);
+                }
+                var image = book.Book.Cover;
+                if (slide is int index)
+                {
+                    if (book.Metadata.Presentation?.Slides is not { } slides || index < 0 || index >= slides.Count || !slides[index].Public)
+                        return Results.NotFound();
+                    image = slides[index].Image ?? image;
+                }
+                return await PictureAsync(book, image, store,ctx.RequestAborted);
             }
             catch (KeyNotFoundException) { return Results.NotFound(); }
         });

@@ -138,10 +138,11 @@ public static class AccountEndpoints
         var links = action switch { "sign-in" => $"<a href=\"/account/register{next}\">Create an account</a>", "register" => $"<a href=\"/account/sign-in{next}\">Already registered? Sign in</a>", _ => "" };
         return Results.Content($"""
             <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#F7F9FC"><title>{E(title)} · Numa</title>
-            <script src="/reader-text-size.js"></script><link rel="stylesheet" href="/app.css"></head>
+            <script src="/reader-text-size.js"></script><link rel="stylesheet" href="/app.css">
+            <link rel="stylesheet" href="/backdrop.css"><script defer src="/teaser-video.js"></script><script type="module" src="/backdrop.js"></script></head>
             <body><main class="account-page"><a href="/bookshelf">← Back to Numa</a><h1>{E(title)}</h1>{errorHtml}
             <form method="post" action="/account/{E(action)}{next}" class="account-form">{tokenField}{name}{email}{countries}{password}{confirm}{seller}{warning}
-            <button type="submit" class="button button-primary">{E(title)}</button></form>{links}</main></body></html>
+            <button type="submit" class="button button-primary">{E(title)}</button></form>{links}</main><numa-backdrop></numa-backdrop></body></html>
             """, "text/html; charset=utf-8");
     }
 }

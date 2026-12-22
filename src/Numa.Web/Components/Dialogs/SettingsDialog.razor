@@ -1,0 +1,84 @@
+@namespace Numa.Web.Components
+@inject IJSRuntime JS
+@inject AccountView Accounts
+
+<dialog @ref="dialog" class="purchase-dialog settings-dialog" aria-labelledby="settings-heading" closedby="any" @onclose="OnClose">
+    <div class="purchase-content">
+        <form method="dialog" class="purchase-heading">
+            <h2 id="settings-heading">Settings</h2>
+            <button type="submit" class="icon-button" aria-label="Close settings">&times;</button>
+        </form>
+        <section class="settings-section device-settings" aria-labelledby="device-heading">
+            <h3 id="device-heading">This screen</h3>
+            <div class="device-tools">
+                <TvToggle />
+                <button class="button button-secondary" type="button" popovertarget="reading-text-size" popovertargetaction="show">Reading appearance</button>
+                <FullscreenToggle />
+            </div>
+            <p>TV mode enlarges the text and controls on this device. Use the arrows to move, OK to select and Back or Escape to return.</p>
+            <p>While reading, press left or right to turn pages, up for the menu and down for choices.</p>
+        </section>
+        <section class="settings-section" aria-labelledby="region-heading">
+            <h3 id="region-heading">Region</h3>
+            <p class="desk-note">Your country determines how age guidance is displayed.</p>
+            <div class="country-setting">
+                <label for="reader-country">Country</label>
+                <select id="reader-country" @bind:get="country" @bind:set="SetCountry" disabled="@(!ready)">
+                    <option value="" disabled="@registered">Choose your country</option>
+                    @foreach (var entry in ReaderCountries.All)
+                    {
+                        <option value="@entry.Code">@entry.Name</option>
+                    }
+                </select>
+            </div>
+            @if (message is not null)
+            {
+                <p class="desk-note" role="status">@message</p>
+            }
+        </section>
+    </div>
+</dialog>
+
+@code {
+    [Parameter] public EventCallback OnClose { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = default!;
+    private ElementReference dialog;
+    private string country = "";
+    private string? message;
+    private bool ready, registered;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            await JS.InvokeVoidAsync("numaStartup.showDialog", dialog);
+            registered = (await Authentication).User.HasClaim("numa.account", "true");
+            var stored = await Accounts.CountryAsync();
+            if (ReaderCountries.All.Any(item => item.Code == stored)) country = stored!;
+            ready = true;
+        }
+        catch (JSDisconnectedException) { return; }
+        catch (JSException) { message = "Your country setting is unavailable in this browser."; }
+        catch (Exception) { message = "Your country setting is unavailable. Please reload."; }
+        StateHasChanged();
+    }
+
+    private async Task SetCountry(string? value)
+    {
+        if (!ready || value is null || value == country) return;
+        ready = false;
+        message = null;
+        try
+        {
+            var savedToAccount = await Accounts.SetCountryAsync(value);
+            country = value;
+            message = savedToAccount ? "Country saved to your account." : "Country saved in this browser.";
+        }
+        catch (JSDisconnectedException) { }
+        catch (OperationCanceledException) { }
+        catch (JSException) { message = "Your country could not be saved in this browser."; }
+        catch (Exception) { message = "Your country could not be saved. Please try again."; }
+        finally { ready = true; }
+    }
+}

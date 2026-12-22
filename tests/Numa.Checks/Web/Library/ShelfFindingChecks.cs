@@ -81,6 +81,27 @@ internal static class ShelfFindingChecks
             suggested.Entries[0].Book == more[^1].Book &&
             home.Rows.All(row => row.Entries.Length <= 12 && !row.Entries.Contains(home.Featured)),
             "the home screen prioritises active readings and bounds recommendations ranked by familiar genres");
+        Check.That(home.Featured.Target.Run is null && mixed.Open().Run == reopened &&
+            home.Rows.Single(r => r.Title == "Voyage").Entries.Length == 12,
+            "only the selected solo reading supplies teasers and genre rows respect the cover limit");
+        var groups = HomeShelf.GenreRows([book with { Genres = ["A", "B", "a"] },
+            book with { Id = "other", Genres = ["A", "B"] }]).ToArray();
+        Check.That(groups.Length == 1 && groups[0].Books.Length == 2, "duplicate genre shelves are suppressed");
+        var edition = new BookCatalog(Program.Fixture("station")).Latest.First().Book;
+        var listingMetadata = new CatalogMetadata { Presentation = new(1, [new("Welcome", edition.Cover)]) };
+        listingMetadata.ValidateReaderMetadata(edition);
+        Check.That(new PresentationSlide("Public").Public && !new PresentationSlide("Later", Chapter: 2).Public &&
+            !new PresentationSlide("Private", Viewpoint: "guide").Public, "only unrestricted slides are public");
+        foreach (var invalid in new BookPresentation[] { new(2, []), new(1, [new("Missing", "../unpublished.jpg")]),
+            new(1, [new("Wrong viewpoint", Viewpoint: "unknown-role")]), new(1, [], new string('x', 4001)) })
+        {
+            try
+            {
+                (listingMetadata with { Presentation = invalid }).ValidateReaderMetadata(edition);
+                throw new InvalidOperationException("Accepted invalid book presentation.");
+            }
+            catch (Numa.Core.BookValidationException) { }
+        }
         Console.WriteLine("Passed bookshelf filters, accent-insensitive saved path search and direct resume.");
         return Task.CompletedTask;
     }

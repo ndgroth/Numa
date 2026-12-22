@@ -4,9 +4,51 @@ For development, open [Numa.slnx](Numa.slnx) and start **Apps → Numa.Web**. Th
 
 ## Start reading
 
-**Home** features the most recent active solo or shared reading. Rows below offer other books in progress, unread titles, shared stories and favourites. **Library** opens the full shelf. The cover resumes a reading when one is available. Use **New reading** for a separate path. **Together** finds books to share and **Search** finds books and saved readings. Choose **Profile** for your account or **Settings** for this device.
+**Home** features the most recent active solo or shared reading. Rows below offer other books in progress, unread titles, shared stories and favourites. **Library** opens the full shelf. The cover resumes a reading when one is available. Use **New reading** for a separate path. **Together** finds books to share and **Search** finds books and saved readings. Choose **Profile** for your account. **Settings** opens over the current screen, including while reading. Close it with the close button, Escape or a click outside.
 
 On opening a book, select **Live the story** to make choices or **Read the novel** to follow the chapters. **Choose another perspective** reveals the cast, search and chapter comparison when the book provides other viewpoints.
+
+### Book previews
+
+**Home** and selected Shop books crossfade between banner photos every ten seconds when artwork is available. The banner shuffles photos with their captions independently of the background. The same photo can appear in both by chance. Swipe the banner to change previews. Rotation resumes after each swipe unless reduced motion is enabled. **Continue reading** opens the same saved path throughout. Genre shelves group unread books, and **See all** opens the matching library filter.
+
+**Shop** opens at the existing `/catalogue` address. Choose **Details** for the synopsis, a sample and any trailer or atmosphere the publisher has included. Select another cover to change the featured book. Audio and video wait for you to press play.
+
+In **Book Studio → Presentation**, open the draft edition’s `catalog.json`, edit the copy and download the updated file for review. The editor works locally and never publishes. Version 1 of the optional `presentation` object accepts a sample of up to 4,000 characters and up to six slides, each with `text` of up to 240 characters and an optional `image` filename from the edition. Set `banner`, `trailer` or `atmosphere` to true to include `assets/preview.jpg`, `assets/preview.mp4` or `assets/preview.mp3` respectively. Each file is limited to 16 MiB. Include only approved promotional material.
+
+A slide with a `chapter` number or `viewpoint` character ID appears only on Home for a matching solo reading. Both restrictions apply when both are set. Its image must also be visible in the reading’s opening segment for that turn. All other slides, the sample and the three optional media files are public on a listed book. Validate and publish the reviewed edition through the usual publication workflow.
+
+### Matching video clips
+
+Open **Book Studio → Presentation → Prepare teaser videos** on the local Studio host. It lists edition teaser v1 and Shop v3 packages in direct subdirectories of `NumaData/shop-previews`. The current teaser stays local for comparison. Fill the 20 numbered slots with separate purpose-made JPEG or PNG photographs (8 MiB each, 32 MiB combined). Bulk selection uses numeric filename order. Describe each role, add optional private image prompts and save a version. The review shows the exact video prompt. Revisions, private images, prompt text files and job receipts live under `NumaData/local/teaser-videos`. Treat that directory as private.
+
+Paid generation is off by default. Only after reviewing the photos, start Studio with `Numa__Studio__TeaserVideos__Enabled=true` and the existing server-side OpenRouter key. Confirm one saved version to submit its 20 images, role descriptions and motion direction for a 29-second landscape clip with sound. Private image prompts, the teaser JPEG and book text stay local. Estimates are in USD. Studio checks the published rate and balance before submitting. If the submission result is uncertain, check account activity before creating another version. Status checks never resubmit a job.
+
+Use **Check status and retrieve completed clip** to fetch the result before the provider's download expires. FFmpeg (`NUMA_FFMPEG_PATH` or `ffmpeg` on PATH) prepares a browser MP4 with AAC sound. Review it in Studio and approve a ZIP containing the clip and updated public manifest. Apply the ZIP to the corresponding local package before preparing the next update for that package, so its manifest includes prior approvals. If the package has changed, prepare a fresh update. Use the existing teaser or Shop importer to publish the reviewed package. Approval alone never changes the live library.
+
+The offline check `dotnet run --project tests/Numa.Checks -- --teaser-videos` uses an in-memory OpenRouter stub and a disposable workspace.
+
+The banner and background independently prefer a matching public MP4 over its still. Clips loop silently within the normal rotation interval. Each player requests only its current clip and preloads the immediately following clip when available. On scene changes each player holds its outgoing media until the next photo decodes and any matching clip starts playing. If playback fails or takes over eight seconds to start, the player fades to the decoded photo. A playing clip holds its last frame during buffering. Reduced motion uses stills. The separate trailer and atmosphere controls remain opt-in.
+
+For edition teaser version 1 and Shop package version 3, keep the JPEG and put scene-N.mp4 beside scene-N.jpg, where N is the frame’s image number. Set the optional videoSha256 on that frame to the 64 hexadecimal digits from Get-FileHash, then reimport through the same command. Removing the field and reimporting removes that clip. Undeclared clips stay private.
+
+For a new edition with slides in catalog.json, choose a matching video in Book Studio’s Presentation editor. Set the public slide’s video field to a filename from teaser-1.mp4 through teaser-6.mp4 and place that file in assets. A clip needs a still image and cannot be attached to a restricted slide. For all three formats, use browser-compatible MP4 video up to 16 MiB per clip.
+
+### Public teasers for a published edition
+
+Use the reader maintenance command --import-edition-teaser with an external folder containing teaser.json and scene-1.jpg through scene-8.jpg. The version 1 manifest records bookId, edition, digest and eight frames in presentation order. Each frame has a unique image number from 1 through 8, text of up to 240 characters and the JPEG sha256. Keep private prompts and source notes separate. Every image and caption in this sequence is public and can appear outside a reading.
+
+The importer checks the current listed edition and each image hash before committing. The files belong to the edition and expire with it. Attaching artwork keeps the reading digest, ownership, price and cover unchanged.
+
+### Locked Shop previews
+
+For a forthcoming title, use the reader maintenance command `--import-shop-previews <external-folder>`. Its `shop.json` contains a version number and a `books` array of up to 64 [preview records](src/Numa.Application/Catalog/ShopPreview.cs). Each ID names a subfolder. Version 1 accepts two captions with `cover.jpg`, `scene-1.jpg` and `scene-2.jpg`. Version 2 adds `scene-3.jpg` and replaces the captions with an ordered `teaser` array of three to eight frames. Each frame has a short `text` (up to 240 characters) and an `image` number (0 for the cover or 1 to 3 for the corresponding scene). Include every landscape at least once. Version 3 keeps the cover in the shelves and requires exactly eight frames using each scene number 1 through 8 once. Supply the original photos as `scene-1.jpg` through `scene-8.jpg` without any text overlays. JPEGs are limited to 4 MiB each. Prompts and source notes stay in the external folder. PostgreSQL stores the sequence and artwork together with the listing.
+
+The Shop’s **Also featured** shelf presents the current selection of forthcoming books. Outside a reading, selecting a title draws from its public teaser photos. Pages without a selection and titles without public scenes use the full shuffled pool. The camera accelerates and slows along a random spline at a base rate of one segment every six seconds. Zoom eases independently over 14 to 22 seconds per drift. Photos change every 16 to 25 seconds. Both cameras keep moving through each 2.5 to 4 second crossfade. Photos appear at 34% brightness behind a translucent navigation bar. The lower-right title links to the corresponding Shop listing. Hover over the title or focus it with the keyboard to hold the current photo. Reduced motion keeps the background still and disables automatic rotation. Solo reading, active group reading and the shared screen keep their own lighting.
+
+Selecting a cover plays the teaser in the Shop banner. Selecting the same book again leaves the slide, playback state and background untouched. The current filters and shelves remain available. Run `python tests/browser/shop_previews.py http://127.0.0.1:5088 <external-folder>` to verify the imported frames.
+
+Imports update the supplied preview IDs atomically. Use a distinct ID for each preview. An optional `libraryId` substitutes the preview for that title in Shop while leaving the playable edition and its readings in Library. A published edition with the preview's own ID takes precedence. The optional priceCents field stores a positive list price in euro cents. **Start reading** opens the purchase dialog. Forthcoming titles can show a price, but only a published edition can accept payment or grant access.
 
 ### TV and directional navigation
 
@@ -136,7 +178,7 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\Start-Lo
 
 Add `-RestartReader` to rebuild and restart an already running background reader after code changes. The execution policy applies only to this PowerShell process. If you have PowerShell 7, you can also use `pwsh -File .\scripts\Start-Local.ps1 -Background`.
 
-The launcher and both Visual Studio reader profiles stop the local reader **30 seconds after the last tab disconnects**. A refresh, a reconnect, or another open tab keeps it running. The dedicated PostgreSQL cluster stays available for Book Studio and future launches. If you close all tabs and return after the reader exits, start it again. The launcher can wait for you to open the first tab. Its own health checks do not start the countdown.
+The launcher and both Visual Studio reader profiles stop the local reader **30 seconds after the last tab disconnects**. Visual Studio's Output window shows when the last tab disconnects and the countdown starts. A refresh, a reconnect, or another open tab keeps the reader running. The dedicated PostgreSQL cluster stays available for Book Studio and future launches. If you close all tabs and return after the reader exits, start it again. The launcher can wait for you to open the first tab. Its own health checks do not start the countdown.
 
 The background reader runs as `dotnet.exe` without a console window. Use `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\Start-Local.ps1 -Status` to see its PID and assembly. A restricted session may only see the last recorded PID and journal activity. The launcher builds before replacing a running reader and loads a private runtime copy under `local/reader-runtime` so the build outputs remain writable. To stop only the launcher reader immediately, use `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\Stop-Local.ps1 -ReaderOnly`.
 
@@ -439,7 +481,7 @@ Configure the mail relay with the server-only settings `Numa:FeedbackMail:Recipi
 
 ## Personal books and catalogue review
 
-Launch **Numa.Web**, sign in and open **Profile → My uploads**. Choose **My PDF** to upload a manuscript or **Browse free books** to find English texts. Search by title, author or subject and select a row to check its source, book details and AI spending limit. **Import and publish** starts background preparation. The finished book appears on your private bookshelf. Interrupted work continues from saved checkpoints.
+Launch **Numa.Web** and open **My uploads** in the top navigation or under **Profile**. Sign in if prompted. Choose **My PDF** to upload a manuscript or **Browse free books** to find English texts. Search by title, author or subject and select a row to check its source, book details and AI spending limit. **Import and publish** starts background preparation. The finished book appears on your private bookshelf. Interrupted work continues from saved checkpoints.
 
 Project Gutenberg is the primary collection. Internet Archive supplements it with scans marked public domain or CC0. Numa uses normalized titles and author names to merge matching works and to prevent a second personal import from another source. Scan recognition and catalogue metadata can contain errors. Check the linked original and local rights before using or sharing a book. Browsing uses no AI credits.
 
@@ -606,7 +648,7 @@ Book Studio prepares the complete-route chapter choices alongside the world pass
 
 Book Studio keeps source manuscripts, project references, extracted paragraphs, model checkpoints, and unpublished drafts in the external data directory under `local/book-studio/<project-id>/`. Personal uploads use `local/personal-uploads` as their working directory and restore their source inputs from PostgreSQL when needed. The downloadable reader ZIP excludes editorial dossiers and source quotes.
 
-Personal PDF uploads prepare scene sound, choices, a cover, cast portraits and scene illustrations before opening on the private bookshelf. The import counts image sheets against the same AI spending limit as manuscript analysis. It uses OpenRouter's fixed-price Seedream 4.5 endpoint for personal artwork. If the limit is reached, retry with more available credit or a higher limit to reuse the completed sheets and choices.
+Personal imports prepare scene sound, choices, a cover, cast portraits and scene illustrations before opening on the private bookshelf. The import counts image sheets against the same AI spending limit as manuscript analysis. It uses OpenRouter's fixed-price Seedream 4.5 endpoint for personal artwork. If the limit is reached, retry with more available credit or a higher limit to reuse the completed sheets and choices.
 
 For artwork you already have, attach an **Approved artwork ZIP** in Book Studio or My uploads. Place the JPEG or PNG files at the root of the ZIP. Names such as `cover.jpg` and `chapter-01.jpg` place images on the cover and the complete-book route. For insets or character-specific plates, include an `artwork.json` manifest with the files. A manifest can reuse a file across placements and can include a `sha256` checksum for each file.
 
@@ -668,7 +710,7 @@ The reader and featured Book Studio playtest load published editions, world modu
 
 After publication, development hosts verify the current package in `NumaData/books/<book-id>/<edition>` and move superseded package directories for that title to `NumaData/local/archives/<book-id>/published-package` outside active discovery. To recover a missing local package from PostgreSQL, run `dotnet run --project src/Numa.Web -- --refresh-package <book-id>`. This does not publish manuscript changes. Existing local changes to the current package must be reconciled separately.
 
-Publishing stores the edition's editorial reports separately from its reader assets. To snapshot an existing manuscript and cast index for Book Studio, run `dotnet run --project src/Numa.Web -- --store-editorial ../NumaData/books/gold-rush/2.5.9 '../../Prv/Gold Rush'` from Numa. That explicit command reads the source once and keeps its SHA-256 reference for review. New personal uploads save their PDF and extracted input in the database on acceptance and restore missing inputs before preparing a book. Book Studio uses a working directory for draft editing and intermediate generation checkpoints.
+Publishing stores the edition's editorial reports separately from its reader assets. To snapshot an existing manuscript and cast index for Book Studio, run `dotnet run --project src/Numa.Web -- --store-editorial ../NumaData/books/gold-rush/2.5.9 '../../Prv/Gold Rush'` from Numa. That explicit command reads the source once and keeps its SHA-256 reference for review. New personal uploads save the original PDF or catalogue text and the extracted input in the database on acceptance and restore missing inputs before preparing a book. Book Studio uses a working directory for draft editing and intermediate generation checkpoints.
 
 The image generator checks PostgreSQL before calling OpenRouter. A matching request within an edition or Studio project reuses the saved image, including across server restarts. The key covers the model, quality, aspect ratio, exact prompt and ordered reference images. Matching requests in flight share one stored result. Studio also imports an exact matching legacy render cache entry when first used. Images attached to published scenes stay in their edition so readers on that route receive the same illustration.
 

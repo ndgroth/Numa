@@ -51,7 +51,7 @@ function reader(cold, respond = path => ok(path === "/_numa/startup" ? ready : {
         callback();
         await settle();
     }
-    return { events, fields, splash, window, timers, advance };
+    return { events, fields, splash, window, document, timers, advance };
 }
 
 for (const cold of [true, false]) {
@@ -69,6 +69,31 @@ for (const cold of [true, false]) {
         assert.equal(splash.isConnected, false);
     });
 }
+
+test("startup dissolves once over prepared artwork before removing the splash", async () => {
+    const { document, window, splash, advance } = reader(false);
+    let loaded = false, finish;
+    const backdrop = { querySelector: () => ({ getClientRects: () => [1] }), readyForPage: () => loaded };
+    document.querySelector = selector => selector === "numa-backdrop" ? backdrop : null;
+    window.matchMedia = () => ({ matches: false });
+    let count = 0;
+    splash.animate = frames => {
+        count++;
+        assert.equal(frames[0].opacity, 1);
+        assert.equal(frames[1].opacity, 0);
+        return {finished: new Promise(resolve => { finish = resolve; })};
+    };
+    window.numaStartup.ready();
+    window.numaStartup.ready();
+    assert.equal(count, 0);
+    loaded = true;
+    await advance(32);
+    assert.equal(count, 1);
+    assert.equal(splash.isConnected, true);
+    finish();
+    await settle();
+    assert.equal(splash.isConnected, false);
+});
 
 test("the library can recover without a new document", async () => {
     const responses = [ok(waiting), ok(ready), ok({})];

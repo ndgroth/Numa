@@ -1,0 +1,64 @@
+@namespace Numa.Web.Components.Pages
+@{
+    var genres = new HashSet<string>(Book.Genres ?? [], StringComparer.OrdinalIgnoreCase);
+    var related = Compact ? Array.Empty<BookCard>() : Books.Where(other => other.Id != Book.Id &&
+        ((!string.IsNullOrWhiteSpace(Book.Author) && other.Author == Book.Author) ||
+            other.Genres?.Any(genres.Contains) == true)).Take(6).ToArray();
+}
+<section class="book-extras-page" aria-label="About the book">
+    <p>@Book.Description</p>
+    @if (Book.HasTrailer)
+    {
+        <video aria-label="Book trailer" poster="@Book.CoverUrl" controls playsinline preload="none" src="@(Book.CoverUrl + "?preview=trailer")"></video>
+    }
+    @if (Book.HasAtmosphere)
+    {
+        <audio aria-label="Book atmosphere" controls preload="none" src="@(Book.CoverUrl + "?preview=atmosphere")"></audio>
+    }
+    @if (!string.IsNullOrWhiteSpace(Book.SampleText))
+    {
+        <details><summary>Read a sample</summary><blockquote>@Book.SampleText</blockquote></details>
+    }
+    @if (!Compact && Book.Teasers.Count > 0)
+    {
+        <div class="home-covers" data-remote-row>
+            @foreach (var slide in Book.Teasers)
+            {
+                <figure><img src="@slide.ImageUrl" loading="lazy" alt="" /><figcaption>@slide.Text</figcaption></figure>
+            }
+        </div>
+    }
+    @if (Cast.Count > 0)
+    {
+        <details>
+            <summary>Meet the opening characters</summary>
+            @foreach (var person in Cast)
+            {
+                <p><strong>@person.Name</strong> &nbsp; @person.Role</p>
+            }
+        </details>
+    }
+    @if (related.Length > 0)
+    {
+        <h2>More like this</h2>
+        <div class="home-covers" data-remote-row>
+            @foreach (var item in related)
+            {
+                <a class="home-cover" href="@($"{(Shop ? "/catalogue" : "/bookshelf")}?title={Uri.EscapeDataString(item.Id)}")">
+                    <span class="home-art">
+                        <img src="@item.CoverUrl" loading="lazy" alt="" />
+                        @if (item.PreviewOnly) { <BookLock /> }
+                    </span>
+                    <strong>@item.Title</strong><small>@item.Author</small>
+                </a>
+            }
+        </div>
+    }
+</section>
+@code {
+    [Parameter, EditorRequired] public BookCard Book { get; set; } = null!;
+    [Parameter, EditorRequired] public IReadOnlyList<BookCard> Books { get; set; } = [];
+    [Parameter] public IReadOnlyList<(string Name, string Role)> Cast { get; set; } = [];
+    [Parameter] public bool Compact { get; set; }
+    [Parameter] public bool Shop { get; set; }
+}

@@ -1,0 +1,95 @@
+@namespace Numa.Web.Components.Pages
+
+<div class="spotlight-slot">
+<numa-spotlight class="home-feature" tabindex="-1" data-focus="@(FocusOnShow ? "" : null)" role="region" aria-label="@Label" @key="slides">
+    @for (int i = 0; i < slides.Length; i++)
+    {
+        var (book, teaser) = slides[i];
+        <div class="feature-frame" data-teaser="@(book.PreviewOnly || book.HasEditionTeaser ? "" : null)" inert="@(i > 0)" data-frame>
+            <div class="feature-picture" data-video="@teaser.VideoUrl" data-edition-teaser="@(book.HasEditionTeaser ? "" : null)">
+                <img src="@teaser.ImageUrl" alt="" fetchpriority="@(i == 0 ? "high" : "low")" decoding="async" />
+            </div>
+            <div class="feature-copy">
+                <div class="feature-context">
+                    @if (book.PreviewOnly)
+                    {
+                        <BookLock />
+                        <span>@book.Language &middot; @book.Sections sections</span>
+                    }
+                    else if (book.Private) { <span>Private</span> }
+                    @if (Rating(book) is { } age)
+                    {
+                        <span class="feature-rating" aria-label="@($"Publisher age guidance {age}")">@age</span>
+                    }
+                    @if (!book.PreviewOnly) { <span>@(Context ?? book.Genres?.FirstOrDefault() ?? Label)</span> }
+                </div>
+                <h1>@book.Title</h1>
+                @if (!string.IsNullOrWhiteSpace(book.Author)) { <p class="feature-author">@book.Author</p> }
+                <p class="feature-description">@teaser.Text</p>
+                @if (Books.Count > 1) { <div class="feature-buttons">@Actions(book)</div> }
+            </div>
+        </div>
+    }
+    @if (Books.Count == 1) { <div class="feature-buttons">@Actions(Books[0])</div> }
+</numa-spotlight>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<BookCard> Books { get; set; } = [];
+    [Parameter, EditorRequired] public RenderFragment<BookCard> Actions { get; set; } = null!;
+    [Parameter, EditorRequired] public Func<BookCard, string?> Rating { get; set; } = null!;
+    [Parameter] public bool FocusOnShow { get; set; }
+    [Parameter] public string? Context { get; set; }
+    [Parameter] public string Label { get; set; } = "From your library";
+    [Parameter] public IReadOnlyList<BookTeaser> Reading { get; set; } = [];
+
+    private (BookCard Book, BookTeaser Teaser)[] slides = [];
+    private BookCard[] displayedBooks = [];
+    private BookTeaser[] displayedReading = [];
+
+    protected override void OnParametersSet()
+    {
+        // Keep the banner's own shuffled deck through parent rerenders. The
+        // backdrop independently draws from its public photos in the browser.
+        if (Books.SequenceEqual(displayedBooks) && Reading.SequenceEqual(displayedReading)) return;
+        displayedBooks = Books.ToArray();
+        displayedReading = Reading.ToArray();
+        slides = Slides().Take(Books.Count == 1 && Books[0].HasEditionTeaser ? 12 : 8).ToArray();
+        if (Books.Count == 1) Random.Shared.Shuffle(slides);
+    }
+
+    private IEnumerable<(BookCard Book, BookTeaser Teaser)> Slides()
+    {
+        foreach (var book in Books)
+        {
+            var intro = string.IsNullOrWhiteSpace(book.Tagline) ? book.Description : book.Tagline;
+            var cover = new BookTeaser(intro, book.BannerUrl ?? book.CoverUrl);
+            if (Books.Count > 1)
+            {
+                var options = book.Teasers;
+                yield return (book, options.Count == 0 ? cover : options[Random.Shared.Next(options.Count)]);
+                continue;
+            }
+            if (book.HasEditionTeaser)
+            {
+                foreach (var frame in Reading.Take(4).Concat(book.Teasers)) yield return (book, frame);
+                continue;
+            }
+            if (book.PreviewOnly && book.Teasers.Count >= 3)
+            {
+                foreach (var frame in book.Teasers) yield return (book, frame);
+                continue;
+            }
+            yield return (book, cover);
+            foreach (var slide in Reading.Concat(book.Teasers).Distinct())
+                if (slide != cover) yield return (book, slide);
+            if (!string.IsNullOrWhiteSpace(book.SampleText))
+            {
+                var extract = book.SampleText.Length <= 180 ? book.SampleText : book.SampleText[..179].TrimEnd() + "\u2026";
+                yield return (book, new(extract, book.CoverUrl));
+            }
+            if (!book.PreviewOnly && book.Description != intro && !string.IsNullOrWhiteSpace(book.Description))
+                yield return (book, new(book.Description, book.CoverUrl));
+        }
+    }
+}

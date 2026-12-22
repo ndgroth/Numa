@@ -214,6 +214,7 @@ document.addEventListener("click", event => {
         syncTv();
         document.dispatchEvent(new Event("numa-reading-text-size"));
     }
+    event.target.closest("#numa-account a")?.closest(":popover-open")?.hidePopover();
     if (event.target.closest(".reader-tab,[data-close-menu],#book-menu a,#book-menu [aria-haspopup=dialog],#book-menu [data-scene-request],#book-menu [popovertarget]:not(.tool-close)"))
         document.querySelector("#book-menu:popover-open")?.hidePopover();
 });

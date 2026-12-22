@@ -1,4 +1,5 @@
 @inherits LayoutComponentBase
+@implements IDisposable
 @using Microsoft.AspNetCore.Components.Sections
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
@@ -16,12 +17,18 @@
             <div class="destinations">
                 <NavLink class="destination" href="/" Match="NavLinkMatch.All"><ReaderIcon Name="ReaderIconName.Home" /><span>Home</span></NavLink>
                 <a class="destination" href="/bookshelf" aria-current="@CurrentShelf(null)"><ReaderIcon Name="ReaderIconName.Bookshelf" /><span>Library</span></a>
+                <NavLink class="destination" href="/catalogue"><ReaderIcon Name="ReaderIconName.Shop" /><span>Shop</span></NavLink>
                 <a class="destination" href="/bookshelf?view=together" aria-current="@CurrentShelf("together")"><ReaderIcon Name="ReaderIconName.ReadTogether" /><span>Together</span></a>
                 <a class="destination" href="/bookshelf?view=search" aria-current="@CurrentShelf("search")"><ReaderIcon Name="ReaderIconName.Search" /><span>Search</span></a>
+                <NavLink class="destination uploads-link" href="/uploads">
+                    <ReaderIcon Name="ReaderIconName.Upload" /><span>My uploads</span>
+                </NavLink>
                 <button type="button" class="destination profile" popovertarget="numa-account" aria-label="Manage account" title="Manage account">
                     <ReaderIcon Name="ReaderIconName.Account" /><span>Profile</span>
                 </button>
-                <NavLink class="destination" href="/settings"><ReaderIcon Name="ReaderIconName.Settings" /><span>Settings</span></NavLink>
+                <button type="button" class="destination" aria-haspopup="dialog" data-observe="settings" @onclick="OpenSettings">
+                    <ReaderIcon Name="ReaderIconName.Settings" /><span>Settings</span>
+                </button>
             </div>
             <div class="book-tools" role="group" aria-label="Reader controls">
                 <a class="destination leave-book" href="/bookshelf" title="Leave book"><ReaderIcon Name="ReaderIconName.Previous" /><span>Library</span></a>
@@ -60,7 +67,7 @@
                 </div>
                 <div class="book-links">
                     <a href="/bookshelf"><ReaderIcon Name="ReaderIconName.Previous" /><span class="icon-label">Leave book</span></a>
-                    <a href="/settings"><ReaderIcon Name="ReaderIconName.Settings" /><span class="icon-label">Settings</span></a>
+                    <button type="button" aria-haspopup="dialog" data-observe="settings" @onclick="OpenSettings"><ReaderIcon Name="ReaderIconName.Settings" /><span class="icon-label">Settings</span></button>
                     <button type="button" popovertarget="numa-account" aria-label="Manage account"><ReaderIcon Name="ReaderIconName.Account" /><span class="icon-label">Profile</span></button>
                 </div>
             </div>
@@ -76,7 +83,6 @@
                             <button type="button" popovertarget="numa-account" popovertargetaction="hide" @onclick="() => accountOpen = true">
                                 <ReaderIcon Name="@ReaderIconName.Account" /><span class="icon-label">Account details</span>
                             </button>
-                            <a href="/uploads"><ReaderIcon Name="@ReaderIconName.Upload" /><span class="icon-label">My uploads</span></a>
                             <a href="/credits"><span aria-hidden="true">€</span><span class="icon-label">AI credits</span></a>
                             @if (administrator)
                             {
@@ -88,6 +94,7 @@
                     </Authorized>
                     <NotAuthorized>@SignIn</NotAuthorized>
                 </AuthorizeView>
+                <a href="/uploads"><ReaderIcon Name="@ReaderIconName.Upload" /><span class="icon-label">My uploads</span></a>
                 <button type="button" popovertarget="reading-text-size" popovertargetaction="show">
                     <ReaderIcon Name="@ReaderIconName.Settings" /><span class="icon-label">Appearance settings</span>
                 </button>
@@ -256,12 +263,14 @@
         </nav>
     </div>
 </header>
+@if (settingsOpen || SettingsRoute) { <SettingsDialog OnClose="CloseSettings" /> }
 @if (accountOpen) { <AccountDialog OnClose="() => accountOpen = false" /> }
 @if (feedbackOpen) { <ExperienceFeedbackDialog OnClose="() => feedbackOpen = false" /> }
 <span class="fullscreen-status" data-fullscreen-status role="status" aria-live="polite"></span>
 <main id="main-content" class="page-width" tabindex="-1">
     @Body
 </main>
+<numa-backdrop></numa-backdrop>
 
 @code {
     private static RenderFragment SignIn => @<a href="/account/sign-in" data-enhance-nav="false">
@@ -274,6 +283,24 @@
             Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(url.Query).GetValueOrDefault("view").FirstOrDefault() == view
             ? "page" : null;
     }
+    private bool settingsOpen;
+    private bool SettingsRoute => new Uri(Navigation.Uri).AbsolutePath.TrimEnd('/').Equals("/settings", StringComparison.OrdinalIgnoreCase);
+    private void OpenSettings() => settingsOpen = true;
+    private void CloseSettings()
+    {
+        settingsOpen = false;
+        if (SettingsRoute) Navigation.NavigateTo("/bookshelf", replace: true);
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs args)
+    {
+        if (!settingsOpen) return;
+        settingsOpen = false;
+        StateHasChanged();
+    }
+
+    public void Dispose() => Navigation.LocationChanged -= OnLocationChanged;
+
     private bool accountOpen;
     private bool feedbackOpen;
     private bool administrator;
@@ -281,6 +308,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        Navigation.LocationChanged += OnLocationChanged;
         if (!(await Authentication).User.HasClaim("numa.account", "true")) return;
         try { administrator = await Uploads.IsAdministratorAsync(); }
         catch (System.Data.Common.DbException) { administrator = false; }
@@ -290,6 +318,7 @@
     {
         var path = new Uri(Navigation.Uri).AbsolutePath.TrimEnd('/');
         if (firstRender && path.Length > 0 && !path.Equals("/bookshelf", StringComparison.OrdinalIgnoreCase)
+            && !path.Equals("/catalogue", StringComparison.OrdinalIgnoreCase)
             && !path.StartsWith("/read/", StringComparison.OrdinalIgnoreCase))
         {
             try { await JS.InvokeVoidAsync("numaStartup.ready"); }

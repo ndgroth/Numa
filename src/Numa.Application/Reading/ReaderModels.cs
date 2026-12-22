@@ -26,12 +26,22 @@ public static class ReaderName
 
 public sealed record BookCard(string Id, string Title, string Author, string Description, string CoverUrl, string Edition, IReadOnlyList<ScenarioCard> Scenarios, int? MinimumAge = null, IReadOnlyList<string>? Genres = null, IReadOnlyDictionary<string, string>? CountryRatings = null, bool CatalogueOnly = false, bool Sample = false, int? PriceCents = null, string Currency = "EUR", string Tagline = "")
 {
+    public bool HasEditionTeaser { get; init; }
+    public bool PreviewOnly { get; init; }
+    public string? Language { get; init; }
+    public int? Sections { get; init; }
+    public IReadOnlyList<BookTeaser> Teasers { get; init; } = [];
+    public string? BannerUrl { get; init; }
+    public bool HasTrailer { get; init; }
+    public bool HasAtmosphere { get; init; }
+    public string? SampleText { get; init; }
     public bool Personal { get; init; }
     public string? PickerScenario { get; init; }
     public bool Shareable { get; init; }
     public bool Private => Personal && !Shareable;
     public bool FreeToRead => Shareable && PriceCents is not > 0;
 }
+public sealed record BookTeaser(string Text, string ImageUrl, string? VideoUrl = null);
 public sealed record ScenarioCard(string Id, string Title);
 public enum PromotionRedemption { Redeemed, InvalidCode, AccountRequired, BookUnavailable }
 public sealed record RatingDisplay(string Country, int MinimumAge, string Label, string BadgeStyle);

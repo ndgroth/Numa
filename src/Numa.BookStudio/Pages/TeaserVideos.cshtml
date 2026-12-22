@@ -1,0 +1,134 @@
+@page
+@using Numa.Web.Services
+@model TeaserVideosModel
+@{
+    ViewData["Title"] = "Teaser videos";
+    var plan = Model.Plan;
+    var format = plan?.Format ?? TeaserModel.Options[0];
+    const string direction = "A single continuous cinematic shot. Preserve faces, proportions, clothing, materials and lighting. Use restrained camera movement and natural gestures. Synchronised ambient sound, no dialogue, music, text or cuts.";
+}
+<link rel="stylesheet" href="~/teaser-videos.css" asp-append-version="true" />
+<div class="intro">
+    <p class="kicker">Presentation · 29 seconds · 16:9 · Sound</p>
+    <h1>Teaser videos</h1>
+    <p>@(Model.Enabled ? "Saving a draft stays local. Only a confirmed submission sends the selected photos and video prompt to OpenRouter." :
+        "Local planning only. Paid generation is disabled. Your photos and prompts stay on this computer.")</p>
+</div>
+@if (Model.Selected is { } scene)
+{
+    <section class="paper video-overview">
+        <figure>
+            <img src="@Url.Page("/TeaserVideos", "Photo", new { scene = scene.Id })" alt="Existing teaser for local comparison" />
+            <figcaption>Local comparison only · Never submitted</figcaption>
+        </figure>
+        <div>
+            <form method="get" class="actions">
+                <label>Book and scene
+                    <select name="scene" id="scene">
+                    @foreach (var book in Model.Scenes.GroupBy(s => s.Title))
+                    {
+                        <optgroup label="@book.Key">
+                        @foreach (var item in book)
+                        {
+                            <option value="@item.Id" selected="@(item.Id == scene.Id)">@item.Title · Scene @item.Number</option>
+                        }
+                        </optgroup>
+                    }
+                    </select>
+                </label>
+                <button class="secondary">Open</button>
+            </form>
+            <p>@scene.Caption</p>
+            @if (Model.History.Count > 0)
+            {
+                <details><summary>Saved versions and candidates (@Model.History.Count)</summary>
+                    @foreach (var item in Model.History)
+                    {
+                        <p><a asp-page="/TeaserVideos" asp-route-scene="@scene.Id" asp-route-plan="@item.Id">@item.Saved.ToString("u") · @item.Format.Name @item.Format.Resolution · @item.Id.ToString("N")[..6]</a></p>
+                    }
+                </details>
+            }
+        </div>
+    </section>
+    <form method="post" enctype="multipart/form-data" asp-page-handler="Save" asp-route-scene="@scene.Id" id="video-plan" class="paper">
+        <div class="actions"><h2>Reference photographs</h2><strong id="filled" aria-live="polite"></strong></div>
+        <p>Choose 20 distinct, purpose-made photos. Give each a role in the shot. Each image prompt is saved as a private text file.</p>
+        <label>Add several photos to empty slots in filename order
+            <input id="batch" type="file" multiple accept="image/jpeg,image/png" />
+        </label>
+        <p class="hint">JPEG or PNG · 8 MiB each · 32 MiB total</p>
+        <div class="reference-grid">
+        @for (int i = 0; i < VideoPlan.Count; i++)
+        {
+            var slot = plan?.Slots[i];
+            <fieldset>
+                <legend>Image @(i+1)</legend>
+                <img alt="Reference @(i+1)" hidden="@(slot?.Hash == null)" src="@(slot?.Hash == null ? null : Url.Page("/TeaserVideos", "Reference", new { hash = slot.Hash }))" />
+                <input type="hidden" name="hash@(i)" value="@slot?.Hash" />
+                <input aria-label="Photo @(i+1)" name="image@(i)" type="file" accept="image/jpeg,image/png" />
+                <label>Role in video<input name="role@(i)" maxlength="120" value="@slot?.Role" placeholder="Subject, detail or setting" /></label>
+                <details><summary>Private image prompt</summary>
+                    <textarea aria-label="Image prompt @(i+1)" name="prompt@(i)" maxlength="4000">@slot?.Prompt</textarea>
+                </details>
+                <button type="button" class="secondary">Clear photo</button>
+            </fieldset>
+        }
+        </div>
+        <label>Model and estimated cost for one clip
+            <select name="model">
+            @foreach (var option in TeaserModel.Options)
+            {
+                <option value="@option.Key" selected="@(format == option)">@option.Name · @option.Resolution · USD @option.Estimate.ToString("F2", System.Globalization.CultureInfo.InvariantCulture)</option>
+            }
+            </select>
+        </label>
+        <label>Motion and sound direction<textarea name="direction" maxlength="3400" rows="5">@(plan?.Direction ?? direction)</textarea></label>
+        <div class="actions"><button>Save local version</button><span id="save-status" role="status"></span></div>
+    </form>
+    @if (plan != null)
+    {
+        <section id="review" class="paper">
+            <h2>Review saved version</h2>
+            <p>@plan.Saved.ToString("u") · @format.Name · @format.Resolution · Estimated USD @plan.Estimate.ToString("F2", System.Globalization.CultureInfo.InvariantCulture)</p>
+            <details open><summary>Exact video prompt</summary><pre>@plan.Prompt</pre></details>
+            <form method="post" asp-page-handler="Job" asp-route-plan="@plan.Id" id="submission">
+            @if (Model.Ready)
+            {
+                <video controls playsinline preload="metadata" src="@Url.Page("/TeaserVideos", "Clip", new { plan = plan.Id })"></video>
+                <p>Check faces, continuity, timing and sound. Approval prepares a local package update. Apply each approved ZIP to the source package before preparing the next update. Publication is separate.</p>
+                <label class="inline"><input name="confirm" type="checkbox" value="true" required /> I approve this clip for public use.</label>
+                <button name="actionName" value="approve">Prepare approved update</button>
+                @if (Model.Approved)
+                {
+                    <a class="button secondary" asp-page-handler="Clip" asp-route-plan="@plan.Id" asp-route-package="true">Download clip and manifest</a>
+                }
+            }
+            else if (Model.Job is { } job)
+            {
+                <p>OpenRouter · @job.Id · @job.Status @(job.Progress is double percent ? $"{percent:F0}%" : "")</p>
+                @if (job.Status is "pending" or "in_progress" or "completed")
+                {
+                    <button name="actionName" value="refresh">Check status and retrieve completed clip</button>
+                }
+            }
+            else if (Model.Submitted)
+            {
+                <p class="notice">Submission status is uncertain. Check OpenRouter activity before starting another job.</p>
+            }
+            else if (!plan.Complete)
+            {
+                <p>Complete all 20 photographs and roles and add scene direction before submission.</p>
+            }
+            else if (Model.Enabled)
+            {
+                <label class="inline"><input name="confirm" type="checkbox" required value="true" /> I approve sending these 20 photos and this prompt to OpenRouter for one paid generation.</label>
+                <button name="actionName" value="submit">Generate one video</button>
+            }
+            else { <p>Ready for review. Paid generation remains disabled.</p> }
+            </form>
+        </section>
+    }
+    <script src="~/teaser-videos.js" asp-append-version="true"></script>
+}
+else { <p>No local teaser packages found. Add an edition teaser or version 3 Shop package under NumaData/shop-previews.</p> }
+

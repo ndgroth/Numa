@@ -23,7 +23,7 @@ if (checkDeployment && args.Skip(1).Any(option => option is not ("--replicas" or
     return 2;
 }
 var builder = WebApplication.CreateBuilder(checkDeployment ? [] : args);
-var command = args.FirstOrDefault() is "--create-administrator" or "--import-books" or "--store-editorial" or "--publish-book" or "--refresh-package" or "--apply-sound-sheet" or "--append-sound-sheet" or "--prepare-foley" or "--cast-foley" or "--apply-reader-media";
+var command = args.FirstOrDefault() is "--create-administrator" or "--import-edition-teaser" or "--import-shop-previews" or "--import-books" or "--store-editorial" or "--publish-book" or "--refresh-package" or "--apply-sound-sheet" or "--append-sound-sheet" or "--prepare-foley" or "--cast-foley" or "--apply-reader-media";
 if (checkDeployment || builder.Environment.IsProduction())
 {
     var findings = command
@@ -216,6 +216,18 @@ static async Task RunMaintenanceAsync(WebApplication app, string[] args)
     {
         await store.RefreshDevelopmentPackageAsync(bookId);
         Console.WriteLine("Verified the active development package against the published edition.");
+        return;
+    }
+    if (args is ["--import-edition-teaser", var teaserFolder])
+    {
+        await store.ImportEditionTeaserAsync(Path.GetFullPath(teaserFolder), token);
+        Console.WriteLine("Saved the public teaser for the matching edition.");
+        return;
+    }
+    if (args is ["--import-shop-previews", var folder])
+    {
+        var count = await store.ImportShopPreviewsAsync(Path.GetFullPath(folder), token);
+        Console.WriteLine($"Saved {count} locked shop previews.");
         return;
     }
     if (args is ["--import-books", var packages])

@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
-from first_reader import open_book_menu, reach_scene, register_reader, show_actions, show_cast
+from first_reader import check_reading_settings, open_book_menu, reach_scene, register_reader, show_actions, show_cast
 from read_aloud import SPEAKER
 
 
@@ -308,10 +308,8 @@ def run(base):
         start("Nina Da Lima")
         expect(page.locator(".chapter-number")).to_contain_text("Chapter 64")
         check_layout("read-phone")
-        button("Menu").click()
-        expect(top.get_by_role("link", name="Settings")).to_be_visible()
-        page.keyboard.press("Escape")
-        expect(top.get_by_role("link", name="Settings")).to_be_hidden()
+        check_reading_settings(page)
+        expect(page.locator(".chapter-number")).to_contain_text("Chapter 64")
         settings.click()
         expect(page.get_by_role("checkbox", name="Prepare locally")).to_be_visible()
         check_layout("listening-phone")

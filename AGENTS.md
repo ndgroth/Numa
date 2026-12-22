@@ -8,6 +8,10 @@ Gold Rush is an example. Implement new behavior and fixes in shared code for arb
 
 Use the latest authored *Gold Rush* edition as the primary playtest for reader and Book Studio changes. Exercise its opening, alternate viewpoints, and later consequences as applicable. Use other books, including *War and Peace*, for additional coverage of different genres, lengths and casts. Keep book-specific content in the edition and test selection in development configuration.
 
+## Numa branding
+
+- Use the white Numa symbol and wordmark directly on the dark translucent navigation bar. Keep the original navy and red logo on light surfaces.
+
 ## Architecture and C#
 
 - Use .NET 11, nullable reference types and idiomatic modern C#. Prefer records for value-oriented data and immutable or read-only collections at service boundaries. Use async I/O and cancellation for request-bound operations. Keep dependencies explicit, scoped correctly and disposed by their owner.

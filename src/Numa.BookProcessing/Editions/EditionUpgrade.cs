@@ -104,9 +104,14 @@ public static class EditionUpgrade
             if (modules.Count>0) stage.CreateSubdirectory("world");
             foreach (var (name,bytes) in modules) await WriteDocument("world/"+name,bytes);
             var metadata = Path.Combine(input,"catalog.json");
+            var listing = new CatalogMetadata();
             if (File.Exists(metadata))
-                await File.WriteAllBytesAsync(Path.Combine(stage.FullName,"catalog.json"),await ReadAsync(metadata,token),token);
-            var assets = await CopyAssetsAsync(input,stage,before,token);
+            {
+                var bytes = await ReadAsync(metadata,token);
+                listing = CatalogMetadata.Parse(bytes);
+                await File.WriteAllBytesAsync(Path.Combine(stage.FullName,"catalog.json"),bytes,token);
+            }
+            var assets = await CopyAssetsAsync(input,stage,listing.AssetNames(before),token);
 
             var after = StoryPackage.Load(stage.FullName);
             var publication = new BookCatalog(stage.FullName).Edition(before.Id,edition);
@@ -251,16 +256,16 @@ public static class EditionUpgrade
     }
 
     private static async Task<Dictionary<string,string>> CopyAssetsAsync(string input,DirectoryInfo stage,
-        BookEdition book,CancellationToken token)
+        IEnumerable<string> files,CancellationToken token)
     {
         var folder = Path.Combine(input,"assets");
         CheckDirectory(folder);
         var output = stage.CreateSubdirectory("assets");
         var hashes = new Dictionary<string,string>(StringComparer.Ordinal);
-        foreach (var file in book.PublicImages().Concat(book.SoundFiles ?? []))
+        foreach (var file in files)
         {
             if (Path.GetFileName(file)!=file || Path.GetExtension(file).ToLowerInvariant() is not (".png" or ".jpg" or ".jpeg" or ".webp") &&
-                StoryRecording.Parse(file) is null)
+                StoryRecording.Parse(file) is null && !BookPresentation.IsSlideVideo(file) && file is not (BookPresentation.Movie or BookPresentation.Audio))
                 throw new InvalidDataException("Invalid package asset name.");
             var path = Path.Combine(folder,file);
             if (File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))

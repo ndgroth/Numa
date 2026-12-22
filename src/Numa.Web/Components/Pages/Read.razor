@@ -32,6 +32,10 @@ else
 {
     var blocks = CurrentSegment?.Blocks ?? view.Passage;
     var displayed = view;
+    @if (view.Personas.Count > 0)
+    {
+        <numa-backdrop-source hidden book="@view.BookId"></numa-backdrop-source>
+    }
     var atCut = CurrentSegment?.AfterParagraph is not null;
     var viewpoint = atCut ? null : view.Viewpoint;
     var hasIllustration = illustration.Url is not null;

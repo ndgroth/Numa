@@ -388,6 +388,11 @@ internal static class Program
                 await MailFollowUpChecks.RunAsync();
                 return 0;
             }
+            if (args is ["--teaser-videos"])
+            {
+                await TeaserVideoChecks.RunAsync();
+                return 0;
+            }
             if (args is ["--reader-discovery"])
             {
                 await ReaderDiscoveryAsync();

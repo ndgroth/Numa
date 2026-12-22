@@ -122,6 +122,26 @@
             .some(field => edited.has(field) && (field.value || field.textContent)?.trim());
     }
 
+    let revealing = false;
+    async function reveal() {
+        // Wait for the first visible frame, not for the entire carousel. A
+        // missing image or an unavailable artwork endpoint must never block use.
+        const backdrop = document.querySelector("numa-backdrop");
+        const hero = document.querySelector(".feature-frame:not([inert]) img");
+        const deadline = Date.now() + 1800;
+        const waiting = () => backdrop && backdrop.querySelector(".backdrop-art")?.getClientRects().length &&
+            !backdrop.readyForPage?.();
+        while (!document.hidden && Date.now() < deadline && (waiting() || (hero && !hero.complete)))
+            await new Promise(resolve => setTimeout(resolve, 32));
+
+        if (!document.hidden && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+            splash.inert = true;
+            const fade = splash.animate([{ opacity: 1 }, { opacity: 0 }],
+                { duration: 750, easing: "ease-in-out", fill: "forwards" });
+            await fade.finished;
+        }
+    }
+
     window.numaStartup = {
         showDialog(dialog) {
             if (!dialog.open) dialog.showModal();
@@ -131,10 +151,13 @@
                 update(splash, step, message);
         },
         ready() {
-            if (!splash.isConnected) return;
+            if (!splash.isConnected || revealing) return;
+            revealing = true;
             clearTimeout(timeout);
             clearInterval(clock);
-            splash.remove();
+            if (!splash.animate) { splash.remove(); return; }
+            splash.querySelector("progress").value = 12;
+            void reveal().then(() => splash.remove(), () => splash.remove());
         }
     };
 

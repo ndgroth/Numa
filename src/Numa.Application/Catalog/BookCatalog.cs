@@ -78,6 +78,7 @@ public sealed record PublishedBook(BookEdition Book, WorldGuide Guide, string Di
         return reviewed && bytes != null && !expected!.Equals(Convert.ToHexString(SHA256.HashData(bytes)),StringComparison.OrdinalIgnoreCase)
             ? null : bytes;
     }
+    public IReadOnlyList<BookTeaser> TeaserSlides { get; init; } = [];
     public CatalogMetadata Metadata { get; init; } = new();
     public bool DatabaseBacked { get; init; }
     public string? UploadStatus { get; init; }
@@ -127,8 +128,60 @@ public sealed record PublishedBook(BookEdition Book, WorldGuide Guide, string Di
 
 public sealed record CharacterIntro(string Role, string Description);
 
+public sealed record PresentationSlide(string Text, string? Image = null, int? Chapter = null, string? Viewpoint = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Public => Chapter == null && Viewpoint == null;
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Video { get; init; }
+}
+
+public sealed record BookPresentation(int Version, IReadOnlyList<PresentationSlide> Slides, string? Sample = null,
+    bool Trailer = false, bool Atmosphere = false, bool Banner = false)
+{
+    public const string Landscape = "preview.jpg";
+    public const string Movie = "preview.mp4";
+    public const string Audio = "preview.mp3";
+
+    public const int MediaLimit = 16 * 1024 * 1024;
+    public static bool IsSlideVideo(string file) =>
+        file.Length == "teaser-1.mp4".Length && file.StartsWith("teaser-", StringComparison.Ordinal) &&
+        file[7] is >= '1' and <= '6' && file.EndsWith(".mp4", StringComparison.Ordinal);
+
+    public static void CheckMedia(Stream stream, string name)
+    {
+        if (stream.Length is < 12 or > MediaLimit)
+            throw new BookValidationException($"Invalid size for {name}.");
+        Span<byte> header = stackalloc byte[12];
+        stream.ReadExactly(header);
+        stream.Position = 0;
+        var valid = name switch
+        {
+            _ when name == Movie || IsSlideVideo(name) => header[4..8].SequenceEqual("ftyp"u8),
+            Landscape => header[0] == 255 && header[1] == 216 && header[2] == 255,
+            Audio => StoryRecording.IsAudio(stream, name),
+            _ => false
+        };
+        if (!valid) throw new BookValidationException($"Invalid presentation media {name}.");
+        stream.Position = 0;
+    }
+}
+
 public sealed record CatalogMetadata
 {
+    public IEnumerable<string> AssetNames(BookEdition book)
+    {
+        foreach (var image in book.PublicImages()) yield return image;
+        foreach (var sound in book.SoundFiles ?? []) yield return sound;
+        if (Presentation?.Banner == true && !book.PublicImages().Contains(BookPresentation.Landscape))
+            yield return BookPresentation.Landscape;
+        if (Presentation?.Trailer == true) yield return BookPresentation.Movie;
+        if (Presentation?.Atmosphere == true) yield return BookPresentation.Audio;
+        if (Presentation != null)
+            foreach (var clip in Presentation.Slides.Select(s => s.Video).OfType<string>().Distinct(StringComparer.Ordinal))
+                yield return clip;
+    }
+
     // Publishing, snapshot refresh and checkout must agree on listing terms.
     public static CatalogMetadata Parse(ReadOnlySpan<byte> utf8)
     {
@@ -179,6 +232,23 @@ public sealed record CatalogMetadata
 
     internal void ValidateReaderMetadata(BookEdition book)
     {
+        if (Presentation is { } show)
+        {
+            var images = book.PublicImages().ToHashSet(StringComparer.Ordinal);
+            if (show.Banner) images.Add(BookPresentation.Landscape);
+            if (show is not { Version: 1, Slides.Count: <= 6 } || show.Sample?.Length > 4000 ||
+                show.Slides.Any(s => s is null || string.IsNullOrWhiteSpace(s.Text) || s.Text.Length > 240 ||
+                    s.Image is not null && !images.Contains(s.Image) ||
+                    s.Video != null && (!s.Public || s.Image == null || !BookPresentation.IsSlideVideo(s.Video))))
+                throw new BookValidationException("Use presentation version 1 with up to six short captions and published images.");
+            foreach (var slide in show.Slides.Where(slide => !slide.Public))
+            {
+                if (slide.Chapter is < 1 || !book.Scenes.Any(scene =>
+                    (slide.Chapter == null || scene.Chapter == slide.Chapter) &&
+                    (slide.Viewpoint == null || scene.ViewpointId == slide.Viewpoint)))
+                    throw new BookValidationException("A preview needs a chapter and viewpoint that occur together in the edition.");
+            }
+        }
         ChoiceWindow.Validate(book, ChoiceWindows);
         WeatherOutlook.Validate(book, WeatherByScene);
         SceneLighting.Validate(book, LightingByScene);
@@ -237,6 +307,8 @@ public sealed record CatalogMetadata
     [System.Text.Json.Serialization.JsonIgnore]
     public bool RequiresPurchase => PriceCents is > 0 && !IncludedWithAccount;
     public string Currency { get; init; } = "EUR";
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public BookPresentation? Presentation { get; init; }
     public string Tagline { get; init; } = "";
 }
 
@@ -295,7 +367,7 @@ public sealed class BookCatalog
             digest.AppendData(package.BookDigest.Span);
             digest.AppendData(package.WorldDigest.Span);
             var approved = book.ReviewedImages().DistinctBy(i=>i.File).ToDictionary(i=>i.File,i=>i.Sha256);
-            foreach (var name in book.PublicImages().Concat(book.SoundFiles ?? []))
+            foreach (var name in metadata.AssetNames(book))
             {
                 token.ThrowIfCancellationRequested();
                 if (!hashes.TryGetValue(name, out var assetHash))
@@ -310,7 +382,9 @@ public sealed class BookCatalog
             if (record.ReaderMedia is { } media && record.UploadStatus is null)
                 ReaderMediaGuide.Parse(media).Apply(book,package.Guide.Geography,hash,hashes,files,approved);
             loaded.Add((book.Id, book.Edition), new(book, package.Guide, hash, files)
-                { Package = package, Metadata = metadata, ApprovedImages=approved, DatabaseBacked = true, UploadStatus = record.UploadStatus });
+                { Package = package, Metadata = metadata, ApprovedImages=approved, DatabaseBacked = true, UploadStatus = record.UploadStatus,
+                    TeaserSlides = record.UploadStatus == null && !metadata.Unlisted
+                        ? record.Teaser?.For(book.Id, book.Edition, hash) ?? [] : [] });
         }
         token.ThrowIfCancellationRequested();
         var next = new Snapshot(loaded, ListedBooks(loaded.Values));
@@ -355,10 +429,14 @@ public sealed class BookCatalog
             digest.AppendData(package.WorldDigest.Span);
             var approved = book.ReviewedImages().DistinctBy(i=>i.File).ToDictionary(i=>i.File,i=>i.Sha256);
             long soundBytes = 0;
-            foreach (var name in book.PublicImages().Concat(book.SoundFiles ?? []))
+            foreach (var name in metadata.AssetNames(book))
             {
                 var sound = book.SoundFiles?.Contains(name,StringComparer.Ordinal) == true;
-                if (!sound && (Path.GetFileName(name) != name || name.Contains('\\') || name.Contains('/') ||
+                var preview = BookPresentation.IsSlideVideo(name) ||
+                    name == BookPresentation.Landscape && metadata.Presentation?.Banner == true ||
+                    name == BookPresentation.Movie && metadata.Presentation?.Trailer == true ||
+                    name == BookPresentation.Audio && metadata.Presentation?.Atmosphere == true;
+                if (!sound && !preview && (Path.GetFileName(name) != name || name.Contains('\\') || name.Contains('/') ||
                     !new[] { ".jpg", ".jpeg", ".png", ".webp" }.Contains(Path.GetExtension(name), StringComparer.OrdinalIgnoreCase)))
                     throw new FormatException($"Invalid public image name {name}.");
                 var asset = Path.Combine(folder, "assets", name);
@@ -366,7 +444,10 @@ public sealed class BookCatalog
                     throw new FileNotFoundException($"Published edition {book.Id} references missing asset {name}.", asset);
                 files.Add(name, asset);
                 digest.AppendData(Encoding.UTF8.GetBytes(name));
+                if (preview && File.GetAttributes(asset).HasFlag(FileAttributes.ReparsePoint))
+                    throw new InvalidDataException("A presentation file cannot be a link.");
                 using var content = File.OpenRead(asset);
+                if (preview) BookPresentation.CheckMedia(content, name);
                 if (sound)
                 {
                     if ((soundBytes += content.Length) > StoryRecording.MaximumTotalBytes || !StoryRecording.IsAudio(content,name))
@@ -408,6 +489,7 @@ public sealed record StoredAssetHash(string Name, byte[] Hash);
 public sealed record StoredEdition(string Id, string Edition, byte[] Book, byte[] World, byte[] Metadata, string Digest,
     IReadOnlyList<StoredFile> Modules, IReadOnlyList<StoredAssetHash> Assets)
 {
+    public EditionTeaser? Teaser { get; init; }
     public byte[]? ReaderMedia { get; init; }
     public string? UploadStatus { get; init; }
     public int UploadPriceCents { get; init; }

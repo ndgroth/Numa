@@ -51,6 +51,12 @@ const long uploadLimit = BookProjectFiles.MaximumZipBytes + 1024 * 1024 +
 builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = uploadLimit);
 builder.Services.Configure<FormOptions>(options => options.MultipartBodyLengthLimit = uploadLimit);
 builder.Services.AddRazorPages();
+builder.Services.AddSingleton(new TeaserWorkspace(NumaDataPaths.Root(builder.Environment.ContentRootPath, builder.Configuration)));
+builder.Services.AddHttpClient<OpenRouterVideos>(client =>
+{
+    client.Timeout = TimeSpan.FromMinutes(3);
+    client.MaxResponseContentBufferSize = 128 * 1024 * 1024;
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddDistributedMemoryCache();
 builder.Services.AddSession(options => options.IdleTimeout = TimeSpan.FromHours(2));
 builder.Services.AddSingleton(sp => new PostgresReadingStore(

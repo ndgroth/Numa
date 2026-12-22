@@ -49,6 +49,83 @@ internal static class CatalogueDiscoveryChecks
         Check.That(Results().Count == 0 && discovery.Results(books, feedback, free.Id).Single() == free &&
             discovery.Results(books, feedback, owned.Id).Count == 0 && discovery.Results(books, feedback, "missing").Count == 0,
             "reflect changed favourites while targeted links bypass filters only for shareable entries");
+        var preview = new ShopPreview("preview-bay", owned.Title, owned.Author, "French", 7,
+            ["Mystery"], "Intro", "Blurb", "Excerpt", ["A", "B"], owned.Id);
+        var merged = ShopPreviewPackage.Merge(books, [preview]);
+        Check.That(merged.Count == books.Length && merged[0] is { PreviewOnly: true, CatalogueOnly: true,
+            FreeToRead: false, Shareable: false, PriceCents: null, Teasers.Count: 2, Sections: 7 } &&
+            !merged.Contains(owned) && !owned.PreviewOnly, "a shop preview replaces only the listing, preserving library access");
+        foreach (var filter in new[] { CatalogueDiscovery.Access.Purchase, CatalogueDiscovery.Access.Free, CatalogueDiscovery.Access.Shelf })
+            Check.That(!new CatalogueDiscovery { Availability = filter }.Results(merged, feedback).Contains(merged[0]),
+                "a locked preview cannot be purchased, started or owned");
+        Check.That(new CatalogueDiscovery { Availability = CatalogueDiscovery.Access.Preview, Query = "French" }
+            .Results(merged, feedback).Single().Id == preview.Id, "locked previews are searchable by language");
+        Check.That(ShopPreviewPackage.Merge(books, [preview with { Id = paid.Id }]).Contains(paid),
+            "an actual edition takes precedence over a preview of the same ID");
+        var sequence = preview with { Captions = null, Teaser = [new(3, "Opening"), new(1, "Next"), new(2, "Last")] };
+        ShopPreviewPackage Read(ShopPreviewPackage input) => ShopPreviewPackage.Parse(
+            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(input, System.Text.Json.JsonSerializerOptions.Web));
+        Check.That(Read(new(1, [preview])).Books.Single().Card().Teasers.Count == 2 &&
+            Read(new(2, [sequence])).Books.Single().Card().Teasers.First() == new BookTeaser("Opening", "/shop-art/preview-bay/3"),
+            "legacy previews remain readable and the banner respects the stored image order");
+        try
+        {
+            Read(new(2, [sequence with { Teaser = [new(4, "Unknown"), new(1, "Next"), new(2, "Last")] }]));
+            throw new InvalidOperationException("Accepted an unavailable teaser image.");
+        }
+        catch (InvalidDataException) { }
+        var eight = sequence with { Teaser = Enumerable.Range(1, 8).Reverse()
+            .Select(i => new ShopTeaserFrame(i, $"Scene {i}")).ToArray() };
+        var card = Read(new(3, [eight with { PriceCents = 999 }])).Books.Single().Card();
+        Check.That(card is { PriceCents: 999, Currency: "EUR", PreviewOnly: true, CatalogueOnly: true, FreeToRead: false } &&
+            new CatalogueDiscovery { Availability = CatalogueDiscovery.Access.Purchase }.Results([card], feedback).Count == 0,
+            "a preview list price does not make the book purchasable");
+        var backdrop = BookBackdrop.From([card, card with { Personal = true },
+            owned with { Teasers = [new("Cover", owned.CoverUrl)] }], [eight]).Single();
+        Check.That(backdrop.Id == card.Id && backdrop.LibraryId == owned.Id && backdrop.Photos.Length == 8 &&
+            backdrop.Photos[0] == "/shop-art/preview-bay/8" && !backdrop.Photos.Contains(card.CoverUrl),
+            "backgrounds use only public scene photos, never covers or private books");
+        foreach (var invalid in new[] { 0, 1, 9 })
+        {
+            var frames = eight.Teaser!.ToArray();
+            frames[0] = new(invalid, "Invalid frame");
+            try
+            {
+                Read(new(3, [eight with { Teaser = frames }]));
+                throw new InvalidOperationException("Accepted a duplicate, cover or unavailable scene.");
+            }
+            catch (InvalidDataException) { }
+        }
+        var digest = new string('A', 64);
+        var movieFrames = eight.Teaser!.ToArray();
+        movieFrames[0] = movieFrames[0] with { VideoSha256 = digest };
+        var movieCard = Read(new(3, [eight with { Teaser = movieFrames }])).Books.Single().Card();
+        var movieBackdrop = BookBackdrop.From([movieCard]).Single();
+        Check.That(movieBackdrop.Videos?.Count == 1 &&
+            movieBackdrop.Videos[movieCard.Teasers[0].ImageUrl] == movieCard.Teasers[0].VideoUrl &&
+            movieCard.Teasers[1].VideoUrl == null, "only matching public photos advertise a clip");
+        movieFrames[0] = movieFrames[0] with { VideoSha256 = "unverified" };
+        try
+        {
+            Read(new(3, [eight with { Teaser = movieFrames }]));
+            throw new InvalidOperationException("Accepted an invalid video checksum.");
+        }
+        catch (InvalidDataException) { }
+        var attachment = new EditionTeaser(1, owned.Id, owned.Edition, digest,
+            eight.Teaser!.Select(frame => new EditionTeaser.Frame(frame.Image, frame.Text, digest)).ToArray());
+        attachment.Frames[0] = attachment.Frames[0] with { VideoSha256 = digest };
+        var reviewed = EditionTeaser.Parse(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(attachment,
+            System.Text.Json.JsonSerializerOptions.Web));
+        Check.That(reviewed.For(owned.Id, owned.Edition, digest).First().VideoUrl?.EndsWith("/8/" + digest + ".mp4",
+            StringComparison.Ordinal) == true, "edition video is bound to the reviewed frame and digest");
+        Check.That(reviewed.For(owned.Id, owned.Edition, digest).First().ImageUrl.EndsWith("/8/" + digest, StringComparison.Ordinal),
+            "an edition teaser preserves the approved sequence and image hashes");
+        try
+        {
+            reviewed.For(owned.Id, owned.Edition, new string('B', 64));
+            throw new InvalidOperationException("Applied a teaser to another edition digest.");
+        }
+        catch (InvalidDataException) { }
         Console.WriteLine("Passed catalogue search, genre, ownership, favourites, ratings and shared links.");
         return Task.CompletedTask;
     }

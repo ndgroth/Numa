@@ -10,7 +10,7 @@ internal sealed record TogetherReading(Guid Id, string Role, string Route, bool 
     internal string Action => Waiting ? "Open lobby" : Finished ? "Revisit ending" : "Resume together";
 }
 
-internal sealed record ShelfTarget(string Action, string? Link, string? Detail, DateTimeOffset? Activity = null);
+internal sealed record ShelfTarget(string Action, string? Link, string? Detail, DateTimeOffset? Activity = null, RunCard? Run = null);
 
 // Use only the reader's existing shelf summaries. Keep the order supplied by
 // RefreshRuns so a matching older path can be resumed without opening its story.
@@ -37,7 +37,7 @@ internal sealed record ShelfListing(BookCard Book, RunCard[] Solo, TogetherReadi
         {
             var detail = run.PathName ?? run.Viewpoint ?? run.SceneTitle;
             if (run.Chapter > 0) detail += $" · Chapter {run.ChapterLabel ?? run.Chapter.ToString()}";
-            return new("Continue reading", ReadingLink(run), detail, run.LastActive);
+            return new("Continue reading", ReadingLink(run), detail, run.LastActive, run);
         }
         if (room is not null)
             return new(room.Action, room.Link, $"{room.Role} · {room.Route}", room.Waiting ? null : room.Updated);

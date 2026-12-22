@@ -1,0 +1,47 @@
+@page
+@{ ViewData["Title"] = "Presentation"; }
+<div class="intro">
+    <p class="kicker">Edition artwork and copy</p>
+    <h1>Presentation</h1>
+    <a class="button" asp-page="/TeaserVideos">Prepare teaser videos</a>
+    <p>Prepare the previews readers see on Home and in the Shop. The sample, trailer and atmosphere are public. Restrict a caption to a chapter or viewpoint to keep it out of the Shop.</p>
+</div>
+<section class="paper">
+    <label>Open the draft edition’s catalog.json
+        <input type="file" id="catalog-file" accept=".json" />
+    </label>
+    <p class="hint">Files stay in this browser. Download a copy for review and include it in the draft before publishing.</p>
+    <p role="status" id="presentation-status"></p>
+    <form id="presentation-editor" hidden>
+        <label>Short introduction<input id="short-copy" maxlength="240" /></label>
+        <label>Book description<textarea id="long-copy" rows="4"></textarea></label>
+        <label>Sample for the book page<textarea id="excerpt" rows="6" maxlength="4000"></textarea></label>
+        <h2>Optional media</h2>
+        <p>Place each selected file in the draft’s assets folder before validation. Each file can be up to 16 MB. Playback starts only when a reader presses play.</p>
+        <label class="inline"><input type="checkbox" id="banner" /> Use preview.jpg as the landscape banner</label>
+        <label class="inline"><input type="checkbox" id="trailer" /> Include preview.mp4 as the trailer</label>
+        <label class="inline"><input type="checkbox" id="atmosphere" /> Include preview.mp3 as the atmosphere</label>
+        <h2>Preview sequence</h2>
+        <p>Use up to six captions with optional artwork. Choose approved files already referenced by this edition. Leave the image blank to use the cover. The first public caption leads the Shop preview. Restricted artwork must also be visible in the current reading.</p>
+        <div id="preview-list"></div>
+        <div class="actions">
+            <button type="button" class="secondary" id="add-preview">Add preview</button>
+            <button type="submit">Download catalog.json</button>
+        </div>
+    </form>
+</section>
+<template id="preview-template">
+    <fieldset>
+        <legend></legend>
+        <label>Caption or quotation<textarea rows="2" required maxlength="240"></textarea></label>
+        <label>Image name<input type="text" placeholder="Use the cover" maxlength="255" /></label>
+        <label>Preview an edition image<input type="file" accept=".jpg,.jpeg,.png,.webp" /></label>
+        <label>Matching video (optional)<input name="clip" placeholder="teaser-1.mp4" /></label>
+        <p class="hint">For public photos, include a matching file named teaser-1.mp4 through teaser-6.mp4 in assets (16 MiB maximum).</p>
+        <label>Only in chapter <input type="number" min="1" step="1" placeholder="Any chapter" /></label>
+        <label>Only for viewpoint <input name="role" placeholder="Character ID, or blank for all" /></label>
+        <img hidden width="280" alt="Selected artwork" style="max-width:100%" />
+        <button type="button" class="secondary">Remove preview</button>
+    </fieldset>
+</template>
+<script type="module" src="~/presentation.js" asp-append-version="true"></script>

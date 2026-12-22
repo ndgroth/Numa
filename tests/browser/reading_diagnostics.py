@@ -54,7 +54,7 @@ def run(base, journal, promotion, main_viewpoint, alternate_viewpoint, edition):
             expect(page.locator("#book-search")).to_be_visible()
             if promotion and not button("Start a new reading of Gold Rush").is_visible():
                 page.goto(base + "/catalogue")
-                page.get_by_role("button", name=re.compile(r"^View purchase options for Gold Rush\b")).click()
+                page.get_by_role("button", name=re.compile(r"^Start reading Gold Rush\b")).click()
                 page.get_by_label("Promotion code").fill(promotion)
                 button("Redeem code").click()
                 expect(page).to_have_url(re.compile(r"/bookshelf$"))

@@ -4,7 +4,8 @@ namespace Numa.Web.Services;
 
 // One instance per local reader. A disconnected circuit can be retained for
 // reconnection long after its tab closes, so count live connections only.
-internal sealed class LocalReaderLifetime(TimeProvider clock, IHostApplicationLifetime host) : CircuitHandler, IDisposable
+internal sealed class LocalReaderLifetime(TimeProvider clock, IHostApplicationLifetime host,
+    ILogger<LocalReaderLifetime> logger) : CircuitHandler, IDisposable
 {
     internal static readonly TimeSpan Grace = TimeSpan.FromSeconds(30);
     private readonly HashSet<string> connected = new(StringComparer.Ordinal);
@@ -47,7 +48,8 @@ internal sealed class LocalReaderLifetime(TimeProvider clock, IHostApplicationLi
         lock (gate)
         {
             if (finished) return;
-            connected.Add(id);
+            if (connected.Add(id) && connected.Count == 1)
+                logger.LogInformation("Numa tab connected. The local reader will stay open.");
             CancelShutdown();
         }
     }
@@ -55,7 +57,7 @@ internal sealed class LocalReaderLifetime(TimeProvider clock, IHostApplicationLi
     internal void Disconnected(string id)
     {
         lock (gate)
-            if (connected.Remove(id)) ScheduleIfEmpty();
+            if (connected.Remove(id)) ScheduleIfEmpty(disconnected: true);
     }
 
     // Cover a tab closed on the startup splash, before its first circuit.
@@ -70,7 +72,7 @@ internal sealed class LocalReaderLifetime(TimeProvider clock, IHostApplicationLi
         lock (gate) ScheduleIfEmpty();
     }
 
-    private void ScheduleIfEmpty()
+    private void ScheduleIfEmpty(bool disconnected = false)
     {
         if (finished || connected.Count != 0) return;
         CancelShutdown();
@@ -85,6 +87,9 @@ internal sealed class LocalReaderLifetime(TimeProvider clock, IHostApplicationLi
             }
             host.StopApplication();
         }, null, Grace, Timeout.InfiniteTimeSpan);
+        if (disconnected)
+            logger.LogInformation("Last Numa tab disconnected. The reader will stop in {Seconds} seconds unless a tab reconnects. PostgreSQL will keep running.",
+                Grace.TotalSeconds);
     }
 
     private void CancelShutdown()

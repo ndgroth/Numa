@@ -31,7 +31,7 @@ def register_reader(page, base, purpose):
     expect(page.get_by_role("button", name="Manage account", exact=True)).to_be_visible()
     if code := os.getenv("NUMA_TEST_PROMOTION_CODE") or os.getenv("NUMA_THEME_TEST_PROMOTION_CODE"):
         page.goto(base + "/catalogue")
-        page.get_by_role("button", name=re.compile(r"^View purchase options for Gold Rush\b")).click()
+        page.get_by_role("button", name=re.compile(r"^Start reading Gold Rush\b")).click()
         page.get_by_label("Promotion code").fill(code)
         page.get_by_role("button", name="Redeem code", exact=True).click()
         expect(page).to_have_url(re.compile(r"/bookshelf$"))
@@ -76,6 +76,27 @@ def open_book_menu(page):
         page.locator("[data-book-menu]").click()
     expect(menu).to_be_visible()
     return menu
+
+
+def check_reading_settings(page):
+    passage = page.locator("[data-paginate]")
+    room = page.locator(".reading-room")
+    original = page.url
+    revision = room.get_attribute("data-revision")
+    key = passage.get_attribute("data-page-key")
+    word = passage.get_attribute("data-sound-start")
+    menu = open_book_menu(page)
+    menu.get_by_role("button", name="Settings", exact=True).click()
+    popup = page.get_by_role("dialog", name="Settings", exact=True)
+    expect_centred(popup)
+    expect(menu).to_be_hidden()
+    expect(page).to_have_url(original)
+    page.keyboard.press("Escape")
+    expect(popup).to_have_count(0)
+    expect(page).to_have_url(original)
+    expect(room).to_have_attribute("data-revision", revision)
+    expect(passage).to_have_attribute("data-page-key", key)
+    expect(passage).to_have_attribute("data-sound-start", word)
 
 
 def open_more_tools(page):

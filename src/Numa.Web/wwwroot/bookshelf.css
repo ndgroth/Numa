@@ -1,4 +1,4 @@
-/* The feature uses the public cover. The text always rests on a dark field,
+/* The text always rests on a dark field,
    even when the supplied artwork is bright or unavailable. */
 .home-shelf {
     max-width: 100rem;
@@ -6,32 +6,106 @@
     padding-block: clamp(1rem, 2.4vw, 2.5rem) 4rem;
     overflow-wrap: anywhere;
 }
+.spotlight-slot { display: contents; }
 .home-feature {
-    --shade: color-mix(in srgb, var(--cover-stage-base) 70%, black);
+    --shade: #101822;
     isolation: isolate;
     position: relative;
     display: grid;
-    align-items: center;
-    min-height: clamp(22rem, 49dvh, 37rem);
+    align-content: center;
+    grid-template-columns: minmax(0, 1fr);
+    min-height: clamp(25rem, 54dvh, 43rem);
     padding: clamp(2rem, 4.5vw, 5rem);
     overflow: hidden;
     border-radius: .75rem;
     color: var(--cover-credit);
     background: var(--shade);
 }
-.home-feature > img, .home-feature::after { position: absolute; inset: 0; z-index: -1; }
-.home-feature > img {
-    width: 65%;
+.feature-frame > .feature-picture, .feature-frame::after { position: absolute; inset: 0; z-index: -1; }
+.feature-frame > .feature-picture {
+    width: 70%;
     height: 100%;
     margin-inline-start: auto;
     object-fit: cover;
     object-position: center 38%;
 }
-.home-feature::after {
+.feature-picture > :is(img, video) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: inherit;
+}
+.feature-frame::after {
     content: "";
     background: linear-gradient(90deg, var(--shade) 35%, color-mix(in srgb, var(--shade) 88%, transparent) 48%, transparent 79%);
 }
-.feature-copy { width: min(52%, 40rem); }
+.feature-frame { grid-area: 1 / 1; min-width: 0; }
+/* Leave the left subject of a two-person still clear of the title gradient. */
+@media (min-width: 64rem) {
+    .feature-frame > .feature-picture[data-edition-teaser] { width: 60%; }
+    .feature-frame:has(> .feature-picture[data-edition-teaser])::after {
+        background: linear-gradient(90deg, var(--shade) 40%, color-mix(in srgb, var(--shade) 82%, transparent) 46%, transparent 62%);
+    }
+}
+.home-feature .feature-frame[data-teaser] .feature-description { display: block; overflow: visible; text-wrap: pretty; }
+.book-lock { display: inline-flex; flex: none; font-size: 1.15rem; }
+.home-art .book-lock {
+    position: absolute;
+    top: .6rem;
+    right: .6rem;
+    padding: .32rem;
+    border-radius: .3rem;
+    background: rgb(0 0 0 / 76%);
+    color: white;
+}
+.home-cover[aria-pressed=true] .home-art { outline: 3px solid var(--navy); outline-offset: 3px; }
+.feature-frame[inert] { visibility: hidden; pointer-events: none; }
+.feature-frame > .feature-picture { z-index: -2; }
+/* Keep only the previous photograph visible under the incoming image. */
+.feature-frame > .feature-picture[data-under] { visibility: visible; z-index: -3; }
+.feature-copy { width: min(53%, 40rem); }
+.feature-buttons {
+    position: relative; margin-top: 1.4rem;
+    display: flex; flex-wrap: wrap; align-items: center; gap: .75rem;
+}
+.shop-details .catalogue-genres { margin-top: .6rem; }
+body.with-backdrop .shop-details .book-extras-page { margin: 1rem 0 0; padding: 0; }
+.home-feature .feature-buttons .feature-action { margin-top: 0; }
+.feature-more {
+    display: inline-flex; align-items: center; padding: .8em 1.15em;
+    color: inherit; background: rgb(10 18 26 / 56%); border: 1px solid rgb(255 255 255 / 54%);
+    min-height: 46px; border-radius: .4rem; font: 600 .95rem/1.3 var(--sans);
+}
+.feature-more:hover { color: white; background: #394959; }
+.feature-more:focus-visible { outline: 2px solid white; }
+.home-feature { margin-block: 1rem 2rem; color: white; }
+.home-shelf .home-feature { margin-top: 0; }
+@media (prefers-reduced-motion: no-preference) {
+    .feature-frame:not([inert]) .feature-description { animation: preview-appear .6s ease-out; }
+    .home-art { transition: transform .24s; }
+    .home-cover:is(:hover, :focus-visible) .home-art { transform: translateY(-.35rem); }
+}
+@keyframes preview-appear { from { opacity: .25; } }
+.book-extras-page { margin: 1.75rem auto; }
+.book-extras-page :is(video, audio) { display: block; max-width: 100%; margin-top: 1rem; }
+.book-extras-page video { width: min(100%, 48rem); max-height: 65vh; background: black; }
+@media (min-width: 56rem) {
+    html:not([data-tv]) .library-grid.cover-grid {
+        grid-template-columns: repeat(auto-fit, minmax(17.5rem, 1fr));
+    }
+    html:not([data-tv]) .cover-grid .shelf-book { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+    html:not([data-tv]) .cover-grid .cover-stage { border-top-right-radius: .6rem; padding: 1rem; }
+    html:not([data-tv]) .cover-grid .book-cover { width: min(66%, 11rem); }
+    html:not([data-tv]) .cover-grid .book-information { padding: 1rem; }
+    html:not([data-tv]) .cover-grid .book-information h2 { font-size: 1.55rem; }
+}
+.book-extras-page > p, .book-extras-page blockquote { max-width: 68ch; font: 400 1.2rem/1.65 var(--serif); white-space: pre-line; }
+.book-extras-page summary { cursor: pointer; color: var(--navy); font-weight: 600; padding-block: 1rem; }
+.book-extras-page figure { flex: 0 0 min(82%, 22rem); margin: 0; }
+.book-extras-page figure img { width: 100%; aspect-ratio: 16/10; object-fit: cover; border-radius: .4rem; }
+.book-extras-page h2 { margin-top: 1.6rem; }
 .feature-context {
     display: flex;
     align-items: center;
@@ -188,9 +262,22 @@
 
 @media (max-width: 46rem) {
     .home-feature { align-items: end; min-height: 0; padding: clamp(9rem, 25dvh, 15rem) 1.3rem 1.6rem; }
-    .home-feature > img { width: 100%; height: 70%; }
-    .home-feature::after { background: linear-gradient(transparent, color-mix(in srgb, var(--shade) 88%, transparent) 38%, var(--shade) 70%); }
+    .feature-frame > .feature-picture { width: 100%; height: 70%; }
+    .feature-frame::after { background: linear-gradient(transparent, color-mix(in srgb, var(--shade) 88%, transparent) 38%, var(--shade) 70%); }
     .feature-copy { width: 100%; }
+    .home-feature h1 { font-size: clamp(2rem, 8vw, 3.25rem); }
+    .feature-buttons { gap: .55rem; margin-top: 1rem; }
+    .feature-more, .feature-buttons .feature-action { font-size: .9rem; padding: .72em .85em; }
+    .feature-frame > .feature-picture { object-position: center 27%; }
+    .home-feature:has([data-teaser]) {
+        --photo-height: clamp(14rem, 61vw, 21rem);
+        padding-top: calc(var(--photo-height) - 2rem);
+        align-items: start;
+    }
+    .feature-frame[data-teaser] > .feature-picture { height: var(--photo-height); object-position: 66% 32%; }
+    .feature-frame[data-teaser]::after {
+        background: linear-gradient(transparent calc(var(--photo-height) * .55), var(--shade) var(--photo-height));
+    }
     .feature-description { -webkit-line-clamp: 3; }
     .library-page .catalog-search { order: 2; width: 100%; }
     .library-page .catalog-search input { flex: 1; min-width: 0; }

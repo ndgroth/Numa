@@ -2,14 +2,15 @@
 @implements IDisposable
 @using Microsoft.AspNetCore.Components.Forms
 @inject ReaderLibrary Library
+@inject PostgresReadingStore Store
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
 @inject AccountView Accounts
 @inject StripeMarketplace Payments
 
-<PageTitle>Catalogue · Numa</PageTitle>
+<PageTitle>Shop · Numa</PageTitle>
 <ReadingStatus @ref="readingStatus" />
-<div class="page-heading"><h1>Catalogue</h1></div>
+
 @if (Payment == "complete")
 {
     <p class="upload-notice" role="status">@(Payments.TestMode ? "Test purchase complete." : "Purchase complete.") <a class="text-link" href="/bookshelf">Open your bookshelf</a></p>
@@ -28,18 +29,89 @@ else if (PaymentNotice is { } paymentNotice)
 }
 @if (loading)
 {
-    <p class="desk-note" role="status">Loading catalogue…</p>
+    <p class="desk-note" role="status">Loading shop…</p>
 }
 else
 {
-    var results = discovery.Results(books, feedback, SharedBook);
+    var results = !Targeted ? discovery.Results(books, feedback) :
+        !string.IsNullOrWhiteSpace(SharedBook) ? discovery.Results(books, feedback, SharedBook) :
+        books.Where(book => book.Id == TitleId).ToArray();
+    @if ((detailsBook ?? selected ?? reviewBook ?? featured ?? (Targeted ? results.FirstOrDefault() : null)) is { } focusBook)
+    {
+        <numa-backdrop-source @key="focusBook.Id" hidden book="@focusBook.Id"></numa-backdrop-source>
+    }
+    @if (featured != null || results.Count > 0 && (Targeted || !discovery.Active))
+    {
+        IReadOnlyList<BookCard> highlights = featured != null ? [featured] :
+            Targeted ? results : results.OrderByDescending(b => b.HasEditionTeaser).ThenByDescending(b => b.CatalogueOnly)
+            .ThenByDescending(b => b.Teasers.Count).Take(5).ToArray();
+        <Spotlight FocusOnShow="@(selectionNumber > 0)" Books="highlights" Label="@(featured == null ? "Featured books" : "Book teaser")" Rating="@(b => b.MinimumAge is null ? null : BadgeLabel(b))">
+            <Actions Context="item">
+                <button class="feature-action" type="button" disabled="@(starting || redeeming)" @onclick="() => Open(item)">
+                    <ReaderIcon Name="ReaderIconName.BookOpen" /><span>@ActionLabel(item)</span>
+                </button>
+                @if (!Targeted)
+                {
+                    <button class="feature-more" type="button" aria-haspopup="dialog" @onclick="() => ShowDetails(item)">Details</button>
+                }
+            </Actions>
+        </Spotlight>
+        @if (Targeted)
+        {
+            <BookExtras Book="results[0]" Books="books" Shop="true" />
+        }
+        else if (!discovery.Active)
+        {
+            var features = books.Where(b => b.PreviewOnly || b.HasEditionTeaser).OrderByDescending(b => b.HasEditionTeaser).Take(16).ToArray();
+            @if (features.Length > 0)
+            {
+                <section class="home-row" aria-label="Also featured">
+                    <div class="row-title"><h2>Also featured</h2><span>@features.Length titles</span></div>
+                    <div class="home-covers" data-remote-row>
+                        @foreach (var preview in features)
+                        {
+                            <button type="button" class="home-cover" aria-pressed="@(featured == preview ? "true" : "false")" @onclick="() => Feature(preview)">
+                                <span class="home-art"><img loading="lazy" alt="" src="@preview.CoverUrl" />
+                                    @if (preview.MinimumAge.HasValue) { <span class="feature-rating">@BadgeLabel(preview)</span> }
+                                    @if (preview.CatalogueOnly && !preview.FreeToRead) { <BookLock /> }
+                                </span>
+                                <strong>@preview.Title</strong><small>@preview.Author</small>
+                            </button>
+                        }
+                    </div>
+                </section>
+            }
+            @foreach (var group in HomeShelf.GenreRows(books).Take(4))
+            {
+                <section class="home-row" aria-label="@group.Genre">
+                    <div class="row-title"><h2>@group.Genre</h2>
+                        <a href="@("/catalogue?genre=" + Uri.EscapeDataString(group.Genre))" aria-label="@($"See all · {group.Genre}")">See all <ReaderIcon Name="ReaderIconName.Next" /></a>
+                    </div>
+                    <div class="home-covers" data-remote-row>
+                        @foreach (var item in group.Books)
+                        {
+                            <button type="button" class="home-cover" aria-pressed="@(featured == item ? "true" : "false")" @onclick="() => Feature(item)">
+                                <span class="home-art"><img loading="lazy" alt="" src="@item.CoverUrl" />
+                                    @if (item.PreviewOnly) { <BookLock /> }
+                                    @if (item.MinimumAge.HasValue) { <span class="feature-rating">@BadgeLabel(item)</span> }
+                                </span>
+                                <strong>@item.Title</strong>
+                                <small>@(item.PreviewOnly ? item.Author : item.FreeToRead ? "Free" : item.CatalogueOnly ? Price(item) : "In your library")</small>
+                            </button>
+                        }
+                    </div>
+                </section>
+            }
+        }
+    }
 @if (!Targeted)
 {
+    <div class="page-heading"><h2>Shop</h2></div>
     <section class="catalogue-discovery" role="search" aria-label="Find books">
         <div class="catalogue-fields">
             <label for="catalogue-search">Search books
                 <input id="catalogue-search" type="search" maxlength="160" @bind="discovery.Query" @bind:event="oninput"
-                       placeholder="Title, author, genre or description" />
+                       placeholder="Title, author, genre, language or description" />
             </label>
             @if (genres.Length > 0)
             {
@@ -55,12 +127,13 @@ else
                     <option value="All">All books</option>
                     <option value="Shelf">In your bookshelf</option>
                     <option value="Free">Free to start</option>
+                    <option value="Preview">Book previews</option>
                     <option value="Purchase">Purchase options</option>
                 </select>
             </label>
             <label>Sort books
                 <select @bind="discovery.Sort">
-                    <option value="Default">Catalogue order</option>
+                    <option value="Default">Shop order</option>
                     <option value="HighestRated">Highest rated first</option>
                 </select>
             </label>
@@ -70,7 +143,7 @@ else
             <span class="quiet-count" role="status">@results.Count @(results.Count == 1 ? "book" : "books")</span>
             @if (discovery.Active)
             {
-                <button type="button" class="text-link" @onclick="() => discovery = new()">Clear filters</button>
+                <button type="button" class="text-link" @onclick="ClearDiscovery">Clear filters</button>
             }
         </div>
     </section>
@@ -83,26 +156,31 @@ else
 <div class="@(Targeted ? "shared-entry" : "catalogue-grid")">
     @foreach (var book in results)
     {
+        if (Targeted && book.PreviewOnly) continue;
         var bookFeedback = FeedbackFor(book.Id);
-        var coverLabel = book.FreeToRead ? $"Read {book.Title}" : book.CatalogueOnly
+        var coverLabel = !Targeted ? $"Preview {book.Title}" : book.FreeToRead ? $"Read {book.Title}" : book.CatalogueOnly
             ? $"View purchase options for {book.Title}" : $"Open {book.Title} on your bookshelf";
         <article class="catalogue-card" @key="book.Id">
             <div class="catalogue-artwork">
-            <button type="button" class="catalogue-cover" disabled="@(starting || redeeming)" @onclick="() => Open(book)"
+            <button type="button" class="catalogue-cover" disabled="@(starting || redeeming)" @onclick="() => SelectCover(book)"
+                    aria-description="@(book.PreviewOnly ? "Locked" : null)"
                     aria-label="@(book.MinimumAge.HasValue ? $"{coverLabel}, publisher age guidance {book.MinimumAge} plus" : coverLabel)">
-                <img src="@book.CoverUrl" alt="" />
+                <img loading="lazy" src="@book.CoverUrl" alt="" />
                 <span class="catalogue-cover-title">@book.Title</span>
                 <span class="catalogue-badges" aria-hidden="true">
                     @if (book.MinimumAge.HasValue) { <span class="catalogue-age @BadgeStyle(book)">@BadgeLabel(book)</span> }
                     @if (book.CatalogueOnly && !book.FreeToRead) { <span class="catalogue-lock"><ReaderIcon Name="@ReaderIconName.Lock" /></span> }
                 </span>
             </button>
-            <button type="button" class="catalogue-heart @(bookFeedback.IsFavorite ? "selected" : "")"
-                    disabled="@(!feedbackReady || feedbackBusy.Contains(book.Id))"
-                    aria-label="@(bookFeedback.IsFavorite ? $"Remove {book.Title} from favourites" : $"Add {book.Title} to favourites")"
-                    aria-pressed="@bookFeedback.IsFavorite" @onclick="() => ToggleFavorite(book.Id)">
-                <span aria-hidden="true">@(bookFeedback.IsFavorite ? "♥" : "♡")</span>
-            </button>
+            @if (!book.PreviewOnly)
+            {
+                <button type="button" class="catalogue-heart @(bookFeedback.IsFavorite ? "selected" : "")"
+                        disabled="@(!feedbackReady || feedbackBusy.Contains(book.Id))"
+                        aria-label="@(bookFeedback.IsFavorite ? $"Remove {book.Title} from favourites" : $"Add {book.Title} to favourites")"
+                        aria-pressed="@bookFeedback.IsFavorite" @onclick="() => ToggleFavorite(book.Id)">
+                    <span aria-hidden="true">@(bookFeedback.IsFavorite ? "♥" : "♡")</span>
+                </button>
+            }
             </div>
             @if (!string.IsNullOrWhiteSpace(book.Author))
             {
@@ -110,28 +188,58 @@ else
             }
             <div class="catalogue-card-body">
                 <h2>@book.Title</h2>
-                <BookRating Title="@book.Title" Average="@bookFeedback.AverageRating" Count="@bookFeedback.RatingCount"
-                            MyRating="@bookFeedback.MyRating" Disabled="@(!feedbackReady || feedbackBusy.Contains(book.Id))"
-                            OnRate="@(stars => Rate(book.Id, stars))" />
-                <p class="catalogue-tagline">@(string.IsNullOrWhiteSpace(book.Tagline) ? book.Description : book.Tagline)</p>
-                <p class="catalogue-genres">@string.Join(", ", book.Genres ?? [])</p>
-                <p class="catalogue-likes">@bookFeedback.FavoriteCount @(bookFeedback.FavoriteCount == 1 ? "favourite" : "favourites")</p>
-                <div class="catalogue-reviews">
-                    <button class="text-link" type="button" @onclick="() => OpenReviews(book, false)">Reviews (@ReviewCount(book.Id))</button>
-                    <button class="icon-button" type="button" aria-label="@($"Write or edit your review of {book.Title}")" title="Write or edit your review" @onclick="() => OpenReviews(book, true)"><ReaderIcon Name="@ReaderIconName.Review" /></button>
-                    @if (book.Shareable) { <ShareBook BookId="@book.Id" Title="@book.Title" /> }
-                </div>
+                @if (book.PreviewOnly)
+                {
+                    <p class="catalogue-tagline">@book.Tagline</p>
+                    <p class="catalogue-genres">@book.Language &middot; @book.Sections sections</p>
+                }
+                else
+                {
+                    @if (!Targeted) { <button type="button" class="text-link" aria-haspopup="dialog" @onclick="() => ShowDetails(book)">Details</button> }
+                    <BookRating Title="@book.Title" Average="@bookFeedback.AverageRating" Count="@bookFeedback.RatingCount"
+                                MyRating="@bookFeedback.MyRating" Disabled="@(!feedbackReady || feedbackBusy.Contains(book.Id))"
+                                OnRate="@(stars => Rate(book.Id, stars))" />
+                    <p class="catalogue-tagline">@(string.IsNullOrWhiteSpace(book.Tagline) ? book.Description : book.Tagline)</p>
+                    <p class="catalogue-genres">@string.Join(", ", book.Genres ?? [])</p>
+                    <p class="catalogue-likes">@bookFeedback.FavoriteCount @(bookFeedback.FavoriteCount == 1 ? "favourite" : "favourites")</p>
+                    <div class="catalogue-reviews">
+                        <button class="text-link" type="button" @onclick="() => OpenReviews(book, false)">Reviews (@ReviewCount(book.Id))</button>
+                        <button class="icon-button" type="button" aria-label="@($"Write or edit your review of {book.Title}")" title="Write or edit your review" @onclick="() => OpenReviews(book, true)"><ReaderIcon Name="@ReaderIconName.Review" /></button>
+                        @if (book.Shareable) { <ShareBook BookId="@book.Id" Title="@book.Title" /> }
+                    </div>
+                }
                 <div class="catalogue-card-footer">
-                    <span class="catalogue-owners">@OwnerCount(book.Id) @(OwnerCount(book.Id) == 1 ? "owner" : "owners")</span>
+                    @if (!book.PreviewOnly)
+                    {
+                        <span class="catalogue-owners">@OwnerCount(book.Id) @(OwnerCount(book.Id) == 1 ? "owner" : "owners")</span>
+                    }
                     <div class="catalogue-footer-action">
                         <span>@(book.FreeToRead ? "Free" : book.CatalogueOnly ? Price(book) : "In your bookshelf")</span>
-                        <button class="text-link catalogue-action" type="button" disabled="@(starting || redeeming)" @onclick="() => Open(book)">@(book.FreeToRead ? "Start reading" : book.CatalogueOnly ? "View purchase" : "Open bookshelf")</button>
+                        <button class="text-link catalogue-action" type="button" disabled="@(starting || redeeming)"
+                                aria-label="@($"{ActionLabel(book)} {book.Title}")" @onclick="() => Open(book)">@ActionLabel(book)</button>
                     </div>
                 </div>
             </div>
         </article>
     }
 </div>
+}
+
+@if (detailsBook is { } detail)
+{
+    <dialog @ref="detailsDialog" class="purchase-dialog shop-details" aria-labelledby="details-title"
+            closedby="any" @onclose="() => detailsBook = null">
+        <div class="purchase-content">
+            <div class="purchase-heading">
+                <h2 id="details-title">@detail.Title</h2>
+                <form method="dialog"><button class="icon-button" aria-label="Close details">&times;</button></form>
+            </div>
+            <p class="byline">@detail.Author</p>
+            <p class="catalogue-genres">@string.Join(" · ", new[] { detail.Language,
+                detail.Sections is int count ? $"{count} sections" : null }.Concat(detail.Genres ?? []).Where(s => !string.IsNullOrWhiteSpace(s)))</p>
+            <BookExtras Book="detail" Books="books" Shop="true" Compact="true" />
+        </div>
+    </dialog>
 }
 
 @if (reviewBook is not null)
@@ -145,54 +253,62 @@ else
             closedby="@(redeeming ? "none" : "any")" @onclose="Close">
         <div class="purchase-content">
             <div class="purchase-heading">
-                <h2 id="purchase-heading">@selected.Title</h2>
+                <h2 id="purchase-heading">Buy @selected.Title</h2>
                 <button type="button" class="icon-button" aria-label="Close purchase options" disabled="@redeeming" @onclick="Close">×</button>
             </div>
             <p class="purchase-total">@Price(selected)</p>
-            @if (Library.AcceptsPromotion(selected.Id))
+            @if (selected.PreviewOnly)
             {
-                <form @onsubmit="Redeem" @onsubmit:preventDefault>
-                    <div class="purchase-fields promotion-fields">
-                        <label>
-                            Promotion code
-                            <input type="text" autocomplete="off" spellcheck="false" maxlength="64" required
-                                   disabled="@redeeming" @bind="promotionCode" @bind:event="oninput" />
-                        </label>
-                        <button type="submit" class="button button-primary" disabled="@redeeming">Redeem code</button>
-                    </div>
-                    @if (promotionError is not null)
-                    {
-                        <p class="purchase-notice" role="alert">
-                            @promotionError
-                            @if (promotionRequiresAccount)
-                            {
-                                <a class="text-link" href="/account/sign-in" data-enhance-nav="false">Sign in</a>
-                            }
-                        </p>
-                    }
-                </form>
+                <p class="purchase-notice">This edition isn’t available to buy yet.</p>
+                <button type="button" class="button button-secondary" @onclick="Close">Back to shop</button>
             }
-            @if (Payments.Enabled && selected.PriceCents is > 0)
+            else
             {
-                <AuthorizeView>
-                    <Authorized Context="auth">
-                        @if (auth.User.HasClaim("numa.account", "true"))
+                @if (Library.AcceptsPromotion(selected.Id))
+                {
+                    <form @onsubmit="Redeem" @onsubmit:preventDefault>
+                        <div class="purchase-fields promotion-fields">
+                            <label>
+                                Promotion code
+                                <input type="text" autocomplete="off" spellcheck="false" maxlength="64" required
+                                       disabled="@redeeming" @bind="promotionCode" @bind:event="oninput" />
+                            </label>
+                            <button type="submit" class="button button-primary" disabled="@redeeming">Redeem code</button>
+                        </div>
+                        @if (promotionError is not null)
                         {
-                            <form method="post" action="/payments/checkout" class="purchase-actions">
-                                <AntiforgeryToken />
-                                <input type="hidden" name="book" value="@selected.Id" />
-                                <input type="hidden" name="edition" value="@selected.Edition" />
-                                <input type="hidden" name="cents" value="@selected.PriceCents" />
-                                <input type="hidden" name="currency" value="@selected.Currency" />
-                                <button type="submit" class="button button-primary" disabled="@redeeming">@(Payments.TestMode ? "Open Stripe test checkout" : "Continue to Stripe Checkout")</button>
-                            </form>
+                            <p class="purchase-notice" role="alert">
+                                @promotionError
+                                @if (promotionRequiresAccount)
+                                {
+                                    <a class="text-link" href="/account/sign-in" data-enhance-nav="false">Sign in</a>
+                                }
+                            </p>
                         }
-                        else { <a class="button button-primary" href="/account/sign-in?next=catalogue" data-enhance-nav="false">Sign in to purchase</a> }
-                    </Authorized>
-                    <NotAuthorized><a class="button button-primary" href="/account/sign-in?next=catalogue" data-enhance-nav="false">Sign in to purchase</a></NotAuthorized>
-                </AuthorizeView>
+                    </form>
+                }
+                @if (Payments.Enabled && selected.PriceCents is > 0)
+                {
+                    <AuthorizeView>
+                        <Authorized Context="auth">
+                            @if (auth.User.HasClaim("numa.account", "true"))
+                            {
+                                <form method="post" action="/payments/checkout" class="purchase-actions">
+                                    <AntiforgeryToken />
+                                    <input type="hidden" name="book" value="@selected.Id" />
+                                    <input type="hidden" name="edition" value="@selected.Edition" />
+                                    <input type="hidden" name="cents" value="@selected.PriceCents" />
+                                    <input type="hidden" name="currency" value="@selected.Currency" />
+                                    <button type="submit" class="button button-primary" disabled="@redeeming">@(Payments.TestMode ? "Open Stripe test checkout" : "Continue to Stripe Checkout")</button>
+                                </form>
+                            }
+                            else { <a class="button button-primary" href="/account/sign-in?next=catalogue" data-enhance-nav="false">Sign in to purchase</a> }
+                        </Authorized>
+                        <NotAuthorized><a class="button button-primary" href="/account/sign-in?next=catalogue" data-enhance-nav="false">Sign in to purchase</a></NotAuthorized>
+                    </AuthorizeView>
+                }
+                else { <p class="purchase-notice">Checkout is currently unavailable.</p> }
             }
-            else { <p class="purchase-notice">Checkout is currently unavailable.</p> }
         </div>
     </dialog>
 }
@@ -209,7 +325,46 @@ else
         "unavailable" => "Checkout could not be completed. Please try again.",
         _ => null
     };
-    private bool Targeted => !string.IsNullOrWhiteSpace(SharedBook);
+    [SupplyParameterFromQuery(Name = "title")] private string? TitleId { get; set; }
+    [SupplyParameterFromQuery(Name = "genre")] private string? Genre { get; set; }
+    private BookCard? detailsBook;
+    private void ShowDetails(BookCard book)
+    {
+        detailsBook = book;
+        showDialog = true;
+    }
+    private BookCard? featured;
+    private int selectionNumber;
+    private bool previewLink;
+    private bool Targeted => !string.IsNullOrWhiteSpace(SharedBook) || TitleId != null && !previewLink;
+
+    protected override void OnParametersSet()
+    {
+        discovery = new() { Genre = genres.Contains(Genre, StringComparer.OrdinalIgnoreCase) ? Genre! : "" };
+        featured = TitleId != null && string.IsNullOrWhiteSpace(SharedBook)
+            ? books.FirstOrDefault(b => (b.PreviewOnly || b.HasEditionTeaser) && b.Id == TitleId) : null;
+        previewLink = featured != null;
+        selectionNumber = 0;
+    }
+
+    private void Feature(BookCard book)
+    {
+        if (featured?.Id == book.Id) return;
+        featured = book;
+        selectionNumber++;
+    }
+
+    private Task SelectCover(BookCard book)
+    {
+        if (Targeted) return Open(book);
+        Feature(book);
+        return Task.CompletedTask;
+    }
+    private void ClearDiscovery()
+    {
+        discovery = new();
+        if (Genre != null) Navigation.NavigateTo("/catalogue");
+    }
     private bool starting;
     private IReadOnlyList<BookCard> books = [];
     private BookCard? reviewBook;
@@ -231,6 +386,11 @@ else
     private readonly CancellationTokenSource lifetime = new();
     private bool showDialog;
     private string country = "";
+    private void CountryChanged(string value)
+    {
+        country = value;
+        StateHasChanged();
+    }
     private IReadOnlyDictionary<(string Country, int Age), RatingDisplay> ratings = new Dictionary<(string, int), RatingDisplay>();
     private IReadOnlyDictionary<string, BookFeedback> feedback = new Dictionary<string, BookFeedback>();
     private readonly HashSet<string> feedbackBusy = new(StringComparer.Ordinal);
@@ -239,15 +399,18 @@ else
     private bool feedbackReady;
     private string? error;
     private ElementReference purchaseDialog;
+    private ElementReference detailsDialog;
 
     private BookFeedback FeedbackFor(string bookId) =>
         feedback.TryGetValue(bookId, out var value) ? value : new BookFeedback(bookId, false, 0, null, null, 0);
 
     protected override async Task OnInitializedAsync()
     {
+        Accounts.CountryChanged += CountryChanged;
         try
         {
-            books = await Library.CatalogueForReaderAsync();
+            var catalogue = await Library.CatalogueForReaderAsync();
+            books = ShopPreviewPackage.Merge(catalogue, await Store.ShopPreviewsAsync(lifetime.Token));
             genres = CatalogueDiscovery.Genres(books);
             ratings = (await Library.RatingMatrixAsync()).ToDictionary(r => (r.Country, r.MinimumAge));
             feedback = (await Library.FeedbackAsync()).ToDictionary(f => f.BookId, StringComparer.Ordinal);
@@ -267,21 +430,23 @@ else
             {
                 await FavoriteMigration.ImportAsync(JS, Library);
                 feedback = (await Library.FeedbackAsync()).ToDictionary(f => f.BookId, StringComparer.Ordinal);
-                country = await Accounts.CountryAsync() ?? await JS.InvokeAsync<string?>("localStorage.getItem", "numa.country") ?? "";
+                country = await Accounts.CountryAsync() ?? "";
             }
             catch (Exception) { error = "Your favourites could not be loaded. Please reload to try again."; }
             finally { feedbackReady = true; StateHasChanged(); }
+            try { await JS.InvokeVoidAsync("numaStartup.ready"); }
+            catch (JSDisconnectedException) { }
         }
         if (!showDialog) return;
         showDialog = false;
-        try { await JS.InvokeVoidAsync("numaStartup.showDialog", purchaseDialog); }
+        try { await JS.InvokeVoidAsync("numaStartup.showDialog", detailsBook == null ? purchaseDialog : detailsDialog); }
         catch (JSDisconnectedException) { }
     }
 
     private async Task Open(BookCard book)
     {
         if (starting || redeeming) return;
-        if (book.FreeToRead)
+        if (!book.PreviewOnly && book.FreeToRead)
         {
             starting = true;
             try
@@ -293,7 +458,7 @@ else
             finally { starting = false; }
             return;
         }
-        if (!book.CatalogueOnly) { Navigation.NavigateTo("/bookshelf"); return; }
+        if (!book.PreviewOnly && !book.CatalogueOnly) { Navigation.NavigateTo("/bookshelf?title=" + Uri.EscapeDataString(book.Id)); return; }
         selected = book;
         promotionCode = "";
         promotionError = null;
@@ -305,7 +470,7 @@ else
 
     private async Task Redeem()
     {
-        if (redeeming || selected is not { } book) return;
+        if (redeeming || selected is not { PreviewOnly: false } book) return;
         redeeming = true;
         promotionError = null;
         promotionRequiresAccount = false;
@@ -338,6 +503,7 @@ else
 
     public void Dispose()
     {
+        Accounts.CountryChanged -= CountryChanged;
         lifetime.Cancel();
         lifetime.Dispose();
     }
@@ -371,6 +537,12 @@ else
         book.MinimumAge is int age && ratings.TryGetValue((country, age), out var rating) ? rating.BadgeStyle : "standard";
     private string BadgeLabel(BookCard book) =>
         book.MinimumAge is int age && ratings.TryGetValue((country, age), out var rating) ? rating.Label : $"{book.MinimumAge}+";
-    private static string Price(BookCard book) => book.PriceCents is int cents
-        ? $"{book.Currency} {cents / 100m:0.00}" : "Price unavailable";
+    private static string ActionLabel(BookCard book) =>
+        book.CatalogueOnly || book.FreeToRead ? "Start reading" : "Open bookshelf";
+    private static string Price(BookCard book)
+    {
+        if (book.PriceCents is not int cents) return "Price unavailable";
+        var amount = (cents / 100m).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+        return book.Currency == "EUR" ? "\u20AC" + amount : $"{book.Currency} {amount}";
+    }
 }

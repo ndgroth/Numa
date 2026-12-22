@@ -10,11 +10,12 @@ import sys
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
-from first_reader import (LAPTOP, PHONE, VIEWPORTS, activate, credentials, expect_centred, expect_light, fits,
+from first_reader import (LAPTOP, PHONE, VIEWPORTS, activate, check_reading_settings, credentials, expect_centred, expect_light, fits,
                           open_book_menu, register_reader, show_cast)
 
 
 def check_settings(page):
+    expect_centred(page.get_by_role("dialog", name="Settings", exact=True))
     expect(page.get_by_role("heading", name="Settings", exact=True)).to_be_visible()
     expect(page.get_by_role("button", name="Reading appearance", exact=True)).to_be_visible()
     expect(page.locator("#reader-country")).to_be_enabled()
@@ -24,21 +25,68 @@ def check_settings(page):
     fits(page)
 
 
+def check_settings_popup(page):
+    original = page.url
+    settings = page.get_by_role("button", name="Settings", exact=True)
+    popup = page.get_by_role("dialog", name="Settings", exact=True)
+    for action in ("close", "backdrop", "appearance"):
+        activate(page, settings)
+        check_settings(page)
+        expect(page).to_have_url(original)
+        if action == "close":
+            popup.get_by_role("button", name="Close settings").click()
+        elif action == "backdrop":
+            page.touchscreen.tap(4, 4)
+        else:
+            activate(page, popup.get_by_role("button", name="Reading appearance"))
+            expect_centred(page.locator("#reading-text-size"))
+            expect(page.locator("#reader-mode")).to_be_focused()
+            page.keyboard.press("Escape")
+        expect(popup).to_have_count(0)
+        expect(page).to_have_url(original)
+
+
+def check_uploads(page, signed_in=False):
+    original = page.url
+    menu = page.locator("#numa-account")
+    for from_profile in [False, True]:
+        if from_profile:
+            page.get_by_role("button", name="Manage account").click()
+        container = menu if from_profile else page.locator(".destinations")
+        activate(page, container.get_by_role("link", name="My uploads", exact=True))
+        expect(menu).to_be_hidden()
+        expect(page.get_by_role("heading", name="My uploads", exact=True)).to_be_visible()
+        if signed_in:
+            expect(page.get_by_role("button", name="Browse free books")).to_be_visible()
+            expect(page.locator('input[name="pdf"]')).to_be_visible()
+        else:
+            expect(page.get_by_role("link", name="Sign in", exact=True)).to_have_attribute("href", "/account/sign-in?next=uploads")
+            expect(page.locator('input[name="pdf"]')).to_have_count(0)
+        if not from_profile:
+            activate(page, page.get_by_role("button", name="Settings", exact=True))
+            check_settings(page)
+        page.go_back()
+        expect(page).to_have_url(original)
+        expect(page.get_by_role("dialog", name="Settings", exact=True)).to_have_count(0)
+        fits(page)
+
+
 def check_profile(page, signed_in=False):
     original = page.url
     profile = page.get_by_role("button", name="Manage account", exact=True)
     menu = page.locator("#numa-account")
     panel = page.locator("#reading-text-size")
-    settings = page.get_by_role("link", name="Settings", exact=True)
+    settings = page.get_by_role("button", name="Settings", exact=True)
     account = page.get_by_role("dialog", name="Your account")
     box = settings.bounding_box()
     over_settings = (box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
 
-    # Tapping the dimmed Settings link must only dismiss the menu.
+    # Tapping the dimmed Settings button must only dismiss the menu.
     profile.click()
     expect_centred(menu)
     page.touchscreen.tap(*over_settings)
     expect(menu).to_be_hidden()
+    expect(page.get_by_role("dialog", name="Settings", exact=True)).to_have_count(0)
     expect(page).to_have_url(original)
 
     for from_details in ([False, True] if signed_in else [False]):
@@ -202,6 +250,7 @@ def check_map_return(page):
         activate(page, next_page)
         expect(root).not_to_have_attribute("data-sound-start", "0")
         word = int(root.get_attribute("data-sound-start"))
+        check_reading_settings(page)
         expect_centred(open_book_menu(page))
         activate(page, navigation.get_by_role("button", name="Map", exact=True))
         geography = page.get_by_role("region", name="Story geography")
@@ -237,30 +286,49 @@ def run(base):
         first.evaluate("localStorage.setItem('numa.theme', 'dark')")
         first.reload()
         check_settings(first)
-        first.get_by_role("link", name="Library", exact=True).click()
+        first.keyboard.press("Escape")
+        expect(first).to_have_url(f"{base}/bookshelf")
         expect(first.get_by_role("heading", name="Your bookshelf")).to_be_visible()
         expect_light(first)
+        first.locator("#book-search").fill("Gold")
+        check_settings_popup(first)
+        expect(first.locator("#book-search")).to_have_value("Gold")
+        check_uploads(first)
         check_profile(first)
 
         email, password = register_reader(first, base, "Appearance")
         check_profile(first, signed_in=True)
-        first.get_by_role("link", name="Settings", exact=True).click()
+        check_uploads(first, signed_in=True)
+        first.get_by_role("button", name="Settings", exact=True).click()
         check_settings(first)
         expect(first.locator("#reader-country")).to_have_value("FR")
+        first.locator("#reader-country").select_option("US")
+        expect(first.get_by_role("status").filter(has_text="Country saved to your account.")).to_be_visible()
+        first.keyboard.press("Escape")
+        expect(first.get_by_role("article", name="Gold Rush", exact=True).locator(".cover-age.us")).to_be_visible()
 
         second = browser.new_page(viewport=PHONE, is_mobile=True, has_touch=True)
         second.on("pageerror", lambda error: errors.append(str(error)))
         second.goto(f"{base}/settings")
         check_settings(second)
         second.evaluate("localStorage.setItem('numa.theme', 'low-light')")
-        second.goto(f"{base}/account/sign-in")
+        second.keyboard.press("Escape")
+        expect(second).to_have_url(f"{base}/bookshelf")
+        second.get_by_role("link", name="My uploads", exact=True).tap()
+        second.get_by_role("link", name="Sign in", exact=True).tap()
         expect_light(second)
         credentials(second, email, password)
         second.get_by_role("button", name="Sign in", exact=True).click()
+        expect(second).to_have_url(f"{base}/uploads")
+        expect(second.locator('input[name="pdf"]')).to_be_visible()
+        second.get_by_role("link", name="Library", exact=True).tap()
+        expect(second).to_have_url(f"{base}/bookshelf")
         check_profile(second, signed_in=True)
-        second.get_by_role("link", name="Settings", exact=True).click()
+        check_settings_popup(second)
+        check_uploads(second, signed_in=True)
+        second.get_by_role("button", name="Settings", exact=True).click()
         check_settings(second)
-        expect(second.locator("#reader-country")).to_have_value("FR")
+        expect(second.locator("#reader-country")).to_have_value("US")
 
         first.goto(f"{base}/bookshelf")
         first.get_by_role("button", name="Start a new reading of Gold Rush", exact=True).click()

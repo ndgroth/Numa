@@ -41,6 +41,7 @@
     <link rel="stylesheet" href="@Assets["solo.css"]" />
     <link rel="stylesheet" href="@Assets["together.css"]" />
     <link rel="stylesheet" href="@Assets["navigation.css"]" />
+    <link rel="stylesheet" href="@Assets["backdrop.css"]" />
     @if (HttpContext is { } request && ChapterJumpService.Available(request))
     {
         <link rel="stylesheet" href="@Assets["chapter-jump.css"]" />
@@ -70,6 +71,9 @@
     <script type="module" src="@Assets["together.js"]"></script>
     <script type="module" src="@Assets["shared-display.js"]"></script>
     <script type="module" src="@Assets["navigation.js"]"></script>
+    <script src="@Assets["teaser-video.js"]"></script>
+    <script type="module" src="@Assets["spotlight.js"]"></script>
+    <script type="module" src="@Assets["backdrop.js"]"></script>
     <script src="@Assets["_content/MudBlazor/MudBlazor.min.js"]"></script>
 </body>
 </html>

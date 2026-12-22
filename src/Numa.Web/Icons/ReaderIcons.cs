@@ -59,6 +59,7 @@ internal static class ReaderIcons
             [ReaderIconName.ReadTogether] = Outline("Together", "M14 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM2 20a8 6 0 0 1 16 0M17 5a3.5 3.5 0 0 1 0 6.7M19 14a6 6 0 0 1 3 6"),
             [ReaderIconName.Account] = Outline("Profile", "M16.5 8a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0zM4 21a8 6 0 0 1 16 0"),
             [ReaderIconName.Search] = Outline("Search", "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0zM15 15l6 6"),
+            [ReaderIconName.Upload] = Outline("My uploads", "M12 15V3m-5 5 5-5 5 5M3 14v5a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5"),
             [ReaderIconName.Settings] = Outline("Settings", "M3 7h3m5 0h10M3 17h10m5 0h3M11 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM18 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z"),
             [ReaderIconName.Menu] = Outline("Menu", "M3 6h18M3 12h18M3 18h18")
         }.ToFrozenDictionary();
@@ -77,7 +78,6 @@ internal static class ReaderIcons
         ReaderIconName.Journal => "Interface Essential/Layouts/Layout Agenda",
         ReaderIconName.Fork => "Arrows Diagrams/Diagrams/Diagram Split Horizontal",
         ReaderIconName.Download => "Internet Network Servers/Upload Download/Download Arrow",
-        ReaderIconName.Upload => "Business Products/Data Files/Data File Upload",
         ReaderIconName.ReviewUploads => "Coding apps websites/Bug Security/Shield Check",
         ReaderIconName.Share => "Interface Essential/Share/Share",
         ReaderIconName.Link => "Interface Essential/Link Unlink/Hyperlink",

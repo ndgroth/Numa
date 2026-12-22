@@ -4,7 +4,7 @@ namespace Numa.Web.Components.Pages;
 
 internal sealed class CatalogueDiscovery
 {
-    internal enum Access { All, Shelf, Free, Purchase }
+    internal enum Access { All, Shelf, Free, Purchase, Preview }
     internal enum Order { Default, HighestRated }
 
     internal string Query { get; set; } = "";
@@ -33,7 +33,7 @@ internal sealed class CatalogueDiscovery
         bool Matches(BookCard book) =>
             Accessible(book) && (!Favourites || feedback.GetValueOrDefault(book.Id)?.IsFavorite == true) &&
             (Genre.Length == 0 || book.Genres?.Contains(Genre, StringComparer.OrdinalIgnoreCase) == true) &&
-            (term.Length == 0 || Contains(book.Title) || Contains(book.Author) || book.Genres?.Any(Contains) == true ||
+            (term.Length == 0 || Contains(book.Title) || Contains(book.Author) || Contains(book.Language ?? "") || book.Genres?.Any(Contains) == true ||
                 Contains(book.Tagline) || Contains(book.Description));
 
         var matches = books.Where(Matches);
@@ -50,7 +50,8 @@ internal sealed class CatalogueDiscovery
     {
         Access.Shelf => !book.CatalogueOnly,
         Access.Free => book.FreeToRead,
-        Access.Purchase => book.CatalogueOnly && !book.FreeToRead,
+        Access.Purchase => book.CatalogueOnly && !book.FreeToRead && !book.PreviewOnly,
+        Access.Preview => book.PreviewOnly,
         _ => true
     };
 }

@@ -55,7 +55,7 @@ def check_first_pages(page):
 def run(base):
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
-        page = browser.new_page(viewport=LAPTOP, has_touch=True)
+        page = browser.new_page(viewport=LAPTOP, has_touch=True, reduced_motion="no-preference")
         page.set_default_timeout(12000)
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
@@ -101,7 +101,7 @@ def run(base):
         expect(gold.get_by_text("Collections", exact=True)).to_have_count(0)
         expect(gold.get_by_label("New collection for Gold Rush")).to_have_count(0)
         page.goto(base + "/")
-        expect(page.locator(".home-feature h1")).to_have_text("Gold Rush")
+        expect(page.locator(".home-feature [data-frame]:not([inert]) h1")).to_have_text("Gold Rush")
         expect(page.locator(".feature-action")).to_have_text("Start reading")
         for size in VIEWPORTS:
             page.set_viewport_size(size)
@@ -149,6 +149,10 @@ def run(base):
         page.goto(base + "/")
         expect(page.locator(".feature-action")).to_have_attribute("href", urlsplit(original).path)
         expect(page.locator(".feature-action")).to_have_text("Continue reading")
+        expect(page.locator(".home-feature :is(.slide-controls, [data-step], [data-toggle])")).to_have_count(0)
+        expect(page.locator(".home-feature [data-frame]").first).to_be_hidden(timeout=20000)
+        expect(page.locator(".home-feature [data-frame]:not([inert])")).to_have_count(1)
+        expect(page.locator(".feature-action")).to_have_attribute("href", urlsplit(original).path)
         page.locator(".feature-action").click()
         expect(page).to_have_url(original)
         page.goto(base + "/bookshelf?view=search")
