@@ -6,95 +6,99 @@ namespace Numa.Web.Services;
 
 public sealed partial class PostgresReadingStore
 {
-    private static async Task<byte[]> ReadPreviewFile(string path, int limit, CancellationToken token)
-    {
-        var info = new FileInfo(path);
-        if (!info.Exists || info.Length < 4 || info.Length > limit || info.Attributes.HasFlag(FileAttributes.ReparsePoint))
-            throw new InvalidDataException($"Missing or invalid preview file {info.Name}.");
-        await using var file = info.OpenRead();
-        var bytes = new byte[info.Length];
-        await file.ReadExactlyAsync(bytes, token);
-        return bytes;
-    }
-
     private static async Task<byte[]> PreviewPhoto(string directory, int index, CancellationToken token)
     {
         var name = index == 0 ? "cover.jpg" : $"scene-{index}.jpg";
-        var image = await ReadPreviewFile(Path.Combine(directory, name), 4 * 1024 * 1024, token);
-        if (image[0] != 255 || image[1] != 216 || image[2] != 255 || image[^2] != 255 || image[^1] != 217)
-            throw new InvalidDataException($"Expected JPEG for {Path.GetFileName(directory)}/{name}.");
+        var image = await TeaserMedia.ReadAsync(Path.Combine(directory, name), TeaserMedia.PhotoLimit, token);
+        TeaserMedia.CheckPhoto(image);
         return image;
     }
 
     private static async Task<byte[]> PreviewClip(string folder, int index, string hash, CancellationToken token)
     {
-        var bytes = await ReadPreviewFile(Path.Combine(folder, $"scene-{index}.mp4"), BookPresentation.MediaLimit, token);
-        if (!SHA256.HashData(bytes).AsSpan().SequenceEqual(Convert.FromHexString(hash)))
-            throw new InvalidDataException($"Video for scene {index} has changed since review.");
-        using var stream = new MemoryStream(bytes, writable: false);
-        BookPresentation.CheckMedia(stream, BookPresentation.Movie);
+        var name = $"scene-{index}.mp4";
+        var bytes = await TeaserMedia.ReadAsync(Path.Combine(folder, name), BookPresentation.MediaLimit, token);
+        TeaserMedia.Check(bytes, hash, name);
         return bytes;
     }
 
     public async Task ImportEditionTeaserAsync(string folder, CancellationToken token)
     {
-        var manifest = await ReadPreviewFile(Path.Combine(folder, "teaser.json"), 32768, token);
+        var manifest = await TeaserMedia.ReadAsync(Path.Combine(folder, "teaser.json"), TeaserMedia.ManifestLimit, token);
         var teaser = EditionTeaser.Parse(manifest);
-        var files = new List<StoredFile> { new("teaser.json", manifest) };
-        foreach (var frame in teaser.Frames)
+        await AttachTeasersAsync(folder, teaser.BookId, (edition, digest) =>
         {
-            var bytes = await PreviewPhoto(folder, frame.Image, token);
-            if (!SHA256.HashData(bytes).AsSpan().SequenceEqual(Convert.FromHexString(frame.Sha256)))
-                throw new InvalidDataException($"Scene {frame.Image} has changed since review.");
-            files.Add(new($"scene-{frame.Image}.jpg", bytes));
-        }
+            _ = teaser.For(teaser.BookId, edition, digest);
+            return teaser;
+        }, token, manifest);
+    }
 
+    public Task ImportProjectTeasersAsync(string folder, TeaserSequence sequence, CancellationToken token) =>
+        AttachTeasersAsync(folder, sequence.BookId,
+            (edition, digest) => sequence.Bind(sequence.BookId, edition, digest), token);
+
+    private async Task AttachTeasersAsync(string folder, string id, Func<string, string, EditionTeaser> bind,
+        CancellationToken token, byte[]? manifest = null)
+    {
         await using var connection = await OpenAsync(token);
         await EnsureCatalogAsync(connection, token);
         await using var tx = await connection.BeginTransactionAsync(token);
-        await LockBookPublicationAsync(connection, tx, teaser.BookId, token);
+        await LockBookPublicationAsync(connection, tx, id, token);
         await using var check = new NpgsqlCommand("""
             SELECT edition, digest, metadata_bytes FROM numa_reader.book_editions
             WHERE book_id=$1 ORDER BY string_to_array(edition,'.')::integer[] DESC LIMIT 1
             """, connection, tx);
-        check.Parameters.AddWithValue(teaser.BookId);
+        check.Parameters.AddWithValue(id);
+        EditionTeaser teaser;
         await using (var row = await check.ExecuteReaderAsync(token))
         {
-            if (!await row.ReadAsync(token) || IsUploadBookId(teaser.BookId) ||
+            if (!await row.ReadAsync(token) || IsUploadBookId(id) ||
                 CatalogMetadata.Parse(row.GetFieldValue<byte[]>(2)).Unlisted)
                 throw new InvalidOperationException("Choose a listed editorial edition.");
-            _ = teaser.For(teaser.BookId, row.GetString(0), row.GetString(1));
+            teaser = bind(row.GetString(0), row.GetString(1));
         }
+        await StoreTeasersAsync(connection, tx, folder, teaser, token, manifest);
+        await AdvanceCatalogRevisionAsync(connection, tx);
+        await tx.CommitAsync(token);
+    }
+
+    // The title lock and transaction belong to the caller. A changed or missing
+    // file rolls back the entire publication, including any previous previews.
+    private static async Task StoreTeasersAsync(NpgsqlConnection connection, NpgsqlTransaction tx,
+        string folder, EditionTeaser teaser, CancellationToken token, byte[]? manifest = null)
+    {
+        var files = TeaserMedia.Files(teaser.Frames).ToArray();
         await using var clear = new NpgsqlCommand("""
             DELETE FROM numa_reader.book_files
-            WHERE book_id=$1 AND edition=$2 AND kind='teaser' AND name LIKE '%.mp4'
+            WHERE book_id=$1 AND edition=$2 AND kind='teaser' AND name <> ALL($3)
             """, connection, tx);
         clear.Parameters.AddWithValue(teaser.BookId);
         clear.Parameters.AddWithValue(teaser.Edition);
+        clear.Parameters.AddWithValue(files.Select(f => f.Name).Append("teaser.json").ToArray());
         await clear.ExecuteNonQueryAsync(token);
 
-        foreach (var file in files)
-            await SaveFile(file);
-        // Keep only one clip in memory while attaching a sequence.
-        foreach (var frame in teaser.Frames)
-            if (frame.VideoSha256 is { } hash)
-                await SaveFile(new($"scene-{frame.Image}.mp4", await PreviewClip(folder, frame.Image, hash, token)));
-        await AdvanceCatalogRevisionAsync(connection, tx);
-        await tx.CommitAsync(token);
+        manifest ??= JsonSerializer.SerializeToUtf8Bytes(teaser, JsonSerializerOptions.Web);
+        await SaveFile("teaser.json", manifest, SHA256.HashData(manifest));
+        foreach (var (name, hash) in files)
+        {
+            var bytes = await TeaserMedia.ReadAsync(Path.Combine(folder, name), TeaserMedia.Limit(name), token);
+            await SaveFile(name, bytes, TeaserMedia.Check(bytes, hash, name));
+        }
 
-        async Task SaveFile(StoredFile file)
+        async Task SaveFile(string name, byte[] bytes, byte[] digest)
         {
             await using var command = new NpgsqlCommand("""
-                INSERT INTO numa_reader.book_files(book_id,edition,kind,name,content,content_hash)
+                INSERT INTO numa_reader.book_files AS f(book_id,edition,kind,name,content,content_hash)
                 VALUES($1,$2,'teaser',$3,$4,$5)
                 ON CONFLICT (book_id,edition,kind,name) DO UPDATE
                 SET content=excluded.content, content_hash=excluded.content_hash
+                WHERE f.content_hash<>excluded.content_hash OR f.content IS NULL
                 """, connection, tx);
             command.Parameters.AddWithValue(teaser.BookId);
             command.Parameters.AddWithValue(teaser.Edition);
-            command.Parameters.AddWithValue(file.Name);
-            command.Parameters.AddWithValue(file.Content);
-            command.Parameters.AddWithValue(SHA256.HashData(file.Content));
+            command.Parameters.AddWithValue(name);
+            command.Parameters.AddWithValue(bytes);
+            command.Parameters.AddWithValue(digest);
             await command.ExecuteNonQueryAsync(token);
         }
     }
@@ -110,7 +114,7 @@ public sealed partial class PostgresReadingStore
 
     public async Task<int> ImportShopPreviewsAsync(string folder, CancellationToken token)
     {
-        var package = ShopPreviewPackage.Parse(await ReadPreviewFile(Path.Combine(folder, "shop.json"), 512000, token));
+        var package = ShopPreviewPackage.Parse(await TeaserMedia.ReadAsync(Path.Combine(folder, "shop.json"), 512000, token));
         await using var connection = await OpenAsync(token);
         await EnsureCatalogAsync(connection, token);
         var sceneCount = ShopPreviewPackage.SceneCount(package.Version);

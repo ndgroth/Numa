@@ -30,7 +30,7 @@ public static partial class EditionCompiler
         {
             WritePackage(staging.FullName, bookId, edition, title, author, draft, source, playableIds, coverPath,approvedArtDirectory);
             if (Directory.Exists(target)) Directory.Delete(target, recursive: false);
-            Directory.Move(staging.FullName, target);
+            EditionDirectory.Commit(staging.FullName, target);
         }
         finally
         {
@@ -190,7 +190,9 @@ public static partial class EditionCompiler
             Volumes = draft.Volumes,
             Calendar = draft.Calendar,
             Responses = ResponseReview.Compile(draft),
-            FormatVersion = draft.ApprovedReplies?.Any(r => r.Consequences != null) == true ? ReplyConsequences.Format :
+            FormatVersion = draft.Scenes.Any(s => s.ItemUses?.Any(u => u.Use.InferenceEvidence != null) == true)
+                ? SceneItemUse.InferenceFormat :
+                draft.ApprovedReplies?.Any(r => r.Consequences != null) == true ? ReplyConsequences.Format :
                 draft.ApprovedReplies is { Count: > 0 } ? DialogueReturn.Format : requires25 ? 25 :
                 draft.ApprovedResponses.Count > 0 ? 24 : requires23 ? 23 : requires22 ? 22 : requires21 ? 21 : requires20 ? 20 : requires19 ? 19 : requires18 ? 18 : requires17 ? 17 : requires16 ? 16 : draft.PhysicalItems.Any(item => item.Functions != null) ||
                 draft.EventRules.Any(rule => rule.Forecast != null || rule.Expectation != null ||
@@ -297,6 +299,16 @@ public static partial class EditionCompiler
         }
     }
 
+    internal static StoryAction OpeningChoice(string role, string name, Scenario start, int minutes = 0) => new()
+    {
+        Id = "follow-" + role,
+        Label = role == FullBookCompiler.BaselineId ? "Read the complete book" : $"Follow {name}",
+        To = start.Scene,
+        Add = [.. start.InitialFacts],
+        Minutes = minutes,
+        Passage = role == FullBookCompiler.BaselineId ? "The book opens." : name + "’s story begins."
+    };
+
     private static void AddRoute(BookEdition book, WorldGuide guide, CastProfile person, AdaptedScene[] route, IReadOnlyDictionary<string, CastProfile> cast,
         IReadOnlyDictionary<(string Role, int Order), List<CitedPossession>> possessions, IReadOnlyDictionary<string,string?> places,
         CommunicationTimeline? communication)
@@ -305,9 +317,9 @@ public static partial class EditionCompiler
         string SceneId(int index) => RouteSceneId(person.Id, index);
         string[] Mind(int index) => route[index].Traits.Select((_, i) => $"{SceneId(index)}.mind.{i + 1}").ToArray();
         var initial = Mind(0);
-        book.Scenarios.Add(new Scenario { Id = "as-" + person.Id, Title = person.Id == FullBookCompiler.BaselineId ? "Read the complete book" : $"Play as {person.Name}", Scene = SceneId(0), InitialFacts = [.. initial] });
-        book.Scenes[0].Actions.Add(new StoryAction { Id = "follow-" + person.Id, Label = person.Id == FullBookCompiler.BaselineId ? "Read the complete book" : $"Follow {person.Name}", To = SceneId(0), Add = [.. initial],
-            Passage = person.Id == FullBookCompiler.BaselineId ? "The book opens." : person.Name + "’s story begins." });
+        var start = new Scenario { Id = "as-" + person.Id, Title = person.Id == FullBookCompiler.BaselineId ? "Read the complete book" : $"Play as {person.Name}", Scene = SceneId(0), InitialFacts = [.. initial] };
+        book.Scenarios.Add(start);
+        book.Scenes[0].Actions.Add(OpeningChoice(person.Id, person.Name, start));
         var callbacks = route.ToDictionary(episode => episode.Order,
             _ => new List<(string Key, StoryAction Response, CitedEnding? Ending)>());
         var alternateEndings = new List<Scene>();
@@ -501,12 +513,12 @@ public static partial class EditionCompiler
     private static FactDefinition PrivateFact(string id, string kind, string label, string owner) =>
         new() { Id = id, Kind = kind, Label = label, ReaderVisible = true, KnownTo = [owner] };
 
-    // Repeated unattributed settings such as "A drawing room" can refer to different
-    // households. Only infer shared identity for a named owner's physical premises.
+    // The setting field already identifies a place. Its name alone cannot
+    // link two scenes unless one unambiguous owner is named in the edition.
     private static string? SharedPlaceId(string location, IEnumerable<CastProfile> cast)
     {
         var specific = System.Text.RegularExpressions.Regex.Match(location,
-            @"^(?<owner>.+?)[’']s\s+(?i:(?:front |back |drawing |dining |sitting |writing )?(?:room|yard|study|workshop|office|kitchen|library))$");
+            @"^(?<owner>[^\r\n]{1,80}?)[’']s +[\p{L}\p{N}][\p{L}\p{M}\p{N}’' -]{0,59}$");
         if (!specific.Success) return null;
         var owner = specific.Groups["owner"].Value;
         if (cast.Count(c => c.Name.Equals(owner, StringComparison.OrdinalIgnoreCase)) != 1) return null;

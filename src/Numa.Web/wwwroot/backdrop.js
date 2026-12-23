@@ -35,16 +35,14 @@ customElements.define("numa-backdrop", class extends HTMLElement {
         };
         this.readyForPage = () => settled && (!current || selected() === currentSource);
         const schedule = () => {
-            clearTimeout(this.timer);
             const stopped = motion.matches || !running() || hovering || title.matches(":focus");
             for (const pan of cameras.values()) {
                 if (stopped && pan.playState !== "paused") pan.pause();
                 if (!stopped && pan.playState === "paused") pan.play();
             }
-            const upcoming = photos.length > 1 ? photos[position % photos.length] : null;
-            videos.update(current, pendingSource === undefined ? upcoming?.video : null, !stopped, motion.matches);
-            if (!stopped && current && pendingSource === undefined && photos.length > 1)
-                this.timer = setTimeout(advance, 16000 + Math.random() * 9000);
+            const upcoming = current && pendingSource === undefined && photos.length > 1 ? photos[position % photos.length] : null;
+            videos.update(current, upcoming?.video, !stopped, motion.matches,
+                upcoming ? {photoMs: 16000 + Math.random() * 9000, advance} : null);
         };
 
         // Keep the outgoing layer intact until the incoming photo has decoded.
@@ -102,7 +100,7 @@ customElements.define("numa-backdrop", class extends HTMLElement {
             const source = selected();
             const stale = () => ticket !== request || !running() || source !== selected();
             pendingSource = source;
-            clearTimeout(this.timer);
+            videos.cancelAdvance();
             try {
                 catalogue ??= fetch("/shop-backdrops", {signal}).then(response => {
                     if (!response.ok) throw Error();
@@ -203,7 +201,6 @@ customElements.define("numa-backdrop", class extends HTMLElement {
     disconnectedCallback() {
         this.controller.abort();
         clearTimeout(this.selectionTimer);
-        clearTimeout(this.timer);
         this.observer.disconnect();
         document.body.classList.remove("with-backdrop");
     }

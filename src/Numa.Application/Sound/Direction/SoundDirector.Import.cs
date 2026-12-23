@@ -38,7 +38,7 @@ public sealed partial class SoundDirector
         ILookup<string,string> names, ManuscriptRules rules)
     {
         private static readonly Regex Unrealized = Clue(
-            @"\b(?:no|never|not|without|nothing|silently|soundless(?:ly)?|inaudible|pretend(?:ed|ing)?|imagined|photographs?|pictures?|dream(?:ed|t)?|couldn['’]t|didn['’]t|hadn['’]t)\b");
+            @"\b(?:no|never|not|without|nothing|silently|soundless(?:ly)?|inaudible|pretend(?:ed|ing)?|imagined|photographs?|pictures?|dream(?:ed|t)?|" + NegativeAuxiliary + @")\b");
         private static readonly Regex Utterance = Clue(
             @"\b(?<actor>[\p{L}'’-]+) (?:(?:both|all|quietly|softly|loudly|mockingly|haughtily|suddenly|impatiently) )?" +
             @"(?<sound>laughed|giggled|chuckled|snickered|gasped|sobbed|wept|panted|moaned|groaned|" +
@@ -161,8 +161,7 @@ public sealed partial class SoundDirector
         private static string Clause(string text,int start,int length,out int offset)
         {
             const string stop = ".!?;:\n";
-            var before = text.AsSpan(Math.Max(0,start-60)..start);
-            var left = start - before.Length + before.LastIndexOfAny(stop)+1;
+            var left = ClauseStart(text, start, 60);
             var end = start+length;
             var after = text.AsSpan(end,Math.Min(88,text.Length-end));
             // Some reviewed anchors include the sentence terminator. The

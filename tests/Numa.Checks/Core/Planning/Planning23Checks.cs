@@ -13,7 +13,7 @@ internal static class Planning23Checks
         await Agenda();
         await Workers();
         await EventChanges();
-        await Gate();
+        if (Program.IncludeGateChecks()) await Gate();
         Console.WriteLine("Passed combined deadlines, confirmed changes of terms and witnessed disruptions to autonomous jobs.");
     }
 

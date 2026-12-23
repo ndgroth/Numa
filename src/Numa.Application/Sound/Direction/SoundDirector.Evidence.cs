@@ -5,8 +5,16 @@ namespace Numa.Web.Services;
 
 public sealed partial class SoundDirector
 {
+    private const string Conditional = @"if|unless|perhaps|in case|wish(?:ed)?|wonder(?:ed|ing) whether";
+    private const string NegativeAuxiliary =
+        @"(?:has|had|have|was|were|did|does|do|is|are|should|would|could|must|might)(?: not|n['’]t)|can(?: ?not|['’]t)|will not|won['’]t";
     private static readonly Regex UnrealizedPrefix = Clue(
-        @"\b(?:if|unless|perhaps|might|would|should|could|wish(?:ed)?|(?:has|had|have|was|were|did|does|do|is|are) not|never|didn['’]t|wouldn['’]t|couldn['’]t|without|in case|afraid of|the thought of|waiting for|listening for|wonder(?:ed|ing) whether)\b");
+        @"\b(?:" + Conditional + "|" + NegativeAuxiliary + @"|might|would|should|could|never|without|" +
+        @"afraid of|the thought of|waiting for|listening for)\b|" +
+        @"\b(?:want(?:s|ed)?|ask(?:s|ed)?|told|ordered|needed|meant|planned|about|ready|trying|waiting)(?: [\p{L}’'-]+){0,2} to\s+\z");
+    private static readonly Regex ConditionalPrefix = Clue(
+        @"\b(?:" + Conditional + @"|(?:might|would|could|should)(?: not|n['’]t)? have)\b");
+    private static readonly Regex NextAction = Clue(@"^,\s+then\s+\p{L}+ed\b");
     private static readonly Regex ImpactSource = Clue(@"\b(?<source>riding crop|crop|whip|lash)\b");
     private static readonly Regex ImpactStart = Clue(
         @"\b(?:(?:the )?first (?:stroke|blow|strike) (?:caught|struck|hit|landed|came|fell|made)|(?:struck|hit|lashed) (?:him|her|them) (?:twice|three times|four times))\b");
@@ -41,11 +49,27 @@ public sealed partial class SoundDirector
     // prose. Dialogue and memories are already masked without changing offsets.
     private static bool AudibleOccurrence(string text, Match match) => AudibleOccurrence(text,match.Index);
 
-    private static bool AudibleOccurrence(string text, int start)
+    private static int ClauseStart(string text, int start, int lookback)
     {
-        var prefixStart = Math.Max(0, start - 125);
+        var prefixStart = Math.Max(0, start - lookback);
         var prefix = text.AsSpan(prefixStart, start-prefixStart);
         var clauseStart = prefixStart + prefix.LastIndexOfAny(".!?;:\n") + 1;
+        // A past action after ", then" can follow a refusal. Keep a conditional
+        // sequence together, and don't reset for a projected verb ("then open").
+        var clause = text.AsSpan(clauseStart, start - clauseStart);
+        var comma = clause.LastIndexOf(',');
+        if (comma >= 0)
+        {
+            var at = clauseStart + comma;
+            var sequence = text.AsSpan(at, Math.Min(text.Length - at, start - at + 32));
+            if (NextAction.IsMatch(sequence) && !ConditionalPrefix.IsMatch(clause[..comma])) return at + 1;
+        }
+        return clauseStart;
+    }
+
+    private static bool AudibleOccurrence(string text, int start)
+    {
+        var clauseStart = ClauseStart(text, start, 125);
         var clause = text.AsSpan(clauseStart,start-clauseStart);
         foreach (var hit in UnrealizedPrefix.EnumerateMatches(clause))
             if (!clause[hit.Index..(hit.Index+hit.Length)].Equals("could", StringComparison.OrdinalIgnoreCase) ||

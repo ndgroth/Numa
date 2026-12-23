@@ -10,7 +10,7 @@ internal static class AnswerEvidenceChecks
 {
     internal static async Task RunAsync()
     {
-        await GateAsync();
+        if (Program.IncludeGateChecks()) await GateAsync();
         await CounterAsync();
         Reports();
         Console.WriteLine("Passed answers to witnessed questions, contrary demonstrations, repeated clues and independent reports.");

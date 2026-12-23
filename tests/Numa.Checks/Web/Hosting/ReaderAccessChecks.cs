@@ -117,7 +117,7 @@ internal static class ReaderAccessChecks
             settings[key] = "";
             Check.That(!buyer.AcceptsPromotion(id) && (await buyer.GetAsync(reading.Id)).Id == reading.Id,
                 "removing a promotion leaves the original entitlement intact");
-            await CheckExportsAsync(catalog, store, reading);
+            await CheckExportsAsync(catalog, store, buyer, reading);
             catalog.Replace([priced with { Metadata = """{"priceCents":725,"includedWithAccount":true}"""u8.ToArray() }]);
             Check.That(!catalog.Current(id).Metadata.RequiresPurchase && guest.Books().Single().Id == id,
                 "explicit inclusion still works for a title with a list price");
@@ -126,12 +126,13 @@ internal static class ReaderAccessChecks
         Console.WriteLine("Passed paid shelf access, server-configured promotions, account boundaries and private journal exports.");
     }
 
-    private static async Task CheckExportsAsync(BookCatalog catalog, MemoryStore store, ReadingView reading)
+    private static async Task CheckExportsAsync(BookCatalog catalog, MemoryStore store, ReaderLibrary reader, ReadingView reading)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Production });
         builder.Logging.ClearProviders();
         builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
         builder.Services.AddSingleton<IReadingStore>(store);
+        builder.Services.AddSingleton(reader);
         builder.Services.AddSingleton(catalog);
         builder.Services.AddSingleton<ReaderMediaScope>();
         builder.Services.AddSingleton(_ => new PostgresReadingStore("Host=127.0.0.1;Port=1;Database=numa_reader_test;Username=numa_reader_app"));

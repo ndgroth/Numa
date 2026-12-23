@@ -11,7 +11,7 @@ internal static class Dialogue21Checks
     internal static async Task RunAsync()
     {
         await Discuss();
-        await Gate();
+        if (Program.IncludeGateChecks()) await Gate();
         await Corrections();
         Console.WriteLine("Passed evidence explanations, private disclosure, delayed corrections, forwarded reports and prior decisions.");
     }

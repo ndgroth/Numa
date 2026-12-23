@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -26,6 +27,8 @@ internal static class BookProjectImportChecks
             CheckMarkdownTable();
             await CheckWordAsync(studio);
             await CheckProjectAsync(studio, root.FullName, authoredProject, published, editionPath);
+            await CheckTeasersAsync(studio, root.FullName);
+            await CheckProfileReviewAsync(studio, root.FullName);
             await CheckRevisionAsync(studio, root.FullName);
             await CheckRelationshipsAsync(studio, root.FullName);
         }
@@ -328,6 +331,190 @@ internal static class BookProjectImportChecks
             "DOCX import preserves document metadata, heading order, inline text and paragraph citations");
     }
 
+    private static async Task CheckProfileReviewAsync(StudioWorkspace studio, string root)
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(root, "review-history")).FullName;
+        const string manuscript = "# Station\n\n## Chapter 1: Arrival\nMara left the platform.";
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(manuscript)));
+        var earlier = new string('A', 64);
+        File.WriteAllText(Path.Combine(folder, "story.md"), manuscript);
+        File.WriteAllText(Path.Combine(folder, "index.json"), """
+            {"schema":"station.project-index","version":2,"bookId":"station","source":{"path":"story.md"},
+             "registers":{"world":"world.json","cast":"cast.json"}}
+            """);
+        File.WriteAllText(Path.Combine(folder, "world.json"), $$$"""
+            {"schema":"station.world-index","version":3,"bookId":"station",
+             "source":{"path":"story.md","chapterCount":1,"sha256":"{{{hash}}}"}}
+            """);
+        var review = $$$"""
+            {"schema":"station.cast-index","version":2,"sourceIndex":"world.json",
+             "profileReview":{"source":"story.md","historical":true,"sha256":"{{{earlier}}}"}}
+            """;
+        var register = Path.Combine(folder, "cast.json");
+        foreach (var invalid in new[] { review.Replace("true","false"), review.Replace("world.json","other.json") })
+        {
+            File.WriteAllText(register, invalid);
+            await Check.ThrowsAsync<InvalidDataException>(() => studio.ImportAsync(null, default, projectFolder: folder),
+                "a stale active review or unrelated source cannot authorize a project import");
+        }
+        File.WriteAllText(register, review);
+        var project = await studio.ImportAsync(null, default, projectFolder: folder);
+        Check.That(studio.ProjectImport(project.Id)?.HistoricalProfileReviewSha256 == earlier &&
+            studio.Source(project.Id).Sha256.Equals(hash, StringComparison.OrdinalIgnoreCase),
+            "a historical cast review keeps its own fingerprint beside the verified current source");
+    }
+
+    private static async Task CheckTeasersAsync(StudioWorkspace studio, string root)
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(root, "station")).FullName;
+        var register = Path.Combine(Directory.CreateDirectory(Path.Combine(folder, "promo")).FullName, "index.json");
+        File.WriteAllText(Path.Combine(folder, "index.json"), """
+            {"schema":"station.project-index","version":2,"bookId":"station","source":{"path":"story.md"},
+             "registers":{"teasers":"promo/index.json"}}
+            """);
+        File.WriteAllText(Path.Combine(folder, "story.md"), """
+            # The Station
+
+            ## Chapter 1: Arrival
+            The last train stopped at the platform.
+
+            ## Chapter 2: Departure
+            Mara took her seat by the window.
+            """);
+        const string privateOnly = """
+            {"schema":"station.teaser-index","version":1,"pathBase":"project-root","bookId":"station",
+             "markdownView":"private.md","films":[{"number":7,"master":"private.mp4","videoPrompt":"notes.txt"}]}
+            """;
+        File.WriteAllText(register, privateOnly);
+        var draft = await studio.ImportAsync(null, default, projectFolder: folder);
+        Check.That(TeaserSequence.Read(studio.Folder(draft.Id)) is null &&
+            !Directory.Exists(Path.Combine(studio.Folder(draft.Id), TeaserSequence.DirectoryName)),
+            "an author-only teaser register does not require any private inputs or publish a scene");
+
+        using var jpeg = new MemoryStream();
+        new StbImageWriteSharp.ImageWriter().WriteJpg(new byte[3], 1, 1, StbImageWriteSharp.ColorComponents.RedGreenBlue, jpeg, 90);
+        var poster = jpeg.ToArray();
+        var video = "....ftypisom"u8.ToArray();
+        var photoHash = Convert.ToHexString(SHA256.HashData(poster));
+        var videoHash = Convert.ToHexString(SHA256.HashData(video));
+        File.WriteAllBytes(Path.Combine(folder, "platform.jpg"), poster);
+        File.WriteAllBytes(Path.Combine(folder, "departure.mp4"), video);
+        var approved = $$"""
+            {"schema":"station.teaser-index","version":1,"pathBase":"project-root","bookId":"station",
+             "films":[{"number":2,"shopVideo":"unreviewed.mp4"},{"number":7,"master":"private.mp4","shopVideo":"departure.mp4"}],
+             "shop":[{"image":7,"text":"Departure","poster":"platform.jpg","sha256":"{{photoHash}}","videoSha256":"{{videoHash}}"},
+                     {"image":2,"text":"Arrival","poster":"platform.jpg","sha256":"{{photoHash}}"}]}
+            """;
+        File.WriteAllText(register, approved);
+        using var archive = new MemoryStream();
+        ZipFile.CreateFromDirectory(folder, archive, CompressionLevel.NoCompression, includeBaseDirectory: true);
+        var local = await studio.ImportAsync(null, default, projectFolder: folder);
+        var zipped = await studio.ImportAsync(null, default, projectZip: Upload(archive, "station.zip"));
+        foreach (var project in new[] { local, zipped })
+        {
+            var staged = Path.Combine(studio.Folder(project.Id), TeaserSequence.DirectoryName);
+            Check.That(TeaserSequence.Read(studio.Folder(project.Id))?.Frames is
+                [{ Image: 7, Text: "Departure", VideoSha256: var hash }, { Image: 2, Text: "Arrival", VideoSha256: null }] &&
+                hash == videoHash && Directory.GetFiles(staged).Length == 4 &&
+                File.ReadAllBytes(Path.Combine(staged, "scene-7.mp4")).SequenceEqual(video) &&
+                File.ReadAllBytes(Path.Combine(staged, "scene-7.jpg")).SequenceEqual(poster) &&
+                File.ReadAllBytes(Path.Combine(staged, "scene-2.jpg")).SequenceEqual(poster),
+                "folder and ZIP projects preserve Shop order and stage only hash-approved public media");
+        }
+
+        using var revision = new MemoryStream(File.ReadAllBytes(Path.Combine(folder, "story.md")));
+        var revised = await studio.ImportAsync(Upload(revision, "story.md"), default, revisionOf: (local.Id, "source"));
+        var edition = Path.Combine(root, "station-edition");
+        var source = studio.Source(revised.Id);
+        var draftBook = FullBookCompiler.CreateDraft(source, new("The Station", "A. Writer", "", []));
+        EditionCompiler.Write(edition, revised.BookId, revised.Edition, "The Station", "A. Writer", draftBook,
+            source, draftBook.Scenes.Select(s => s.Viewpoint).Distinct().ToArray());
+        var original = BookCatalog.LoadEditionFolder(edition).Edition;
+        await TeaserSequence.CopyAsync(studio.Folder(revised.Id), edition, revised.BookId, default);
+        var published = BookCatalog.LoadEditionFolder(edition).Edition;
+        Check.That(published.TeaserSlides is [{ Text: "Departure", VideoUrl: not null }, { Text: "Arrival", VideoUrl: null }] &&
+            published.Digest == original.Digest && published.PublicationFingerprint() != original.PublicationFingerprint() &&
+            !File.ReadAllText(Path.Combine(edition, TeaserSequence.DirectoryName, TeaserSequence.Manifest)).Contains("private"),
+            "manuscript revisions retain reviewed teaser files and bind them to the new edition only at build time");
+        File.WriteAllBytes(Path.Combine(edition, TeaserSequence.DirectoryName, "scene-7.mp4"), "....ftypedit"u8.ToArray());
+        Check.Throws<InvalidDataException>(() => BookCatalog.LoadEditionFolder(edition),
+            "an altered teaser is rejected even when its MP4 header is intact");
+
+        foreach (var invalid in new[]
+        {
+            approved.Replace("\"station\"", "\"wrong-book\""),
+            approved.Replace("project-root", "register-root"),
+            approved.Replace("\"version\":1", "\"version\":2"),
+            approved.Replace("\"image\":2", "\"image\":7"),
+            approved.Replace("\"number\":2", "\"number\":7"),
+            approved.Replace("\"number\":7", "\"number\":1"),
+            approved.Replace("platform.jpg", "../platform.jpg"),
+            approved.Replace(photoHash, videoHash),
+            approved.Replace(videoHash, photoHash)
+        })
+        {
+            File.WriteAllText(register, invalid);
+            await Check.ThrowsAsync<InvalidDataException>(() => studio.ImportAsync(null, default, projectFolder: folder),
+                "a foreign, ambiguous, missing, unsafe or altered teaser cannot be imported");
+        }
+    }
+
+    private static async Task CheckIllustratedScenarioAsync(string root, ImportedBook source, string image)
+    {
+        var target = Path.Combine(root, "scene-restore");
+        var authored = Directory.CreateDirectory(Path.Combine(root, "published", "1.0")).FullName;
+        var draft = FullBookCompiler.CreateDraft(source, new("At the Gate", "A. Writer", "", []));
+        EditionCompiler.Write(target, "gate", "1.1", "At the Gate", "A. Writer", draft, source,
+            draft.Scenes.Select(s => s.Viewpoint).Distinct().ToArray());
+        var path = Path.Combine(target, "book.json");
+        var original = File.ReadAllBytes(path);
+        var book = JsonNode.Parse(original)!.AsObject();
+        book["edition"] = "1.0";
+        book["formatVersion"] = 23;
+        var chapters = book["scenes"]!.AsArray().OfType<JsonObject>()
+            .Where(s => s["viewpointId"]!.ToString() == FullBookCompiler.BaselineId && s["ending"]?.GetValue<bool>() != true)
+            .ToDictionary(s => s["chapter"]!.GetValue<int>());
+        var digest = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(image)));
+        book["characters"]!.AsArray().Add(new { id = "keeper", name = "The keeper" });
+        book["facts"]!.AsArray().Add(new { id = "key", kind = "knowledge", label = "I have the key.", knownTo = new[] { "keeper" } });
+        book["scenarios"]!.AsArray().Add(new { id = "as-keeper", title = "The keeper", scene = "role.keeper.1",
+            startMinute = 17, initialFacts = new[] { "key" } });
+        chapters[1]["actions"]!.AsArray().Add(new { id = "enter-role.keeper.1", label = "Follow the keeper",
+            to = "role.keeper.1", passage = "The keeper steps outside.", add = new[] { "key" } });
+        book["scenes"]!.AsArray().Add(new { id = "role.keeper.1", chapter = 1, title = "The key", location = "Gate",
+            viewpointId = "keeper", viewpointName = "The keeper", passage = "The key turned.",
+            insets = new[] { new { file = "approved-key.png", sha256 = digest, afterText = "The key turned.", alt = "A key", side = "right" } },
+            actions = new[] { new { id = "rejoin-role.keeper.1", label = "Rejoin the book",
+                to = chapters[2]["id"]!.ToString(), passage = "I stepped back.", requires = new[] { "key" } } } });
+        File.WriteAllText(Path.Combine(authored, "book.json"), book.ToJsonString());
+        File.Copy(Path.Combine(target, "world.json"), Path.Combine(authored, "world.json"));
+        var artwork = Path.Combine(root, "route-art.zip");
+        using (var zip = ZipFile.Open(artwork, ZipArchiveMode.Create))
+        {
+            Write(zip, "artwork.json", JsonSerializer.Serialize(new { version = 1,
+                pictures = new[] { new { file = "key.png", sha256 = digest, chapter = 1, sceneIds = new[] { "role.keeper.1" },
+                    afterText = "The key turned.", alt = "A key" } } }));
+            zip.CreateEntryFromFile(image, "key.png");
+        }
+        var proof = new Dictionary<string, IllustratedPassage>
+            { ["role.keeper.1"] = new("The keeper", 1, IllustratedPassage.Hash("The key turned."), ["key.png"]) };
+        var changed = JsonNode.Parse(original)!;
+        changed["scenes"]!.AsArray().Single(s => s!["id"]!.ToString() == chapters[2]["id"]!.ToString())!["passage"] = "A different chapter.";
+        File.WriteAllText(path, changed.ToJsonString());
+        await ApprovedArtwork.RestoreRoutesAsync(artwork, target, authored, source, proof, default);
+        Check.That(File.ReadAllText(path) == changed.ToJsonString(), "a changed return passage blocks route restoration");
+        File.WriteAllBytes(path, original);
+        await ApprovedArtwork.RestoreRoutesAsync(artwork, target, authored, source, proof, default);
+        var placed = await ApprovedArtwork.ApplyAsync(artwork, target, default);
+        var rebuilt = BookCatalog.LoadEditionFolder(target).Edition;
+        var start = rebuilt.StartReading(null);
+        var visit = StoryEngine.Apply(rebuilt.Book, start, "follow-keeper");
+        var resume = StoryEngine.Apply(rebuilt.Book, visit, "rejoin-role.keeper.1");
+        Check.That(placed is [{ Scene: "role.keeper.1", Reason: null }] && visit.Minute == 17 && visit.Facts.Contains("key") &&
+            rebuilt.Scene(chapters[1]["id"]!.ToString()).Actions.Any(a => a.Id == "enter-role.keeper.1") &&
+            resume.SceneId == chapters[2]["id"]!.ToString(), "restore picker, initial state, illustration, section entry and return");
+    }
+
     private static async Task CheckProjectAsync(StudioWorkspace studio, string root, string? authoredProject, BookCatalog? published, string? editionPath)
     {
         const string article = """
@@ -414,6 +601,7 @@ internal static class BookProjectImportChecks
         var local = await studio.ImportAsync(null, default, projectFolder: folder);
         var zipped = await studio.ImportAsync(null, default, projectZip: Upload(bytes, "book.zip"));
         var source = studio.Source(local.Id);
+        await CheckIllustratedScenarioAsync(root, source, Path.Combine(folder, "art", "inset.png"));
         Check.That(source.Sha256 == studio.Source(zipped.Id).Sha256 && local.BookId == "at-the-gate" &&
             zipped.HasApprovedArtwork && studio.ProjectImport(local.Id) is { WorldRecords: 1, WorldEvidence: 2, ArtworkPlacements: 4 } &&
             source.Chapters[0].Paragraphs.Single().Text == "Mara heard rain drumming on the roof.",
@@ -450,6 +638,16 @@ internal static class BookProjectImportChecks
                {"id":"other","chapter":1,"viewpointId":"other","passage":"Mara heard rain drumming on the roof. A drop fell."}]}
             """);
         var placements = await ApprovedArtwork.ApplyAsync(Path.Combine(studio.Folder(local.Id), ApprovedArtwork.InputName), edition, default);
+        var refresh = JsonNode.Parse(File.ReadAllBytes(Path.Combine(edition, "book.json")))!.AsObject();
+        var imageHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(folder, "art", "inset.png"))));
+        var shared = JsonNode.Parse($$$"""
+            {"insets":[{"image":"inset.png","sha256":"{{{imageHash}}}","alt":"Rain over the gate",
+             "afterText":"rain drumming on the roof","alsoShow":[{"sceneId":"watch","afterText":"A drop fell."}]}]}
+            """)!.AsObject();
+        AdditiveEdition.RefreshInsets(refresh, shared);
+        Check.That(refresh["scenes"]![0]!["insets"]![0]!["afterText"]!.ToString() == "rain drumming on the roof" &&
+            refresh["scenes"]![1]!["insets"]![0]!["afterText"]!.ToString() == "A drop fell.",
+            "an edition refresh preserves the viewpoint-specific citation for a shared picture");
         Check.That(placements.Select(item => item.Scene).SequenceEqual(["arrive", "arrive", "watch", "other"]) &&
             placements[1].File == placements[2].File &&
             Directory.EnumerateFiles(Path.Combine(edition, "assets")).Count() == 3,
@@ -513,7 +711,22 @@ internal static class BookProjectImportChecks
         await studio.RestoreArtworkRoutesAsync(authored, authoredSource, compiled, default);
         await cast.ApplyAsync(compiled, default);
         var artwork = await ApprovedArtwork.ApplyAsync(Path.Combine(studio.Folder(authored.Id), ApprovedArtwork.InputName), compiled, default);
+        await TeaserSequence.CopyAsync(studio.Folder(authored.Id), compiled, authored.BookId, default);
         var (editionBook, package) = BookCatalog.LoadEditionFolder(compiled);
+        var placementRegister = Path.Combine(authoredProject, "artwork", "inset-placements.json");
+        if (File.Exists(placementRegister))
+        {
+            var refreshed = JsonNode.Parse(File.ReadAllBytes(compiledBook))!.AsObject();
+            var originalScenes = refreshed["scenes"]!.DeepClone();
+            AdditiveEdition.RefreshInsets(refreshed, JsonNode.Parse(File.ReadAllBytes(placementRegister))!.AsObject());
+            Check.That(JsonNode.DeepEquals(originalScenes, refreshed["scenes"]), "clean and incremental builds agree on all insets");
+        }
+        if (TeaserSequence.Read(studio.Folder(authored.Id)) is { } sequence)
+        {
+            Check.That(editionBook.Teaser != null && editionBook.Teaser.Frames.SequenceEqual(sequence.Frames),
+                "the compiled project carries its approved teasers in presentation order");
+            Console.WriteLine($"Verified {sequence.Frames.Length} authored teaser scenes through Studio and package load.");
+        }
         var book = package.Book;
         var pictures = ProjectPictures(authoredProject);
         Check.That(report.ArtworkPlacements == pictures.Count, "the project receipt accounts for every registered placement");

@@ -15,7 +15,7 @@ public static partial class ReasoningQuestions
     public static (StoryAction Action,Reading State)? Ask(BookEdition book,Reading state,string request,
         IReadOnlyList<StoryAction>? available=null)
     {
-        if (book.FormatVersion<22 || state.Edition!=book.Edition || state.BookId!=book.Id ||
+        if (state.Edition!=book.Edition || state.BookId!=book.Id ||
             request.Length is < 3 or > 300 || request.Any(char.IsControl) ||
             book.FindScene(state.SceneId)?.At(state) is not { } scene || !ReaderIntentions.Available(scene,state))
             return null;
@@ -28,7 +28,13 @@ public static partial class ReasoningQuestions
         if (state.Turns.LastOrDefault()?.ActionId!=CharacterRecall.ActionId &&
             EvidenceDialogue.Target(scene,state,request)!=null) return null;
         var view=new Review(book,scene,state,available ?? StoryEngine.Available(book,state));
-        var reply = deadline is { } question ? view.DeadlineAnswer(question) :
+        // A basic upload has the same passages and live actions as a richer
+        // edition. Only answer its exact evidence prompts. Advanced questions
+        // still require the appropriate edition format.
+        var reply = book.FormatVersion < 22
+            ? view.Prompts().FirstOrDefault(p => StoryEngine.MatchText(p.Question) == text) is { } prompt
+                ? new Answer(prompt.Answer) : null
+            : deadline is { } question ? view.DeadlineAnswer(question) :
             exchange is { } conversation ? view.SpokenAnswer(conversation) : view.Resolve(text);
         if (reply == null) return null;
         var action=new StoryAction

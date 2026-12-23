@@ -18,6 +18,7 @@ public sealed class ProjectModel(StudioWorkspace workspace, PostgresReadingStore
     public string? ResumeToken { get; private set; }
     public ImportedBook Source { get; private set; } = null!;
     internal BookProjectReceipt? ProjectImport { get; private set; }
+    internal TeaserSequence? Teasers { get; private set; }
     internal SourceRevision? Revision { get; private set; }
     internal CastRelationshipReport? Relationships { get; private set; }
     public string? Error { get; private set; }
@@ -30,6 +31,7 @@ public sealed class ProjectModel(StudioWorkspace workspace, PostgresReadingStore
         if (!System.IO.File.Exists(Path.Combine(workspace.Folder(id), "project.json"))) return NotFound();
         Book = workspace.Project(id); Source = workspace.Source(id); Status = workspace.Status(id);
         ProjectImport = workspace.ProjectImport(id);
+        Teasers = TeaserSequence.Read(workspace.Folder(id));
         Revision = workspace.Revision(id);
         Relationships = workspace.Relationships(id);
         if (Book.Draft != null) Draft = workspace.Draft(Book);

@@ -101,7 +101,8 @@ public static partial class ApprovedArtwork
             if (!passages.TryGetValue(id, out var signed) || signed.Chapter != picture.Chapter ||
                 !signed.Files.Contains(picture.File, StringComparer.Ordinal) ||
                 story.FindScene(id) is not { } scene || scene.Chapter != picture.Chapter ||
-                scene.ViewpointId == FullBookCompiler.BaselineId || IllustratedPassage.Hash(scene.Passage) != signed.Digest ||
+                scene.ViewpointId == FullBookCompiler.BaselineId || scene.ViewpointName != signed.Name ||
+                IllustratedPassage.Hash(scene.Passage) != signed.Digest ||
                 scene.Insets?.Any(i => i.File == "approved-" + picture.File && i.AfterText == picture.AfterText &&
                     i.Sha256.Equals(picture.Sha256, StringComparison.OrdinalIgnoreCase)) != true) continue;
             if (!names.TryAdd(scene.ViewpointId, signed.Name) && names[scene.ViewpointId] != signed.Name)
@@ -122,24 +123,49 @@ public static partial class ApprovedArtwork
         var scenes = original["scenes"]!.AsArray().OfType<JsonObject>().ToLookup(s => Field(s, "viewpointId"));
         var definitions = original["facts"]!.AsArray().OfType<JsonObject>().ToDictionary(f => Field(f, "id"));
         var characters = original["characters"]!.AsArray().OfType<JsonObject>().ToDictionary(p => Field(p, "id"));
-        var scenarios = original["scenarios"]!.AsArray().OfType<JsonObject>().ToDictionary(s => Field(s, "id"));
+        var scenarios = story.Scenarios.ToDictionary(s => s.Id, StringComparer.Ordinal);
         var links = previous["actions"]!.AsArray().OfType<JsonObject>().ToDictionary(a => Field(a, "id"));
+        var pickerTargets = links.Values.Select(a => Field(a, "to")).ToHashSet(StringComparer.Ordinal);
+        var pickerMinute = target["scenarios"]!.AsArray().OfType<JsonObject>()
+            .FirstOrDefault(s => Field(s, "scene") == story.StartScene)?["startMinute"]?.GetValue<int>() ?? 0;
+        var narration = target["scenes"]!.AsArray().OfType<JsonObject>()
+            .Where(s => Field(s, "viewpointId") == FullBookCompiler.BaselineId && s["ending"]?.GetValue<bool>() != true)
+            .ToDictionary(s => Field(s, "id"), StringComparer.Ordinal);
+        var chapterEntries = scenes[FullBookCompiler.BaselineId]
+            .Where(s => narration.TryGetValue(Field(s, "id"), out var chapter) &&
+                Field(chapter, "passage") == Field(s, "passage"))
+            .SelectMany(s => s["actions"]!.AsArray().OfType<JsonObject>()
+                .Where(a => Field(a, "id") == "enter-" + Field(a, "to"))
+                .Select(a => (Chapter: narration[Field(s, "id")], Action: a)))
+            .ToLookup(pair => Field(pair.Action, "to"), StringComparer.Ordinal);
         var routes = new List<string>();
         foreach (var (role, name) in names.OrderBy(n => n.Key, StringComparer.Ordinal))
         {
             token.ThrowIfCancellationRequested();
             if (actors.Contains(role) || !characters.TryGetValue(role, out var person) ||
-                !scenarios.TryGetValue("as-" + role, out var start) || !links.TryGetValue("follow-" + role, out var link) ||
-                Field(start, "scene") != Field(link, "to")) continue;
+                !scenarios.TryGetValue("as-" + role, out var start)) continue;
             var route = scenes[role].Where(s => s["replyReturn"] == null).ToArray();
             var routeIds = route.Select(s => Field(s, "id")).ToHashSet(StringComparer.Ordinal);
-            if (ids.Overlaps(routeIds) || !routeIds.Contains(Field(link, "to")) ||
+            if (ids.Overlaps(routeIds) || !routeIds.Contains(start.Scene) ||
                 route.Any(s => !chapters.Contains(s["chapter"]!.GetValue<int>()))) continue;
-            var actions = route.SelectMany(s => s["actions"]!.AsArray().OfType<JsonObject>()).Append(link).ToArray();
-            if (actions.Any(a => a["to"] != null && !routeIds.Contains(Field(a, "to")))) continue;
+            if (!links.TryGetValue("follow-" + role, out var link))
+            {
+                // A direct scenario can exist without a picker button. Only use
+                // its own approved start, never bypass another entry's conditions.
+                if (start.SituationChanges.Count != 0 || start.StartMinute < pickerMinute ||
+                    pickerTargets.Contains(start.Scene)) continue;
+                var choice = EditionCompiler.OpeningChoice(role, name, start, start.StartMinute - pickerMinute);
+                link = JsonSerializer.SerializeToNode(choice, StudioWorkspace.Json)!.AsObject();
+            }
+            if (Field(link, "to") != start.Scene || !ValidDestinations(route, routeIds, narration, story)) continue;
+            var entries = routeIds.SelectMany(id => chapterEntries[id]).ToArray();
+            if (entries.Any(e => e.Chapter["chapter"]!.GetValue<int>() != story.FindScene(Field(e.Action, "to"))!.Chapter ||
+                e.Chapter["actions"]!.AsArray().Any(a => Field(a!, "id") == Field(e.Action, "id")))) continue;
+            var actions = route.SelectMany(s => s["actions"]!.AsArray().OfType<JsonObject>()).Append(link)
+                .Concat(entries.Select(e => e.Action));
             var required = actions.SelectMany(a => new[] { "requires", "forbids", "add", "remove" }
                     .SelectMany(key => a[key]?.AsArray().Select(v => v!.ToString()) ?? []))
-                .Concat(start["initialFacts"]?.AsArray().Select(v => v!.ToString()) ?? []).Distinct(StringComparer.Ordinal).ToArray();
+                .Concat(start.InitialFacts).Distinct(StringComparer.Ordinal).ToArray();
             if (required.Any(id => !definitions.ContainsKey(id) || facts.Contains(id))) continue;
 
             var character = person.DeepClone().AsObject();
@@ -149,9 +175,11 @@ public static partial class ApprovedArtwork
             var entry = link.DeepClone().AsObject();
             entry["label"] = $"Follow {name} (authored route)";
             opening["actions"]!.AsArray().Add(entry);
-            var scenario = start.DeepClone().AsObject();
+            var scenario = JsonSerializer.SerializeToNode(start, StudioWorkspace.Json)!.AsObject();
             scenario["title"] = $"Follow {name}";
             target["scenarios"]!.AsArray().Add(scenario);
+            foreach (var (chapter, action) in entries)
+                chapter["actions"]!.AsArray().Add(action.DeepClone());
             foreach (var id in required)
             {
                 target["facts"]!.AsArray().Add(definitions[id].DeepClone());
@@ -177,5 +205,26 @@ public static partial class ApprovedArtwork
             bookDigest = Convert.ToHexString(package.BookDigest.Span), routes };
         await File.WriteAllBytesAsync(Path.Combine(directory, "authoring", "illustrated-routes.json"),
             JsonSerializer.SerializeToUtf8Bytes(receipt, StudioWorkspace.Json), token);
+    }
+
+    private static bool ValidDestinations(IEnumerable<JsonObject> route, HashSet<string> ids,
+        IReadOnlyDictionary<string, JsonObject> narration, BookEdition story)
+    {
+        // Only the compiler's explicit return to the next complete chapter
+        // may leave an illustrated route. Both editions must agree on it.
+        foreach (var node in route)
+        {
+            var scene = story.FindScene(Field(node, "id"))!;
+            foreach (var action in scene.Actions)
+            {
+                if (action.To is not { } to || ids.Contains(to)) continue;
+                if (!ReadingControls.Rejoin(action) || action.Id != "rejoin-" + scene.Id ||
+                    story.FindScene(to) is not { ViewpointId: FullBookCompiler.BaselineId, Ending: false } source ||
+                    source.Chapter != scene.Chapter + 1 || !narration.TryGetValue(to, out var target) ||
+                    target["chapter"]!.GetValue<int>() != source.Chapter || Field(target, "passage") != source.Passage)
+                    return false;
+            }
+        }
+        return true;
     }
 }

@@ -15,6 +15,8 @@ public sealed record PublishedBook(BookEdition Book, WorldGuide Guide, string Di
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         hash.AppendData(Encoding.ASCII.GetBytes(Digest));
         hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(Metadata, JsonSerializerOptions.Web));
+        if (Teaser != null)
+            hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(Teaser, JsonSerializerOptions.Web));
         return Convert.ToHexString(hash.GetHashAndReset());
     }
 
@@ -78,7 +80,16 @@ public sealed record PublishedBook(BookEdition Book, WorldGuide Guide, string Di
         return reviewed && bytes != null && !expected!.Equals(Convert.ToHexString(SHA256.HashData(bytes)),StringComparison.OrdinalIgnoreCase)
             ? null : bytes;
     }
-    public IReadOnlyList<BookTeaser> TeaserSlides { get; init; } = [];
+    public EditionTeaser? Teaser
+    {
+        get;
+        init
+        {
+            TeaserSlides = value?.For(Book.Id, Book.Edition, Digest) ?? [];
+            field = value;
+        }
+    }
+    public IReadOnlyList<BookTeaser> TeaserSlides { get; private init; } = [];
     public CatalogMetadata Metadata { get; init; } = new();
     public bool DatabaseBacked { get; init; }
     public string? UploadStatus { get; init; }
@@ -383,8 +394,7 @@ public sealed class BookCatalog
                 ReaderMediaGuide.Parse(media).Apply(book,package.Guide.Geography,hash,hashes,files,approved);
             loaded.Add((book.Id, book.Edition), new(book, package.Guide, hash, files)
                 { Package = package, Metadata = metadata, ApprovedImages=approved, DatabaseBacked = true, UploadStatus = record.UploadStatus,
-                    TeaserSlides = record.UploadStatus == null && !metadata.Unlisted
-                        ? record.Teaser?.For(book.Id, book.Edition, hash) ?? [] : [] });
+                    Teaser = record.UploadStatus == null && !metadata.Unlisted ? record.Teaser : null });
         }
         token.ThrowIfCancellationRequested();
         var next = new Snapshot(loaded, ListedBooks(loaded.Values));
@@ -458,8 +468,10 @@ public sealed class BookCatalog
                 CheckReview(approved,name,hash);
                 digest.AppendData(hash);
             }
-            editions.Add((book.Id, book.Edition), new(book, package.Guide, Convert.ToHexString(digest.GetHashAndReset()), files)
-                { Package = package, Metadata = metadata, ApprovedImages=approved });
+            var readingDigest = Convert.ToHexString(digest.GetHashAndReset());
+            editions.Add((book.Id, book.Edition), new(book, package.Guide, readingDigest, files)
+                { Package = package, Metadata = metadata, ApprovedImages=approved,
+                    Teaser = TeaserSequence.Load(folder, book.Id, book.Edition, readingDigest, metadata.Unlisted) });
         }
         if (editions.Count == 0) throw new InvalidOperationException($"No book editions found in {directory}.");
         snapshot = new Snapshot(editions, ListedBooks(editions.Values));

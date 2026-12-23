@@ -48,6 +48,7 @@ internal static class RecurringSoundChecks
         foreach (var (sentence,pulses) in new[]
         {
             ("She turned two pages.",2), ("She turned seven pages.",4),
+            ("She did not answer, then turned three pages.",3),
             ("He leafed through the ledger.",3), ("The phone rang twice.",2),
             ("A distant telephone kept ringing at the far end of the lobby.",3)
         })

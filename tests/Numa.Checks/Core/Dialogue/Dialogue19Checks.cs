@@ -10,7 +10,7 @@ internal static class Dialogue19Checks
 {
     internal static async Task RunAsync()
     {
-        await GateAsync();
+        if (Program.IncludeGateChecks()) await GateAsync();
         await CounterAsync();
         Console.WriteLine("Passed answer paraphrases, hedges, corrections, ambiguity, joined questions and saved follow-ups.");
     }

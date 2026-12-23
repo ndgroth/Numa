@@ -112,6 +112,7 @@ public static class EditionUpgrade
                 await File.WriteAllBytesAsync(Path.Combine(stage.FullName,"catalog.json"),bytes,token);
             }
             var assets = await CopyAssetsAsync(input,stage,listing.AssetNames(before),token);
+            await TeaserSequence.CopyAsync(input, stage.FullName, before.Id, token);
 
             var after = StoryPackage.Load(stage.FullName);
             var publication = new BookCatalog(stage.FullName).Edition(before.Id,edition);
@@ -159,8 +160,7 @@ public static class EditionUpgrade
             await SemanticIndex.WriteAsync(after,Path.Combine(editorial.FullName,"semantics.json"),token);
             await File.WriteAllBytesAsync(Path.Combine(editorial.FullName,"upgrade.json"),JsonSerializer.SerializeToUtf8Bytes(audit,Json),token);
             await File.WriteAllBytesAsync(Path.Combine(editorial.FullName,"upgrade-playtest.json"),JsonSerializer.SerializeToUtf8Bytes(trials,Json),token);
-            token.ThrowIfCancellationRequested();
-            Directory.Move(stage.FullName,destination);
+            await EditionDirectory.CommitAsync(stage.FullName, destination, token);
             return result;
         }
         catch

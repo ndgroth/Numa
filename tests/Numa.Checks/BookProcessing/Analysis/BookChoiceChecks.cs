@@ -15,6 +15,7 @@ internal static class BookChoiceChecks
     internal static async Task RunAsync()
     {
         await CheckAttributedExchangesAsync();
+        CheckNewDeclarations();
         var source = new ImportedBook("Crossing.pdf", new string('b', 64), 3, [
             new(1, "The question", [new("p1", 1, 1, "Ada asked Liv about the copper compass. Liv smiled.")]),
             new(2, "The crossing", [new("p2", 2, 2, "Ada watched the river.")]),
@@ -73,6 +74,27 @@ internal static class BookChoiceChecks
         Check.That(EditionCompiler.Check(draft, source, [lead]).Any(s => s.Contains("choice citation")),
             "a later quote cannot serve as evidence of an earlier action");
         Console.WriteLine("Passed cited English and French choices, quiet passages, re-import and earned callbacks.");
+    }
+
+    private static void CheckNewDeclarations()
+    {
+        const string first = "“I intend to chart the silver aurora,” said Rhea.";
+        const string reply = "“The spectrum has shifted,” Rhea replied.";
+        SceneChoice[] Decisions(string line, string follow)
+        {
+            var source = new ImportedBook("Sky.md", new string('a', 64), 2, [
+                new(1, "Orbit", [new("o1", 1, 1, line)]),
+                new(2, "Signals", [new("o2", 2, 2, follow)])], []);
+            var draft = FullBookCompiler.CreateDraft(source, new("Sky", "Writer", "", ["Rhea"]));
+            return draft.Scenes.SelectMany(s => s.Choices).Where(c => c.AlternateEnding != null).ToArray();
+        }
+        var choice = Decisions(first, reply).Single();
+        Check.That(choice.Label.Contains("silver aurora") && !choice.Label.Contains("spectrum") &&
+            choice.AlternateEnding!.Passage == first + "\n\n" + reply,
+            "a new setting earns a closing passage from the two actual quotations without revealing later words early");
+        Check.That(Decisions(first, reply.Replace("Rhea", "Pol")).Length == 0 &&
+            Decisions(first.Replace("I intend to", "Should I").Replace("aurora,", "aurora?"), reply).Length == 0,
+            "a different speaker or an open question cannot earn a paired ending");
     }
 
     private static async Task CheckAttributedExchangesAsync()

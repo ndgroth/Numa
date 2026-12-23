@@ -14,50 +14,62 @@ customElements.define("numa-spotlight", class extends HTMLElement {
             const frames = [...this.querySelectorAll("[data-frame]")];
             const pictures = frames.map(frame => frame.querySelector(".feature-picture"));
             if (!frames.length) return;
-            const videos = new TeaserVideos(signal);
+            const videos = new TeaserVideos(signal, this.querySelector(".feature-sound"));
+            const automaticFade = 1800;
             const motion = matchMedia("(prefers-reduced-motion: reduce)");
             const images = frames.map(frame => frame.querySelector("img"));
             let visible = false, current = 0, requested = 0, revision = 0, fade;
             let held = slot.held;
             slot.held = null;
             const release = () => {
-                held?.release();
+                if (!held) return;
+                videos.discard(held.picture);
+                held.picture.remove();
                 held = null;
             };
             this.retain = () => {
-                if (loading) return held;
+                if (loading && held) {
+                    const picture = held.picture;
+                    held = null;
+                    return {picture, release: videos.retain(picture)};
+                }
                 fade?.finish();
                 release();
                 const picture = pictures[current];
                 if (!images[current].naturalWidth) return;
                 return {picture, release: videos.retain(picture)};
             };
-            let loading = !!held;
+            let loading = !!held, revealing = false;
             if (held) {
                 held.picture.setAttribute("data-under", "");
                 frames[0].append(held.picture);
-                if (!motion.matches && !document.hidden)
-                    held.picture.querySelector("video")?.play().catch(() => {});
+                videos.adopt(held.picture);
                 pictures[0].style.opacity = "0";
             }
             // Blazor focuses the heading on navigation. Only pause for controls
             // that would disappear when advancing to the next frame.
             const canPlay = () => !motion.matches && visible && !document.hidden &&
-                !frames[current].querySelector(".feature-buttons:focus-within");
+                !frames[current].querySelector(".feature-buttons:focus-within") &&
+                ![...document.querySelectorAll("audio[controls], video[controls]")].some(v => !v.paused && !v.ended);
             const schedule = () => {
-                clearTimeout(this.timer);
-                if (loading) return;
-                const playing = canPlay();
+                if (signal.aborted) return;
+                if (loading) {
+                    videos.update(held.picture, null, canPlay(), motion.matches);
+                    if (!revealing && (canPlay() || motion.matches)) {
+                        revealing = true;
+                        reveal();
+                    }
+                    return;
+                }
                 const next = frames.length > 1 ? pictures[(current + 1) % frames.length].dataset.video : null;
-                videos.update(pictures[current], next, playing, motion.matches);
-                if (playing && frames.length > 1)
-                    this.timer = setTimeout(() => move(1, true), 10000);
+                videos.update(pictures[current], next, canPlay(), motion.matches,
+                    frames.length > 1 ? {photoMs: 10000, overlapMs: automaticFade, advance: () => move(1, true)} : null);
             };
             const reveal = async () => {
                 const picture = pictures[0];
                 try { await images[0].decode(); } catch {}
                 if (signal.aborted) return;
-                if (!motion.matches && !document.hidden) await videos.ready(picture);
+                if (canPlay()) await videos.ready(picture);
                 if (signal.aborted) return;
                 loading = false;
                 picture.style.opacity = "";
@@ -66,13 +78,14 @@ customElements.define("numa-spotlight", class extends HTMLElement {
                 if (motion.matches) release();
                 else {
                     fade = picture.animate([{opacity: 0}, {opacity: 1}], {duration: 1200, easing:"ease-in-out"});
+                    videos.crossfade(held.picture, picture, fade);
                     fade.finished.then(release, release);
                 }
                 schedule();
             };
             const move = async (step, automatic = false) => {
                 if (loading) return;
-                clearTimeout(this.timer);
+                videos.cancelAdvance();
                 const ticket = ++revision;
                 // Leave the displayed slide intact until its replacement is decoded.
                 for (let tries = 0; tries < frames.length; tries++) {
@@ -88,9 +101,14 @@ customElements.define("numa-spotlight", class extends HTMLElement {
                     if (image.naturalWidth) break;
                 }
                 const outgoing = pictures[current], incoming = pictures[requested];
-                if (!motion.matches && visible && !document.hidden) await videos.ready(incoming);
+                if (canPlay()) await videos.ready(incoming);
                 if (signal.aborted || ticket !== revision) {
                     if (incoming !== pictures[current] && incoming !== pictures[requested]) videos.discard(incoming);
+                    return;
+                }
+                if (automatic && !canPlay()) {
+                    videos.discard(incoming);
+                    requested = current;
                     return;
                 }
                 const changed = images[current].src !== images[requested].src || outgoing.dataset.video !== incoming.dataset.video;
@@ -106,8 +124,9 @@ customElements.define("numa-spotlight", class extends HTMLElement {
                 if (!motion.matches && changed && outgoing.querySelector("img").naturalWidth) {
                     outgoing.setAttribute("data-under", "");
                     fade = incoming.animate([{opacity: 0}, {opacity: 1}], {
-                        duration: automatic ? 1800 : 600, easing: "ease-in-out"
+                        duration: automatic ? automaticFade : 600, easing: "ease-in-out"
                     });
+                    videos.crossfade(outgoing, incoming, fade);
                     fade.finished.then(cleanup, cleanup);
                 } else cleanup();
                 schedule();
@@ -117,6 +136,10 @@ customElements.define("numa-spotlight", class extends HTMLElement {
                 schedule();
             }, {signal});
             document.addEventListener("visibilitychange", schedule, {signal});
+            for (const event of ["play", "pause", "ended"])
+                document.addEventListener(event, e => {
+                    if (e.target.matches("audio[controls], video[controls]")) schedule();
+                }, {signal, capture:true});
             this.addEventListener("focusin", schedule, {signal});
             this.addEventListener("focusout", () => queueMicrotask(() => { if (!signal.aborted) schedule(); }), {signal});
             let start;
@@ -134,7 +157,6 @@ customElements.define("numa-spotlight", class extends HTMLElement {
             }, {signal, passive:true});
             this.observer = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; schedule(); });
             this.observer.observe(this);
-            if (held) reveal();
             schedule();
         });
     }
@@ -150,7 +172,6 @@ customElements.define("numa-spotlight", class extends HTMLElement {
             });
         } else this.retain?.()?.release();
         this.events.abort();
-        clearTimeout(this.timer);
         this.observer?.disconnect();
     }
 });

@@ -15,6 +15,7 @@ internal static class PublicationReadinessChecks
         var root = Directory.CreateTempSubdirectory("numa-publication-");
         try
         {
+            await CheckDirectoryCommitAsync(root);
             var input = Path.Combine(root.FullName, "crossing.md");
             await File.WriteAllTextAsync(input, """
                 # The crossing
@@ -122,6 +123,29 @@ internal static class PublicationReadinessChecks
             Console.WriteLine("Passed repeat conversion, paired callbacks, review evidence, catalogue and asset checks.");
         }
         finally { root.Delete(recursive: true); }
+    }
+
+    private static async Task CheckDirectoryCommitAsync(DirectoryInfo root)
+    {
+        var stage = root.CreateSubdirectory("staging").FullName;
+        var existing = root.CreateSubdirectory("published").FullName;
+        var destination = Path.Combine(root.FullName, "verified");
+        var file = Path.Combine(stage, "item.txt");
+        await File.WriteAllTextAsync(file, "ready");
+        await File.WriteAllTextAsync(Path.Combine(existing, "item.txt"), "existing");
+        Check.Throws<IOException>(() => EditionDirectory.Commit(stage, existing),
+            "a publication never replaces a competing destination");
+        using var stop = new CancellationTokenSource();
+        stop.Cancel();
+        await Check.ThrowsAsync<OperationCanceledException>(() => EditionDirectory.CommitAsync(stage, destination, stop.Token),
+            "cancelling the rename leaves the prepared files alone");
+        Task rename;
+        using (File.OpenRead(file))
+            rename = EditionDirectory.CommitAsync(stage, destination, default);
+        await rename;
+        Check.That(!Directory.Exists(stage) && await File.ReadAllTextAsync(Path.Combine(existing, "item.txt")) == "existing" &&
+            await File.ReadAllTextAsync(Path.Combine(destination, "item.txt")) == "ready",
+            "a brief file handle leaves a single, complete package after the directory rename");
     }
 
     private static void CheckRouteReview()

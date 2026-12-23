@@ -104,7 +104,7 @@ internal static partial class AdaptiveMediaChecks
             Check.That(movement.Layers.Single().Space is { From.Pan:<0, To.Pan:>0, From.Material:"stone" },
                 "an explicit moving source works in ordinary visible prose");
             CheckStates();
-            await CheckAssetsAsync(path,catalog,store,wet.Id,changed);
+            await CheckAssetsAsync(path,catalog,store,Reader(),wet.Id,changed);
             await CheckInvalidAsync(path);
             Console.WriteLine("Passed supported emotional delivery, moving and screened sounds, reviewed images and media replay.");
         }

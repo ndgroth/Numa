@@ -131,7 +131,9 @@ public static class StoryEngine
         var visited = Visited(reading);
         var choices = ReadingControls.AfterInterventions(scene, MenuPool(book, reading));
         if (choices.Count == 0) return [];
-        var shared = book.Rules.ToDictionary(rule => rule.Action.Id, StringComparer.Ordinal);
+        var shared = book.RulesByAction;
+        var recentEvidence = choices.Count > MaximumSuggestions
+            ? DecisionEvidence.Latest(book, scene, reading) : null;
         var recent = reading.Turns.TakeLast(8).Where(t => book.ScenesById.TryGetValue(t.FromSceneId,out var previous) &&
             previous.ViewpointId == scene.ViewpointId).ToArray();
         var interests = recent.Where(t => t.Topic != null).CountBy(t => t.Topic!,StringComparer.Ordinal)
@@ -157,6 +159,7 @@ public static class StoryEngine
             {
                 Action = action,
                 LastUse = lastUse.GetValueOrDefault(action.Id, -1),
+                BuildsOnDecision = recentEvidence?.Supports(action) == true,
                 Earned = book.ResponseIndex?.IsOpportunity(scene, action) == true,
                 Priority = due.Contains(action.Id) || StoryEvents.IsTimely(book,scene,reading,action),
                 Interest = action.Topic is null ? 0 : interests.GetValueOrDefault(action.Topic),
@@ -171,6 +174,7 @@ public static class StoryEngine
         }).OrderByDescending(choice => choice.Priority)
           .ThenByDescending(choice => choice.Action.Forecast?.Evaluate(reading, scene.ViewpointId).Score ?? 0)
           .ThenByDescending(choice => EncounterChoices.IsResponse(choice.Action))
+          .ThenByDescending(choice => choice.BuildsOnDecision)
           .ThenByDescending(choice => choice.Interest)
           .ThenByDescending(choice => choice.Quiet)
           .ThenBy(choice => choice.LastUse)
@@ -339,7 +343,8 @@ public static class StoryEngine
             items = items.Any(i => i.Id == updated.Id)
                 ? items.Select(i => i.Id == updated.Id ? updated : i).ToList() : [..items,updated];
         var memories = new List<CharacterMemory>(reading.CharacterMemories);
-        if (action.Add.Any(id=>book.FixtureFacts.ContainsKey(id) && !reading.Facts.Contains(id)) ||
+        if (action.RememberPassage ||
+            action.Add.Any(id=>book.FixtureFacts.ContainsKey(id) && !reading.Facts.Contains(id)) ||
             action.Remove.Any(id=>book.FixtureFacts.ContainsKey(id) && reading.Facts.Contains(id)))
             memories.Add(new(scene.ViewpointId,scene.ViewpointId,"observed-detail",action.Passage,scene.Id,turn.Revision));
         if (action.Transfer is not null && action.SocialResponse is null)

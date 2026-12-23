@@ -13,7 +13,7 @@ internal static partial class BookValidator
                 p.Value is not { Length: > 0 and <= 36 } || !char.IsLetter(p.Value[0]) ||
                 !char.IsLetter(p.Value[^1]) || p.Value.Any(c => !char.IsLetter(c) && c != '-'))))
             throw new BookValidationException("Pronunciations require format 5 and up to 512 single words with short, hyphenated respellings.");
-        if (book.FormatVersion is < 1 or > ReplyConsequences.Format) throw new BookValidationException("Unsupported book format version.");
+        if (book.FormatVersion is < 1 or > SceneItemUse.InferenceFormat) throw new BookValidationException("Unsupported book format version.");
         if (book.SoundFiles is { } files)
         {
             if (book.FormatVersion < StoryRecording.FormatVersion || files.Count is 0 or > StoryRecording.MaximumFiles)
@@ -287,7 +287,7 @@ internal static partial class BookValidator
                 throw new BookValidationException($"{scene.Id} needs a valid viewpoint capability profile in book format 7.");
             PhysicalItems.ValidateUses(book,scene);
             Attention.Validate(book, scene);
-            if (book.FormatVersion>=22) ReasoningQuestions.Index(scene);
+            ReasoningQuestions.Index(scene);
             if (scene.Interventions is null || scene.Interventions.Count > 64)
                 throw new BookValidationException($"Invalid source intervention list in {scene.Id}.");
             var registered = new HashSet<string>(StringComparer.Ordinal);
@@ -321,10 +321,12 @@ internal static partial class BookValidator
         book.ScenesById = scenes;
         CharacterReality.ValidateEvidence(book);
         book.FactsById = facts;
+        book.RulesByAction = book.Rules.ToDictionary(rule => rule.Action.Id, StringComparer.Ordinal);
         GoalPlanning.ValidateMethods(book);
         book.Chapters = book.Scenes.ToLookup(s=>s.Chapter);
         book.CastById = characters;
         book.ResponseIndex = ResponseIndex.Bind(book);
+        book.Encounters = EncounterIndex.Bind(book);
         book.DisclosureIndex = PassageSafety.Index(book.Facts);
         book.PrivateTraits = PassageSafety.IndexTraits(book);
         book.EmotionalEffects = effects;

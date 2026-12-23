@@ -10,7 +10,8 @@ internal static class Activity20Checks
 {
     internal static async Task RunAsync()
     {
-        await Exercises();
+        if (Program.IncludeGateChecks()) await GateAsync();
+        await FerryAsync();
         await TimedWork();
         await Conditions();
         Console.WriteLine("Passed resumable work, tools, setbacks, deadlines, competing signals and confirmed contingency plans.");
@@ -74,7 +75,7 @@ internal static class Activity20Checks
         return new(package.Book,package.Guide,"check",new Dictionary<string,string>());
     }
 
-    private static async Task Exercises()
+    private static async Task GateAsync()
     {
         var gold = Edition("gold-rush",Program.GoldRushEdition);
         var sent = await Play(gold,null,"open-gate","take-room","learn-the-gate","try-latch-yourself",
@@ -101,6 +102,10 @@ internal static class Activity20Checks
         var competing = await Play(gold,sent,"Wait until Graham replies or someone arrives, up to 10 minutes.");
         Check.That(competing.State.Minute == sent.State.Minute+6 && Job(competing,"clean-steps") == null,
             "The same stopping rule also applies to a plain wait.");
+    }
+
+    private static async Task FerryAsync()
+    {
         var beacon = Edition("the-last-beacon","1.2.1");
         var desk = await Play(beacon,null,"give-time");
         var wiped = Reload(await Play(beacon,desk,"Keep working until somebody arrives, up to two minutes."));

@@ -12,7 +12,7 @@ internal static class Mail20Checks
 
     internal static async Task RunAsync()
     {
-        await GateAsync();
+        if (Program.IncludeGateChecks()) await GateAsync();
         await LetterAsync();
         Responsibility();
         TeamReleases();

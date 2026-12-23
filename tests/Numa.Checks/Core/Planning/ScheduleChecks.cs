@@ -17,7 +17,8 @@ internal static class ScheduleChecks
         Timetable();
         Conflicts();
         Calls();
-        await RealEditions();
+        if (Program.IncludeGateChecks()) await GateAsync();
+        await FerryAsync();
         Studio();
         Console.WriteLine("Passed daily schedules, travel, delayed appointments, interruptions, delegation and private availability.");
     }
@@ -189,7 +190,14 @@ internal static class ScheduleChecks
             "a remote call can be attempted during a job, and delivery uses the exact recipient schedule at the ring");
     }
 
-    private static async Task RealEditions()
+    private static async Task<SavedRun> Follow(PublishedBook book, SavedRun run, params string[] commands)
+    {
+        foreach (var command in commands)
+            run = await PreviewNavigation.AdvanceAsync(book, run, null, command, () => null);
+        return run;
+    }
+
+    private static async Task GateAsync()
     {
         var path = Program.HistoricalGoldRushPath(Program.FindBooks());
         var source = StoryPackage.Load(path);
@@ -222,12 +230,6 @@ internal static class ScheduleChecks
         var modified=StoryPackage.Load(JsonSerializer.SerializeToUtf8Bytes(document),
             await File.ReadAllBytesAsync(Path.Combine(path,"world.json")),fragments);
         var gold=new PublishedBook(modified.Book,modified.Guide,"check",new Dictionary<string,string>());
-        async Task<SavedRun> Follow(PublishedBook book,SavedRun run,params string[] commands)
-        {
-            foreach(var command in commands)
-                run = await PreviewNavigation.AdvanceAsync(book,run,null,command,()=>null);
-            return run;
-        }
         var gateOpen = await Follow(gold,PreviewNavigation.Open(gold,modified.StartReading()),
             "open-gate","take-room","learn-the-gate","leave-side-gate-ajar");
         var due = await Follow(gold,gateOpen,"wait 3 minutes");
@@ -239,18 +241,22 @@ internal static class ScheduleChecks
             later.Moments[^1].Text.Contains("The catch was home") &&
             !later.Moments[^1].Text.Contains("breaker") && !later.Moments[^1].Text.Contains("Graham"),
             "Gold Rush postpones Graham's gate return through the five-minute job and journey, revealing only the catch");
+    }
 
-        path = Path.Combine(Program.FindBooks(),"the-last-beacon","1.2.1");
-        source = StoryPackage.Load(path);
-        document = JsonNode.Parse(await File.ReadAllBytesAsync(Path.Combine(path,"book.json")))!;
+    private static async Task FerryAsync()
+    {
+        var path = Path.Combine(Program.FindBooks(),"the-last-beacon","1.2.1");
+        var source = StoryPackage.Load(path);
+        string Quote(string scene) => source.Book.FindScene(scene)!.Passage.Split('.')[0];
+        var document = JsonNode.Parse(await File.ReadAllBytesAsync(Path.Combine(path,"book.json")))!;
         document["formatVersion"] = 17;
         document["calendar"] = JsonSerializer.SerializeToNode(new StoryCalendar { Schedules=[
             new("bea-vale",[new(1,4,"ticket-window","work",Quote("ticket-window"))])] },JsonSerializerOptions.Web);
         foreach (var scene in document["scenes"]!.AsArray())
             if (scene!["id"]!.ToString() is "ticket-window" or "counter") scene["placeId"]="office";
-        fragments = Directory.GetFiles(Path.Combine(path,"world"),"*.json")
+        var fragments = Directory.GetFiles(Path.Combine(path,"world"),"*.json")
             .Select(f=>(Path.GetFileName(f),File.ReadAllBytes(f))).ToList();
-        modified = StoryPackage.Load(JsonSerializer.SerializeToUtf8Bytes(document),
+        var modified = StoryPackage.Load(JsonSerializer.SerializeToUtf8Bytes(document),
             await File.ReadAllBytesAsync(Path.Combine(path,"world.json")),fragments);
         var ferry = new PublishedBook(modified.Book,modified.Guide,"check",new Dictionary<string,string>());
         var opening=PreviewNavigation.Open(ferry,modified.StartReading());

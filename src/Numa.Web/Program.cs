@@ -23,7 +23,7 @@ if (checkDeployment && args.Skip(1).Any(option => option is not ("--replicas" or
     return 2;
 }
 var builder = WebApplication.CreateBuilder(checkDeployment ? [] : args);
-var command = args.FirstOrDefault() is "--create-administrator" or "--import-edition-teaser" or "--import-shop-previews" or "--import-books" or "--store-editorial" or "--publish-book" or "--refresh-package" or "--apply-sound-sheet" or "--append-sound-sheet" or "--prepare-foley" or "--cast-foley" or "--apply-reader-media";
+var command = args.FirstOrDefault() is "--create-administrator" or "--import-edition-teaser" or "--import-project-teasers" or "--import-shop-previews" or "--import-books" or "--store-editorial" or "--publish-book" or "--refresh-package" or "--apply-sound-sheet" or "--append-sound-sheet" or "--prepare-foley" or "--cast-foley" or "--apply-reader-media";
 if (checkDeployment || builder.Environment.IsProduction())
 {
     var findings = command
@@ -216,6 +216,13 @@ static async Task RunMaintenanceAsync(WebApplication app, string[] args)
     {
         await store.RefreshDevelopmentPackageAsync(bookId);
         Console.WriteLine("Verified the active development package against the published edition.");
+        return;
+    }
+    if (args is ["--import-project-teasers", var projectFolder])
+    {
+        var sequence = await ProjectTeasers.AttachAsync(Path.GetFullPath(projectFolder), store, token);
+        Console.WriteLine($"Saved {sequence.Frames.Length} Shop scenes and " +
+            $"{sequence.Frames.Count(f => f.VideoSha256 != null)} videos for {sequence.BookId}.");
         return;
     }
     if (args is ["--import-edition-teaser", var teaserFolder])

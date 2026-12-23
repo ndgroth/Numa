@@ -134,6 +134,7 @@ public sealed partial class StudioWorkspace
             Author = previous.Author, Period = previous.Period, Viewpoints = previous.Viewpoints, KeyScenesOnly = previous.KeyScenesOnly };
         if (!bundle)
         {
+            await TeaserSequence.CopyAsync(Folder(previous.Id), Folder(project.Id), project.BookId, token);
             if (previous.CastDigest is { } previousCast)
             {
                 var beforePath = FileIn(previous.Id, PersonalUploadInput.CastPackage);

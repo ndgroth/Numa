@@ -20,6 +20,7 @@ public sealed class BookEdition
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<CharacterResponse>? Responses { get; init; }
     internal ResponseIndex? ResponseIndex { get; set; }
+    internal EncounterIndex Encounters { get; set; } = new();
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<ObservationRule>? Observations { get; init; }
     internal IReadOnlyDictionary<string,ObservationRule> ObservationByFact { get; set; } =
@@ -53,6 +54,8 @@ public sealed class BookEdition
         new Dictionary<string, FactDefinition>(StringComparer.Ordinal);
     public List<Scene> Scenes { get; init; } = [];
     public List<ActionRule> Rules { get; init; } = [];
+    internal IReadOnlyDictionary<string, ActionRule> RulesByAction { get; set; } =
+        new Dictionary<string, ActionRule>(StringComparer.Ordinal);
     public List<StoryArc> Arcs { get; init; } = [];
     public List<StoryCharacter> Characters { get; init; } = [];
     public List<StoryEventRule> EventRules { get; init; } = [];
@@ -434,6 +437,7 @@ public sealed partial class StoryAction
     public string Label { get => encounterLabel ?? field; init; } = "";
     private string? encounterLabel;
     internal bool IsEncounterDecision => encounterLabel != null;
+    [JsonIgnore] internal bool RememberPassage { get; init; }
 
     // Keep the eligible link's original ID, triggers, effects and destination.
     // Its display name belongs to one reading, never the shared edition.
@@ -462,6 +466,7 @@ public sealed partial class StoryAction
     public string? To { get; init; }
     [JsonIgnore] internal ItemTransfer? Transfer { get; init; }
     [JsonIgnore] internal PersonalItem? ItemUpdate { get; init; }
+    [JsonIgnore] internal SceneItemUse? SourceUse { get; init; }
     [JsonIgnore] internal SocialResponse? SocialResponse { get; init; }
     [JsonIgnore] internal int? FollowupOfRevision { get; init; }
     [JsonIgnore] public bool IsEmotionalFollowup => FollowupOfRevision.HasValue;

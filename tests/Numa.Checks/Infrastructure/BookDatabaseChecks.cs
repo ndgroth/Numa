@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
+using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.Configuration;
 using Npgsql;
 using Numa.BookStudio;
 using Numa.Core;
@@ -138,6 +140,8 @@ internal static class BookDatabaseChecks
             removed.Parameters.AddWithValue(id);
             removed.Parameters.AddWithValue(oldId);
             Check.That(await removed.ExecuteScalarAsync() is true, "retirement removes old notes and unreferenced scene and asset payloads");
+            await verify.CloseAsync();
+            await CheckPackagedTeasersAsync(database, older, book, owner, connection);
             Console.WriteLine("Passed PostgreSQL publication, current reading retention and retirement of previous editions.");
         }
         finally
@@ -157,6 +161,82 @@ internal static class BookDatabaseChecks
             await clean.ExecuteNonQueryAsync();
             root.Delete(recursive: true);
         }
+    }
+
+    private static async Task CheckPackagedTeasersAsync(PostgresReadingStore database, string folder, JsonObject book,
+        string owner, string connection)
+    {
+        var id = book["id"]!.GetValue<string>();
+        const string edition = "2.0.0";
+        book["edition"] = edition;
+        await File.WriteAllTextAsync(Path.Combine(folder, "book.json"), book.ToJsonString());
+        await File.WriteAllTextAsync(Path.Combine(folder, "catalog.json"), "{}");
+        var media = Directory.CreateDirectory(Path.Combine(folder, TeaserSequence.DirectoryName)).FullName;
+        using var jpeg = new MemoryStream();
+        new StbImageWriteSharp.ImageWriter().WriteJpg(new byte[3], 1, 1, StbImageWriteSharp.ColorComponents.RedGreenBlue, jpeg, 90);
+        var poster = jpeg.ToArray();
+        var clip = "....ftypisom"u8.ToArray();
+        var posterHash = Convert.ToHexString(SHA256.HashData(poster));
+        var clipHash = Convert.ToHexString(SHA256.HashData(clip));
+        await File.WriteAllBytesAsync(Path.Combine(media, "scene-7.jpg"), poster);
+        await File.WriteAllBytesAsync(Path.Combine(media, "scene-7.mp4"), clip);
+        Task SaveSequenceAsync(string? videoHash) => File.WriteAllBytesAsync(Path.Combine(media, TeaserSequence.Manifest),
+            JsonSerializer.SerializeToUtf8Bytes(new TeaserSequence(1, id, [new(7, "Departure", posterHash, videoHash)]),
+                JsonSerializerOptions.Web));
+
+        await SaveSequenceAsync(clipHash);
+        var reviewed = BookCatalog.LoadEditionFolder(folder).Edition;
+        var fingerprint = reviewed.PublicationFingerprint();
+        await database.PublishEditionAsync(folder, fingerprint);
+        var catalog = new BookCatalog();
+        catalog.Replace(await database.LoadTitleAsync(id));
+        var live = catalog.Current(id);
+        Check.That(live.Teaser is { Version: 2 } && live.TeaserSlides is [{ Text: "Departure", VideoUrl: not null }] &&
+            live.TeaserSlides.SequenceEqual(reviewed.TeaserSlides) && live.PublicationFingerprint() == fingerprint &&
+            (await database.EditionTeaserMediaAsync(id, edition, 7, posterHash, false, default))?.SequenceEqual(poster) == true &&
+            (await database.EditionTeaserMediaAsync(id, edition, 7, clipHash, true, default))?.SequenceEqual(clip) == true,
+            "a listed package projects its reviewed poster and clip from PostgreSQL");
+        var reading = PreviewNavigation.Open(live, live.StartReading(null));
+        await database.WriteAsync(owner, live, reading, null);
+
+        // The clip remains on disk but is no longer approved for this edition.
+        await SaveSequenceAsync(null);
+        var revised = BookCatalog.LoadEditionFolder(folder).Edition;
+        Check.That(revised.Digest == live.Digest && revised.PublicationFingerprint() != fingerprint,
+            "changing only approved media invalidates publication review without changing the reading digest");
+        await Check.ThrowsAsync<InvalidDataException>(() => database.PublishEditionAsync(folder, fingerprint),
+            "a stale review cannot withdraw a public clip");
+        Check.That(await database.EditionTeaserMediaAsync(id, edition, 7, clipHash, true, default) is not null,
+            "a rejected publication preserves the previous clip");
+        await database.PublishEditionAsync(folder, revised.PublicationFingerprint(), edition, live.Digest);
+        catalog.Replace(await database.LoadTitleAsync(id));
+        Check.That(catalog.Current(id).TeaserSlides is [{ VideoUrl: null }] &&
+            await database.EditionTeaserMediaAsync(id, edition, 7, clipHash, true, default) is null &&
+            (await database.GetAsync(owner, reading.State.Id)).Save.EditionDigest == live.Digest,
+            "same-edition replacement retires the undeclared clip and keeps the reading");
+
+        var mirror = Path.Combine(Path.GetDirectoryName(folder)!, "development");
+        var config = new ConfigurationManager { ["Numa:Data:Path"] = mirror };
+        await using var local = new PostgresReadingStore(connection, config);
+        await local.RefreshDevelopmentPackageAsync(id);
+        var title = Path.Combine(mirror, "books", id);
+        var old = Path.Combine(title, edition);
+        var privateNote = Path.Combine(old, "notes.txt");
+        await File.WriteAllTextAsync(privateNote, "Independent work");
+        book["edition"] = "2.0.1";
+        await File.WriteAllTextAsync(Path.Combine(folder, "book.json"), book.ToJsonString());
+        await local.PublishEditionAsync(folder);
+        Check.That(File.Exists(Path.Combine(title, "2.0.1", "book.json")) &&
+            Directory.EnumerateFiles(old, "*", SearchOption.AllDirectories).SequenceEqual([privateNote]) &&
+            !Directory.Exists(Path.Combine(mirror, "local", "archives")),
+            "retiring a deployment leaves independent work and no prior book or archive");
+        catalog.Replace(await database.LoadTitleAsync(id));
+        Check.That(catalog.Current(id).Teaser is { Edition: "2.0.1" } &&
+            await database.EditionTeaserMediaAsync(id, edition, 7, posterHash, false, default) is null &&
+            await database.EditionTeaserMediaAsync(id, "2.0.1", 7, posterHash, false, default) is not null,
+            "the replacement edition rebinds the portable sequence and retires the old poster URL");
+        await Check.ThrowsAsync<KeyNotFoundException>(() => database.GetAsync(owner, reading.State.Id),
+            "a new edition with the same poster still retires the superseded reading");
     }
 
     private static async Task CheckGeneratedSoundsAsync(PostgresReadingStore database,string connection)

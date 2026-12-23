@@ -11,7 +11,7 @@ internal static class Planning22Checks
     internal static async Task RunAsync()
     {
         await Workers();
-        await GoldRush();
+        if (Program.IncludeGateChecks()) await GoldRush();
         await Beacon();
         await Reader();
         Console.WriteLine("Passed autonomous work, competing appointments, visible progress and repair of interrupted plans.");

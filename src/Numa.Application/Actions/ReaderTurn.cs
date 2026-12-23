@@ -31,7 +31,7 @@ public sealed class ReaderTurn(
     }
 
     public async Task<SavedRun> AdvanceAsync(PublishedBook book, SavedRun save, TurnSubmission submission, string? request,
-        GenerationMode? automatic = null, ChoicePage? page = null)
+        GenerationMode? automatic = null, ChoicePage? page = null, bool livePrompt = false)
     {
         var (_, _, actionId, choosingPersona, dialogueTarget, intervention) = submission;
         var environment = submission.ChangeEnvironment;
@@ -125,6 +125,22 @@ public sealed class ReaderTurn(
         {
             (action, next) = ReaderActions.ApplyChoice(book.Book, before, available,
                 actionId ?? throw new InvalidOperationException("Choose an action."), intervention, current);
+        }
+        // The ordinary resolver establishes the exact target and the fallback
+        // before any paid work. A reviewed result replaces that tentative turn
+        // from the same immutable starting point. Only one turn is recorded.
+        if (action.SourceUse?.InferenceEvidence != null && !action.IsConcept && plan == null &&
+            (automatic == GenerationMode.FullyDynamic || livePrompt && request != null) &&
+            submission.Id != Guid.Empty && !related && !choosingPersona && current.Detour == null &&
+            intervention == null && SourceReading.CurrentCut(save) == null && page?.Remainder(book, save) == null &&
+            (request == null ? actionId == action.Id : StoryEngine.MatchAction(available, request) == action.Id) &&
+            ReadingConcepts.CanInfer(book.Book, origin.At(before), before, action))
+        {
+            var passage = SceneContinuity.Passage(origin, before);
+            if (passage.Length <= 1800 && PassageLayout.VisibleText(book, save).Contains(passage, StringComparison.Ordinal) &&
+                RequestWriter() is { Enabled: true } reviewer &&
+                await reviewer.InferItemAsync(book, save, action, passage) is { } reviewed)
+                (action, next) = ReadingConcepts.CommitItem(book.Book, before, reviewed, passage);
         }
         if (action.WorldAction != null)
             return Audit(await ReaderDetours.WorldMomentAsync(book, save, next, request, LocalMenu));

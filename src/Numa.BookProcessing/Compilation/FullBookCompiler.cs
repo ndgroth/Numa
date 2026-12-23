@@ -11,19 +11,36 @@ namespace Numa.BookStudio;
 public static partial class FullBookCompiler
 {
     public const string BaselineId = "source-narrator";
+    internal const string UnspecifiedLocation = "The narrator’s account";
     private const string Speech = SpeechAttribution.SpeechVerb;
     private const string AgencyAct = CapabilityPreparation.SensoryAct + "|" + CapabilityPreparation.Opportunity;
-    private const string DecisionAct = @"read|wrote|opened|closed|signed|handed|gave|took|found|heard|saw|noticed|decided|chose|accepted|declined|refused|sent|received|recognized|recognised|showed|montra|interrogea|questionna";
+    private const string DecisionAct = SourcePhrases.Handling + @"|wrote|handed|gave|heard|decided|chose|accepted|declined|refused|sent|received|recognized|recognised|showed|montra|interrogea|questionna";
     private const string Act = Speech + "|" + CastEvidence.ResponseVerb + "|" + AgencyAct + "|" + DecisionAct + "|addressed" +
         @"|walked|smiled|turned|stood|sat|entered|approached|rose|went|looked|held|listened|leaned|felt|thought|remembered|laughed|nodded|stepped|watched|drew|ran|met|came|followed|returned|frowned|started|passed|burst|arrived|picked|waited|considered|wanted|remained|began";
-    private static readonly Regex SpeechOrAction = new(@"\b(?<name>(?:(?:Prince|Princess|Countess|Count|Sir|Lady|Dr\.|Doctor|General|Mrs\.|Mr\.|Miss)\s+)?\p{Lu}[\p{L}’'\-]+(?:\s+\p{Lu}[\p{L}’'\-]+)?)" +
-        CapabilityPreparation.Apposition + @"\s+(?<verb>" + Act + @")\b", RegexOptions.CultureInvariant);
+    // Markdown cells are separated by pipes in source and middle dots after import.
+    // A status in one of these cells does not establish a speaking or acting character.
+    private static readonly Regex SpeechOrAction = new(@"(?<![|·][ \t]{0,8})\b(?<name>(?:(?:Prince|Princess|Countess|Count|Sir|Lady|Dr\.|Doctor|General|Mrs\.|Mr\.|Miss)\s+)?\p{Lu}[\p{L}’'\-]+(?:\s+\p{Lu}[\p{L}’'\-]+)?)" +
+        CapabilityPreparation.Apposition + @"\s+(?<verb>" + Act + @")\b(?![ \t]*[|·])", RegexOptions.CultureInvariant);
     private static readonly Regex SentenceBreak = new(@"(?<!\bDr\.)(?<!\bMr\.)(?<!\bMrs\.)(?<!\bMs\.)(?<!\bSt\.)(?<!\bM\.)(?<!\bMme\.)(?<=[.!?…])\s+(?=[“""‘\p{Lu}])", RegexOptions.CultureInvariant);
-    private static readonly HashSet<string> NotNames = new("A An The I He She It We They You There Je Tu Il Elle On Nous Vous Ils Elles That This What Who No Yes One But And As When How If Now Here God Lord Providence God Almighty Monsieur Madame Mr Mrs Mother Father Mama Mamma Papa Count Countess Prince Princess Emperor Officer General Captain Colonel Sergeant Aunt Uncle Grandpa Grandfather Grandmother Son Daughter Everyone Someone Nobody Everybody Something Nothing People Man Woman Boy Girl Men Women Then Soon Some All Both Neither Having Being So His Its Having Several Sometimes Grandma Nothing Moscow Tsar Guards Guard Rostóvs Rhetor Emperors Emperor Princess Madame Russia France Moscow Europe Army Russians French English Russian Germans German Turks Order Heaven History Nature Power Time One Two Three First Last Book Chapter War Why Please Come Well Ah Oh Let Just My Your His Her Their At In To Of From".Split(' '), StringComparer.OrdinalIgnoreCase);
+    // Exclusions specific to a manuscript belong in the cast register's IgnoredNames.
+    private static readonly HashSet<string> NotNames = new((
+        "A An The I He She It We They You There Je Tu Il Elle On Nous Vous Ils Elles That This What Who No Yes One But " +
+        "And As When How If Now Here God Lord Providence Almighty Monsieur Madame Mr Mrs Mother Father Mama Mamma Papa " +
+        "Count Countess Prince Princess Emperor Officer General Captain Colonel Sergeant Aunt Uncle Grandpa Grandfather " +
+        "Grandmother Son Daughter Everyone Someone Nobody Everybody Something Nothing People Man Woman Boy Girl Men Women " +
+        "Then Soon Some All Both Neither Having Being So His Its Several Sometimes Grandma Tsar Guards Guard Emperors Army " +
+        "Each Whoever Whenever Also Two Three First Last Book Chapter Why Please Come Well Ah Oh Let Just My Your Her Their At In To Of From"
+    ).Split(' '), StringComparer.OrdinalIgnoreCase);
     private static readonly string[] Honorifics = ["prince", "princess", "count", "countess", "doctor", "dr", "sir", "lady", "captain", "general", "colonel", "mr", "mrs", "miss"];
     private sealed record Line(SourceParagraph Paragraph, string Sentence, string Key);
     private sealed record Section(ImportedChapter Chapter, List<Line> Lines, string Text, string Location);
     private sealed record Focus(int Chapter, Line Line, int Score, string? AddressedBy = null);
+
+    internal static string? OpeningLocation(string paragraph)
+    {
+        var firstBreak = SentenceBreak.Match(paragraph);
+        return SourcePhrases.Location(firstBreak.Success ? paragraph[..firstBreak.Index] : paragraph);
+    }
 
     public static StudioDraft CreateDraft(ImportedBook source, StudioRequest request, StudioDraft? reference = null,
         CancellationToken token = default, SourceCastRegister? register = null, ManuscriptCast? analysis = null)
@@ -37,8 +54,8 @@ public static partial class FullBookCompiler
             var text = string.Join("\n\n", chapter.Paragraphs.Select(p => p.Text));
             var lines = chapter.Paragraphs.SelectMany(p => SentenceBreak.Split(p.Text).Where(s => s.Length > 0)
                 .Select(s => new Line(p, s, Fold(s)))).ToList();
-            var location = Place(chapter.Paragraphs.Take(7).Select(p => p.Text));
-            if (location == "The narrator’s account") location = BroaderSetting(text);
+            // The chapter opens before any later move or destination has been revealed.
+            var location = SourcePhrases.Location(lines[0].Sentence) ?? UnspecifiedLocation;
             sections.Add(new(chapter, lines, text, location));
         }
 
@@ -57,7 +74,12 @@ public static partial class FullBookCompiler
         var ignored = (register?.IgnoredNames ?? []).Select(Fold).ToHashSet(StringComparer.Ordinal);
         var scoped = identities.SelectMany(c=>c.AliasesByChapter.Keys).Select(Fold).ToHashSet(StringComparer.Ordinal);
         string CastId(string name) => analysis?.PriorId(name) ?? Identifier(name);
-        var subjects = Discover(sections).Where(n => !ignored.Contains(Fold(n)) && !scoped.Contains(Fold(n))).ToList();
+        var candidates = Discover(sections, token, out var uncertain);
+        // Ambiguity only affects automatic discovery. A requested or reviewed
+        // identity and an explicitly attributed speaker take precedence.
+        uncertain.ExceptWith(identities.SelectMany(c => c.Aliases.Append(c.Name)).Concat(request.Viewpoints).Select(Fold));
+        var subjects = candidates.Where(n => !ignored.Contains(Fold(n)) && !scoped.Contains(Fold(n)) &&
+            !uncertain.Contains(Fold(n))).ToList();
         var requested = request.Viewpoints.Count == 0 ? subjects.Take(3).ToArray() : request.Viewpoints.ToArray();
         foreach (var name in requested)
         {
@@ -154,7 +176,7 @@ public static partial class FullBookCompiler
                 new($"Give {companion.Name} time to respond","There is a pause before the encounter continues.",
                 "",null,null,"","")] };
         }
-        AddCastRoutes(sections, cast, scenes, token, identities, ignored, CastId, sourceIndex);
+        AddCastRoutes(sections, cast, scenes, token, identities, ignored, uncertain, CastId, sourceIndex);
         AddDescriptiveRoles(sections, cast, scenes, ignored, CastId);
         if (analysis != null) AddObservedRoles(sections, cast, scenes, analysis, identities, ignored, scoped, CastId);
         if(identities is {Count:>0}) MergeIdentities(cast,scenes,identities);
@@ -208,11 +230,39 @@ public static partial class FullBookCompiler
         return request.DeferParticipation ? result : ParticipationImport.Prepare(result, source, token, reviewedScenes);
     }
 
-    private static IEnumerable<string> Discover(List<Section> sections) =>
-        sections.SelectMany(c => c.Chapter.Paragraphs).SelectMany(p => NamedSubjects(p.Text, playable: true)).Select(m=>m.Name)
-            .GroupBy(Fold).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).Select(g => g.First()).ToArray();
+    [GeneratedRegex(@"^(?:" + DecisionAct + @"|returned)$", RegexOptions.CultureInvariant)]
+    private static partial Regex AmbiguousAct();
 
-    internal static IEnumerable<(string Name,int Offset)> NamedSubjects(string text, bool playable = false)
+    [GeneratedRegex(@"\b\p{Ll}{2,80}\b", RegexOptions.CultureInvariant)]
+    private static partial Regex LowercaseWord();
+
+    // A single sentence-initial capital can be an ordinary word. Consult this
+    // manuscript's usage before inferring a person from an ambiguous verb.
+    private static string[] Discover(List<Section> sections, CancellationToken token, out HashSet<string> uncertain)
+    {
+        var subjects = sections.SelectMany(c => c.Lines).SelectMany(l => SubjectMatches(l.Sentence, true))
+            .GroupBy(m => Fold(m.Name)).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).ToArray();
+        var counts = subjects.Where(g => g.Count() == 1 && g.First().Offset == 0 &&
+                !g.First().Name.Contains(' ') && AmbiguousAct().IsMatch(g.First().Verb))
+            .ToDictionary(g => g.First().Name, _ => 0, StringComparer.OrdinalIgnoreCase);
+        var words = counts.GetAlternateLookup<ReadOnlySpan<char>>();
+        foreach (var section in sections)
+        {
+            token.ThrowIfCancellationRequested();
+            foreach (var match in LowercaseWord().EnumerateMatches(section.Text))
+            {
+                var word = section.Text.AsSpan(match.Index, match.Length);
+                if (words.TryGetValue(word, out var count) && count < 2) words[word] = count + 1;
+            }
+        }
+        uncertain = counts.Where(pair => pair.Value >= 2).Select(pair => Fold(pair.Key)).ToHashSet(StringComparer.Ordinal);
+        return subjects.Select(g => g.First().Name).ToArray();
+    }
+
+    internal static IEnumerable<(string Name,int Offset)> NamedSubjects(string text, bool playable = false) =>
+        SubjectMatches(text, playable).Select(m => (m.Name, m.Offset));
+
+    private static IEnumerable<(string Name, int Offset, string Verb)> SubjectMatches(string text, bool playable)
     {
         foreach (Match match in SpeechOrAction.Matches(text))
         {
@@ -221,7 +271,7 @@ public static partial class FullBookCompiler
             if ((!playable || EncounterAction.IsMatch(match.Groups["verb"].Value)) &&
                 s.Length is >= 2 and <= 80 && !s.Split(' ').Where(w => !Honorifics.Contains(Fold(w))).Any(NotNames.Contains) &&
                 !NotNames.Contains(s) && !s.Contains('’') && !s.Contains('\'') && s.Any(char.IsLower))
-                yield return (s,group.Index);
+                yield return (s,group.Index,match.Groups["verb"].Value);
         }
     }
 
@@ -290,19 +340,15 @@ public static partial class FullBookCompiler
         var label = Short(section.Chapter.Title,180);
         var detail = FindDetail([line]);
         var choices = new List<SceneChoice> { Continue($"Continue as {name}", "The moment passes.") };
-        if (detail is not null && ObjectIn([line]) is { } objectHit)
-        {
-            var cue = objectHit.Cue;
-            choices.Add(new(cue.Label, cue.Outcome, quote, null, null, cue.Recall, quote) { CallbackSubject = cue.Noun });
-        }
+        if (detail is not null)
+            choices.Add(Remember(detail.Name, detail.Description, false) with { CallbackSubject = detail.Name });
         else
         {
             var speech = excerpt.Contains('“') || excerpt.Contains('"');
             choices.Add(new(speech ? "Remember the words" : "Commit this moment to memory", $"One part of the encounter stays with {name}.",
                 quote, null, null, "Recall the earlier encounter", quote));
         }
-        var actualLocation = Place([line.Paragraph.Text]);
-        return new AdaptedScene(section.Chapter.Number * 100 + 1, section.Chapter.Number,id,label,actualLocation == "The narrator’s account" ? section.Location : actualLocation,excerpt,[],
+        return new AdaptedScene(section.Chapter.Number * 100 + 1, section.Chapter.Number,id,label,SourcePhrases.Location(excerpt) ?? UnspecifiedLocation,excerpt,[],
             [], [evidence],detail is null ? [] : [detail],choices)
         { SourceContext = line.Paragraph.Text };
     }

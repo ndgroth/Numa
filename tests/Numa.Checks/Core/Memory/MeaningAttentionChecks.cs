@@ -121,7 +121,8 @@ internal static class MeaningAttentionChecks
         var obscured = await PreviewNavigation.AdvanceAsync(published,storm,null,"Try near",()=>null);
         Check.That(obscured.State.CharacterMemories.Single(m => m.CharacterId == "distant").Item == Fragment,
             "a storm changes which words carry at a distance");
-        await PlayAsync(Path.Combine("gold-rush", Program.GoldRushEdition), "service-path", "graham-pike", ["open-gate","take-room"]);
+        if (Program.IncludeGateChecks())
+            await PlayAsync(Path.Combine("gold-rush", Program.GoldRushEdition), "service-path", "graham-pike", ["open-gate","take-room"]);
         await PlayAsync("the-last-beacon/1.2.1", "ticket-window", "bea-vale", []);
         Studio();
         Console.WriteLine("Passed comparable claims, time and pay qualifications, attention, partial speech and cross-book playback.");

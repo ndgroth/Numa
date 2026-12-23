@@ -59,6 +59,10 @@ public sealed partial class PostgresReadingStore
         await replace.ExecuteNonQueryAsync(token);
         foreach (var (name,content) in snapshot)
             await StoreEditionFileAsync(connection,tx,book,"editorial",name,content,token);
+        // The inline editorial snapshot may replace a shared package payload.
+        await using var prune = new NpgsqlCommand(PruneUnusedPayloads, connection, tx);
+        prune.Parameters.AddWithValue("book", book.Book.Id);
+        await prune.ExecuteNonQueryAsync(token);
         await tx.CommitAsync(token);
     }
 

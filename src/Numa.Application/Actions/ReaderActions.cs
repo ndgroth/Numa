@@ -16,7 +16,8 @@ public static class ReaderActions
         request!=ReaderPlans.ShowFollowUps && !request.StartsWith("correct:",StringComparison.OrdinalIgnoreCase);
 
     public static bool CanPersonalize(string? request,StoryAction action) =>
-        IsStoryPrompt(request) && !action.IsReaderControl && !action.IsConcept && !action.IsReplyFollowUp &&
+        IsStoryPrompt(request) && !action.IsReaderControl && !action.IsConcept && action.SourceUse?.InferenceEvidence == null &&
+        !action.IsReplyFollowUp &&
         !EncounterMemory.IsReflection(action);
 
     public static ChoiceCard? SpokenChoice(IReadOnlyList<ChoiceCard> visible, int index, string label) =>
@@ -186,9 +187,9 @@ public static class ReaderActions
             if (book.Book.FormatVersion>=23 &&
                 GoalPlanning.AgendaQuestion(book.Book,save.State,request,available) is { } itinerary)
                 throw new ClarificationNeeded(itinerary.Options,itinerary.Reason);
-            if (ReasoningQuestions.Ask(book.Book,save.State,request,available) is { } answer)
-                return (answer.Action,answer.State,null,null);
         }
+        if (!named && ReasoningQuestions.Ask(book.Book,save.State,request,available) is { } answer)
+            return (answer.Action,answer.State,null,null);
         if (!named && request.StartsWith("recall:", StringComparison.OrdinalIgnoreCase) && CharacterRecall.TrySubject(request, out var subject))
         {
             var recall = CharacterRecall.Recall(book.Book, save.State, subject,

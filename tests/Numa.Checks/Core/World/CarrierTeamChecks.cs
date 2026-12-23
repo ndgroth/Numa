@@ -11,7 +11,7 @@ internal static class CarrierTeamChecks
     internal static async Task RunAsync()
     {
         await CheckFerry();
-        await CheckLibrary();
+        if (Program.IncludeGateChecks()) await CheckLibrary();
         await CheckCustody();
         await CheckWork();
         CheckAgreement();

@@ -604,6 +604,10 @@ public static partial class WorldPreparation
             string? Text(string id) => indices.TryGetValue(id,out var i) ? chapter.Paragraphs[i].Text : null;
             if (plan.Capabilities != null || plan.ItemUses is { Count: > 0 })
             {
+                // A provider can propose a fixed outcome. Only the local source
+                // parser can mark the result of a method as unresolved.
+                Require(plan.ItemUses?.Any(entry => entry?.Use?.InferenceEvidence != null) != true,
+                    "Do not supply inference evidence for a proposed item use.");
                 var reachable = CapabilityPreparation.Reachable(w.Scene);
                 foreach (var e in plan.Elements.Where(e => e.Identity != null && e.Basis != "invented" &&
                     (e.Kind == "prop" && e.Surface != null || e.Kind == "held" && e.Holder == w.Scene.Viewpoint)))
@@ -632,7 +636,41 @@ public static partial class WorldPreparation
                     tracks[key] = track;
                 }
             }
+            CheckMethodBindings(w.Scene, plan);
         }
+    }
+
+    private static void CheckMethodBindings(AdaptedScene scene, Plan plan)
+    {
+        var proposed = plan.ItemUses ?? [];
+        var existing = scene.ItemUses ?? [];
+        var reserved = existing.Where(c => c.Use.InferenceEvidence != null).Select(c => c.Use).ToArray();
+        if (reserved.Length > 0)
+        {
+            Require(existing.Count + proposed.Count <= 16 && (plan.Capabilities == null ||
+                reserved.All(u => plan.Capabilities.Profile.Abilities.Contains(u.Label, StringComparer.OrdinalIgnoreCase))),
+                "Keep the cited item methods and their corresponding abilities.");
+            var commands = reserved.SelectMany(u => u.Aliases.Prepend(u.Label)).Select(StoryEngine.MatchText).ToHashSet();
+            Require(!proposed.Any(c => c.Use.Aliases.Prepend(c.Use.Label).Select(StoryEngine.MatchText).Any(commands.Contains)),
+                "An added item use cannot replace a cited method.");
+        }
+
+        // An unconditional item command would bypass any condition or tool
+        // required by the law, even while the operation itself is unavailable.
+        if ((scene.World ?? plan.World)?.Laws is not { Count: > 0 } laws ||
+            proposed.Count == 0 && (plan.World == null || existing.Count == 0)) return;
+        var local = new Scene
+        {
+            World = new() { Laws = laws.Select(c => c.Rule).ToArray() },
+            InitialPlacements = [..scene.Details.Where(d => d.PlacedItemId != null && d.InitialSurface != null)
+                .Select(d => new InitialPlacement(d.PlacedItemId!, d.Name, d.InitialSurface!)),
+                ..plan.Elements.Where(e => e.Kind == "prop" && e.Surface != null && e.Identity != null)
+                    .Select(e => new InitialPlacement(e.Identity!, e.Name, e.Surface!))],
+            Possessions = [..scene.Possessions.Select(p => new ScenePossession(p.Id, p.Name, p.HolderId)),
+                ..plan.Elements.Where(e => e.Kind == "held").Select(e => new ScenePossession(e.Identity!, e.Name, e.Holder!))]
+        };
+        Require(!proposed.Concat(existing).SelectMany(c => c.Use.Aliases.Prepend(c.Use.Label))
+            .Any(name => WorldLaws.NamesOperation(local, name)), "An item command cannot bypass a cited world rule.");
     }
 
     private static AdaptedScene Apply(Work w, Plan plan, IDictionary<string,Identity> registry, Dictionary<string,string> localIds)
@@ -689,7 +727,7 @@ public static partial class WorldPreparation
         }).Concat(scene.ItemUses ?? []).DistinctBy(c => (c.Use.ItemId,StoryEngine.MatchText(c.Use.Label))).Take(16).ToArray();
         return scene with { Details=details, Surfaces=surfaces, Containers=containers, PlaceId=place,
             Capabilities=plan.Capabilities ?? scene.Capabilities,
-            World=plan.World?.BindItems(localIds) ?? scene.World,
+            World=scene.World ?? plan.World?.BindItems(localIds),
             ItemUses=uses.Length == 0 ? null : uses,
             Possessions=held, WorldPrepared=true, WorldPreparationNote=plan.Reason,
             SituationEvidence=scene.SituationEvidence ?? plan.Situations };

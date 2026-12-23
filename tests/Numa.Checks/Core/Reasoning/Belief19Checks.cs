@@ -16,8 +16,9 @@ internal static class Belief19Checks
         Reconcile();
         await DeliveryOrder();
         Challenge();
-        await Published(Path.Combine("gold-rush", Program.GoldRushEdition),"gate-lesson","try-latch-yourself","the catch had rubbed a pale curve in the paint",
-            ["open-gate","take-room","learn-the-gate"]);
+        if (Program.IncludeGateChecks())
+            await Published(Path.Combine("gold-rush", Program.GoldRushEdition),"gate-lesson","try-latch-yourself","the catch had rubbed a pale curve in the paint",
+                ["open-gate","take-room","learn-the-gate"]);
         await Published("the-last-beacon/1.2.1","counter","ask-about-tin","He took his breakfast with him.",["give-time"]);
         Console.WriteLine("Passed chronological evidence, corroboration, source credibility, attribution and private challenges.");
     }

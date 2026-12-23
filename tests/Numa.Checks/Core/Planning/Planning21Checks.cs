@@ -10,7 +10,7 @@ internal static class Planning21Checks
 {
     internal static async Task RunAsync()
     {
-        await GoldRushAsync();
+        if (Program.IncludeGateChecks()) await GoldRushAsync();
         await BeaconAsync();
         await FutureAsync();
         ActorPlans();

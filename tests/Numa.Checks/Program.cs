@@ -1,11 +1,36 @@
 using Microsoft.Extensions.Configuration;
 using Numa.Web.Services;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
 
 namespace Numa.Checks;
 
 internal static class Program
 {
     internal const string GoldRushEdition = "2.5.9";
+    private const string GateSetting = "NUMA_TEST_GOLD_RUSH_2_5_9";
+    private static readonly SortedSet<string> SkippedGateCases = new(StringComparer.Ordinal);
+
+    // The historic gate route is optional. A supplied package must really be
+    // that edition. Never substitute a current book with different action IDs.
+    private static readonly Lazy<string?> GateFolder = new(() =>
+    {
+        if (Environment.GetEnvironmentVariable(GateSetting) is not { Length: > 0 } path) return null;
+        var folder = Path.GetFullPath(path);
+        using var source = File.OpenRead(Path.Combine(folder, "book.json"));
+        using var document = JsonDocument.Parse(source);
+        if (document.RootElement.GetProperty("id").GetString() != "gold-rush" ||
+            document.RootElement.GetProperty("edition").GetString() != GoldRushEdition)
+            throw new InvalidDataException($"{GateSetting} must point to a Gold Rush {GoldRushEdition} package.");
+        return folder;
+    });
+
+    internal static bool IncludeGateChecks(string? cases = null, [CallerFilePath] string file = "")
+    {
+        if (GateFolder.Value != null) return true;
+        SkippedGateCases.Add(cases ?? Path.GetFileNameWithoutExtension(file));
+        return false;
+    }
 
     private static async Task ReaderPlanningAsync()
     {
@@ -145,6 +170,7 @@ internal static class Program
 
     private static async Task Format22Async()
     {
+        PassageReasoningChecks.Run();
         await Cross22Checks.RunAsync();
         await Dialogue22Checks.RunAsync();
         await Planning22Checks.RunAsync();
@@ -294,7 +320,8 @@ internal static class Program
                 SharedReadingChecks.Run(editions);
                 await ReadingRecoveryChecks.RunAsync();
                 await TurnReplayChecks.RecoveryAsync(editions);
-                await TurnReplayChecks.RunAsync(HistoricalGoldRush(FindBooks()));
+                if (IncludeGateChecks(nameof(TurnReplayChecks)))
+                    await TurnReplayChecks.RunAsync(HistoricalGoldRush(FindBooks()));
                 return 0;
             }
             if (args is ["--current-edition"])
@@ -311,6 +338,7 @@ internal static class Program
                 await ConversationHistoryChecks.GoldRushAsync(current);
                 StudioPickerChecks.GoldRush(current);
                 await EncounterMemoryChecks.GoldRushAsync(current);
+                EditionEncounterChecks.QuietRoutes(current.Current("gold-rush"));
                 StudioRouteChecks.Coverage(current.Current("gold-rush"));
                 await StudioComparisonChecks.GoldRushAsync(current);
                 await SharedSetupChecks.GoldRushAsync(current);
@@ -471,6 +499,35 @@ internal static class Program
                 await OpenQuestionChecks.RunAsync();
                 AccountabilityChecks.Run();
                 await ReplySceneChecks.RunAsync();
+                return 0;
+            }
+            if (args is ["--passage-reasoning"])
+            {
+                PassageReasoningChecks.Run();
+                return 0;
+            }
+            if (args is ["--item-consequences"])
+            {
+                await CapabilityImportChecks.RunAsync();
+                await InferredItemChecks.RunAsync();
+                return 0;
+            }
+            if (args is ["--book-context"])
+            {
+                PassageReasoningChecks.Run();
+                AnswerMeaningChecks.Run();
+                EditionEncounterChecks.Run();
+                await DecisionEvidenceChecks.RunAsync();
+                EncounterMemoryChecks.Run();
+                await BookChoiceChecks.RunAsync();
+                await OpportunityChecks.RunAsync();
+                await OpportunityChecks.DecisionAwarenessAsync();
+                PossessionChecks.Run();
+                SceneItemUseChecks.Run();
+                await CapabilityImportChecks.RunAsync();
+                await InferredItemChecks.RunAsync();
+                await WorldImportChecks.RunAsync();
+                await FullBookChecks.RunAsync();
                 return 0;
             }
             if (args is ["--character-agency"])
@@ -647,15 +704,11 @@ internal static class Program
                 if (responsePaths is [string responsePath]) await GoldRushHistoryChecks.RunAsync(new BookCatalog(Path.GetFullPath(responsePath)));
                 return 0;
             }
-            if (args is ["--project-import"])
+            if (args is ["--project-import", .. var projectPaths] && projectPaths.Length <= 2)
             {
-                await BookProjectImportChecks.RunAsync();
-                return 0;
-            }
-            if (args is ["--project-import", var projectFolder, .. var publishedPaths] && publishedPaths.Length <= 1)
-            {
-                var testEdition = publishedPaths is [var goldRushEdition] ? new BookCatalog(Path.GetFullPath(goldRushEdition)) : null;
-                await BookProjectImportChecks.RunAsync(Path.GetFullPath(projectFolder), testEdition, publishedPaths.FirstOrDefault());
+                var testEdition = projectPaths is [_, var goldRushEdition] ? new BookCatalog(Path.GetFullPath(goldRushEdition)) : null;
+                await BookProjectImportChecks.RunAsync(projectPaths.Length > 0 ? Path.GetFullPath(projectPaths[0]) : null,
+                    testEdition, projectPaths.ElementAtOrDefault(1));
                 if (testEdition != null)
                     await EditionWalkthroughChecks.GoldRushAsync(testEdition);
                 if (Environment.GetEnvironmentVariable("NUMA_CHECK_LOCAL_POSTGRES") == "1")
@@ -669,7 +722,7 @@ internal static class Program
             if (args is ["--local-scoring", .. var paths] && paths.Length <= 1)
             {
                 var books = paths.Length == 0 ? FindBooks() : Path.GetFullPath(paths[0]);
-                await LearnedScoringChecks.RunAsync(HistoricalGoldRush(books));
+                await LearnedScoringChecks.RunAsync(IncludeGateChecks(nameof(LearnedScoringChecks)) ? HistoricalGoldRush(books) : null);
                 await BookReviewChecks.RunAsync(books);
                 return 0;
             }
@@ -824,8 +877,9 @@ internal static class Program
                 await OpenRouterSpeechChecks.RunAsync();
                 await CinematicReadingChecks.RunAsync();
                 await AdaptiveMediaChecks.RunAsync();
-                // The two baseline-48 branches belong to the reference edition.
-                await SceneAudioChecks.RunAsync(HistoricalGoldRush(FindBooks()).Current("gold-rush"));
+                await SceneAudioChecks.RunAsync(library.Current("gold-rush"));
+                if (IncludeGateChecks(nameof(SceneAudioChecks)))
+                    await SceneAudioChecks.RunAsync(HistoricalGoldRush(FindBooks()).Current("gold-rush"));
                 await ReaderSoundChecks.RunAsync(library);
                 return 0;
             }
@@ -992,7 +1046,10 @@ internal static class Program
                 _ => throw new ArgumentException("Expected zero arguments or the path to the books directory.")
             };
             var catalog = new BookCatalog(booksPath);
-            var historical = HistoricalGoldRush(booksPath);
+            var historical = IncludeGateChecks("LearnedScoringChecks, PersonalNotesChecks, StoryMemoryExperienceChecks, " +
+                "DialogueChecks, TurnReplayChecks, StoryChecks, DirectorChecks, PersonalItemChecks, WorldDetourChecks, " +
+                "RelationshipChecks, SceneAudioChecks, ReaderImageChecks, ProviderChecks, PersistenceChecks")
+                ? HistoricalGoldRush(booksPath) : null;
             ChapterReplayChecks.Run();
             await ChapterJumpChecks.RunAsync();
             await CheckIntelligenceAsync();
@@ -1043,10 +1100,13 @@ internal static class Program
             {
                 await GoldRushReaderChecks.RunAsync(catalog);
                 await ShelfPresentationChecks.RunAsync(catalog);
-                await PersonalNotesChecks.RunAsync(historical);
-                await StoryMemoryExperienceChecks.RunAsync(historical);
-                await DialogueChecks.RunAsync(historical);
-                await TurnReplayChecks.RunAsync(historical);
+                if (historical != null)
+                {
+                    await PersonalNotesChecks.RunAsync(historical);
+                    await StoryMemoryExperienceChecks.RunAsync(historical);
+                    await DialogueChecks.RunAsync(historical);
+                    await TurnReplayChecks.RunAsync(historical);
+                }
                 await TurnReplayChecks.RecoveryAsync(catalog);
                 await BookmarkChecks.RunAsync(catalog);
                 await PassageResultsChecks.RunAsync(catalog);
@@ -1127,18 +1187,24 @@ internal static class Program
             await HandoffPreparationChecks.RunAsync();
             await StudioArtChecks.RunAsync();
             await CatalogStorageChecks.RunAsync(booksPath, catalog);
-            // These fixed routes and scenarios belong to the historical gate edition.
-            var published = historical.Current("gold-rush");
-            StoryChecks.Run(published);
-            var enrichedPath = HistoricalGoldRushPath(booksPath);
-            StoryChecks.RunEnriched(published, enrichedPath);
-            await DirectorChecks.RunAsync(historical, published);
-            if (published.Book.AllowIncidentalItems) await PersonalItemChecks.RunAsync(historical);
-            if (catalog.Latest.Any(book => book.Book.Id == "gold-rush"))
+            if (historical != null)
             {
+                var published = historical.Current("gold-rush");
+                StoryChecks.Run(published);
+                StoryChecks.RunEnriched(published, HistoricalGoldRushPath(booksPath));
+                await DirectorChecks.RunAsync(historical, published);
+                if (published.Book.AllowIncidentalItems) await PersonalItemChecks.RunAsync(historical);
                 WorldDetourChecks.Run(published);
                 RelationshipChecks.RunGoldRush(published);
+                await SceneAudioChecks.RunAsync(published);
+                await ReaderImageChecks.RunAsync(historical);
+                await ProviderChecks.RunAsync(published);
+                await PersistenceChecks.RunAsync(historical, published);
+            }
+            if (catalog.Latest.Any(book => book.Book.Id == "gold-rush"))
+            {
                 await EditionWalkthroughChecks.GoldRushAsync(catalog);
+                await SceneAudioChecks.RunAsync(catalog.Current("gold-rush"));
             }
             if (Directory.Exists(Path.Combine(booksPath, "the-last-beacon", "1.1.0")))
                 EditionWalkthroughChecks.LastBeacon(catalog.Edition("the-last-beacon", "1.1.0"));
@@ -1147,9 +1213,7 @@ internal static class Program
             await VoiceReadingChecks.RunAsync();
             await DetourContinuityChecks.RunAsync();
             await FullBookAmbienceChecks.RunAsync();
-            await SceneAudioChecks.RunAsync(published);
             await ReaderSoundChecks.RunAsync(catalog);
-            await ReaderImageChecks.RunAsync(historical);
             await ImageAlternateChecks.RunAsync();
             await EnvironmentRequestChecks.RunAsync();
             await EnvironmentContinuityChecks.RunAsync();
@@ -1159,15 +1223,19 @@ internal static class Program
             await StoryFormatChecks.RunAsync();
             await RelationshipChecks.RunAsync();
             await ModelSettingsChecks.RunAsync();
-            await ProviderChecks.RunAsync(published);
-            await PersistenceChecks.RunAsync(historical, published);
-            Console.WriteLine("All Numa checks passed.");
+            Console.WriteLine(SkippedGateCases.Count == 0 ? "All Numa checks passed." : "All selected Numa checks passed.");
             return 0;
         }
         catch (Exception ex)
         {
             Console.Error.WriteLine(ex);
             return 1;
+        }
+        finally
+        {
+            if (SkippedGateCases.Count > 0)
+                Console.WriteLine($"SKIPPED Gold Rush {GoldRushEdition} snapshot cases ({GateSetting} unset): " +
+                    string.Join(", ", SkippedGateCases));
         }
     }
 
@@ -1187,11 +1255,12 @@ internal static class Program
         MarketplaceChecks.Run();
     }
 
-    // Fixed historical scenarios remain available to offline checks after a
-    // publication retires the corresponding book from the active library.
     internal static string TestEditionPath(string books, params string[] parts)
     {
         var relative = Path.Combine(parts);
+        if (relative == Path.Combine("gold-rush", GoldRushEdition))
+            return GateFolder.Value ?? throw new InvalidOperationException(
+                $"This check requires the historical Gold Rush {GoldRushEdition} route. Set {GateSetting} to its package folder.");
         var active = Path.Combine(books, relative);
         return File.Exists(Path.Combine(active, "book.json")) ? active : Fixture("editions", relative);
     }
@@ -1199,10 +1268,10 @@ internal static class Program
     internal static string HistoricalGoldRushPath(string books) => TestEditionPath(books, "gold-rush", GoldRushEdition);
     private static BookCatalog HistoricalGoldRush(string booksPath) => new(HistoricalGoldRushPath(booksPath));
 
-    internal static string LatestBookPath(string id) =>
+    internal static string LatestBookPath(string id, string? books = null) =>
         Environment.GetEnvironmentVariable("NUMA_TEST_EDITION") is { Length: > 0 } candidate &&
         new DirectoryInfo(candidate).Parent?.Name == id ? Path.GetFullPath(candidate) :
-        Directory.EnumerateDirectories(Path.Combine(FindBooks(), id))
+        Directory.EnumerateDirectories(Path.Combine(books ?? FindBooks(), id))
             .Where(d => Version.TryParse(Path.GetFileName(d), out _) && File.Exists(Path.Combine(d, "book.json")))
             .MaxBy(d => Version.Parse(Path.GetFileName(d))) ??
             throw new InvalidOperationException($"No numbered edition was found for '{id}'.");

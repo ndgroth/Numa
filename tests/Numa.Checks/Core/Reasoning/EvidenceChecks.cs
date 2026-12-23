@@ -191,33 +191,36 @@ internal static class EvidenceChecks
         static Reading Play(BookEdition book, params string[] actions) =>
             actions.Aggregate(StoryEngine.Start(book), (state, id) => StoryEngine.Apply(book, state, id));
 
-        var gold = Overlay(Path.Combine("gold-rush", Program.GoldRushEdition), book =>
+        if (Program.IncludeGateChecks())
         {
-            foreach (var id in new[] { "read-letter", "finish-shelf" })
-                Attach(Actions(book,"charts"), id, new("original","letter","")
-                    { Name = "Folded letter", Topic = "the letter", Text = "the books conceal the place where it belongs." });
-            Attach(Actions(book,"letter"), "photograph-letter", new("copy","letter-photo","")
-                { Name = "Private photograph of the letter", SourceId = "letter" });
-            Attach(Actions(book,"letter"), "write-clue", new("copy","copied-words","")
-                { Name = "The handwritten direction", SourceId = "letter" });
-            Attach(Actions(book,"globe"), "send-note-photo", new("send","karla-letter","")
-                { Name = "Photograph of the letter", SourceId = "letter-photo", RecipientId = "karla-reich" });
-            Actions(book, "service-path").Add(Node(new StoryAction
+            var gold = Overlay(Path.Combine("gold-rush", Program.GoldRushEdition), book =>
             {
-                Id = "withhold-rate", Label = "Tell Graham the room is the whole payment",
-                Passage = "“Just the room,” Max said. “That’s all I get.”",
-                Account = new("protagonist", "the wages", "That’s all I get.", "cover")
-                    { TruthFact = "rate", HeardBy = ["graham-pike"] }
-            }));
-        });
-        var letter = Play(gold, "open-gate", "take-room", "reach-thursday", "finish-shelf", "write-clue",
-            "photograph-letter", "turn-globe", "send-note-photo");
-        Check.That(letter.SocialHistory.Count(s => s.Document != null) == 4 &&
-            letter.SocialHistory.Last(s => s.Document != null).Document is { HolderId: "karla-reich", SourceId: "letter-photo" },
-            "Gold Rush can distinguish a copied line from the photograph forwarded to a remote recipient");
-        var wages = Play(gold, "open-gate", "take-room", "withhold-rate");
-        Check.That(wages.Facts.Contains("rate") && wages.SocialHistory.Any(s => s.ActorId == "graham-pike" &&
-            s.Kind == "heard" && s.Claim?.TruthFact == null), "the gardener receives the statement without private wages");
+                foreach (var id in new[] { "read-letter", "finish-shelf" })
+                    Attach(Actions(book,"charts"), id, new("original","letter","")
+                        { Name = "Folded letter", Topic = "the letter", Text = "the books conceal the place where it belongs." });
+                Attach(Actions(book,"letter"), "photograph-letter", new("copy","letter-photo","")
+                    { Name = "Private photograph of the letter", SourceId = "letter" });
+                Attach(Actions(book,"letter"), "write-clue", new("copy","copied-words","")
+                    { Name = "The handwritten direction", SourceId = "letter" });
+                Attach(Actions(book,"globe"), "send-note-photo", new("send","karla-letter","")
+                    { Name = "Photograph of the letter", SourceId = "letter-photo", RecipientId = "karla-reich" });
+                Actions(book, "service-path").Add(Node(new StoryAction
+                {
+                    Id = "withhold-rate", Label = "Tell Graham the room is the whole payment",
+                    Passage = "“Just the room,” Max said. “That’s all I get.”",
+                    Account = new("protagonist", "the wages", "That’s all I get.", "cover")
+                        { TruthFact = "rate", HeardBy = ["graham-pike"] }
+                }));
+            });
+            var letter = Play(gold, "open-gate", "take-room", "reach-thursday", "finish-shelf", "write-clue",
+                "photograph-letter", "turn-globe", "send-note-photo");
+            Check.That(letter.SocialHistory.Count(s => s.Document != null) == 4 &&
+                letter.SocialHistory.Last(s => s.Document != null).Document is { HolderId: "karla-reich", SourceId: "letter-photo" },
+                "Gold Rush can distinguish a copied line from the photograph forwarded to a remote recipient");
+            var wages = Play(gold, "open-gate", "take-room", "withhold-rate");
+            Check.That(wages.Facts.Contains("rate") && wages.SocialHistory.Any(s => s.ActorId == "graham-pike" &&
+                s.Kind == "heard" && s.Claim?.TruthFact == null), "the gardener receives the statement without private wages");
+        }
 
         var beacon = Overlay("the-last-beacon/1.2.1", book =>
         {

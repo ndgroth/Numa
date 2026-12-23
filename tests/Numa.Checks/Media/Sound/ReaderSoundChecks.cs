@@ -137,6 +137,13 @@ internal static class ReaderSoundChecks
             "device and breakage cues resolve to separate timed local recordings without discovery");
         var ignored = await Play(null,"She imagined the phone rang. If a jar shattered she would know. “The elevator chimed,” he said.");
         Check.That(ignored.Length==0,"quoted, remembered and conditional events cannot start object effects");
+        const string request = "I asked her to open the door.";
+        Check.That((await Play(null,request,4,7)).Length == 0,
+            "a page starting on the requested action retains the earlier evidence that it is only a request");
+        const string refusal = "I knew she would not answer, then opened the door.";
+        Check.That((await Play(null,refusal,7,10)) is [{ Word: 9, Repeat: "once" } door] &&
+            door.Key.StartsWith("door:",StringComparison.Ordinal),
+            "a completed action after a refusal plays only at its own words");
         const string contact = "Someone knocked on the door. She tapped the desk once.";
         var wood = await Play(null,contact,once:new(0,27,"door"));
         Check.That(wood.SelectMany(layer=>layer.Files).Select(Path.GetFileName).ToHashSet()

@@ -10,8 +10,9 @@ internal static class LearningStrategyChecks
 {
     internal static async Task RunAsync()
     {
-        await PlayAsync("gold-rush", Program.GoldRushEdition, "graham-pike", "gate-lesson", "gate-lesson",
-            "latch-side-gate", "leave-side-gate-ajar", "back-to-back-steps", "open-gate", "take-room", "learn-the-gate");
+        if (Program.IncludeGateChecks())
+            await PlayAsync("gold-rush", Program.GoldRushEdition, "graham-pike", "gate-lesson", "gate-lesson",
+                "latch-side-gate", "leave-side-gate-ajar", "back-to-back-steps", "open-gate", "take-room", "learn-the-gate");
         await PlayAsync("the-last-beacon", "1.2.1", "bea-vale", "ticket-window", "counter",
             "give-time", "press-for-name", null);
         Delegation();

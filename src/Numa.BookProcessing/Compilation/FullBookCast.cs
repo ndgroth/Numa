@@ -43,7 +43,8 @@ public static partial class FullBookCompiler
         @"|addressed|walked|entered|approached|looked|listened|watched|stepped|met|followed|returned|smiled|laughed|nodded)$", RegexOptions.CultureInvariant);
 
     private static void AddCastRoutes(List<Section> sections, List<CastProfile> cast,List<AdaptedScene> scenes,CancellationToken token,
-        IReadOnlyList<SourceCastIdentity> reviewedNames, IReadOnlySet<string> ignored, Func<string,string> castId, SceneEvidenceIndex sourceIndex)
+        IReadOnlyList<SourceCastIdentity> reviewedNames, IReadOnlySet<string> ignored, IReadOnlySet<string> uncertain,
+        Func<string,string> castId, SceneEvidenceIndex sourceIndex)
     {
         var localNames = reviewedNames.SelectMany(person => person.AliasesByChapter.SelectMany(pair =>
             pair.Value.Select(chapter => (Alias:Fold(pair.Key), Chapter:chapter, person.Name))))
@@ -77,6 +78,7 @@ public static partial class FullBookCompiler
                 var name=CleanName(hit.Groups["name"].Value);
                 if(name is null)continue;
                 var key=Fold(name);
+                if (!spoken && uncertain.Contains(key)) continue;
                 var chapter = section.Chapter.Number;
                 var actor = LocalName(name, chapter);
                 if (actor is null) continue;
@@ -213,7 +215,7 @@ public static partial class FullBookCompiler
         return string.Join(' ',words);
     }
     private static readonly HashSet<string> Ranks=new(["prince","princess","count","countess","sir","lady","doctor","dr.","general","captain","colonel","mrs.","mr.","miss","madame","mademoiselle","monsieur","emperor","king","duke","lieutenant","marshal"]);
-    private static readonly HashSet<string> Connectors=new(["then","when","and","but","while","before","after","soon","later","now","if","there","the","only","though","as","until","poor","so","again","beside","directly","where"]);
-    private static readonly HashSet<string> NonPersons=new(["gazette","governor","stream","river","street","streets","road","lake","mount","mountain","village","town","son","daughters","princesses","pavlograds","brovsk","borovsk","vienna","petersburg","tarutino","january","february","march","april","may","june","july","august","september","october","november","december","jackdaw","viflyanka","unterkunft","friday","monday","tuesday","wednesday","thursday","saturday","sunday","austerlitz","tarutino","uhlans","hussars","guard","guards","horse","rhetor","freemason","mason","grand","master","having","being","his","him","her","our","its","others","other","everything","frenchman","englishman","grandfather","company","god","majesty","heaven","morning","ladyship","excellency","grace","highness","whom","whose","nobody","frenchmen","somebody","anyone","someone","both","nothing","thus","godfather","mamma","papa","heavens"]);
+    private static readonly HashSet<string> Connectors=new(["then","when","whenever","and","but","while","before","after","soon","later","now","if","there","the","only","though","as","until","poor","so","again","beside","directly","where"]);
+    private static readonly HashSet<string> NonPersons=new(["gazette","governor","stream","river","street","streets","road","lake","mount","mountain","village","town","son","daughters","princesses","january","february","march","april","may","june","july","august","september","october","november","december","friday","monday","tuesday","wednesday","thursday","saturday","sunday","guard","guards","grand","master","having","being","his","him","her","our","its","others","other","everything","grandfather","company","god","majesty","heaven","morning","ladyship","excellency","grace","highness","whom","whose","nobody","somebody","anyone","someone","both","nothing","thus","godfather","mamma","papa","heavens"]);
     private static string Personal(string value)=>string.Join(' ',Fold(value).Split(' ',StringSplitOptions.RemoveEmptyEntries).Where(t=>!Ranks.Contains(t)));
 }

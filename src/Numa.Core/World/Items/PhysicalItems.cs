@@ -55,7 +55,8 @@ public static partial class PhysicalItems
     internal static IEnumerable<StoryAction> Uses(BookEdition book, Scene scene, Reading state)
     {
         if (scene.ItemUses is { Count: > 0 })
-            foreach (var action in LocalUses(scene,state)) yield return action;
+            foreach (var action in LocalUses(scene,state))
+                if (ReadingConcepts.CurrentUse(book, scene, state, action) is { } current) yield return current;
         // A constrained viewpoint gets only the operations evidenced for it.
         // Keep the edition-wide use verb for older, unrestricted viewpoints.
         if (scene.Capabilities is not null || book.ItemTypes.Count == 0) yield break;

@@ -15,7 +15,7 @@ internal static class Dialogue22Checks
     internal static async Task RunAsync()
     {
         await Persuade();
-        await Conceal();
+        if (Program.IncludeGateChecks()) await Conceal();
         await Repair();
         Console.WriteLine("Passed selective proof, partial agreement, concealed acceptance, read-back and repair.");
     }

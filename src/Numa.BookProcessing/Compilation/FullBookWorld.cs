@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Numa.Core;
 
 namespace Numa.BookStudio;
@@ -15,116 +14,19 @@ internal sealed record EncounterWording(string Viewpoint, StudioEvidence Decisio
 
 public static partial class FullBookCompiler
 {
-    // Match places only when a passage situates someone there. A character talking about
-    // a city, letter, or battlefield is not automatically standing in it.
-    private sealed record PlaceCue(string Name, string Terms);
-    private static readonly (string Name, Regex Pattern)[] Places = new PlaceCue[]
-    {
-        new("A drawing room", "drawing[- ]room|salon|reception room"),
-        new("A ballroom", "ballroom|ball room|dance floor"),
-        new("A dining room", "dining[- ]room|supper room"),
-        new("A bedroom", "bedroom|bedchamber|sickroom"),
-        new("A study", "study|library|writing room"),
-        new("A theatre", "theatre|theater|opera house|auditorium"),
-        new("A hospital", "hospital|infirmary|field hospital|hospital ward"),
-        new("A church", "church|chapel|cathedral|vestry"),
-        new("A carriage", "carriage|coach|open cab|sleigh|phaeton|landau"),
-        new("A ferry landing", "ferry|landing stage|quay|ferry landing"),
-        new("A railway station", "railway station|train platform|station platform"),
-        new("A railway carriage", "train carriage|train compartment|railway carriage"),
-        new("A ship's deck", "quarterdeck|foredeck|upper deck|ship.s deck"),
-        new("A spacecraft cabin", "flight deck|starship bridge|spacecraft cabin"),
-        new("An office", "office|countinghouse"),
-        new("An apartment", "apartment|lodgings|flat"),
-        new("A schoolroom", "schoolroom|classroom"),
-        new("A kitchen", "kitchen|scullery"),
-        new("A workshop", "workshop|smithy"),
-        new("An inn", "inn|tavern|public house|posting station"),
-        new("A palace", "palace|palace hall"),
-        new("A garden", "garden|orchard"),
-        new("A country estate", "country house|manor house|country estate|estate"),
-        new("A village", "village|hamlet"),
-        new("A hut", "hut|cottage|peasant.s house"),
-        new("A courtyard", "courtyard|stable yard"),
-        new("A tent", "tent|pavilion"),
-        new("A camp", "encampment|camp|bivouac"),
-        new("A battlefield", "battlefield|battle field|field of battle|battle line"),
-        new("A river crossing", "riverbank|river bank|river.s edge|river crossing"),
-        new("A forest", "forest|pine wood|birch wood|woods"),
-        new("A country road", "highroad|high road|country road|roadside|road"),
-        new("A field", "field|meadow|hillside"),
-        new("A city street", "street|boulevard|square"),
-        new("A hall", "hallway|corridor|anteroom|vestibule|hall"),
-        new("A room", "room|chamber")
-    }.Select(entry => (entry.Name, new Regex(@"\b(?:in|inside|into|through|within|from|across|outside|at|along|down|entered|reached|left|on|toward|towards|over)\s+(?:(?:the|his|her|their|a|an|wide|open|empty|dark|little|great|large|small|crowded|muddy|long)\s+){0,3}(?:" + entry.Terms + @")\b",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))).ToArray();
-
-    private static string Place(IEnumerable<string> paragraphs)
-    {
-        foreach (var paragraph in paragraphs)
-            foreach (var place in Places)
-                if (place.Pattern.IsMatch(paragraph)) return place.Name;
-        return "The narrator’s account";
-    }
-
-    private static string BroaderSetting(string text)
-    {
-        // These are broad settings for illustration planning when a passage never names a room.
-        // Match several independent cues rather than promoting one passing reference to a location.
-        (string Name, string[] Cues)[] themes =
-        [
-            ("An army on campaign", ["regiment", "troops", "soldiers", "officers", "battalion", "staff", "command"]),
-            ("A household gathering", ["family", "mother", "father", "guests", "supper", "visitors","servants"]),
-            ("A journey", ["road", "carriage", "horses", "driver", "traveler", "coachman"]),
-            ("A town", ["street", "shop", "houses", "crowd", "police", "courtyard"]),
-            ("The countryside", ["fields", "woods", "trees", "horses", "hay", "forest"]),
-            ("An assembly", ["speaker","assembly","meeting","members","committee","audience"])
-        ];
-        return themes.Select(t => (t.Name, Count:t.Cues.Count(c => text.Contains(c, StringComparison.OrdinalIgnoreCase))))
-            .Where(t => t.Count >= 3).OrderByDescending(t => t.Count).Select(t => t.Name).FirstOrDefault() ?? "The narrator’s account";
-    }
-
-    private sealed record ObjectCue(string Noun, string Variants, string Label, string Outcome, string Recall);
-    private static readonly (ObjectCue Cue, Regex Pattern)[] Objects = new[]
-    {
-        new ObjectCue("the letter", "letter|envelope", "Return to the letter", "The words can be considered a second time before leaving the letter alone.", "Remember the letter"),
-        new ObjectCue("the map", "map|chart", "Trace the route on the map", "Attention follows the route on the paper. Its position is easier to recall.", "Recall the route"),
-        new ObjectCue("the book", "book|volume", "Pause over the book", "A moment with the volume fixes its place in the encounter.", "Recall the book"),
-        new ObjectCue("the window", "window|windowpane", "Look toward the window", "For a moment attention shifts from the room to the light at the glass.", "Recall the light at the window"),
-        new ObjectCue("the candle", "candle|taper", "Watch the candlelight", "The small light holds the eye for a moment before the encounter continues.", "Recall the candlelight"),
-        new ObjectCue("the clock", "clock|watch", "Note the timepiece", "The timepiece offers a point by which to remember this moment.", "Recall the timepiece"),
-        new ObjectCue("the mirror", "mirror|looking-glass", "Look into the glass", "Attention settles briefly on the reflection.", "Recall the mirror"),
-        new ObjectCue("the horse", "horse|mare|gelding", "Watch the horse", "A moment spent watching the animal becomes part of the memory of this place.", "Recall the horse"),
-        new ObjectCue("the cup", "teacup|cup|goblet", "Notice the cup", "The small object holds the attention for a moment amid everything else going on.", "Recall the cup"),
-        new ObjectCue("the music", "piano|violin|music", "Listen for the music", "For a few moments the sound takes precedence over the other business at hand.", "Recall the music"),
-        new ObjectCue("the door", "door|doorway", "Notice the way through", "Attention returns to the opening and how the people here are placed around it.", "Recall the opening"),
-        new ObjectCue("the gate", "gate", "Look at the gate", "Attention turns to the gate and the way through.", "Recall the gate"),
-        new ObjectCue("the fire", "fireplace|hearth", "Pause beside the hearth", "The place by the hearth gives a moment of stillness before the encounter continues.", "Recall the hearth"),
-        new ObjectCue("the screen", "monitor|terminal|display panel", "Study the display", "Attention settles on the display before turning back to the immediate task.", "Recall the display"),
-        new ObjectCue("the ticket", "ticket|boarding pass", "Look over the ticket", "One more look fixes the ticket in memory.", "Recall the ticket")
-    }.Select(cue => (cue,new Regex(@"\b(?:the|his|her|this|that|my|a|an)\s+(?:(?:folded|sealed|large|small|open|closed|little|dark|white|wooden|silver|old)\s+){0,2}(?:" + cue.Variants + @")\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))).ToArray();
-
-    // Apply this to the lead-in to each candidate. A simile about a book
-    // cannot supply a book, but a real object before the comparison is valid.
-    [GeneratedRegex(@"\b(?:as if|as though|dream(?:t|ed)?|would(?! (?:keep|hold|retain)\b)|might|could(?! (?:see|feel|touch|hear)\b)|used to|imagined?|pictured|remembered|recalled|a sense of|for example|(?:felt|feels|looked|looks|seemed|seems|sounded|sounds|was|were|is|are) like|(?:photo(?:graph)?|picture|drawing) of|(?:message|question) about|if|unless)\b|\b(?:not|never|without|neither|like)\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 100)]
-    private static partial Regex NonliteralObject();
-
-    private static (ObjectCue Cue, Line Line)? ObjectIn(IEnumerable<Line> lines)
+    private static SceneDetail? FindDetail(IEnumerable<Line> lines)
     {
         foreach (var line in lines)
         {
             if (line.Sentence.Length > 900) continue;
-            foreach (var item in Objects)
-                foreach (Match match in item.Pattern.Matches(line.Sentence))
-                {
-                    if (match.Index + match.Length > 420) break;
-                    if (!NonliteralObject().IsMatch(line.Sentence.AsSpan(0,match.Index))) return (item.Cue,line);
-                }
+            var evidence = Cite(line);
+            // A partial citation cannot turn the start of a longer phrase into
+            // an object. Read the whole sentence and keep the cited match only.
+            if (SourcePhrases.Observation(line.Sentence, evidence.Quote.Length) is { } name)
+                return new("object", name, evidence.Quote, "source", [evidence]);
         }
         return null;
     }
-    private static SceneDetail? FindDetail(IEnumerable<Line> lines) => ObjectIn(lines) is { } item ?
-        new("object",item.Cue.Noun,Short(item.Line.Sentence,420),"source",[Cite(item.Line)]) : null;
 
     // Relocate reviewed material by its verbatim quotation, never by a PDF page number from a different file.
     private sealed class SourceRegistry(ImportedBook source)

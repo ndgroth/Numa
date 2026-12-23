@@ -22,14 +22,31 @@ internal static class PassageVoiceChecks
                 var state = gold.StartReading("as-source-narrator") with { SceneId=scene.Id };
                 return PassageLayout.Current(gold.Book,PreviewNavigation.Open(gold,state));
             }
-            Check.That(Account(4).Any(b => b.Speaker=="House" && b.VoicedLength>0) &&
-                Account(4).Any(b => b.Speaker=="Max" && b.Text.Contains("What happened to her?")),
+            var terminal = Account(4);
+            var legacy = gold.Book.FindScene("baseline-48") != null;
+            var question = terminal.Single(b => b.Speaker == "Max" && b.Text.Contains("What happened to her?"));
+            var reply = terminal.First(b => b.Speaker == (legacy ? "House" : "The house system") &&
+                (legacy || b.Text.Contains("That’s you, Nika.")));
+            Check.That(question.VoicedLength > 0 && reply.VoicedLength > 0 && Directions(question).Key != Directions(reply).Key,
                 "the terminal conversation has two separate voices");
-            var takes = new[]{49,65,81,82}.SelectMany(Account)
-                .Where(b => b.Speaker!=null && b.Text.Contains("No, Doctor.")).Select(Directions).ToArray();
-            Check.That(takes.Length>=4 && takes.All(t => t.Take!=null) &&
-                takes.Select(t=>t.Key).Distinct().Count()==1 && takes.Select(t=>(t.Take,t.Delivery)).Distinct().Count()>=4,
-                "repeated replies keep one actor and use contextual takes");
+            if (legacy)
+            {
+                var takes = new[]{49,65,81,82}.SelectMany(Account)
+                    .Where(b => b.Speaker!=null && b.Text.Contains("No, Doctor.")).Select(Directions).ToArray();
+                Check.That(takes.Length>=4 && takes.All(t => t.Take!=null) &&
+                    takes.Select(t=>t.Key).Distinct().Count()==1 && takes.Select(t=>(t.Take,t.Delivery)).Distinct().Count()>=4,
+                    "repeated replies keep one actor and use contextual takes");
+            }
+            else
+            {
+                foreach (var chapter in new[] { 49, 59, 65, 87, 88, 89, 96 })
+                {
+                    var answers = Account(chapter).Where(b => b.Text.Contains("No, Dr. Keane.")).ToArray();
+                    Check.That(answers.Length == (chapter is 87 or 96 ? 2 : 1) &&
+                        answers.All(b => b.Speaker == "Max" && b.VoicedLength > 0 && Directions(b).Key == Directions(question).Key),
+                        $"Max keeps his voice for the repeated answer in chapter {chapter}");
+                }
+            }
         }
         foreach (var book in catalog.Latest.Where(b => b.Book.FormatVersion < 5 && b.Book.Id is "tom-sawyer" or "war-and-peace"))
         {
@@ -167,6 +184,18 @@ internal static class PassageVoiceChecks
             Directions(voiced).Register == 22 && voiced.Text == line.Text &&
             !voiced.Voice.Contains("Invisible") && !voiced.Voice.Contains("changes"),
             "only visible names and the current register accompany the unchanged text");
+        data["formatVersion"] = 11;
+        firstScene["media"] = new JsonObject();
+        foreach (var take in Enumerable.Range(1, 4))
+        {
+            firstScene["speech"] = JsonSerializer.SerializeToNode(new[]
+            {
+                new { start = 0, length = quote.Length, characterId = "engineer-chen", take }
+            });
+            var directed = Directions(Speaker());
+            Check.That(directed.Key == Directions(voiced).Key && directed.Take == take,
+                "each authored take survives playback with the same actor");
+        }
         data["pronunciations"]!["Chen"]="Add arbitrary words";
         Check.Throws<BookValidationException>(() => Package(voice), "pronunciation cannot insert a sentence");
     }

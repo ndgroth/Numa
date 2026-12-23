@@ -8,13 +8,20 @@ namespace Numa.Core;
 // edition supplies the wording even when the object has no global use verb.
 public sealed record SceneItemUse(string ItemId, string Label, string Passage, bool ConsumedOnUse = true)
 {
+    public const int InferenceFormat = 28;
+    // An attributed opportunity with an unresolved result. Established uses
+    // and all previous packages keep their original, fixed consequences.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? InferenceEvidence { get; init; }
     public IReadOnlyList<string> Aliases { get; init; } = [];
 
     [JsonIgnore]
     public bool IsValid => !string.IsNullOrWhiteSpace(ItemId) && ValidLabel(Label) &&
         !string.IsNullOrWhiteSpace(Passage) && Passage.Length <= 600 &&
         !Passage.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t')) &&
-        Aliases is { Count: <= 8 } && Aliases.All(ValidLabel);
+        Aliases is { Count: <= 8 } && Aliases.All(ValidLabel) &&
+        (InferenceEvidence is null || !ConsumedOnUse && InferenceEvidence.Length is >= 6 and <= 240 &&
+            InferenceEvidence.Trim() == InferenceEvidence && !InferenceEvidence.Any(char.IsControl));
 
     private static bool ValidLabel(string? text) => text is { Length: > 0 and <= 120 } &&
         !text.Any(char.IsControl) && text.Any(char.IsLetterOrDigit);
@@ -43,12 +50,26 @@ public static partial class PhysicalItems
             if (use is not { IsValid:true } ||
                 !scene.InitialPlacements.Any(p => p.Id == use.ItemId) && !scene.Possessions.Any(p => p.Id == use.ItemId))
                 throw new BookValidationException($"'{scene.Id}' needs a complete use for an object in this scene.");
+            if (use.InferenceEvidence is { } citation)
+            {
+                var name = scene.InitialPlacements.Find(p => p.Id == use.ItemId)?.Name ??
+                    scene.Possessions.Find(p => p.Id == use.ItemId)?.Name;
+                if (book.FormatVersion < SceneItemUse.InferenceFormat ||
+                    name == null || !NamesItem(citation, name) || !NamesItem(use.Label, name) ||
+                    scene.Capabilities?.Abilities.Contains(use.Label, StringComparer.OrdinalIgnoreCase) != true ||
+                    scene.Passage.IndexOf(citation, StringComparison.Ordinal) is var start &&
+                        (start < 0 || start != scene.Passage.LastIndexOf(citation, StringComparison.Ordinal)))
+                    throw new BookValidationException($"'{scene.Id}' needs a format 28 item method, a matching ability and one local citation.");
+            }
             if (Names(scene,index,use).Distinct().Any(name => !commands.Add(name)))
                 throw new BookValidationException($"'{scene.Id}' has ambiguous commands for item use.");
         }
     }
 
-    private static IEnumerable<StoryAction> LocalUses(Scene scene, Reading state)
+    internal static bool NamesItem(string text, string name) =>
+        (" " + StoryEngine.NormalizeWords(text) + " ").Contains(" " + StoryEngine.NormalizeWords(name) + " ", StringComparison.Ordinal);
+
+    internal static IEnumerable<StoryAction> LocalUses(Scene scene, Reading state)
     {
         var uses = scene.ItemUses!;
         // A loose prop can be used where it is described, without assuming
@@ -77,7 +98,7 @@ public static partial class PhysicalItems
             yield return new StoryAction
             {
                 Id=UseId(scene,index), Label=use.Label, Aliases=[..use.Aliases], Passage=use.Passage,
-                ItemUpdate=AfterUse(item,use.ConsumedOnUse), Minutes=1
+                ItemUpdate=AfterUse(item,use.ConsumedOnUse), Minutes=1, SourceUse=use
             };
         }
     }

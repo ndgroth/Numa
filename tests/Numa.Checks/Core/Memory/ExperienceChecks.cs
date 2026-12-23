@@ -32,6 +32,7 @@ internal static class ExperienceChecks
             ("the-last-beacon","1.2.1", new[] { "give-time","ask-about-tin" }, "inside the tin")
         })
         {
+            if (id == "gold-rush" && !Program.IncludeGateChecks()) continue;
             var package = StoryPackage.Load(Program.TestEditionPath(Program.FindBooks(), id, version));
             var book = package.Book;
             var at = package.StartReading();

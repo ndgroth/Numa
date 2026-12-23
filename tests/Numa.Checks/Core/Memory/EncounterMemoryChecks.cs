@@ -12,14 +12,14 @@ internal static class EncounterMemoryChecks
     private const string Pause = "consider-" + Link, Recall = Link + ".recall";
 
     private static BookEdition Station(string words, bool visible = true, string? recall = null,
-        bool onward = true, bool ordinary = false)
+        bool onward = true, bool ordinary = false, string? context = null)
     {
         Scene Stop(string id, int chapter, string passage, bool ending = false) => new()
         {
             Id = id, Title = "The platform", Location = "Station", Chapter = chapter,
             ViewpointId = "porter", ViewpointName = "Jo", Passage = passage, Ending = ending
         };
-        var first = Stop(First, 1, words);
+        var first = Stop(First, 1, context ?? words);
         var next = Stop(Next, 2, "The doors close.");
         if (onward) first.Actions.Add(new() { Id = First + ".choice.1", Label = "Continue as Jo",
             Passage = "The moment passes.", To = Next });
@@ -40,6 +40,7 @@ internal static class EncounterMemoryChecks
 
     internal static void Run()
     {
+        CheckLocalOffers();
         foreach (var (words, label, detail) in new[]
         {
             ("Jo paused. “Which platform?”", "Pause over the question", "“Which platform?”"),
@@ -77,7 +78,15 @@ internal static class EncounterMemoryChecks
             Check.That(!StoryEngine.Suggest(book, incomplete).Any(a => a.Id == Recall), "the cue alone discloses nothing");
         }
         const string text = "The train was early.";
+        var extended = Station(text, context: $"The light turned green.\n\n{text} Jo came closer.");
+        var observed = StoryEngine.Apply(extended, StoryEngine.Start(extended), Pause);
+        var onward = StoryEngine.Apply(extended, observed, Link);
+        Check.That(observed.Turns[^1].Passage == text &&
+            StoryEngine.Suggest(extended, onward).Single(a => a.Id == Recall).Passage == text,
+            "a longer scene can still cite the precise public observation and nothing else");
         foreach (var book in new[] { Station(text, visible: false), Station(text, recall: "A private explanation."),
+            Station(text, context: $"Jo imagined this. {text}"), Station(text, context: $"{text}\n\n{text}"),
+            Station(text, context: "The train was late."), Station("The train", context: text),
             Station(text, onward: false), Station(text, ordinary: true), Station("Which platform?”") })
         {
             var start = StoryEngine.Start(book);
@@ -91,6 +100,44 @@ internal static class EncounterMemoryChecks
                 "a hidden fact, a different passage or an unrelated promise cannot be promoted to recall");
         }
         Console.WriteLine("Passed encounter detail, quotation, paired routes, single-use recall, privacy and reload.");
+    }
+
+    private static void CheckLocalOffers()
+    {
+        const string words = "After the pilot offered a lumen spool, Jo chose amber resin.";
+        var book = Station(words, ordinary: true);
+        var start = StoryEngine.Start(book);
+        var pause = "focus-" + Link;
+        var decline = "resolve-" + Link;
+        var follow = "follow-" + pause;
+        var choices = StoryEngine.Suggest(book, start);
+        Check.That(choices.Any(a => a.Id == decline && a.Label == "Decline the lumen spool and stick to amber resin") &&
+            choices.Any(a => a.Id == pause) && !choices.Any(a => a.Id == follow),
+            "an offer uses this character's actual alternatives, including unfamiliar objects");
+        var delayed = StoryEngine.Apply(book, start, pause);
+        var restored = JsonSerializer.Deserialize<Reading>(JsonSerializer.Serialize(delayed))!;
+        var closed = StoryEngine.Apply(book, restored, follow);
+        var refused = StoryEngine.Apply(book, start, decline);
+        Check.That(!restored.Facts.Contains(Keep) && !restored.Facts.Contains(Cue) &&
+            new[] { closed, refused }.All(state =>
+                !StoryEngine.Available(book, state).Any(EncounterChoices.IsResponse) &&
+                state.Facts.SequenceEqual(start.Facts) && state.PersonalItems.Count == 0) &&
+            StoryEngine.Available(book, start).Any(a => a.Id == decline),
+            "offers evolve per reading, survive reload and cannot award an unrelated choice's benefits");
+
+        foreach (var other in new[]
+        {
+            Station(words, visible: false, ordinary: true),
+            Station(words.Replace("Jo chose", "Rin chose"), ordinary: true),
+            Station(words.Replace("After", "If"), ordinary: true),
+            Station(words.Replace("offered", "never offered"), ordinary: true),
+            Station(words.Replace("the pilot", "Jo"), ordinary: true),
+            Station(words.Replace("the pilot", "nobody"), ordinary: true),
+            Station(words, ordinary: true, context: words + " That was yesterday."),
+            Station("Jo had breakfast at the restaurant.", ordinary: true)
+        })
+            Check.That(!StoryEngine.Available(other, StoryEngine.Start(other)).Any(EncounterChoices.IsResponse),
+                "private, unrelated and hypothetical details cannot trigger a scripted encounter");
     }
 
     internal static async Task GoldRushAsync(BookCatalog catalog)

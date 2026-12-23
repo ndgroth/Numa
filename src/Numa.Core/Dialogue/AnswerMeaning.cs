@@ -22,29 +22,21 @@ internal static partial class AnswerMeaning
 
     internal static bool Correction(string words) => Change().IsMatch(words.TrimStart());
 
-    private static string Canonical(string word) => word switch
-    {
-        "latch" or "catch" => "catch",
-        "sticks" or "stuck" or "sticking" or "binds" or "binding" or "jammed" or "jams" => "stick",
-        "weight" or "heaviness" or "heavy" => "heavy",
-        "boat" or "ferry" => "boat",
-        "price" or "cost" => "price",
-        "departure" or "departs" or "leaves" => "depart",
-        "bloqué" or "bloquée" or "coince" or "coincé" or "coincée" => "coince",
-        "poids" or "lourd" or "lourde" => "lourd",
-        _ => word
-    };
-
     private static string Words(string text) => StoryEngine.NormalizeWords(text.ToLowerInvariant()
         .Replace('’','\'').Replace("n't"," not",StringComparison.Ordinal));
 
-    private static HashSet<string> Terms(string words) => words.Split(' ',StringSplitOptions.RemoveEmptyEntries)
+    private static string[] Terms(string words) => words.Split(' ',StringSplitOptions.RemoveEmptyEntries)
         .Where(w => w is not ("i" or "a" or "an" or "it" or "is" or "the" or "s" or "of" or "that" or "this" or
             "does" or "do" or "are" or "its" or "certainly" or "definitely" or "really" or "just" or
             "le" or "la" or "les" or "c" or "l" or "est" or "du" or "de" or "ne" or "n"))
-        .Select(Canonical).ToHashSet(StringComparer.Ordinal);
+        .ToArray();
 
-    private sealed record Choice(AnswerOption Option, HashSet<string>[] Labels);
+    // Alternate phrasings belong to this particular answer. Keep them separate
+    // so a reply cannot combine unrelated fragments or reverse who did what.
+    private sealed record Choice(AnswerOption Option, string[][] Labels)
+    {
+        internal bool Accepts(string[] cue) => Labels.Any(label => label.AsSpan().IndexOf(cue.AsSpan()) >= 0);
+    }
 
     // Infer ordinal positions from the question the player actually heard.
     // The order of the rule's alternatives can be entirely different.
@@ -54,9 +46,9 @@ internal static partial class AnswerMeaning
             is not [var before,var after]) return [];
         Choice? Pick(string half,string other)
         {
-            var words = Terms(half);
+            var words = Terms(half).ToHashSet(StringComparer.Ordinal);
             words.ExceptWith(Terms(other));
-            var hits = choices.Where(c => c.Labels.Any(w => w.Overlaps(words))).ToArray();
+            var hits = choices.Where(c => c.Labels.Any(words.Overlaps)).ToArray();
             return hits is [var match] ? match : null;
         }
         var a = Pick(before,after);
@@ -86,8 +78,9 @@ internal static partial class AnswerMeaning
 
     internal static AnswerOption? Interpret(string question, string words, IReadOnlyList<AnswerOption> options, bool authored)
     {
-        var choices = options.Where(o => !o.Signal && o.Outcome == "answered")
+        var spoken = options.Where(o => !o.Signal)
             .Select(o => new Choice(o,o.Phrases.Select(p => Terms(Words(p))).ToArray())).ToArray();
+        var choices = spoken.Where(c => c.Option.Outcome == "answered").ToArray();
         if (choices.Length == 0) return null;
         var ordered = Order(question,choices);
         if (ordered.Length == 2 && Words(words) is "yes" or "no" or "that one" or "this one" or "oui" or "non" or "celui là")
@@ -141,11 +134,15 @@ internal static partial class AnswerMeaning
                     "the problem is ","the trouble is ","the problem s ","it s because " })
                     if (clause.StartsWith(prefix,StringComparison.Ordinal)) clause = clause[prefix.Length..];
                 var cue = Terms(Handling().Replace(clause,""));
-                if (cue.Count == 0) return null;
-                if (cue.Overlaps(["if","and","or","unless","never","no","neither","nor","et","ou","si","jamais"]))
+                if (cue.Length == 0 || cue.Any(w => w is "if" or "and" or "or" or "unless" or "never" or "no" or
+                    "neither" or "nor" or "et" or "ou" or "si" or "jamais"))
                     return null;
-                var hits = choices.Where(c => c.Labels.Any(label => cue.IsSubsetOf(label))).Take(2).ToArray();
-                match = hits is [var hit] ? hit : null;
+                // A fragment shared with an evasion, partial answer or lie
+                // cannot establish a definite answer either.
+                var hits = spoken.Where(c => c.Accepts(cue)).Take(2).ToArray();
+                if (parts.Length == 1 && hits.Length == 2 && ordered.Length == 2 && hits.All(h => h.Option.Outcome == "answered"))
+                    return Ambiguous;
+                match = hits is [var hit] && hit.Option.Outcome == "answered" ? hit : null;
             }
             if (match == null) return null;
             if (negative) match = ordered[match == ordered[0] ? 1 : 0];

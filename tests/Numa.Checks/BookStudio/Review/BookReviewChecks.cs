@@ -86,12 +86,17 @@ internal static class BookReviewChecks
             builder.Services.AddSingleton<SpeechReview>();
             await using var app = builder.Build();
             using var cache = new MemoryCache(new MemoryCacheOptions());
-            var rootEdition = Program.HistoricalGoldRushPath(books);
-            // This snapshot exercise uses the gate event and chapter 74 arc register.
+            var gate = Program.IncludeGateChecks("BookReviewChecks gate event and original notes");
+            var rootEdition = gate ? Program.HistoricalGoldRushPath(books) : Program.LatestBookPath("gold-rush", books);
             var authored = new BookCatalog(rootEdition);
             var editorial = new StoredEditorial(new Dictionary<string,byte[]>
             {
-                ["arc.json"] = File.ReadAllBytes(Path.Combine(rootEdition,"arc.json")),
+                ["arc.json"] = gate ? File.ReadAllBytes(Path.Combine(rootEdition,"arc.json"))
+                    : System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
+                    {
+                        edition = authored.Current("gold-rush").Book.Edition,
+                        chapters = new[] { new { chapter = 64, title = "Stored chapter notes" } }
+                    }),
                 ["references.json"] = File.ReadAllBytes(Path.Combine(rootEdition,"references.json")),
                 ["manuscript.md"] = "### Chapter 74: Stored source\nA paragraph kept in the source snapshot."u8.ToArray()
             });
@@ -107,10 +112,13 @@ internal static class BookReviewChecks
             Check.That(await overview.OnGetAsync("gold-rush", "overview", null, null) is PageResult && overview.CanPlay &&
                 overview.Edition == playtest.Current?.Book.Edition, "review uses the same validated edition as the primary playtest");
 
-            var events = Review();
-            Check.That(await events.OnGetAsync("gold-rush", "events", "graham-seats-gate-catch", null) is PageResult &&
-                events.Records.Any(record => record.Id == "graham-seats-gate-catch" && record.Fields.Any(field => field.Label == "Delay in story minutes" && field.Value == "3")),
-                "review exposes the authored event and its engine timing");
+            if (gate)
+            {
+                var events = Review();
+                Check.That(await events.OnGetAsync("gold-rush", "events", "graham-seats-gate-catch", null) is PageResult &&
+                    events.Records.Any(record => record.Id == "graham-seats-gate-catch" && record.Fields.Any(field => field.Label == "Delay in story minutes" && field.Value == "3")),
+                    "review exposes the authored event and its engine timing");
+            }
 
             var progression = Review();
             Check.That(await progression.OnGetAsync("gold-rush", "progression", null, 64) is PageResult &&

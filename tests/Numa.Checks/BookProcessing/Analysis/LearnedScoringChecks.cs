@@ -9,12 +9,24 @@ namespace Numa.Checks;
 
 internal static class LearnedScoringChecks
 {
-    internal static async Task RunAsync(BookCatalog catalog)
+    private static PublishedBook Workshop()
     {
-        var book = catalog.Edition("gold-rush", Program.GoldRushEdition);
-        var state = book.StartReading("opening");
-        foreach (var id in new[] { "open-gate", "take-room", "reach-thursday" })
-            state = StoryEngine.Apply(book.Book, state, id);
+        var book = IntentCorpus.Edition(false);
+        book.Scenes[0].Actions[0] = new StoryAction
+        {
+            Id = "read-letter", Label = "Read the folded letter", Aliases = ["Read the note"], Passage = "I unfold the letter."
+        };
+        book.Validate();
+        return new(book, new(), "workshop", new Dictionary<string, string>());
+    }
+
+    internal static async Task RunAsync(BookCatalog? catalog)
+    {
+        var book = catalog?.Edition("gold-rush", Program.GoldRushEdition) ?? Workshop();
+        var state = book.StartReading(catalog == null ? null : "opening");
+        if (catalog != null)
+            foreach (var id in new[] { "open-gate", "take-room", "reach-thursday" })
+                state = StoryEngine.Apply(book.Book, state, id);
         var start = PreviewNavigation.Open(book, state);
         var ranking = new ActionScoring(f => f[2], 0, 0);
         var fallback = new Fallback();
@@ -28,7 +40,7 @@ internal static class LearnedScoringChecks
         catch (ClarificationNeeded suggestion)
         {
             Check.That(suggestion.Options.SequenceEqual(["Read the folded letter"]) && fallback.Calls == 0 &&
-                JsonSerializer.Serialize(start) == json, "the scorer uses the ordinary Gold Rush confirmation path");
+                JsonSerializer.Serialize(start) == json, "the scorer requests confirmation before changing the reading");
             var confirmed = await PreviewNavigation.AdvanceAsync(book, start, null, suggestion.Options.Single(),
                 () => null, localInterpreter: interpreter);
             Check.That(confirmed.State.Revision == state.Revision + 1 && confirmed.State.Turns[^1].ActionId == "read-letter",

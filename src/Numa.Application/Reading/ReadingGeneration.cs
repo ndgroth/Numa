@@ -94,7 +94,7 @@ public sealed partial class ReaderLibrary
                 return input == null ? active : RequestWriter();
             }
             var turn = new ReaderTurn(RequestWriter, ChoicesAsync, DetourWriter, store as IWorldSearch, localInterpreter, stage);
-            return turn.AdvanceAsync(book, save, submission, request, mode, DisplayPage);
+            return turn.AdvanceAsync(book, save, submission, request, mode, DisplayPage, livePrompt: oneShot);
         }
 
         if (!automatic)

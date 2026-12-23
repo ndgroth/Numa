@@ -12,7 +12,7 @@ On opening a book, select **Live the story** to make choices or **Read the novel
 
 **Home** and selected Shop books crossfade between banner photos every ten seconds when artwork is available. The banner shuffles photos with their captions independently of the background. The same photo can appear in both by chance. Swipe the banner to change previews. Rotation resumes after each swipe unless reduced motion is enabled. **Continue reading** opens the same saved path throughout. Genre shelves group unread books, and **See all** opens the matching library filter.
 
-**Shop** opens at the existing `/catalogue` address. Choose **Details** for the synopsis, a sample and any trailer or atmosphere the publisher has included. Select another cover to change the featured book. Audio and video wait for you to press play.
+**Shop** opens at the existing `/catalogue` address. Choose **Details** for the synopsis, a sample and any trailer or atmosphere the publisher has included. Select another cover to change the featured book. The trailer and atmosphere controls wait for you to press play.
 
 In **Book Studio → Presentation**, open the draft edition’s `catalog.json`, edit the copy and download the updated file for review. The editor works locally and never publishes. Version 1 of the optional `presentation` object accepts a sample of up to 4,000 characters and up to six slides, each with `text` of up to 240 characters and an optional `image` filename from the edition. Set `banner`, `trailer` or `atmosphere` to true to include `assets/preview.jpg`, `assets/preview.mp4` or `assets/preview.mp3` respectively. Each file is limited to 16 MiB. Include only approved promotional material.
 
@@ -20,7 +20,7 @@ A slide with a `chapter` number or `viewpoint` character ID appears only on Home
 
 ### Matching video clips
 
-Open **Book Studio → Presentation → Prepare teaser videos** on the local Studio host. It lists edition teaser v1 and Shop v3 packages in direct subdirectories of `NumaData/shop-previews`. The current teaser stays local for comparison. Fill the 20 numbered slots with separate purpose-made JPEG or PNG photographs (8 MiB each, 32 MiB combined). Bulk selection uses numeric filename order. Describe each role, add optional private image prompts and save a version. The review shows the exact video prompt. Revisions, private images, prompt text files and job receipts live under `NumaData/local/teaser-videos`. Treat that directory as private.
+Open **Book Studio → Presentation → Prepare teaser videos** on the local Studio host. It lists edition teaser v1 and v2 and Shop v3 packages in direct subdirectories of `NumaData/shop-previews`. The current teaser stays local for comparison. Fill the 20 numbered slots with separate purpose-made JPEG or PNG photographs (8 MiB each, 32 MiB combined). Bulk selection uses numeric filename order. Describe each role, add optional private image prompts and save a version. The review shows the exact video prompt. Revisions, private images, prompt text files and job receipts live under `NumaData/local/teaser-videos`. Treat that directory as private.
 
 Paid generation is off by default. Only after reviewing the photos, start Studio with `Numa__Studio__TeaserVideos__Enabled=true` and the existing server-side OpenRouter key. Confirm one saved version to submit its 20 images, role descriptions and motion direction for a 29-second landscape clip with sound. Private image prompts, the teaser JPEG and book text stay local. Estimates are in USD. Studio checks the published rate and balance before submitting. If the submission result is uncertain, check account activity before creating another version. Status checks never resubmit a job.
 
@@ -28,17 +28,43 @@ Use **Check status and retrieve completed clip** to fetch the result before the 
 
 The offline check `dotnet run --project tests/Numa.Checks -- --teaser-videos` uses an in-memory OpenRouter stub and a disposable workspace.
 
-The banner and background independently prefer a matching public MP4 over its still. Clips loop silently within the normal rotation interval. Each player requests only its current clip and preloads the immediately following clip when available. On scene changes each player holds its outgoing media until the next photo decodes and any matching clip starts playing. If playback fails or takes over eight seconds to start, the player fades to the decoded photo. A playing clip holds its last frame during buffering. Reduced motion uses stills. The separate trailer and atmosphere controls remain opt-in.
+The banner and background independently prefer a matching public MP4 over its still. Only the visible banner plays sound. Its speaker button remembers the listener’s choice. If the browser blocks audible autoplay, the film starts silently and can play sound after a click, tap or keypress. The banner overlaps long clips by 1.8 seconds and crossfades their sound with the picture. Swiping uses a shorter fade. Short clips still observe the photo interval. A single clip loops. Stalled playback cannot hold the rotation indefinitely. Each player requests only its current clip and preloads the immediately following clip when available. On scene changes each player holds its outgoing media until the next photo decodes and any matching clip starts playing. If playback fails or takes over eight seconds to start, the player fades to the decoded photo. A playing clip holds its last frame during buffering. Reduced motion uses stills. The separate trailer and atmosphere controls remain opt-in.
 
-For edition teaser version 1 and Shop package version 3, keep the JPEG and put scene-N.mp4 beside scene-N.jpg, where N is the frame’s image number. Set the optional videoSha256 on that frame to the 64 hexadecimal digits from Get-FileHash, then reimport through the same command. Removing the field and reimporting removes that clip. Undeclared clips stay private.
+For edition teaser versions 1 and 2 and Shop package version 3, keep the JPEG and put scene-N.mp4 beside scene-N.jpg, where N is the frame’s image number. Set the optional videoSha256 on that frame to the 64 hexadecimal digits from Get-FileHash, then reimport through the same command. Removing the field and reimporting removes that clip. Undeclared clips stay private.
 
 For a new edition with slides in catalog.json, choose a matching video in Book Studio’s Presentation editor. Set the public slide’s video field to a filename from teaser-1.mp4 through teaser-6.mp4 and place that file in assets. A clip needs a still image and cannot be attached to a restricted slide. For all three formats, use browser-compatible MP4 video up to 16 MiB per clip.
+
+### Importing teasers from a book project
+
+In the root `index.json`, set `registers.teasers` to a project-relative file such as `teasers/index.json`. Book Studio reads this register on folder and ZIP imports. It can contain private production notes. Only entries in its optional `shop` array are approved for public display.
+
+```json
+{
+  "schema": "station.teaser-index",
+  "version": 1,
+  "pathBase": "project-root",
+  "bookId": "station",
+  "films": [{ "number": 7, "shopVideo": "teasers/Departure.mp4" }],
+  "shop": [
+    { "image": 7, "text": "The last train.", "poster": "teasers/Departure.jpg",
+      "sha256": "<poster SHA-256>", "videoSha256": "<approved MP4 SHA-256>" },
+    { "image": 2, "text": "Morning at the station.", "poster": "teasers/Arrival.jpg",
+      "sha256": "<poster SHA-256>" }
+  ]
+}
+```
+
+Use the same book ID as the project. Replace each placeholder with 64 hexadecimal digits from `Get-FileHash`. List one to eight distinct scenes numbered 1–8 in presentation order. Each needs a public caption of up to 240 characters and a JPEG poster up to 4 MiB. A video hash selects the matching film by number. Its `shopVideo` must be a browser MP4 up to 16 MiB. Omitting the video hash keeps that scene photo-only. Private prompts, master videos and source renders stay in the authoring project.
+
+Studio packages the selected files as `teasers/scene-N.jpg`, optional `scene-N.mp4` and `teasers/sequence.json` (version 1, book ID and public frames). The publication review covers captions, order and media hashes. Both single and bulk publication validate the files and commit them to PostgreSQL with the edition. An unchanged edition keeps its reading digest. A package without a sequence leaves a separately attached sequence on that same edition intact.
+
+To update only the current listed book’s previews, run the reader maintenance command `--import-project-teasers <project-folder>`. It uses the project register and the currently published book ID without compiling or publishing a replacement edition. The reader loads the public manifest from PostgreSQL and streams the selected files with byte-range support.
 
 ### Public teasers for a published edition
 
 Use the reader maintenance command --import-edition-teaser with an external folder containing teaser.json and scene-1.jpg through scene-8.jpg. The version 1 manifest records bookId, edition, digest and eight frames in presentation order. Each frame has a unique image number from 1 through 8, text of up to 240 characters and the JPEG sha256. Keep private prompts and source notes separate. Every image and caption in this sequence is public and can appear outside a reading.
 
-The importer checks the current listed edition and each image hash before committing. The files belong to the edition and expire with it. Attaching artwork keeps the reading digest, ownership, price and cover unchanged.
+Version 2 accepts one to eight distinct scenes with the same fields. The importer checks the current listed edition and each declared media hash before committing. The files belong to the edition and expire with it. Attaching artwork keeps the reading digest, ownership, price and cover unchanged.
 
 ### Locked Shop previews
 
@@ -124,7 +150,7 @@ The [story engine development plan](docs/story-engine-development-plan.md) track
 
 Numa lets a reader direct a story and return to the consequences of their choices. The author supplies the main path, the people and places around it, and which details can change what happens later. Each reading records what its characters have learned, how they feel about each other and what they carry. The reader can follow a different character, explore a clue or spend a turn on an everyday action.
 
-Numa uses C#, .NET 11, Blazor, MudBlazor, and PostgreSQL. The local catalogue starts empty. The development editions, including the authored [Gold Rush 2.5.9 playtest](../NumaData/books/gold-rush/2.5.9/AUTHORING.md), are stored in the separate `NumaData` folder and can be imported explicitly.
+Numa uses C#, .NET 11, Blazor, MudBlazor, and PostgreSQL. The local catalogue starts empty. The development editions, including the [current Gold Rush publication](<../../Prv/Gold Rush/numa.md#gold-rush-editions>), are stored in the separate `NumaData` folder and can be imported explicitly.
 
 In the viewpoint picker, open a name or portrait to read the character’s introduction. Choose a character from the profile or the chapter chart. Authors can add a public `characterProfiles` dictionary to `catalog.json`, keyed by cast ID. Each entry has a short `role` (up to 110 characters) and a spoiler-free `description` (up to 1,200 characters). Earlier editions use their public cast descriptions.
 
@@ -300,7 +326,7 @@ To install local neural voices on another workstation, run `pwsh -File scripts/I
 
 When enabled, **OpenRouter** appears in the voice source menu. Choosing it sends the spoken text in short chunks with performance directions and uses API credits. Cloud speech waits for actual playback. **Prepare locally** allows one local voice chunk ahead. The choice lasts for the browser tab session. The server keeps the key and selects voices from the current model’s catalogue. If that model is unavailable the player tries local voices. Both server speech routes are limited to local connections.
 
-For Gold Rush 2.5.9, choose **Device** and **Cinematic**. Stereo is the default. **Listening options → Headphone spatial audio** enables binaural positioning. Music and room sounds recede under dialogue, including quieter voices. Chapter 16 demonstrates timed thunder, Chapter 33 moving steps and Chapter 45 a three-voice consultation.
+For the current Gold Rush publication, choose **Device** and **Cinematic**. Stereo is the default. **Listening options → Headphone spatial audio** enables binaural positioning. Music and room sounds recede under dialogue, including quieter voices.
 
 The [offline speech guide](docs/prepared-speech.md) covers cast auditions, preparing a scene once, reviewing recordings and replacing an individual take. The [cinematic guide](docs/cinematic-reading.md) explains cue timing, acoustic transitions and the instrumental score.
 
@@ -327,7 +353,7 @@ In Book Studio, expand **Sound files** when importing a PDF, or use **Sound file
 For a directory-authored book such as Gold Rush, put the recordings in their own folder and create a sibling edition for review. The command keeps the source edition intact.
 
 ```powershell
-dotnet run --project src/Numa.Author -- attach-sounds ../NumaData/books/gold-rush/2.5.9 2.5.10 "C:\path\to\recordings"
+dotnet run --project src/Numa.Author -- attach-sounds <edition-folder> <new-version> "C:\path\to\recordings"
 ```
 
 From format 13 onward, `book.json` lists the recording filenames in `soundFiles`, and the recordings live in `assets`. Format 14 also stores passage-anchored descriptions and recording searches. The catalogue includes the referenced audio bytes in the edition digest.
@@ -468,9 +494,9 @@ Approved images are supplied in the edition. For a setting that needs a picture,
 Use a published `book-id@edition` to read its illustration plan from PostgreSQL. Pass a directory when working on an unpublished package. The database retains generated candidates, and the CLI exports a copy for review.
 
 ```powershell
-dotnet run --project src/Numa.Art -- brief ../NumaData/books/gold-rush/2.5.9 rain-service-steps
-dotnet run --project src/Numa.Art -- model ../NumaData/books/gold-rush/2.5.9
-dotnet run --project src/Numa.Art -- render ../NumaData/books/gold-rush/2.5.9 rain-service-steps
+dotnet run --project src/Numa.Art -- brief <edition-folder> <scene-id>
+dotnet run --project src/Numa.Art -- model <edition-folder>
+dotnet run --project src/Numa.Art -- render <edition-folder> <scene-id>
 ```
 
 ## Numa feedback
@@ -526,11 +552,11 @@ The automatic pass follows the principal route for up to 384 commands and uses u
 For an existing edition, run the following from the Numa directory. Choose a new report filename on each run. These commands leave the published edition untouched.
 
 ```powershell
-dotnet run --project src/Numa.Author -- playtest ../NumaData/books/gold-rush/2.5.9 ../NumaData/local/playtests/edition.json
-dotnet run --project src/Numa.Author -- replay ../NumaData/books/gold-rush/2.5.9 adversary ../NumaData/local/playtests/edition.json
-dotnet run --project src/Numa.Author -- sample ../NumaData/books/gold-rush/2.5.9 1000 ../NumaData/local/playtests/sample.json
-dotnet run --project src/Numa.Author -- stress ../NumaData/books/gold-rush/2.5.9 ../NumaData/local/playtests/stress.json
-dotnet run --project src/Numa.Author -- replay ../NumaData/books/gold-rush/2.5.9 source-stress ../NumaData/local/playtests/stress.json
+dotnet run --project src/Numa.Author -- playtest ../NumaData/books/gold-rush/3.6.5 ../NumaData/local/playtests/edition.json
+dotnet run --project src/Numa.Author -- replay ../NumaData/books/gold-rush/3.6.5 adversary ../NumaData/local/playtests/edition.json
+dotnet run --project src/Numa.Author -- sample ../NumaData/books/gold-rush/3.6.5 1000 ../NumaData/local/playtests/sample.json
+dotnet run --project src/Numa.Author -- stress ../NumaData/books/gold-rush/3.6.5 ../NumaData/local/playtests/stress.json
+dotnet run --project src/Numa.Author -- replay ../NumaData/books/gold-rush/3.6.5 source-stress ../NumaData/local/playtests/stress.json
 ```
 
 The sample command runs 1 to 10,000 seeded readers for up to 24 commands each. It reports totals and retains up to 16 replayable examples, prioritising failures. Replay checks the edition content digest and the results of each command. A changed package requires a fresh test. The checks can flag recorded inconsistencies, missed events, invalid actions, disclosure, repetition and dead ends. A pass covers the paths actually exercised.
@@ -678,23 +704,22 @@ The local *War and Peace* example uses the English translation by Louise and Ayl
 
 Gold Rush keeps its public world modules and private authoring references in the current package. World modules can supply observed details, additional scenes, facts and rules. They contribute to the edition digest. The author-only baseline index maps passages to their manuscript sources. The reader loads the published edition from PostgreSQL.
 
-Edition 1.3.0 adds incidental items and witnessed interactions. Ordinary objects can be carried and offered to people actually present in a scene; ownership, character memories and beliefs are saved with the reading and restored by forks. Known everyday items work without AI; when enabled, the reasoning model can judge a further unlisted object against the current scene. Scene authors must identify present people and any guarded items and responses. The separate Chapter 22 interaction demonstrates a witnessed pen attempt and a later response; it does not extend the continuous baseline beyond Chapter 3.
+The [Gold Rush project](<../../Prv/Gold Rush/index.md>) is the single source for the manuscript, cast, artwork and teaser material. Use the current publication for playtests. Keep previous versions out of library, Studio, archive and fixture folders.
 
 | File | Purpose |
 | --- | --- |
-| [book.json](../NumaData/books/gold-rush/2.5.9/book.json) | Playable passages, scenarios, facts and rules |
-| [arc.json](../NumaData/books/gold-rush/2.5.9/arc.json) | The events across all 93 chapters, Max’s viewpoint and possible variations |
-| [world.json](../NumaData/books/gold-rush/2.5.9/world.json) | Source-linked locations, objects, events, obligations and knowledge. Approved public detail can also supply actions such as examining the labels on the keys. |
-| [references.json](../NumaData/books/gold-rush/2.5.9/references.json) | Private source, cast and artwork references |
+| [book.json](../NumaData/books/gold-rush/3.6.5/book.json) | Playable passages, scenarios, facts and rules |
+| [Master and chapters](<../../Prv/Gold Rush/world-details/chapters.md>) | Current chapter list and source links |
+| [world.json](../NumaData/books/gold-rush/3.6.5/world.json) | Source-linked locations, objects, events, obligations and knowledge. Approved public detail can also supply actions such as examining the labels on the keys. |
+| [references.json](../NumaData/books/gold-rush/3.6.5/references.json) | Private source, cast and artwork references |
 
 When a reading suggests a useful detail, export that reading from its journal. Note the chapter, the source paragraph and what the idea changes, such as a sightline, a prop’s whereabouts or what Max could have learned. Compare it with the world guide. A confirmed detail can be used in a chapter brief. A proposal remains an idea until you review it and mark it `accepted` in a copy of the changes file.
 
 ```powershell
-dotnet run --project src/Numa.Author -- brief ../NumaData/books/gold-rush/2.5.9 3 --author
-dotnet run --project src/Numa.Author -- draft ../NumaData/books/gold-rush/2.5.9 '../../Prv/Gold Rush/output/Gold Rush - Master Manuscript.md' '../NumaData/local/reviewed-changes.json'
+dotnet run --project src/Numa.Author -- brief ../NumaData/books/gold-rush/3.6.5 3 --author
 ```
 
-The draft command verifies the master’s SHA-256 and exact chapter paragraph, then writes a new Markdown candidate under `../NumaData/local/drafts`. [Gold Rush authoring guide](../NumaData/books/gold-rush/2.5.9/AUTHORING.md)
+Apply accepted Gold Rush edits to the [single master manuscript](<../../Prv/Gold Rush/output/Gold Rush - Master Manuscript.md>) in place, following the [project instructions](<../../Prv/Gold Rush/AGENTS.md>).
 
 ## Build another book
 
@@ -708,9 +733,9 @@ dotnet run --project src/Numa.Web -- --publish-book "C:\path\to\book\1.0.0"
 
 The reader and featured Book Studio playtest load published editions, world modules, metadata, and referenced images and recordings from PostgreSQL. To import the external development library into a local database, run `dotnet run --project src/Numa.Web -- --import-books ../NumaData/books` explicitly. Bulk import selects the highest numeric edition for each title. The reader picks up published editions within 15 seconds.
 
-After publication, development hosts verify the current package in `NumaData/books/<book-id>/<edition>` and move superseded package directories for that title to `NumaData/local/archives/<book-id>/published-package` outside active discovery. To recover a missing local package from PostgreSQL, run `dotnet run --project src/Numa.Web -- --refresh-package <book-id>`. This does not publish manuscript changes. Existing local changes to the current package must be reconciled separately.
+After publication, development hosts verify the current package in `NumaData/books/<book-id>/<edition>` and remove files that match the previous deployment’s stored checksums. Unrelated files stay in place. The publisher reports conflicting local edits and creates no historical package archive. To recover a missing local package from PostgreSQL, run `dotnet run --project src/Numa.Web -- --refresh-package <book-id>`. This does not publish manuscript changes. Existing local changes to the current package must be reconciled separately.
 
-Publishing stores the edition's editorial reports separately from its reader assets. To snapshot an existing manuscript and cast index for Book Studio, run `dotnet run --project src/Numa.Web -- --store-editorial ../NumaData/books/gold-rush/2.5.9 '../../Prv/Gold Rush'` from Numa. That explicit command reads the source once and keeps its SHA-256 reference for review. New personal uploads save the original PDF or catalogue text and the extracted input in the database on acceptance and restore missing inputs before preparing a book. Book Studio uses a working directory for draft editing and intermediate generation checkpoints.
+Publishing stores the edition's editorial reports separately from its reader assets. To snapshot an existing manuscript and cast index for Book Studio, run `dotnet run --project src/Numa.Web -- --store-editorial ../NumaData/books/gold-rush/3.6.5 '../../Prv/Gold Rush'` from Numa. That explicit command reads the source once and keeps its SHA-256 reference for review. New personal uploads save the original PDF or catalogue text and the extracted input in the database on acceptance and restore missing inputs before preparing a book. Book Studio uses a working directory for draft editing and intermediate generation checkpoints.
 
 The image generator checks PostgreSQL before calling OpenRouter. A matching request within an edition or Studio project reuses the saved image, including across server restarts. The key covers the model, quality, aspect ratio, exact prompt and ordered reference images. Matching requests in flight share one stored result. Studio also imports an exact matching legacy render cache entry when first used. Images attached to published scenes stay in their edition so readers on that route receive the same illustration.
 
@@ -730,8 +755,16 @@ World entries have a PostgreSQL full-text index of their names and public descri
 ```powershell
 dotnet build Numa.slnx -warnaserror
 dotnet run --project tests/Numa.Checks
-dotnet run --project src/Numa.Author -- validate ../NumaData/books/gold-rush/2.5.9
+dotnet run --project src/Numa.Author -- validate ../NumaData/books/gold-rush/3.6.5
 ```
+
+Run `dotnet run --project tests/Numa.Checks -- --book-context` to check how manuscript evidence becomes playable choices. The fixed boat and ticket in `OpportunityChecks` are a clock and inventory test. The same check discovers eligible actions in the current editions and applies temporary restrictions in memory. Other cases import unfamiliar objects and places and compare independent readings after a choice, a skipped opportunity and a reload.
+
+Studio’s offline English parser uses short, cited passages to suggest places, observations, possessions and explicit item uses. A mention alone gives the reader no item. When the evidence is ambiguous, leave the relationship for review in Studio. The reader evaluates the edition’s actions against the current viewpoint, world and saved decisions on every turn.
+
+An author can introduce an unfamiliar method with a direct sentence such as “Jori can phase-tune the fog crystal on the bloom pad.” Studio can offer the phrase as a command while the actor has access. An unfamiliar method records an attempt. Supply the actual effects in the edition if it must unlock a route, transfer property or change an object. The reader can answer “What opportunity do I have?” from a visible passage and an eligible action even in a basic import. For questions with alternatives, keep synonyms in each answer’s own `phrases` list.
+
+For a quiet decision, the reader can connect a visible knowledge fact and a one-use event to a later recollection in the same viewpoint. The exact text must be cited in the opening passage. The reader checks the actual alternatives, requirements and effects again at each step. Choosing a different path leaves the recollection unearned. A short final scene may offer to remember the visible passage without changing the route or acquiring other story facts. Studio’s authored choice counts remain separate from these live suggestions.
 
 Run `dotnet run --project tests/Numa.Checks -- --chapter-jump --all` to replay every listed chapter and viewpoint in the latest local editions of *Gold Rush* and *War and Peace*. Omit `--all` for a smaller set. With the development reader running, `python tests/browser/chapter_jump.py` checks both shortcuts, journal history, a later decision, reload, shelf and discard in a fresh Chromium profile.
 

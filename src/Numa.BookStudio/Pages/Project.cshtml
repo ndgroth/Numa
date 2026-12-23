@@ -54,11 +54,28 @@
     </section>
 }
 else if(p.PreviousCastCount > 0){<p class="notice">This import starts with @p.PreviousCastCount earlier cast profiles. Generation checks them against the new manuscript.</p>}
+@if (Model.Teasers is { } teasers)
+{
+    <details class="paper">
+        <summary>Shop previews · @teasers.Frames.Length scenes · @teasers.Frames.Count(f => f.VideoSha256 != null) videos</summary>
+        <p>Publishing includes the following public captions and posters. Videos play muted when motion is enabled.</p>
+        <ul class="sources">
+            @foreach (var frame in teasers.Frames)
+            {
+                <li>Scene @frame.Image · @(frame.VideoSha256 == null ? "Photo" : "Video and photo") · @frame.Text</li>
+            }
+        </ul>
+    </details>
+}
 @if(Model.ProjectImport is { } imported)
 {
     <details class="paper">
         <summary>Imported project references</summary>
         <p>@imported.Manuscript</p>
+        @if (imported.HistoricalProfileReviewSha256 is { } reviewed)
+        {
+            <p class="notice">The cast section review covers an earlier manuscript (@reviewed[..12]). Check those profiles against the current text before publishing.</p>
+        }
         @if (imported.MissingArchiveReports.Count > 0)
         {
             <p class="notice">The import continued without these missing historical reports.</p>

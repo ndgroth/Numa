@@ -251,6 +251,11 @@ internal static class AdditiveEdition
         if (!File.Exists(path)) return;
         var art = Read(path);
         Require(art.Text("sha256").Equals(fingerprint,StringComparison.OrdinalIgnoreCase), "Artwork register has a different source.");
+        RefreshInsets(book, art);
+    }
+
+    internal static void RefreshInsets(JsonObject book, JsonObject art)
+    {
         var byFile = art.Rows("insets").ToDictionary(i => "approved-" + i.Text("image"));
         foreach (var scene in book.Rows("scenes"))
         foreach (var inset in scene.Rows("insets"))
@@ -259,11 +264,16 @@ internal static class AdditiveEdition
             Require(link.Text("sha256").Equals(inset.Text("sha256"),StringComparison.OrdinalIgnoreCase),
                 "A chapter illustration has changed. Explicit review is required.");
             var text = scene.Text("passage");
-            var phrase = link.Text("afterText");
+            // A photograph reused in an alternate viewpoint has its own citation.
+            var uses = link.Rows("alsoShow").Where(use => use.Text("sceneId") == scene.Text("id")).Take(2).ToArray();
+            Require(uses.Length <= 1, $"Duplicate placement of {inset.Text("file")} in {scene.Text("id")}.");
+            var phrase = (uses.FirstOrDefault() ?? link).Text("afterText");
             var pos = text.IndexOf(phrase,StringComparison.Ordinal);
             Require(pos >= 0 && pos == text.LastIndexOf(phrase,StringComparison.Ordinal),
                 $"Ambiguous artwork anchor in {scene.Text("id")}.");
-            foreach (var key in new[] {"afterText","side","alt"}) inset[key] = link[key]!.DeepClone();
+            inset["afterText"] = phrase;
+            inset["side"] = link["side"]?.DeepClone() ?? "right";
+            inset["alt"] = link["alt"]!.DeepClone();
         }
     }
 

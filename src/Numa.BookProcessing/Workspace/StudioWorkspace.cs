@@ -352,6 +352,8 @@ public sealed partial class StudioWorkspace
             period.Length > 1200 || viewpoints.Length > 1000 || Names(viewpoints).Length > 8 || Names(viewpoints).Any(n => n.Length > 120))
             throw new InvalidDataException("Enter a title, author, lowercase book ID and numeric edition.");
         var current = Project(id);
+        if (key != current.BookId && TeaserSequence.Read(Folder(id)) != null)
+            throw new InvalidDataException("Keep the book ID associated with the approved Shop teasers.");
         if (Revision(id) is { } revision && (key != current.BookId || Version.Parse(edition) <= Version.Parse(revision.Edition)))
             throw new InvalidDataException("Keep the book ID and choose an edition number higher than the source version it replaces.");
         _ = StudioSections.Select(Source(id), sections);
@@ -934,6 +936,7 @@ public sealed partial class StudioWorkspace
         var sounds = SoundFolder(p);
         if (sounds != null)
             await EditionSoundFiles.WriteAsync(directory,sounds,token);
+        if (!personal) await TeaserSequence.CopyAsync(Folder(p.Id), directory, p.BookId, token);
         var (edition, verified) = personal && sounds == null
             ? (null, Numa.Core.StoryPackage.Load(directory))
             : LoadBuild(directory, p);

@@ -92,6 +92,8 @@ internal static partial class CapabilityPreparation
         {
             if (entry?.Use is not { IsValid:true } use || !Cited(entry.Basis, entry.Evidence))
                 return "An item use needs a valid action and a local source citation available at this encounter.";
+            if (use.InferenceEvidence is { } citation && (entry.Basis != "source" || citation != entry.Evidence.Quote))
+                return "An unresolved method must retain its exact source citation.";
             if (!items.TryGetValue(use.ItemId, out var item) || !Current(item.Evidence))
                 return "An item use needs an identifiable prop placed within reach or an item held by this actor now.";
             if (use.Aliases.Prepend(use.Label).Select(Command).Distinct().Any(command => command.Length == 0 || !commands.Add(command)))

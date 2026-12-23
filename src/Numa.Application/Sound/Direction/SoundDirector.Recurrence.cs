@@ -12,10 +12,12 @@ public sealed partial class SoundDirector
         @"(?:leafed|leafing|flipped|flipping|riffled|riffling|thumbed|thumbing) (?:back )?through " +
         @"(?:the |a |his |her |their )?(?:(?:" + PageCount + @") )?(?:book|notebook|ledger|journal|pages|sheets|magazine)|" +
         @"(?:pages|sheets) (?:kept turning|turned one by one|turned in succession))\b");
+    private const string VisualMedium = @"photo(?:graph)?s?|pictures?|portrait|poster|illustration|screen|tablet|e-reader|digital|online|website|browser|web";
+    private static readonly Regex OnScreenOrInPicture = Clue(@"\b(?:" + VisualMedium + @")\b");
     private static readonly Regex NotPhysical = Clue(
-        @"\b(?:photo(?:graph)?s?|pictures?|portrait|poster|illustration|silently|pretend(?:ed|ing)?|" +
+        @"\b(?:" + VisualMedium + @"|silently|pretend(?:ed|ing)?|" +
         @"imagined|recalled|remembered|used to|had once|dream(?:t|ed)?|instructions?|told|asked|ordered|supposed|meant|wanted|planned|" +
-        @"never|without|not|no sound|screen|tablet|e-reader|digital|online|website|browser|web)\b");
+        @"never|without|not|no sound)\b");
     private static readonly Regex CountedPulses = Clue(
         @"\b(?:(?<two>twice|(?:a couple of|two|2) (?:times|rings|pages|sheets))|" +
         @"(?<four>four|five|six|seven|eight|nine|ten|[4-9]|[1-9]\d+) (?:times|rings|pages|sheets))\b");
@@ -40,9 +42,12 @@ public sealed partial class SoundDirector
         foreach (Match turn in PageSequence.Matches(audible))
         {
             if (!AudibleOccurrence(audible,turn)) continue;
+            // A new action can still be on the same screen.
             var before = audible.AsSpan(Math.Max(0,turn.Index-120)..turn.Index);
             before = before[(before.LastIndexOfAny(".!?;\n")+1)..];
-            if (NotPhysical.IsMatch(before) || DigitalPages.IsMatch(audible.AsSpan(turn.Index+turn.Length))) continue;
+            var clause = audible.AsSpan(ClauseStart(audible, turn.Index, 120)..turn.Index);
+            if (NotPhysical.IsMatch(clause) || OnScreenOrInPicture.IsMatch(before[..^clause.Length]) ||
+                DigitalPages.IsMatch(audible.AsSpan(turn.Index+turn.Length))) continue;
             yield return new(turn.Index,turn.Length,"paper");
         }
     }

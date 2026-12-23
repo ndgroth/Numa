@@ -123,7 +123,10 @@ public sealed partial class SoundDirector
         {
             if (frame.Baseline is { } baseline && StorySound.Ambiences.Contains(baseline) && baseline != StorySound.Silence)
                 beds.Add(baseline);
-            Observe(frame.Passage,!frame.EnvironmentChange && (frame.Arrival || frame.Outcome is null));
+            // The source score already includes effects ending on this page.
+            // Rechecking a fragment can lose a request or negation on the previous page.
+            Observe(frame.Passage,frame.SourceWindow is not { From: > 0 } &&
+                !frame.EnvironmentChange && (frame.Arrival || frame.Outcome is null));
             if (frame.Earlier is { } past)
             {
                 if (past.Hushed) beds.Clear();

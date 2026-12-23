@@ -10,7 +10,7 @@ internal static class Planning19Checks
 {
     internal static async Task RunAsync()
     {
-        await GateAsync();
+        if (Program.IncludeGateChecks()) await GateAsync();
         await TinAsync();
         await FamiliarRouteAsync();
         Decisions();

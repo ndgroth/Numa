@@ -24,12 +24,15 @@ public sealed record ConceptChange(int Revision,int Origin,string ActorId,string
 {
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
     public ConceptRule? Rule { get; init; }
+    // Bound by the engine from a committed use, never supplied by a provider.
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public string? SourceItemId { get; init; }
 }
 public sealed record ReadingCorrection(int Revision,string ActorId,string Kind,string Key,string Previous,string Replacement);
 public sealed record ConceptCard(int Id,string Label,string Value,string Evidence,string Basis,IReadOnlyList<string> Alternatives);
 internal sealed record ConceptEvent(int Origin,string Target,ConceptRule? NewRule=null,bool Correction=false);
 
-public static class ReadingConcepts
+public static partial class ReadingConcepts
 {
     private static bool Text(string? text,int max) => !string.IsNullOrWhiteSpace(text) && text.Trim()==text &&
         text.Length<=max && !text.Any(char.IsControl);
@@ -50,7 +53,7 @@ public static class ReadingConcepts
         !ReaderIntentions.Available(scene,state) ? [] : Current(state,scene.ViewpointId).Select(c=>
             new ConceptCard(c.Start.Origin,c.Start.Rule!.Label,c.Latest.Value,
                 c.Start.ActorId==scene.ViewpointId ? c.Start.Rule.Evidence : "",c.Latest.Basis,
-                c.Start.ActorId==scene.ViewpointId && c.Start.SceneId==scene.Id &&
+                c.Start.SourceItemId==null && c.Start.ActorId==scene.ViewpointId && c.Start.SceneId==scene.Id &&
                     state.Concepts.FindLast(x=>x.Origin==c.Start.Origin)==c.Latest
                     ? c.Start.Rule.States.Where(s=>s.Holder==Holder(c.Start.Rule,c.Latest.Value) && s.Name!=c.Latest.Value)
                         .Select(s=>s.Name).ToArray() : [])).Take(32).ToArray();
@@ -96,7 +99,8 @@ public static class ReadingConcepts
             var rule=start.Rule!;
             if (!Here(book,scene,start) ||
                 !current.KnownTo.Contains(scene.ViewpointId) ||
-                (Holder(rule,current.Value) ?? start.ActorId)!=scene.ViewpointId) continue;
+                (Holder(rule,current.Value) ?? start.ActorId)!=scene.ViewpointId ||
+                start.SourceItemId != null && !CanFollowItem(book, scene, state, start)) continue;
             foreach (var (index,step) in rule.Steps.Index())
             {
                 if (step.From!=current.Value || !Ready(scene,state,step) || !MayReceive(book,scene,state,rule,step.To) ||
@@ -128,10 +132,16 @@ public static class ReadingConcepts
     // A proposed rule can operate on its own states only. It may suppress a
     // local choice but cannot unlock a prepared gate, transfer inventory or
     // introduce another participant. The first action is revalidated here.
-    public static StoryAction Propose(BookEdition book,Reading state,ConceptRule rule,string visible)
+    public static StoryAction Propose(BookEdition book,Reading state,ConceptRule rule,string visible) =>
+        ValidateProposal(book, state, rule, visible, null);
+
+    private static StoryAction ValidateProposal(BookEdition book, Reading state, ConceptRule rule, string visible,
+        StoryAction? use)
     {
         var scene=book.FindScene(state.SceneId)!.At(state);
         var existing=StoryEngine.Available(book,state);
+        if (use != null) use = VerifyItem(book, scene, state, existing, use, rule);
+        bool IsSelectedMethod(ConceptStep step) => use != null && ReferenceEquals(step, rule.Steps[0]);
         bool Safe(string? s,int max) => Text(s,max) && PassageSafety.Allows(book,scene,state,s!,visiblePassage:visible);
         bool ValidName(string? actor) => actor==null || actor==scene.ViewpointId ||
             scene.People.Any(p=>p.Id==actor && !CharacterReality.Masked(scene,state,actor));
@@ -151,9 +161,9 @@ public static class ReadingConcepts
             rule.Steps is not { Count:>=1 and <=12 } || rule.Steps.Any(s=>s==null || s.Minutes is <0 or >1440 ||
                 !Safe(s.Action,140) || !Safe(s.Outcome,700) || s.From==s.To ||
                 !rule.States.Any(node=>node.Name==s.From) || !rule.States.Any(node=>node.Name==s.To) ||
-                StoryEngine.MatchAction(existing,s.Action)!=null ||
+                !IsSelectedMethod(s) && (StoryEngine.MatchAction(existing,s.Action)!=null || PhysicalItems.NamesUse(book,scene,s.Action)) ||
                 StoryEngine.NamesPreparedAction(book,state,s.Action) || WorldLaws.NamesOperation(scene,s.Action) ||
-                PhysicalItems.NamesUse(book,scene,s.Action) || ReaderIntentions.IsControl(s.Action) ||
+                ReaderIntentions.IsControl(s.Action) ||
                 NamesStep(book,state,scene,s.Action) || ReadingWorld.NamesInteraction(state,s.Action) ||
                 new[]{"track:","study:","correct:"}.Any(prefix=>s.Action.StartsWith(prefix,StringComparison.OrdinalIgnoreCase)) ||
                 (s.RequiresConcept==null)!=(s.RequiresState==null) ||
@@ -168,7 +178,8 @@ public static class ReadingConcepts
         for (int i=0;i<rule.States.Count;i++)
             foreach (var step in rule.Steps.Where(s=>known.Contains(s.From))) known.Add(step.To);
         if (known.Count!=rule.States.Count) throw new InvalidOperationException("The proposal contains unreachable states.");
-        return Action(state.Revision+1,0,rule.Steps[0],rule);
+        return use == null ? Action(state.Revision+1,0,rule.Steps[0],rule) :
+            ItemTransition(use, state.Revision + 1, rule.Steps[0], rule);
     }
 
     // An unsolicited observation can make a choice available, never take it.
@@ -202,7 +213,7 @@ public static class ReadingConcepts
         var audience=new[]{scene.ViewpointId,owner}.OfType<string>().Distinct().ToArray();
         var change=new ConceptChange(state.Revision,update.Origin,scene.ViewpointId,scene.Id,update.Target,
             update.Correction ? "reader correction" : update.NewRule!=null ? "reviewed inference" : "experienced",audience)
-            { Rule=update.NewRule };
+            { Rule=update.NewRule, SourceItemId=update.NewRule != null ? action.SourceUse?.ItemId : null };
         var memories=state.CharacterMemories;
         if (rule.Memory!=null && owner!=null)
         {

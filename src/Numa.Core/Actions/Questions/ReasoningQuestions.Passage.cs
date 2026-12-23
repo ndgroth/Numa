@@ -19,15 +19,10 @@ public static partial class ReasoningQuestions
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.NonBacktracking)]
     private static partial Regex ReadingSignal();
 
-    internal static void Index(Scene scene)
+    private static IEnumerable<(int Start, string Words)> Sentences(string passage)
     {
-        if (scene.Ending || scene.Interventions.Count!=0 || scene.ViewpointId=="source-narrator" ||
-            scene.SourceEntryOffset>0 || scene.Id=="choose-viewpoint") return;
-        var lines=new List<PassageLead>();
-        var passage=scene.Passage;
         var quotes=SpeechAttribution.QuotationRanges(passage).Select(r=>r.GetOffsetAndLength(passage.Length)).ToArray();
         int q=0,start=0;
-        var perKind=new Dictionary<string,int>();
         while (start<passage.Length)
         {
             int end=passage.IndexOfAny(['.','!','?','\n'],start);
@@ -44,6 +39,20 @@ public static partial class ReasoningQuestions
                 line.EndsWith(" Dr.",StringComparison.Ordinal) || line.EndsWith(" Mr.",StringComparison.Ordinal) ||
                 line.EndsWith(" Mrs.",StringComparison.Ordinal) ||
                 end+1<passage.Length && char.IsDigit(passage[end+1])) continue;
+            yield return (first, line);
+        }
+    }
+
+    internal static void Index(Scene scene)
+    {
+        // SourceEntryOffset locates the encounter in a different passage.
+        // A character's own evidence and its citations are local to this scene.
+        if (scene.Ending || scene.Interventions.Count!=0 || scene.ViewpointId=="source-narrator" ||
+            scene.ReplyReturn != null || scene.Id=="choose-viewpoint") return;
+        var lines=new List<PassageLead>();
+        var perKind=new Dictionary<string,int>();
+        foreach (var (first,line) in Sentences(scene.Passage))
+        {
             var signal=ReadingSignal().Match(line);
             string? category=signal.Groups["commitment"].Success ? "commitment" :
                 signal.Groups["contrast"].Success ? "contradiction" :
@@ -65,7 +74,7 @@ public static partial class ReasoningQuestions
 
     public static IReadOnlyList<ReadingPrompt> Suggestions(BookEdition book,Reading state)
     {
-        if (book.FormatVersion<22 || book.Id!=state.BookId || book.Edition!=state.Edition ||
+        if (book.Id!=state.BookId || book.Edition!=state.Edition ||
             book.FindScene(state.SceneId)?.At(state) is not { } site || !ReaderIntentions.Available(site,state))
             return [];
         return new Review(book,site,state,StoryEngine.Available(book,state)).Prompts().ToArray();
@@ -79,9 +88,23 @@ public static partial class ReasoningQuestions
         {
             if (scene.Canonical.Leads.Count==0) yield break;
             var passage=SceneContinuity.Passage(scene,state);
-            var choices=Actions().Select(a=>(Action:a,Words:Terms(a.Label),Minutes:WorldRules.Duration(scene,a))).ToArray();
+            // A compiled use is a real action while this particular item is
+            // accessible. A navigation label is never evidence of a decision.
+            var uses = available.Where(a => a.ItemUpdate?.SourceId is { } source &&
+                scene.ItemUses?.Any(u => u.ItemId == source && u.Label == a.Label) == true && Safe(a.Label));
+            var choices=Actions().Where(a => !ReadingControls.Utility(a)).Concat(uses).DistinctBy(a => a.Id)
+                .Select(a=>(Action:a,Words:Terms(a.Label),Minutes:WorldRules.Duration(scene,a))).ToArray();
             if (choices.Length==0) yield break;
-            var links=scene.Canonical.Leads.Where(l=>passage.Contains(l.Words,StringComparison.Ordinal))
+            // A changed arrival may quote an earlier claim or embed it inside
+            // a denial. Only retain sentences still stated in the visible text.
+            var leads = scene.Canonical.Leads;
+            if (passage != scene.Canonical.Passage)
+            {
+                var visible = leads.Select(l => l.Words).ToHashSet(StringComparer.Ordinal);
+                visible.IntersectWith(Sentences(passage).Select(s => s.Words));
+                leads = leads.Where(l => visible.Contains(l.Words)).ToArray();
+            }
+            var links=leads
                 .SelectMany(l=>choices.Select(c=>(Line:l,c.Action,c.Minutes,Score:c.Words.Count(l.Terms.Contains))))
                 .OrderByDescending(l=>l.Score).ThenBy(l=>l.Line.Start).ToArray();
             var shown=new HashSet<string>();

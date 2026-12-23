@@ -13,7 +13,7 @@ internal static class Dialogue23Checks
 
     internal static async Task RunAsync()
     {
-        await Search();
+        if (Program.IncludeGateChecks()) await Search();
         await Confidence();
         Console.WriteLine("Passed incomplete searches, witnessed access, conditional confidence and evidence of a breach.");
     }

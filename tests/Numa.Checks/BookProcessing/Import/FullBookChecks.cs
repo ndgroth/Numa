@@ -37,6 +37,7 @@ internal static class FullBookChecks
         var scratch=Directory.CreateTempSubdirectory("numa-complete-");
         try
         {
+            SourcePhraseChecks.Run(scratch.FullName);
             await CheckSingleEncounterEntriesAsync(scratch.FullName);
             await CheckGroupProposalAsync(scratch.FullName);
             CheckPersonaRecurrences(scratch.FullName);

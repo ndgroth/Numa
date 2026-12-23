@@ -10,10 +10,11 @@ internal static class InitiativeChecks
 {
     internal static async Task RunAsync()
     {
-        await Published("gold-rush",Program.GoldRushEdition,"2.2.0","graham-pike","service-path","gate-from-outside",
-            "gate-question","send-gate-text","gate-reply","send-gate-reply","gate-lesson",
-            "the catch had rubbed a pale curve in the paint",
-            ["open-gate","take-room","learn-the-gate","try-latch-yourself","back-to-back-steps","prepare-gate-text"]);
+        if (Program.IncludeGateChecks())
+            await Published("gold-rush",Program.GoldRushEdition,"2.2.0","graham-pike","service-path","gate-from-outside",
+                "gate-question","send-gate-text","gate-reply","send-gate-reply","gate-lesson",
+                "the catch had rubbed a pale curve in the paint",
+                ["open-gate","take-room","learn-the-gate","try-latch-yourself","back-to-back-steps","prepare-gate-text"]);
         await Published("the-last-beacon","1.2.1","2.2.1","bea-vale","counter","under-counter",
             "ferry-note","leave-ferry-note","ferry-reply","return-ferry-note","ticket-window",
             "She has rung up a single outward fare.",["give-time","start-ferry-note"]);

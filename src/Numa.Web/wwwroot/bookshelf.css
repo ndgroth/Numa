@@ -73,6 +73,24 @@
 .shop-details .catalogue-genres { margin-top: .6rem; }
 body.with-backdrop .shop-details .book-extras-page { margin: 1rem 0 0; padding: 0; }
 .home-feature .feature-buttons .feature-action { margin-top: 0; }
+.feature-sound:not([hidden]) {
+    position: absolute;
+    inset-block-start: .85rem;
+    inset-inline-end: .85rem;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 1px solid rgb(255 255 255 / 54%);
+    border-radius: 50%;
+    background: rgb(9 17 26 / 72%);
+    color: white;
+}
+.feature-sound svg { width: 23px; height: 23px; }
+.feature-sound[aria-pressed=false] .sound-waves, .feature-sound[aria-pressed=true] .sound-cross { display: none; }
+.feature-sound:hover { background: #101822; }
+.feature-sound:focus-visible { outline: 3px solid white; outline-offset: 3px; }
 .feature-more {
     display: inline-flex; align-items: center; padding: .8em 1.15em;
     color: inherit; background: rgb(10 18 26 / 56%); border: 1px solid rgb(255 255 255 / 54%);

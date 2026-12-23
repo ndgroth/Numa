@@ -13,6 +13,7 @@ internal sealed record BookProjectReceipt(int Version, string Manuscript, IReadO
     int CastProfiles, int WorldRecords, int WorldEvidence, int ArtworkPlacements, int Recordings)
 {
     public IReadOnlyList<string> MissingArchiveReports { get; init; } = [];
+    public string? HistoricalProfileReviewSha256 { get; init; }
 }
 
 internal sealed class BookProjectImporter(BookProjectFiles files, string directory)
@@ -86,7 +87,8 @@ internal sealed class BookProjectImporter(BookProjectFiles files, string directo
             };
             chapters = source.Chapters.ToDictionary(c => c.Number, c => string.Join("\n\n", c.Paragraphs.Select(p => p.Text)));
             var registers = Property(index, "registers");
-            if ((String(registers, "world") ?? String(manuscript, "register")) is { } world)
+            var world = String(registers, "world") ?? String(manuscript, "register");
+            if (world != null)
                 await WorldAsync(world, path, token);
             if (String(registers, "chapterCrosswalk") is { } crosswalk)
                 await RegisterAsync(crosswalk, "chapter-crosswalk", 2, token);
@@ -110,8 +112,14 @@ internal sealed class BookProjectImporter(BookProjectFiles files, string directo
             }
             if (String(index, "instructions") is { } instructions) await DocumentAsync(instructions, token);
 
-            var cast = String(registers, "cast") is { } castPath
-                ? await CastAsync(castPath, path, useCast, token) : (0, (string?)null);
+            string? historicalReview = null;
+            (int Count, string? Digest) cast = (0, null);
+            if (String(registers, "cast") is { } castRegister)
+            {
+                var castIndex = await RegisterAsync(castRegister, "cast-index", 2, token);
+                historicalReview = CheckCastSource(castIndex, path, world, String(index, "bookId"));
+                cast = await CastAsync(castIndex, useCast, token);
+            }
             var artwork = String(registers, "artwork") is { } artPath
                 ? await ArtworkAsync(artPath, useArtwork, token) : 0;
             foreach (var item in Items(index, "soundFiles"))
@@ -126,18 +134,93 @@ internal sealed class BookProjectImporter(BookProjectFiles files, string directo
                 await CopyAsync(entry, target, token);
                 recordings.Add(new LocalRecording(target, entry.Length));
             }
-            var receipt = new BookProjectReceipt(1, path, references.Values.ToArray(), cast.Item1, worldRecords,
+            await ImportTeasersAsync(index, token);
+            var receipt = new BookProjectReceipt(1, path, references.Values.ToArray(), cast.Count, worldRecords,
                 hints.Values.Sum(list => list.Count), artwork, recordings.Count)
-                { MissingArchiveReports = missingReports.Order(StringComparer.Ordinal).ToArray() };
+            {
+                MissingArchiveReports = missingReports.Order(StringComparer.Ordinal).ToArray(),
+                HistoricalProfileReviewSha256 = historicalReview
+            };
             await File.WriteAllBytesAsync(Path.Combine(directory, ReceiptName),
                 JsonSerializer.SerializeToUtf8Bytes(receipt, StudioWorkspace.Json), token);
             return (WithWorldEvidence(), Short(index, "bookId", 64),
-                cast.Item2, artwork > 0 && useArtwork, recordings);
+                cast.Digest, artwork > 0 && useArtwork, recordings);
         }
         catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or DecoderFallbackException)
         {
             throw new InvalidDataException($"The book project has invalid index data. {ex.Message}", ex);
         }
+    }
+
+    internal async Task<TeaserSequence> ImportTeasersOnlyAsync(CancellationToken token)
+    {
+        var index = await RegisterAsync("index.json", "project-index", 2, token, includeViews: false);
+        return await ImportTeasersAsync(index, token)
+            ?? throw new InvalidDataException("This project has no approved Shop teaser sequence.");
+    }
+
+    private async Task<TeaserSequence?> ImportTeasersAsync(JsonElement index, CancellationToken token)
+    {
+        try
+        {
+            if (String(Property(index, "registers"), "teasers") is not { } path) return null;
+            var register = await RegisterAsync(path, "teaser-index", 1, token, includeViews: false);
+            if (Required(register, "pathBase") != "project-root" ||
+                Required(register, "bookId") != Short(index, "bookId", 64))
+                throw new InvalidDataException("The teaser register must use the project root and the project's book ID.");
+
+            var shop = Property(register, "shop");
+            if (shop.ValueKind == JsonValueKind.Undefined) return null;
+            if (shop.ValueKind != JsonValueKind.Array || shop.GetArrayLength() > ShopPreviewPackage.MaxScenes)
+                throw new InvalidDataException($"Use a Shop array with up to {ShopPreviewPackage.MaxScenes} scenes.");
+            var frames = shop.EnumerateArray().Select(item => new EditionTeaser.Frame(
+                Integer(item, "image") ?? 0, Required(item, "text"), Required(item, "sha256"), String(item, "videoSha256"))).ToArray();
+            EditionTeaser.ValidateFrames(frames);
+
+            // Only a reviewed video hash authorizes a film. Ignore private prompt paths, masters and working files.
+            var videos = new Dictionary<int, string>();
+            if (frames.Any(frame => frame.VideoSha256 != null))
+            {
+                foreach (var film in Items(register, "films"))
+                {
+                    var number = Property(film, "number");
+                    if (number.ValueKind != JsonValueKind.Number || !number.TryGetInt32(out var image) ||
+                        !frames.Any(frame => frame.Image == image && frame.VideoSha256 != null)) continue;
+                    if (!videos.TryAdd(image, Required(film, "shopVideo")))
+                        throw new InvalidDataException($"Multiple films claim Shop scene {image}.");
+                }
+            }
+
+            for (var i = 0; i < frames.Length; i++)
+            {
+                var frame = frames[i];
+                await StageTeaserAsync(Required(shop[i], "poster"), $"scene-{frame.Image}.jpg", frame.Sha256, token);
+                if (frame.VideoSha256 is not { } hash) continue;
+                if (!videos.TryGetValue(frame.Image, out var video))
+                    throw new InvalidDataException($"Missing reviewed film for Shop scene {frame.Image}.");
+                await StageTeaserAsync(video, $"scene-{frame.Image}.mp4", hash, token);
+            }
+            var sequence = new TeaserSequence(1, Required(register, "bookId"), frames);
+            await sequence.WriteManifestAsync(directory, token);
+            return sequence;
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException or DecoderFallbackException)
+        {
+            throw new InvalidDataException($"The project has an invalid teaser register. {ex.Message}", ex);
+        }
+    }
+
+    private async Task StageTeaserAsync(string path, string name, string hash, CancellationToken token)
+    {
+        if (!Path.GetExtension(path).Equals(Path.GetExtension(name), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException($"Expected a {Path.GetExtension(name)} file for {name}.");
+        var entry = files.Get(path, TeaserMedia.Limit(name));
+        var bytes = new byte[entry.Length];
+        using (var buffer = new MemoryStream(bytes)) await entry.CopyAsync(buffer, token);
+        TeaserMedia.Check(bytes, hash, name);
+        var folder = Directory.CreateDirectory(Path.Combine(directory, TeaserSequence.DirectoryName));
+        await using var target = new FileStream(Path.Combine(folder.FullName, name), FileMode.CreateNew, FileAccess.Write);
+        await target.WriteAsync(bytes, token);
     }
 
     private void CheckSource(JsonElement metadata, string manuscript)
@@ -261,13 +344,32 @@ internal sealed class BookProjectImporter(BookProjectFiles files, string directo
         _ => null
     };
 
-    private async Task<(int, string?)> CastAsync(string path, string manuscript, bool stage, CancellationToken token)
+    private string? CheckCastSource(JsonElement index, string manuscript, string? world, string? bookId)
     {
-        var index = await RegisterAsync(path, "cast-index", 2, token);
         var review = Property(index, "profileReview");
-        CheckSource(review, manuscript);
         if (String(review, "source") is { } reviewed && !reviewed.Equals(manuscript, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("The cast review points to another manuscript.");
+        if (Property(review, "historical").ValueKind != JsonValueKind.True)
+        {
+            CheckSource(review, manuscript);
+            return null;
+        }
+        // A previous review is provenance only. Require a separate world register
+        // already verified by WorldAsync against the actual manuscript.
+        if (world == null || bookId == null || String(index, "sourceIndex") != world ||
+            String(json[world], "bookId") != bookId || Required(review, "source") != manuscript)
+            throw new InvalidDataException("A historical cast review needs a current source index for this book.");
+        var current = Property(json[world], "source");
+        var hash = Required(review, "sha256");
+        if (Required(current, "path") != manuscript || Integer(current, "chapterCount") != source.Chapters.Count ||
+            !source.Sha256.Equals(Required(current, "sha256"), StringComparison.OrdinalIgnoreCase) ||
+            hash.Length != 64 || !hash.All(Uri.IsHexDigit))
+            throw new InvalidDataException("Check the current source index and historical cast review checksum.");
+        return hash;
+    }
+
+    private async Task<(int, string?)> CastAsync(JsonElement index, bool stage, CancellationToken token)
+    {
         var people = new List<(JsonElement Character, BookProjectReference Register)>();
         foreach (var group in Items(index, "groups"))
         {
@@ -424,13 +526,15 @@ internal sealed class BookProjectImporter(BookProjectFiles files, string directo
             : throw new InvalidDataException($"Use JPEG or PNG artwork for {path}.");
     }
 
-    private async Task<JsonElement> RegisterAsync(string path, string kind, int latest, CancellationToken token)
+    private async Task<JsonElement> RegisterAsync(string path, string kind, int latest, CancellationToken token,
+        bool includeViews = true)
     {
         var value = await JsonAsync(path, token);
         var schema = Required(value, "schema");
-        if (!schema.EndsWith("." + kind, StringComparison.Ordinal) || Integer(value, "version") is not int version ||
+        if (schema.Length <= kind.Length + 1 || !schema.EndsWith("." + kind, StringComparison.Ordinal) || Integer(value, "version") is not int version ||
             version < 1 || version > latest || String(value, "pathBase") is not (null or "project-root"))
             throw new InvalidDataException($"Unsupported {kind} schema, version or path base in {path}.");
+        if (!includeViews) return value;
         if (String(value, "markdownView") is { } view) await DocumentAsync(view, token);
         if (String(value, "readme") is { } readme) await DocumentAsync(readme, token);
         return value;

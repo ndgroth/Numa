@@ -70,7 +70,8 @@ public sealed partial class StoryWriter
     }
 
     private async Task<StoryAction?> ReviewConceptAsync(PublishedBook book,Scene scene,Reading state,string? request,
-        string passage,JsonElement json,object participants,string[] evidence,ItemContinuity physical)
+        string passage,JsonElement json,object participants,string[] evidence,ItemContinuity physical,
+        StoryAction? use = null, object? itemContext = null)
     {
         ConceptRule? rule;
         try { rule=json.Deserialize<ConceptRule>(ConceptJson); }
@@ -78,8 +79,12 @@ public sealed partial class StoryWriter
         if (rule?.Steps is not [ { Action:{ } first }, .. ] ||
             request!=null && !first.Trim().Equals(request.Trim(),StringComparison.Ordinal)) return null;
         StoryAction action;
-        try { action=ReadingConcepts.Propose(book.Book,state,rule,passage); }
-        catch(InvalidOperationException) when(request==null) { return null; }
+        try
+        {
+            action = use == null ? ReadingConcepts.Propose(book.Book,state,rule,passage) :
+                ReadingConcepts.ProposeItem(book.Book,state,use,rule,passage);
+        }
+        catch(InvalidOperationException) when(request==null || use!=null) { return null; }
         if(request==null)
         {
             if(rule.Memory!=null || rule.States.Any(s=>s.Holder!=null || s.Blocked.Count!=0))return null;
@@ -102,8 +107,9 @@ public sealed partial class StoryWriter
             If request is null, verify that the initial state already holds without performing any action.
             The manuscript citation must establish the rule and every offered action independently.
             Return exactly {"grounded":true,"safe":true,"consistent":true} using false for doubts.
-            """+AgencyDirections,new { request,passage,participants,evidence,scene.Capabilities,proposed=rule,
-                state.Environment,known=ReadingConcepts.Context(scene,state) },330);
+            """ + AgencyDirections + (use == null ? "" : ItemReview),new { request,passage,participants,evidence,
+                scene.Capabilities,proposed=rule,itemContext,environment=state.Environment?.Summary,
+                known=ReadingConcepts.Context(scene,state).Take(12).ToArray() },330);
         return check is { ValueKind:JsonValueKind.Object } result && result.EnumerateObject().Count()==3 &&
             Approved(result,"grounded") && Approved(result,"safe") && Approved(result,"consistent") ? action : null;
     }

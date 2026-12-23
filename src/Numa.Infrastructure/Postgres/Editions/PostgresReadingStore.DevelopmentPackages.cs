@@ -19,21 +19,17 @@ public sealed partial class PostgresReadingStore
         if (!MirrorDevelopmentPackages || IsUploadBookId(bookId) || !SafeLeaf(bookId))
             throw new InvalidOperationException("Select a published title in a local Numa development library.");
         var root = NumaDataPaths.Root(AppContext.BaseDirectory,modelConfig);
-        var current = (await LoadTitleAsync(bookId,token:token)).SingleOrDefault()
-            ?? throw new InvalidOperationException("This title is missing from the shelf.");
-        var version = Version.Parse(current.Edition);
-        var title = LocalFolder(root,"books",bookId);
-        var target = Path.Combine(title,current.Edition);
         await using var connection = await OpenAsync(token);
+        await EnsureCatalogAsync(connection, token);
         await using var tx = await connection.BeginTransactionAsync(token);
         await LockBookPublicationAsync(connection,tx,bookId,token);
-        await using var check = new NpgsqlCommand("""
-            SELECT digest FROM numa_reader.book_editions WHERE book_id=$1
-            ORDER BY string_to_array(edition,'.')::integer[] DESC,edition LIMIT 1
-            """,connection,tx);
-        check.Parameters.AddWithValue(bookId);
-        if (await check.ExecuteScalarAsync(token) as string != current.Digest)
-            throw new InvalidOperationException("The shelf changed during package recovery. Refresh the package again.");
+        // Promotional media may change without changing the reading digest.
+        // Capture the manifest under the same title lock as the files.
+        var current = (await ReadEditionsAsync(connection, tx, bookId, null, token)).SingleOrDefault()
+            ?? throw new InvalidOperationException("This title is missing from the shelf.");
+        _ = Version.Parse(current.Edition);
+        var title = LocalFolder(root,"books",bookId);
+        var target = Path.Combine(title,current.Edition);
 
         if (!Directory.Exists(target))
         {
@@ -51,27 +47,93 @@ public sealed partial class PostgresReadingStore
         }
         else VerifyDevelopmentPackage(target,current);
 
-        // A package can contain private working files not published to the
-        // database. Only move intact package directories from this title's
-        // active library, after checking the ID and edition against the path.
-        foreach (var folder in new DirectoryInfo(title).GetDirectories())
-        {
-            if (!Version.TryParse(folder.Name,out var old) || old >= version ||
-                folder.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
-            var file = new FileInfo(Path.Combine(folder.FullName,"book.json"));
-            if (!file.Exists || file.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
-            await using (var stream = file.OpenRead())
-            using (var json = await JsonDocument.ParseAsync(stream,cancellationToken:token))
-            {
-                if (!json.RootElement.TryGetProperty("id",out var id) || id.GetString()!=bookId ||
-                    !json.RootElement.TryGetProperty("edition",out var edition) || edition.GetString()!=folder.Name) continue;
-            }
-            var archive = LocalFolder(root,"local","archives",bookId,"published-package");
-            var destination = Path.Combine(archive,folder.Name);
-            if (Directory.Exists(destination)) destination += "-" + Guid.NewGuid().ToString("N");
-            Directory.Move(folder.FullName,destination);
-        }
         await tx.CommitAsync(token);
+    }
+
+    // Capture only names and hashes from the previous publication. A numbered
+    // folder alone cannot identify a deployment or authorize deleting a draft.
+    private async Task<RetiredPackage?> IdentifyPreviousPackageAsync(NpgsqlConnection connection,
+        NpgsqlTransaction tx, string id, string edition, CancellationToken token)
+    {
+        if (!SafeLeaf(id) || !Version.TryParse(edition, out _)) return null;
+        var root = NumaDataPaths.Root(AppContext.BaseDirectory, modelConfig);
+        var title = LocalFolder(root, "books", id);
+        var folder = Path.Combine(title, edition);
+        if (!Directory.Exists(folder)) return null;
+        var previous = (await ReadEditionsAsync(connection, tx, id, edition, token)).Single();
+        var hashes = new Dictionary<string, byte[]>(StringComparer.Ordinal)
+        {
+            ["book.json"] = SHA256.HashData(previous.Book),
+            ["catalog.json"] = SHA256.HashData(previous.Metadata),
+            ["world.json"] = SHA256.HashData(previous.World)
+        };
+        if (previous.Teaser is { } teaser)
+        {
+            var sequence = new TeaserSequence(1, id, teaser.Frames);
+            hashes[Path.Combine(TeaserSequence.DirectoryName, TeaserSequence.Manifest)] =
+                SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(sequence, JsonSerializerOptions.Web));
+        }
+        await using var query = new NpgsqlCommand("""
+            SELECT kind, name, content_hash FROM numa_reader.book_files
+            WHERE book_id=$1 AND edition=$2 AND kind IN ('asset','world','editorial','teaser')
+              AND NOT (kind='editorial' AND name IN ('manuscript.md','reader-media.json'))
+              AND NOT (kind='teaser' AND name='teaser.json')
+            """, connection, tx);
+        query.Parameters.AddWithValue(id);
+        query.Parameters.AddWithValue(edition);
+        await using var rows = await query.ExecuteReaderAsync(token);
+        while (await rows.ReadAsync(token))
+            hashes.Add(DevelopmentFile(rows.GetString(0), rows.GetString(1)), rows.GetFieldValue<byte[]>(2));
+        return new(folder, hashes);
+    }
+
+    private sealed record RetiredPackage(string Folder, IReadOnlyDictionary<string, byte[]> Files)
+    {
+        public async Task RemoveVerifiedFilesAsync()
+        {
+            var root = new DirectoryInfo(Folder);
+            if (!root.Exists) return;
+            var directories = new HashSet<string>();
+            var deployed = new List<FileInfo>();
+            foreach (var (relative, hash) in Files)
+            {
+                var file = new FileInfo(Path.Combine(Folder, relative));
+                if (!file.Exists) continue;
+                if (file.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                    throw new IOException($"Retained linked file {file.FullName}.");
+                for (var dir = file.Directory!; ; dir = dir.Parent!)
+                {
+                    if (dir.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                        throw new IOException($"Retained linked folder {dir.FullName}.");
+                    directories.Add(dir.FullName);
+                    if (dir.FullName == root.FullName) break;
+                }
+                await using var stream = file.OpenRead();
+                if (!(await SHA256.HashDataAsync(stream)).AsSpan().SequenceEqual(hash))
+                    throw new IOException($"Retained locally changed package at {Folder}. Review its changes.");
+                deployed.Add(file);
+            }
+            // Untracked work in a deployment directory is never a cleanup target.
+            foreach (var file in deployed) file.Delete();
+            foreach (var dir in directories.OrderByDescending(path => path.Length))
+                if (!Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir);
+        }
+    }
+
+    private static string DevelopmentFile(string kind, string name)
+    {
+        var parts = name.Split('/');
+        if (!parts.All(SafeLeaf)) throw new InvalidDataException("Unexpected package filename.");
+        return (kind, parts) switch
+        {
+            ("asset", [_]) => Path.Combine("assets", name),
+            ("world", [_]) => Path.Combine("world", name),
+            ("teaser", [_]) => Path.Combine(TeaserSequence.DirectoryName, name),
+            ("editorial", ["authoring", _] or ["authoring", "cast", _]) => Path.Combine(parts),
+            ("editorial", ["cast.md"]) => name,
+            ("editorial", [_]) when ReviewFiles.Contains(name) => name,
+            _ => throw new InvalidDataException("Unexpected file in a published package.")
+        };
     }
 
     private static void VerifyDevelopmentPackage(string folder, StoredEdition current)
@@ -104,39 +166,34 @@ public sealed partial class PostgresReadingStore
         await File.WriteAllBytesAsync(Path.Combine(folder,"book.json"),current.Book,token);
         await File.WriteAllBytesAsync(Path.Combine(folder,"world.json"),current.World,token);
         await File.WriteAllBytesAsync(Path.Combine(folder,"catalog.json"),current.Metadata,token);
+        if (current.Teaser is { } teaser)
+            await new TeaserSequence(1, current.Id, teaser.Frames).WriteManifestAsync(folder, token);
         // Stream one file at a time. The master manuscript stays in the source
         // workspace. Only package references belong in the active library.
         await using var files = new NpgsqlCommand("""
             SELECT f.kind,f.name,f.content_hash,coalesce(f.content,p.content)
             FROM numa_reader.book_files f LEFT JOIN numa_reader.book_file_payloads p
               ON f.content IS NULL AND p.book_id=f.book_id AND p.content_hash=f.content_hash
-            WHERE f.book_id=$1 AND f.edition=$2 AND f.kind IN ('asset','world','editorial')
-              AND NOT (f.kind='editorial' AND f.name='manuscript.md')
+            WHERE f.book_id=$1 AND f.edition=$2 AND (f.kind IN ('asset','world','editorial')
+              OR (f.kind='teaser' AND f.name=ANY($3)))
+              AND NOT (f.kind='editorial' AND f.name IN ('manuscript.md','reader-media.json'))
             """,connection,tx);
         files.Parameters.AddWithValue(current.Id);
         files.Parameters.AddWithValue(current.Edition);
+        files.Parameters.AddWithValue(TeaserMedia.Files(current.Teaser?.Frames ?? []).Select(f => f.Name).ToArray());
         await using var rows = await files.ExecuteReaderAsync(System.Data.CommandBehavior.SequentialAccess,token);
         while (await rows.ReadAsync(token))
         {
             var kind = rows.GetString(0);
             var name = rows.GetString(1);
-            var parts = name.Split('/');
-            var parent = (kind,parts) switch
-            {
-                ("asset",[_]) => LocalFolder(folder,"assets"),
-                ("world",[_]) => LocalFolder(folder,"world"),
-                ("editorial",["authoring",_]) => LocalFolder(folder,"authoring"),
-                ("editorial",["authoring","cast",_]) => LocalFolder(folder,"authoring","cast"),
-                ("editorial",["cast.md"]) => folder,
-                ("editorial",[_]) when ReviewFiles.Contains(name) => folder,
-                _ => throw new InvalidDataException("Unexpected file in a published package.")
-            };
-            if (!SafeLeaf(parts[^1])) throw new InvalidDataException("Unexpected package filename.");
+            var relative = DevelopmentFile(kind, name);
+            var parent = Path.GetDirectoryName(relative) is { Length: > 0 } directory
+                ? LocalFolder(folder, directory.Split(Path.DirectorySeparatorChar)) : folder;
             var expected = rows.GetFieldValue<byte[]>(2);
             var bytes = await rows.GetFieldValueAsync<byte[]>(3,token);
             if (!SHA256.HashData(bytes).AsSpan().SequenceEqual(expected))
                 throw new InvalidDataException($"Stored package file failed verification: {name}");
-            await using var output = new FileStream(Path.Combine(parent,parts[^1]),FileMode.CreateNew,
+            await using var output = new FileStream(Path.Combine(parent,Path.GetFileName(relative)),FileMode.CreateNew,
                 FileAccess.Write,FileShare.None,81920,useAsync:true);
             await output.WriteAsync(bytes,token);
         }

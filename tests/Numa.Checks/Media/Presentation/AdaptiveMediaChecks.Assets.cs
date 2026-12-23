@@ -23,7 +23,7 @@ internal static partial class AdaptiveMediaChecks
         public Task<byte[]?> EditorialFileAsync(string bookId,string edition,string name,CancellationToken token) => Task.FromResult<byte[]?>(null);
     }
 
-    private static async Task CheckAssetsAsync(string path,BookCatalog catalog,MemoryStore store,Guid id,SavedRun rain)
+    private static async Task CheckAssetsAsync(string path,BookCatalog catalog,MemoryStore store,ReaderLibrary reader,Guid id,SavedRun rain)
     {
         var records = CatalogStorageChecks.ReadPackages(path,catalog);
         var published = new BookCatalog();
@@ -42,6 +42,7 @@ internal static partial class AdaptiveMediaChecks
         builder.Services.AddDistributedMemoryCache();
         builder.Services.AddSession();
         builder.Services.AddSingleton<IReadingStore>(store);
+        builder.Services.AddSingleton(reader);
         builder.Services.AddSingleton(catalog);
         builder.Services.AddSingleton<SoundDirector>();
         builder.Services.AddSingleton(new ReaderMediaScope(new EphemeralDataProtectionProvider()));

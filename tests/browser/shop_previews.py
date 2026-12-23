@@ -33,6 +33,11 @@ def swipe_preview(page):
     expect(active).not_to_have_attribute("src", previous)
 
 
+def rotation_timeout(image, photo_timeout):
+    # Allow a 29-second film to finish and the next decoder to start.
+    return 40000 if image.evaluate("img => !!img.parentElement.dataset.video") else photo_timeout
+
+
 def check(base, package):
     listing = json.loads((package / "shop.json").read_text(encoding="utf-8"))
     with sync_playwright() as pw:
@@ -78,7 +83,7 @@ def check(base, package):
         expect(page.locator(".destination[aria-current=page]")).to_have_css("color", "rgb(255, 255, 255)")
         previous = photo.get_attribute("src")
         page.mouse.move(0, 0)
-        expect(photo).not_to_have_attribute("src", previous, timeout=32000)
+        expect(photo).not_to_have_attribute("src", previous, timeout=rotation_timeout(photo, 32000))
         if len(listing["books"]) > 1:
             layers = page.locator(".backdrop-art img")
             expect(layers).to_have_count(2)
@@ -132,7 +137,7 @@ def check(base, package):
                 relative_position = "el => el.getBoundingClientRect().top - el.closest('numa-spotlight').getBoundingClientRect().top"
                 button_position = start.evaluate(relative_position)
                 previous_image = page.locator("numa-spotlight [inert] .feature-picture[data-under]")
-                expect(previous_image).to_be_visible(timeout=20000)
+                expect(previous_image).to_be_visible(timeout=rotation_timeout(slide, 20000))
                 expect(previous_image).to_have_css("opacity", "1")
                 page.wait_for_function("""() => {
                     const image = document.querySelector("[data-frame]:not([inert]) .feature-picture:not([data-under])");
@@ -188,7 +193,7 @@ def check(base, package):
         expect(credit).to_have_text(listing["books"][0]["title"])
         previous = photo.get_attribute("src")
         page.mouse.move(0, 0)
-        expect(photo).not_to_have_attribute("src", previous, timeout=32000)
+        expect(photo).not_to_have_attribute("src", previous, timeout=rotation_timeout(photo, 32000))
         expect(credit).to_have_text(listing["books"][0]["title"])
         expect(shelf.locator('.home-cover:has(img[src^="/shop-art/"]):not(:has(.book-lock))')).to_have_count(0)
         expect(page.locator(".book-extras-page")).to_have_count(0)

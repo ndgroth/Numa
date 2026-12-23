@@ -17,9 +17,8 @@ internal static class EpisodeChecks
         return start;
     }
 
-    internal static async Task RunAsync()
+    private static async Task GateAsync(string root)
     {
-        var root = Program.FindBooks();
         var original = StoryPackage.Load(Program.HistoricalGoldRushPath(root));
         var gold = new PublishedBook(original.Book,original.Guide,"test",new Dictionary<string,string>());
         var opening = PreviewNavigation.Open(gold,original.StartReading());
@@ -40,7 +39,12 @@ internal static class EpisodeChecks
         var other = await Follow(gold, opening, "open-gate","take-room","learn-the-gate","try-latch-yourself","switch to Graham");
         Check.That(!EpisodeMemory.Find(gold.Book,other.State,"latch").Any(e => e.Action.Contains("let you work")),
             "a witness has their own evidence, without the actor's private episode");
+    }
 
+    internal static async Task RunAsync()
+    {
+        var root = Program.FindBooks();
+        if (Program.IncludeGateChecks()) await GateAsync(root);
         var path = Path.Combine(root,"the-last-beacon","1.2.1");
         var copy = Directory.CreateTempSubdirectory("numa-episode-");
         try

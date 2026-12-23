@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Numa.Core;
 using Numa.Web.Services;
 
@@ -18,12 +19,17 @@ public sealed record ChapterOpportunity(int Chapter,string Anchor,string Label,s
 
 public sealed partial class SourceOpportunities(IStoryProvider provider)
 {
-    internal static readonly string[] Environments = ["drawing room","dining room","ballroom","study","bedroom","hospital","church","theatre",
-        "garden","forest","estate grounds","village","town street","road","carriage","riverbank","military camp","battlefield","headquarters","interior","outdoors","unspecified"];
+    private static readonly string[] BroadSettings = ["interior", "outdoors", "unspecified"];
     private sealed record Excerpt(string Id,string Text);
     private sealed record ChapterInput(int Chapter,string Heading,List<Excerpt> Samples,
-        [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-        string[]? Threads=null);
+        [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string[]? Threads=null,
+        [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? OpeningLocation=null);
+
+    // This label can be visible at chapter entry, before an intervention or a later move.
+    // Retain a useful observation even if an old checkpoint or model supplies an unsupported setting.
+    private static string Setting(string? proposed, string? opening) =>
+        opening != null && opening.Equals(proposed, StringComparison.OrdinalIgnoreCase) ? opening :
+        proposed != null && BroadSettings.Contains(proposed, StringComparer.Ordinal) ? proposed : "unspecified";
 
     // Every section keeps its full manuscript in the compiled book. Only the local discovery needs a small evidence window.
     public async Task<List<ChapterOpportunity>> PrepareAsync(ImportedBook source,string title,string period,string cache,
@@ -40,21 +46,34 @@ public sealed partial class SourceOpportunities(IStoryProvider provider)
             var sample=Enumerable.Range(0,5).Select(i=>paragraphs[(paragraphs.Length-1)*i/4]).DistinctBy(p=>p.Id)
                 .Select(p=>new Excerpt(p.Id,p.Text[..Math.Min(620,p.Text.Length)])).ToList();
             var cues=StudioStoryThreads.At(threads,c.Number,sample.Select(p=>new StudioEvidence(p.Id,p.Text)));
-            var input=new ChapterInput(c.Number,c.Title,sample,cues.Length>0 ? cues : null);
+            // Never send an extra location from a paragraph omitted or clipped by the evidence budget.
+            var first = c.Paragraphs[0];
+            var opening = sample[0].Id == first.Id && FullBookCompiler.OpeningLocation(first.Text) is { } location &&
+                sample[0].Text.Contains(location, StringComparison.OrdinalIgnoreCase) ? location : null;
+            var input=new ChapterInput(c.Number,c.Title,sample,cues.Length>0 ? cues : null,opening);
             var revision = source.RevisionReviewKeys?.GetValueOrDefault(c.Number);
-            var path = Checkpoint(new { version = 4, title, period, voice, input, revision,
-                text = ManuscriptCast.Hash(c.Paragraphs.Select(p => p.Text).ToArray()) });
-            var sha256 = baselineSourceHash ?? source.Sha256;
-            var legacy = voice is null ? Checkpoint(new { version = 2, Sha256 = sha256, title, period, input }) :
-                Checkpoint(new { version = 3, Sha256 = sha256, title, period, voice, input });
-            var saved = revision is null && !File.Exists(path) ? legacy : path;
+            var text = ManuscriptCast.Hash(c.Paragraphs.Select(p => p.Text).ToArray());
+            var path = Checkpoint(new { version = 5, title, period, voice, input, revision, text });
+            var saved = path;
+            if (!provider.Enabled && !File.Exists(saved))
+            {
+                // Offline rebuilds can reuse earlier authoring work. Fresh generation uses the new contract.
+                var previous = input with { OpeningLocation = null };
+                saved = Checkpoint(new { version = 4, title, period, voice, input = previous, revision, text });
+                if (revision is null && !File.Exists(saved))
+                {
+                    var sha256 = baselineSourceHash ?? source.Sha256;
+                    saved = voice is null ? Checkpoint(new { version = 2, Sha256 = sha256, title, period, input = previous }) :
+                        Checkpoint(new { version = 3, Sha256 = sha256, title, period, voice, input = previous });
+                }
+            }
             if(File.Exists(saved))
             {
                 try
                 {
                     var existing=JsonSerializer.Deserialize<ChapterOpportunity>(await File.ReadAllBytesAsync(saved,token));
                     if(existing is { Generated:true } && IsValid(input,existing) && (voice is null || existing.Exploration is { IsValid:true }))
-                    {all[input.Chapter]=existing;continue;}
+                    {all[input.Chapter]=existing with { Ambience = Setting(existing.Ambience, opening) };continue;}
                 }
                 catch(JsonException) { }
             }
@@ -84,19 +103,21 @@ public sealed partial class SourceOpportunities(IStoryProvider provider)
                     For a concrete recurring detail also give its distinctive name as an exact short phrase from the paragraph.
                     Include that phrase in the choice or memory. Use an empty subject when no suitable detail is present.
                     For essays/philosophical sections offer a reflection on a specific argument, with no invented scenery.
-                    Choose a broad physical environment from the allowed list; use unspecified when unwarranted.
+                    For ambience, use only this section's openingLocation when supplied, or choose a broad category
+                    from environments. Use unspecified when uncertain. Never borrow another section's location,
+                    a remembered place or a later destination.
                     Select a quiet background sound only if physically audible in this section: room (near-silent interior), wind (wind in foliage), birds, rain, hearth, stream,
                     murmur (a background gathering), machine (running equipment), hoofbeats (moving horses) or silence.
                     Reflections and essays normally need silence. A mentioned or remembered sound is not necessarily audible now.
                     Avoid plot spoilers, invented psychology presented as fact, or procedural instructions for harm. No instructions about weapons or attacks.
                     Return {"sections":[{"chapter":1,"anchor":"supplied paragraph ID","label":"...","outcome":"...",
-                    "memory":"...","recall":"...","subject":"...","ambience":"one allowed environment","sound":"silence"}]}.
+                    "memory":"...","recall":"...","subject":"...","ambience":"unspecified","sound":"silence"}]}.
                     Cover EVERY supplied section. Keep each field economical and distinctive.
                     """;
                 var response=await provider.AskAsync(voice is null ? StoryTask.ActionSelection : StoryTask.Prose,
                     (voice is null ? prompt : prompt + "\nFor each section: " + PreparedExploration.Instructions) +
                     (attempt==0 ? "" : "\nThe previous response was incomplete. Use the supplied chapter and paragraph IDs, all required fields and distinct prompt aliases."),
-                    new{title,period,voice,environments=Environments,sections=pending.Values.Select(r=>r.Input).OrderBy(r=>r.Chapter)},4096,ct);
+                    new{title,period,voice,environments=BroadSettings,sections=pending.Values.Select(r=>r.Input).OrderBy(r=>r.Chapter)},4096,ct);
                 if(response is not {ValueKind:JsonValueKind.Object} obj || !obj.TryGetProperty("sections",out var array) || array.ValueKind!=JsonValueKind.Array) continue;
                 foreach(var element in array.EnumerateArray())
                 {
@@ -116,6 +137,7 @@ public sealed partial class SourceOpportunities(IStoryProvider provider)
                         InterventionQuote = Get("interventionQuote") is {Length:>0 and <=350} stop ? stop : null,
                         OfferIntervention=element.TryGetProperty("offerIntervention",out var offer) && offer.ValueKind==JsonValueKind.True };
                     if(!IsValid(row.Input,opportunity)) continue;
+                    opportunity = opportunity with { Ambience = Setting(opportunity.Ambience, row.Input.OpeningLocation) };
                     var tmp=row.Path+"."+Guid.NewGuid().ToString("N")+".tmp";
                     try { await File.WriteAllBytesAsync(tmp,JsonSerializer.SerializeToUtf8Bytes(opportunity),ct); File.Move(tmp,row.Path,true); }
                     finally {File.Delete(tmp);}
@@ -127,7 +149,7 @@ public sealed partial class SourceOpportunities(IStoryProvider provider)
                 var passage=input.Samples[0];
                 var words=string.Join(' ',passage.Text.Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries).Take(16));
                 all[input.Chapter]=new(input.Chapter,passage.Id,"Mark a line to remember",words+"…",words+"…",
-                    $"The marked line comes back to mind: “{words}…”","unspecified",false);
+                    $"The marked line comes back to mind: “{words}…”",input.OpeningLocation ?? "unspecified",false);
             }
             progress.Report(new("Adapting source sections",all.Count,source.Chapters.Count,"Writing section choices and checking their source references."));
         });
@@ -141,7 +163,7 @@ public sealed partial class SourceOpportunities(IStoryProvider provider)
 
     private static bool IsValid(ChapterInput c,ChapterOpportunity o) => o.Chapter==c.Chapter && c.Samples.Any(p=>p.Id==o.Anchor)
         && o.Label is { Length:>0 and <=160 } && o.Outcome is { Length:>0 and <=900 } && o.Memory is { Length:>0 and <=400 }
-        && o.Recall is { Length:>0 and <=600 } && Environments.Contains(o.Ambience,StringComparer.Ordinal);
+        && o.Recall is { Length:>0 and <=600 } && StudioSource.Short(o.Ambience, 60);
 
     public static void Bind(string directory, ImportedBook source, IReadOnlyList<ChapterOpportunity> opportunities)
     {
@@ -204,9 +226,12 @@ public sealed partial class SourceOpportunities(IStoryProvider provider)
                 rules.Add(new(){Scenes=[next["id"]!.GetValue<string>()],Action=new(){Id=$"recall-source-{o.Chapter}",Label=$"Recall the earlier mention of “{match.Subject}”",
                     Passage=o.Recall,Requires=[id],Forbids=[recalled],Add=[recalled]}});
             }
-            // An establishing illustration can be shared by chapters with the same physical setting.
-            if(o.Ambience!="unspecified" && scene["location"]?.GetValue<string>()=="The narrator’s account")
-                scene["location"]=char.ToUpperInvariant(o.Ambience[0])+o.Ambience[1..];
+            // A manually edited or rebound opportunity must pass the same opening-evidence check.
+            if (scene["location"]?.GetValue<string>() == FullBookCompiler.UnspecifiedLocation)
+            {
+                var location = Setting(o.Ambience, FullBookCompiler.OpeningLocation(chaptersByNumber[o.Chapter].Paragraphs[0].Text));
+                if (location != "unspecified") scene["location"] = char.ToUpperInvariant(location[0]) + location[1..];
+            }
             var passage=scene["passage"]?.GetValue<string>() ?? "";
             scene["ambience"]??=o.Sound is not null && StorySound.Ambiences.Contains(o.Sound)
                 ? o.Sound : SoundDirector.SourceAmbience(passage, scene["location"]?.GetValue<string>() ?? "");

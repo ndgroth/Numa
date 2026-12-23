@@ -41,8 +41,7 @@ public static class EditionSoundFiles
             CopyPackage(source,stage,token);
             await WriteAsync(stage,files,token,edition);
             _ = new BookCatalog(stage).Edition(book.Id,edition);
-            token.ThrowIfCancellationRequested();
-            Directory.Move(stage,destination);
+            await EditionDirectory.CommitAsync(stage, destination, token);
             return destination;
         }
         finally { DeleteStagingDirectory(stage,parent,revision); }

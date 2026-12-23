@@ -155,11 +155,15 @@ public sealed partial class PostgresReadingStore : IEditionEditorialFiles
         CancellationToken token = default, PublicationBase? reviewed = null,
         Func<PublishedBook, CancellationToken, Task>? prepare = null)
     {
-        await StoreEditionAsync(folder, book, upload, reviewed, token);
+        var retired = await StoreEditionAsync(folder, book, upload, reviewed, token);
         if (upload is not null) return;
         if (MirrorDevelopmentPackages)
         {
-            try { await RefreshDevelopmentPackageAsync(book.Book.Id); }
+            try
+            {
+                await RefreshDevelopmentPackageAsync(book.Book.Id);
+                if (retired != null) await retired.RemoveVerifiedFilesAsync();
+            }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or
                 InvalidDataException or FormatException or System.Text.Json.JsonException or NpgsqlException or BookValidationException)
             {
@@ -173,10 +177,12 @@ public sealed partial class PostgresReadingStore : IEditionEditorialFiles
         if (prepare is not null) await prepare(book, token);
     }
 
-    private async Task StoreEditionAsync(string folder, PublishedBook book, UploadClaim? upload,
+    private async Task<RetiredPackage?> StoreEditionAsync(string folder, PublishedBook book, UploadClaim? upload,
         PublicationBase? reviewed, CancellationToken token)
     {
         var uploadId = upload?.Upload.Id;
+        if (uploadId.HasValue && book.Teaser != null)
+            throw new InvalidOperationException("Personal uploads cannot attach public edition teasers.");
         if (uploadId.HasValue ? book.Book.Id != $"upload-{uploadId:N}" : IsUploadBookId(book.Book.Id))
             throw new InvalidOperationException("Personal editions must use the upload and catalogue review workflow.");
         var bookBytes = await File.ReadAllBytesAsync(Path.Combine(folder, "book.json"), token);
@@ -256,6 +262,8 @@ public sealed partial class PostgresReadingStore : IEditionEditorialFiles
             if (!await stored.ReadAsync(token) || stored.GetString(0) != book.Digest)
                 throw new InvalidOperationException("This edition already exists with different contents. Publish a newer edition.");
             var previous = CatalogMetadata.Parse(stored.GetFieldValue<byte[]>(1));
+            if (previous.Unlisted && book.Teaser != null)
+                throw new InvalidOperationException("Unlisted editions cannot advertise public teasers.");
             previous.ValidateSharedStories(book.Book, book.Guide.Geography);
             if (!previous.SharedStories.Select(story => story.Fingerprint)
                 .SequenceEqual(book.Metadata.SharedStories.Select(story => story.Fingerprint)))
@@ -271,11 +279,15 @@ public sealed partial class PostgresReadingStore : IEditionEditorialFiles
                 oldProfiles?.Any(pair => newProfiles?.GetValueOrDefault(pair.Key) != pair.Value) == true)
                 throw new InvalidOperationException("Publish a new edition for changed character introductions.");
             await stored.CloseAsync();
+            if (book.Teaser is { } updated)
+                await StoreTeasersAsync(connection, tx, Path.Combine(folder, TeaserSequence.DirectoryName), updated, token);
             await RetainCurrentEditionAsync(connection, tx, book, token);
             await AdvanceCatalogRevisionAsync(connection, tx);
             await tx.CommitAsync(token);
-            return;
+            return null;
         }
+        if (book.Teaser is { } teaser)
+            await StoreTeasersAsync(connection, tx, Path.Combine(folder, TeaserSequence.DirectoryName), teaser, token);
         if (sceneStorage is not null)
             await StoreScenesAsync(connection, tx, book, sceneStorage.Scenes);
         foreach (var file in files)
@@ -300,15 +312,21 @@ public sealed partial class PostgresReadingStore : IEditionEditorialFiles
             add.Parameters.AddWithValue(entry.Kind); add.Parameters.AddWithValue(entry.Name); add.Parameters.AddWithValue(entry.Description);
             await add.ExecuteNonQueryAsync(token);
         }
+        RetiredPackage? retired = null;
         if (uploadId is Guid completed) await MarkUploadReadyAsync(connection, tx, completed, book, token);
         else
         {
             if (previousEdition is not null)
+            {
+                if (MirrorDevelopmentPackages)
+                    retired = await IdentifyPreviousPackageAsync(connection, tx, book.Book.Id, previousEdition, token);
                 await CarrySoundPerformancesAsync(connection, tx, previousEdition, book, token);
+            }
             await RetainCurrentEditionAsync(connection, tx, book, token);
         }
         await AdvanceCatalogRevisionAsync(connection,tx);
         await tx.CommitAsync(token);
+        return retired;
     }
 
     private static async Task LockBookPublicationAsync(NpgsqlConnection connection, NpgsqlTransaction tx, string bookId,
@@ -358,13 +376,18 @@ public sealed partial class PostgresReadingStore : IEditionEditorialFiles
             UPDATE numa_reader.pending_sound_placements SET target_edition=@edition
                 WHERE book_id=@book AND target_edition<>@edition;
             DELETE FROM numa_reader.book_editions WHERE book_id=@book AND edition<>@edition;
-            DELETE FROM numa_reader.book_file_payloads p WHERE p.book_id=@book AND NOT EXISTS (
-                SELECT 1 FROM numa_reader.book_files f WHERE f.book_id=p.book_id AND f.content_hash=p.content_hash AND f.content IS NULL);
+            {PruneUnusedPayloads}
             """, connection, tx);
         prune.Parameters.AddWithValue("book", book.Book.Id);
         prune.Parameters.AddWithValue("edition", book.Book.Edition);
         await prune.ExecuteNonQueryAsync(token);
     }
+
+    private const string PruneUnusedPayloads = """
+        DELETE FROM numa_reader.book_file_payloads p WHERE p.book_id=@book AND NOT EXISTS (
+            SELECT 1 FROM numa_reader.book_files f
+            WHERE f.book_id=p.book_id AND f.content_hash=p.content_hash AND f.content IS NULL);
+        """;
 
     private async Task CheckReadingEditionAsync(NpgsqlConnection connection, NpgsqlTransaction tx, PublishedBook book, CancellationToken token)
     {

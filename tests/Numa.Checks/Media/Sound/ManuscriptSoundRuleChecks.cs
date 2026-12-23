@@ -7,6 +7,7 @@ internal static class ManuscriptSoundRuleChecks
 {
     internal static void Run()
     {
+        CheckActionEvidence();
         var directory = Directory.CreateTempSubdirectory("numa-detection-");
         try
         {
@@ -70,5 +71,30 @@ internal static class ManuscriptSoundRuleChecks
         }
         finally { directory.Delete(recursive: true); }
         Console.WriteLine("Passed manuscript rule extension, evidence and catalogue matching checks.");
+    }
+
+    private static void CheckActionEvidence()
+    {
+        const string pending = "Ari wanted Jo to open the door. She asked the porter to knock on the door. " +
+            "He hadn’t yet turned the page. He hasn't opened the window. He will not open the door. " +
+            "If he hesitated, then opened the door, the alarm would go off. " +
+            "She would have crossed the hall, then opened the door. " +
+            "She read on her tablet, then turned three pages. " +
+            "He might take the key, then open the door.";
+        Check.That(SoundDirector.MergeSourceSounds(pending, describeUnmatched: true).Count == 0 &&
+            SoundDirector.PriorContext([pending]) is null,
+            "requests, negations and conditional sequences make no sounds and leave doors and windows untouched");
+
+        const string action = "Ari waited until it was clear Jo would not answer, then opened the door.";
+        const string evidence = "opened the door";
+        var start = action.IndexOf(evidence, StringComparison.Ordinal);
+        var sounds = SoundDirector.MergeSourceSounds(action, describeUnmatched: true);
+        Check.That(sounds is [{ Cue: "door" } opening] && opening.Start == start &&
+            SoundDirector.PriorContext([action])?.Openings.DoorOpen == true,
+            "a completed action after a refusal has its own sound and changes the acoustic setting");
+        var book = new BookEdition { Scenes = [new() { Id = "entry", Passage = pending + " " + action }] };
+        Check.That(SoundDirector.ImportNeeds(book, default) is [{ Source: "door" } need] &&
+            need.Key == $"door:{pending.Length + 1 + start}:{evidence.Length}",
+            "Foley preparation uses only the completed action and keeps its passage offset");
     }
 }

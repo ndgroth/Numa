@@ -26,8 +26,9 @@ internal static class BehaviourMotiveChecks
         Sequence();
         InterventionEvidence();
         await InquiryAsync();
-        await RealBookAsync("gold-rush", Program.GoldRushEdition, "gate-lesson", "gate-lesson", "graham-pike",
-            "try-latch-yourself", "leave-latch-to-graham", "open-gate", "take-room", "learn-the-gate");
+        if (Program.IncludeGateChecks())
+            await RealBookAsync("gold-rush", Program.GoldRushEdition, "gate-lesson", "gate-lesson", "graham-pike",
+                "try-latch-yourself", "leave-latch-to-graham", "open-gate", "take-room", "learn-the-gate");
         await RealBookAsync("the-last-beacon", "1.2.1", "ticket-window", "counter", "bea-vale",
             "give-time", "press-for-name");
         Studio();

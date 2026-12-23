@@ -8,6 +8,8 @@ namespace Numa.Checks;
 
 internal static partial class OpportunityChecks
 {
+    // This small synthetic book gives the tests a reproducible clock and inventory.
+    // The reader gets its opportunities, requirements and items from each edition.
     private static readonly OpportunityWindow Ticket = new("board", "The sailing", "Tickets expire in five minutes.")
     {
         DeterioratesAfter = 3, ExpiresAfter = 5, ReopensAfter = 10,
@@ -70,6 +72,8 @@ internal static partial class OpportunityChecks
         Check.Throws<BookValidationException>(() => Edition(window: Ticket with { Alternatives = ["missing"] }).Validate(),
             "an alternative must bind to an actual local decision");
         var book = Edition();
+        book.Scenes[0].Actions.Add(new() { Id = "stay", Label = "Wait by the rail", Aliases = ["wait"],
+            Passage = "I stayed by the rail." });
         var published = new PublishedBook(book, new WorldGuide(), "checks", new Dictionary<string, string>());
         var start = PreviewNavigation.Open(published, StoryEngine.Start(book));
         Task<SavedRun> Submit(SavedRun state, string input) =>
@@ -111,12 +115,12 @@ internal static partial class OpportunityChecks
             (await Alternatives(published, ready, "Answer the phone")).Options.Contains("Write the question") &&
             (await Submit(ready, "Write the question")).State.Turns[^1].ActionId == "write",
             "the alternative is offered only after securing the load and freeing a grip");
-        await TestEdition("gold-rush", Program.GoldRushEdition, "away-desk", "away-dependent",
-            "ask-for-return", "ask-for-phone", "rest-in-private");
-        await TestEdition("the-last-beacon", "1.2.1", "ticket-window", null,
-            "give-time", "press-for-name", "step-outside");
+        Check.That((await Submit(start, "wait")).State.Turns[^1].ActionId == "stay",
+            "an authored wait alias remains an ordinary action");
+        await TestEdition(Program.LatestBookPath("gold-rush"));
+        await TestEdition(Program.LatestBookPath("the-last-beacon"));
         Studio();
-        Console.WriteLine("Passed changing opportunities and contextual responses in Gold Rush and The Last Beacon.");
+        Console.WriteLine("Passed changing opportunities and contextual responses.");
     }
 
     private static void Studio()
@@ -165,22 +169,32 @@ internal static partial class OpportunityChecks
         catch (ClarificationNeeded question) { return question; }
     }
 
-    // Exercise the existing choices and passages with temporary constraints.
-    // These are branch probes, never proposed changes to either source book.
-    private static async Task TestEdition(string id, string edition, string entry, string? scenario,
-        string offer, string voice, string alternative)
+    // Probe real, reachable choices without assuming any names, props, route
+    // IDs or versions. The temporary clock and speech limits only exist in memory.
+    private static async Task TestEdition(string path)
     {
-        var path = Program.TestEditionPath(Program.FindBooks(), id, edition);
+        var original = StoryPackage.Load(path);
+        var openings = original.Book.Scenarios.Select(s => (string?)s.Id).Prepend(null);
+        var (entry, scenario, actions) = openings.Select(id =>
+        {
+            var reading = original.StartReading(id);
+            var active = original.Book.FindScene(reading.SceneId)!;
+            var options = active.World == null && !PovChoices.IsPicker(original.Book, active) &&
+                active.Interventions.Count == 0 ? StoryEngine.MenuPool(original.Book, reading)
+                .Where(a => active.Actions.Contains(a) && a.Label.Length is >= 3 and <= 120 &&
+                    StoryEngine.ResolveCustom(original.Book, reading, a.Label) == a.Id)
+                .DistinctBy(a => a.Label).Take(3).ToArray() : [];
+            return (active, id, options);
+        }).First(candidate => candidate.options.Length == 3);
+        var (offer, voice, alternative) = (actions[0], actions[1], actions[2]);
         var source = JsonNode.Parse(await File.ReadAllBytesAsync(Path.Combine(path, "book.json")))!;
-        var scene = source["scenes"]!.AsArray().Single(s => s!["id"]!.GetValue<string>() == entry)!;
-        string Label(string actionId) => scene["actions"]!.AsArray()
-            .Single(a => a!["id"]!.GetValue<string>() == actionId)!["label"]!.GetValue<string>();
-        var window = new OpportunityWindow(offer, Label(offer), Label(offer)) { UntilWait = true, Alternatives = [alternative] };
-        var context = new ContextDemand(voice, Label(voice)) { NeedsSpeech = true, Alternatives = [alternative] };
+        var scene = source["scenes"]!.AsArray().Single(s => s!["id"]!.GetValue<string>() == entry.Id)!;
+        var window = new OpportunityWindow(offer.Id, offer.Label, offer.Label) { UntilWait = true, Alternatives = [alternative.Id] };
+        var context = new ContextDemand(voice.Id, voice.Label) { NeedsSpeech = true, Alternatives = [alternative.Id] };
         source["formatVersion"] = Math.Max(16, source["formatVersion"]?.GetValue<int>() ?? 0);
         scene["world"] = JsonSerializer.SerializeToNode(new SceneWorld { Opportunities = [window], Contexts = [context] },
             JsonSerializerOptions.Web);
-        scene["communication"] = JsonNode.Parse("""{"protagonist":{"speaks":[]}}""");
+        scene["communication"] = new JsonObject { [entry.ViewpointId] = new JsonObject { ["speaks"] = new JsonArray() } };
         var modules = Path.Combine(path, "world");
         var fragments = Directory.Exists(modules) ? Directory.GetFiles(modules, "*.json")
             .Select(file => (Path.GetFileName(file), File.ReadAllBytes(file))).ToArray() : [];
@@ -189,15 +203,11 @@ internal static partial class OpportunityChecks
         var book = new PublishedBook(package.Book, package.Guide, "checks", new Dictionary<string,string>());
         var start = PreviewNavigation.Open(book, package.StartReading(scenario));
         var waited = await PreviewNavigation.AdvanceAsync(book, start, null, "wait 24 hours", () => null);
-        Check.That(StoryEngine.ResolveCustom(package.Book, start.State, Label(offer)) == offer &&
-            StoryEngine.ResolveCustom(package.Book, waited.State, Label(offer)) == null && waited.State.Minute == start.State.Minute + 1440 &&
-            (await Alternatives(book, waited, Label(offer))).Options.SequenceEqual([Label(alternative)]) &&
-            (await Alternatives(book, start, Label(voice))).Options.SequenceEqual([Label(alternative)]),
-            $"{id} respects the uncertain availability after a real wait and uses its available alternative during a speech restriction");
-        if (id == "gold-rush")
-        {
-            var choice = await PreviewNavigation.AdvanceAsync(book, start, null, "wait", () => null);
-            Check.That(choice.State.Turns[^1].ActionId == alternative, "an authored wait alias remains an ordinary action");
-        }
+        Check.That(StoryEngine.ResolveCustom(package.Book, start.State, offer.Label) == offer.Id &&
+            StoryEngine.ResolveCustom(package.Book, waited.State, offer.Label) == null && waited.State.Minute == start.State.Minute + 1440 &&
+            (await Alternatives(book, waited, offer.Label)).Options.SequenceEqual([alternative.Label]) &&
+            (await Alternatives(book, start, voice.Label)).Options.SequenceEqual([alternative.Label]),
+            $"{package.Book.Id} respects the uncertain availability after a real wait and uses its available alternative during a speech restriction");
+        Console.WriteLine($"Passed opening opportunity in {package.Book.Id} {package.Book.Edition} at {entry.Id}.");
     }
 }
