@@ -14,11 +14,11 @@ dotnet run --project tools/Numa.Training -p:EnableNumaAutoML=true -- --actions b
 
 The default run compares the parser, character-bigram similarity and ML.NET. The Ollama option uses Numa's usual loopback interpreter. The AutoML option runs a bounded search over the linear trainer's regularization on the validation examples. AutoML's package is restored only for the optional build of this tool.
 
-[The labelled examples](../tools/Numa.Training/ActionExamples.cs) include English and French requests for published *Gold Rush* and *War and Peace*, alongside the existing synthetic workshop. Training and validation use separate scenes. The *Gold Rush* alternate viewpoints and late route and the *War and Peace* scenes are held out of both. The benchmark labels refer to the current editions and validate the expected actions against the engine. The run exercises the ordinary Book Studio preview resolver. Results list correct direct resolutions and suggestions, wrong results, abstentions, missed actions, planned sequences and elapsed time by language and book. Inspect whether a candidate adds correct suggestions and how many wrong results it adds before using it. The included examples are a development corpus with author-written prompts.
+[The labelled examples](../tools/Numa.Training/ActionExamples.cs) include English and French requests for published *Nika* and *War and Peace*, alongside the existing synthetic workshop. Training and validation use separate scenes. The *Nika* alternate viewpoints and late route and the *War and Peace* scenes are held out of both. The benchmark labels refer to the current editions and validate the expected actions against the engine. The run exercises the ordinary Book Studio preview resolver. Results list correct direct resolutions and suggestions, wrong results, abstentions, missed actions, planned sequences and elapsed time by language and book. Inspect whether a candidate adds correct suggestions and how many wrong results it adds before using it. The included examples are a development corpus with author-written prompts.
 
 To try a candidate, set `Numa:Ai:LocalInterpretation:RankingModelPath` to the absolute path of its `*.candidate.json` in the reader or Studio configuration, then restart that host. The path is unset by default. An invalid file leaves the existing interpreter available. The file contains versioned coefficients and thresholds. Training libraries are confined to the separate development tool.
 
-The 14 December development run used *Gold Rush* 1.11.0 and *War and Peace* 1.3.1. Of the 21 held-out prompts, 11 had an intended action. The prompts were written to challenge the parser with unfamiliar phrasing and unsupported requests.
+The 14 December development run used *Nika* 1.11.0 and *War and Peace* 1.3.1. Of the 21 held-out prompts, 11 had an intended action. The prompts were written to challenge the parser with unfamiliar phrasing and unsupported requests.
 
 | Resolver | Correct actions | Wrong suggestions |
 | --- | ---: | ---: |
@@ -45,4 +45,4 @@ Before the second command, change `worthReview` to `true` for spoken lines with 
 
 To test the result in Studio, set `Numa:Studio:SpeechReviewModelPath` to the absolute path of `speech.candidate.json` and restart Studio. Use the same review page to inspect the new ordering.
 
-An initial development sample used 45 labels from *Gold Rush* and *War and Peace*, with 13 held out by chapter. The speech-cue ordering reached 46.9% average precision and the learned ordering reached 45.9%. Studio defaults to the speech cues.
+An initial development sample used 45 labels from *Nika* and *War and Peace*, with 13 held out by chapter. The speech-cue ordering reached 46.9% average precision and the learned ordering reached 45.9%. Studio defaults to the speech cues.

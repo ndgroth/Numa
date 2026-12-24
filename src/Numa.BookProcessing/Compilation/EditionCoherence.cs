@@ -12,6 +12,9 @@ public static partial class EditionCompiler
     {
         var problems = new List<string>();
         problems.AddRange(StudioStoryThreads.Problems(draft.Threads,source));
+        problems.AddRange(LiteraryAnalysis.Problems(draft.Literary, source));
+        problems.AddRange(CharacterStudies.Problems(draft, source));
+        if (problems.Count == 0) problems.AddRange(AlternativeHistories.Problems(draft,source));
         var paragraphs = source.Chapters.SelectMany(ch => ch.Paragraphs.Select(p => (p.Id, ch.Number, Text: NormalizeSourceText(p.Text))))
             .ToDictionary(p => p.Id, StringComparer.Ordinal);
         void Evidence(string where, List<StudioEvidence>? evidence, int? chapter = null, bool local = false)
@@ -194,6 +197,8 @@ public static partial class EditionCompiler
                         continue;
                     }
                     var key = (scene.Viewpoint,entry.Key);
+                    if (entry.Routine != null && measures.ContainsKey(key))
+                        problems.Add($"{where} cannot start a second clock for the same measure.");
                     if (!local.Add(entry.Key) || measures.TryGetValue(key,out var prior) &&
                         !SituationPreparation.Compatible(prior,entry))
                         problems.Add($"{where} needs distinct situations and consistent identities across encounters.");
@@ -232,6 +237,13 @@ public static partial class EditionCompiler
                 if (!exploration.IsValid || exploration.ConflictsWith((scene.Choices ?? []).Where(c=>c?.Label is not null).Select(c=>c.Label)))
                     problems.Add($"{where} needs two complete optional turns with prompts distinct from its other choices.");
                 else CheckPeriod(where, [exploration.Opening.Label, exploration.Opening.Passage, exploration.Followup.Label, exploration.Followup.Passage]);
+            }
+            if (scene.AdditionalExploration is { } extra)
+            {
+                if (scene.Exploration is not { IsValid:true } prior || scene.Viewpoint==FullBookCompiler.BaselineId ||
+                    !extra.IsValid || extra.ConflictsWith(prior.Phrases().Concat((scene.Choices ?? []).Where(c=>c?.Label!=null).Select(c=>c.Label))))
+                    problems.Add($"{where} needs distinct commands for the additional exploration.");
+                else CheckPeriod(where,[extra.Opening.Label,extra.Opening.Passage,extra.Followup.Label,extra.Followup.Passage]);
             }
             if (scene.PlaceId is not null && !ValidId(scene.PlaceId) || scene.Surfaces is null ||
                 scene.Surfaces.Count > 32 || scene.Surfaces.Any(s => !Fits(s,60)) ||

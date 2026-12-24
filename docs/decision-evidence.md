@@ -1,6 +1,6 @@
 # Decision evidence in the reader and Book Studio
 
-These four batches help a reader trace a consequence to an earlier choice and help an editor replay the same comparison on the same edition. In *Gold Rush* 3.0.7, follow Karla's departure and compare the joke with the photograph request. The joke leads to an extra action in chapter 30. In Book Studio, the chapter 91 Max comparison also reaches chapter 93.
+These four batches help a reader trace a consequence to an earlier choice and help an editor replay the same comparison on the same edition. In *Nika* 3.0.7, follow Karla's departure and compare the joke with the photograph request. The joke leads to an extra action in chapter 30. In Book Studio, the chapter 91 Max comparison also reaches chapter 93.
 
 ## Batch 1 · Decision journal
 
@@ -45,4 +45,4 @@ dotnet run --project tests/Numa.Checks --no-build -- --reader-history
 node --test tests/browser/studio_history.mjs
 ```
 
-The current-edition suite uses the latest local *Gold Rush* package. Independent fixtures cover accented search, a delayed chapter match, a choice that unlocks an upgrade and replay of downloaded commands. The reader-history suite also exercises *War and Peace*.
+The current-edition suite uses the latest local *Nika* package. Independent fixtures cover accented search, a delayed chapter match, a choice that unlocks an upgrade and replay of downloaded commands. The reader-history suite also exercises *War and Peace*.

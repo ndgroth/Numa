@@ -31,6 +31,7 @@ internal static class CharacterProfiles
         foreach (var scene in book.Scenes)
         {
             if (scene?.People is null) continue;
+            ResponsePolicy.Validate(book,scene);
             scene.CastProfiles = profiles;
             scene.ManuscriptLanguage = book.NarrativeStyle?.Voice?.Language;
             for (var i = 0; i < scene.People.Count; i++)

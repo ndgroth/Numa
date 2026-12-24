@@ -3,6 +3,10 @@ using Numa.Core;
 
 namespace Numa.BookStudio;
 
+public sealed record LiteraryCoverage(int Version, int Windows, int ReviewedWindows, int EmptyWindows,
+    int CitedObservations, int RejectedObservations, int CharacterStudies, int Developments, int ReviewedChoices,
+    int UnverifiedGroups);
+
 public sealed record EditionPlaytestReport(
     string BookId, string Edition, int RoutesCompleted, int ScenesVisited, int PrincipalTurns,
     int CharacterScenes, int ScenesWithPortableProps, int ScenesWithStorage, int NamedPossessions,
@@ -18,6 +22,14 @@ public sealed record EditionPlaytestReport(
     public RouteReview? RouteReview { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public InitiativeRequestReview? Requests { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ThreadPlaytestReport? ThreadDecisions { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public HistoryPlaytestReport? Histories { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public LiteraryCoverage? Literary { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IntelligenceReport? Intelligence { get; init; }
     public int ReunionBehaviorsObserved { get; init; }
     public int SourceScenesWithReviewedChoices { get; init; }
     public int WorldFallbackScenes { get; init; }
@@ -44,13 +56,25 @@ public static class EditionPlaytest
     public static async Task<EditionPlaytestReport> RunAsync(StoryPackage package, StudioDraft draft, CancellationToken token = default,
         ImportedBook? source=null, SourceCastRegister? register=null)
     {
-        var structural = CheckRoutes(package,draft,token);
-        return structural with
+        token.ThrowIfCancellationRequested();
+        var threads = new ThreadPlaytest(package, draft);
+        var histories = new HistoryPlaytest(draft);
+        var structural = CheckRoutes(package,draft,threads,histories,token);
+        var report = structural with
         {
             CheckedBookDigest = Convert.ToHexString(package.BookDigest.Span),
             CheckedWorldDigest = Convert.ToHexString(package.WorldDigest.Span),
             Quality=source==null ? null : ImportQuality.Inspect(draft,source,token,register),
+            Literary=draft.Literary is { } reading ? new(1,reading.Windows,reading.ReviewedWindows,reading.EmptyWindows,
+                reading.Observations.Count,reading.RejectedObservations,draft.Cast.Count(c=>c.Study is { Findings.Count: > 0 }),
+                draft.Threads.Count,draft.Threads.Count(t=>EditionCompiler.ReviewedConnection(draft,t)),reading.UnverifiedGroups) : null,
+            ThreadDecisions=await threads.RunAsync(token),
+            Histories=histories.Run(package.Book,token),
             VirtualReaders=await VirtualReaders.RunAsync(package,token)
+        };
+        return draft.Literary == null ? report : report with
+        {
+            Intelligence = await IntelligenceReport.MeasureAsync(package,draft,report,token)
         };
     }
 
@@ -59,7 +83,8 @@ public static class EditionPlaytest
     public static EditionPlaytestReport Run(StoryPackage package, StudioDraft draft, CancellationToken token = default) =>
         RunAsync(package,draft,token).GetAwaiter().GetResult();
 
-    private static EditionPlaytestReport CheckRoutes(StoryPackage package, StudioDraft draft, CancellationToken token)
+    private static EditionPlaytestReport CheckRoutes(StoryPackage package, StudioDraft draft, ThreadPlaytest threads, HistoryPlaytest histories,
+        CancellationToken token)
     {
         var book = package.Book;
         var scenes = book.Scenes.ToDictionary(s => s.Id);
@@ -87,6 +112,7 @@ public static class EditionPlaytest
         {
             token.ThrowIfCancellationRequested();
             var state = StoryEngine.Apply(book, opened, entry.Id);
+            threads.StartRoute();
             var route = new HashSet<string>();
             var comparisonsAtOpening = comparisons.Count;
             while (!scenes[state.SceneId].Ending)
@@ -95,7 +121,9 @@ public static class EditionPlaytest
                 var scene = scenes[state.SceneId];
                 if (!route.Add(scene.Id)) throw Failure(scene, "the route returned to a previous scene before its ending");
                 visited.Add(scene.Id);
+                threads.Observe(state);
                 var available = StoryEngine.Available(book, state);
+                histories.Observe(state,available);
                 requests.Check(state, scene, available, token);
 
                 if (pickups < probesPerKind && scene.AllowIncidentalItems && scene.IncidentalItems.Count > 0)

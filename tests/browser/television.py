@@ -44,7 +44,7 @@ def check_remote(browser, origin):
     page.goto(origin + "/bookshelf")
     expect(page.locator(".new-reading").first).to_be_visible()
     check_alignment(page, ".library-page :is(.new-reading,.read-together,.catalogue-link,[data-observe=reading-list])")
-    page.get_by_role("button", name="Start a new reading of Gold Rush").click()
+    page.get_by_role("button", name="Start a new reading of Nika").click()
     expect(page.locator(".opening-lead")).to_be_visible()
     expect(page.locator("#opening-characters")).to_be_hidden()
     page.keyboard.press("ArrowDown")
@@ -113,7 +113,7 @@ def check_display(browser, origin, chapters):
             register_reader(reader, origin, "Display")
     else:
         phone.goto(origin + "/bookshelf")
-    title = "Gold Rush" if chapters else "Tom Sawyer"
+    title = "Nika" if chapters else "Tom Sawyer"
     phone.locator("article.shelf-book", has_text=title).locator(".read-together").click()
     click(phone, "Create invitation")
     click(phone, "Invite a friend")

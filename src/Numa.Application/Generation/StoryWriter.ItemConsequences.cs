@@ -22,20 +22,15 @@ public sealed partial class StoryWriter
         var state = save.State;
         var scene = book.Scene(state.SceneId).At(state);
         if (!Enabled || !ReadingConcepts.CanInfer(book.Book, scene, state, use) ||
-            use.SourceUse?.InferenceEvidence is not { } citation || use.ItemUpdate is not { } item ||
+            use.SourceUse?.InferenceEvidence is not { } citation || use.UseTarget is not { } item ||
             !passage.Contains(citation, StringComparison.Ordinal)) return null;
 
         var physical = ItemContinuity.For(scene, state, passage, true, style: book.Book.NarrativeStyle);
-        var evidence = WorldRules.Observations(scene, state)
-            .Concat(book.SituationContext(scene, state))
-            .Concat(book.Experiences(scene, state))
-            .Concat(FactVisibility.ForPrompt(book.Book, scene, state).Where(f => f.Kind == "knowledge").Select(f => f.Label))
-            .Where(s => s.Length is > 0 and <= 300 && PassageSafety.Allows(book.Book, scene, state, s, visiblePassage: passage))
-            .Distinct(StringComparer.Ordinal).Take(24).ToArray();
+        var evidence = ConsequenceEvidence(book, scene, state, passage);
         var context = new
         {
             actor = scene.ViewpointName, scene.Location, state.Minute, scene.Capabilities, senses = scene.World?.Senses,
-            environment = state.Environment?.Summary, item = item.Name, action = use.Label, use.Minutes, citation,
+            environment = state.Environment?.Summary, item, action = use.Label, use.Minutes, citation,
             carried = physical.Carried.Take(12).ToArray(), placements = physical.VisiblePlacements.Take(12).ToArray()
         };
         progress?.Invoke(ReadingStage.ConsideringConsequences);

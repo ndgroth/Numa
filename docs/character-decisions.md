@@ -35,7 +35,7 @@ In the reader, open the recap after finishing a passage. **Recent decisions** li
 
 ## Results from the development editions
 
-| What Studio checked | Gold Rush 3.0.7 | War and Peace 1.3.1 |
+| What Studio checked | Nika 3.0.7 | War and Peace 1.3.1 |
 |---|---:|---:|
 | Character viewpoints | 227 | 121 |
 | No scene-specific choices | 94 | 19 |
@@ -46,13 +46,13 @@ In the reader, open the recap after finishing a passage. **Recent decisions** li
 | Comparisons with a visible difference | 34 | 100 |
 | Comparisons that verified an exclusive opportunity | 6 | 10 |
 
-Two *Gold Rush* routes had no simultaneous pair in the opening test. The counter scene in chapter 24 offers a follow-up only after the reader listens to the room. One of Karla's routes has alternatives in optional map scenes outside the main sequence.
+Two *Nika* routes had no simultaneous pair in the opening test. The counter scene in chapter 24 offers a follow-up only after the reader listens to the room. One of Karla's routes has alternatives in optional map scenes outside the main sequence.
 
-**Editorial priority.** Start with the 67 *Gold Rush* comparisons where the test found no difference beyond the immediate choice wording. Keep intentional differences of tone. Where the decision is meant to change a later meeting, identify the witness, what they could learn and how the reader could discover the effect. Compare the same meeting again after the edit.
+**Editorial priority.** Start with the 67 *Nika* comparisons where the test found no difference beyond the immediate choice wording. Keep intentional differences of tone. Where the decision is meant to change a later meeting, identify the witness, what they could learn and how the reader could discover the effect. Compare the same meeting again after the edit.
 
-### Five decisions worth a closer look in Gold Rush
+### Five decisions worth a closer look in Nika
 
-These five comparisons each followed eight common steps without detecting a change in later wording, knowledge, access or destination. The questions are editorial proposals. The reference for the choices is the local *Gold Rush* 3.0.7 edition.
+These five comparisons each followed eight common steps without detecting a change in later wording, knowledge, access or destination. The questions are editorial proposals. The reference for the choices is the local *Nika* 3.0.7 edition.
 
 | Route and chapter | Choices compared | Question for the author |
 |---|---|---|
@@ -70,7 +70,7 @@ The interactive comparison looks for the first eligible pair within 16 forward a
 
 The initiative playtest tries up to 16 different spoken requests, with up to 16 optional entrances and one simulated day per request. A missing comparison means the readings could not be aligned. The chapter 84 handoff is an [offline test proposal](autonomous-world.md), separate from the published novel. When Max asks while Karla trusts him, she acts at minute 30. A broken promise changes her decision. The trial compares both requests with silence and checks the observable evidence.
 
-Approved character responses require the matching rules in a book. The local *Gold Rush* 3.0.7 package uses format 19. Its existing long-term consequences are playable. The newer response and initiative rules were exercised in test editions, including a temporary version of chapter 84. No approved text, artwork or published reading was changed.
+Approved character responses require the matching rules in a book. The local *Nika* 3.0.7 package uses format 19. Its existing long-term consequences are playable. The newer response and initiative rules were exercised in test editions, including a temporary version of chapter 84. No approved text, artwork or published reading was changed.
 
 ## Repeat the checks
 
@@ -90,8 +90,8 @@ dotnet $checks --journal-paths
 dotnet $checks --reading-architecture $gold
 dotnet $checks --editorial-review
 dotnet $checks --import-media
-dotnet $checks --project-import '../../Prv/Gold Rush' $gold
+dotnet $checks --project-import '../../Prv/Nika' $gold
 dotnet $checks --import-rehearsal
 ```
 
-The separate dialogue and memory regression suites use the older gate lesson in *Gold Rush* 2.5.9. The English request benchmark retained all 60 first-attempt actions and all 20 clarifications. None of the 20 blocked requests advanced the story. These are fixed regression cases. Human readers and live models were outside this test.
+The separate dialogue and memory regression suites use the older gate lesson in *Nika* 2.5.9. The English request benchmark retained all 60 first-attempt actions and all 20 clarifications. None of the 20 blocked requests advanced the story. These are fixed regression cases. Human readers and live models were outside this test.

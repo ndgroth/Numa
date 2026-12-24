@@ -240,7 +240,7 @@ internal static class ScheduleChecks
             later.State.Minute==jump.State.Minute && jump.State.Facts.SequenceEqual(later.State.Facts) &&
             later.Moments[^1].Text.Contains("The catch was home") &&
             !later.Moments[^1].Text.Contains("breaker") && !later.Moments[^1].Text.Contains("Graham"),
-            "Gold Rush postpones Graham's gate return through the five-minute job and journey, revealing only the catch");
+            "Nika postpones Graham's gate return through the five-minute job and journey, revealing only the catch");
     }
 
     private static async Task FerryAsync()

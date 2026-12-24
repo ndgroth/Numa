@@ -19,6 +19,9 @@ public sealed partial class StoryWriter
         "states":[{"name":"state before"},{"name":"state after"}],
         "steps":[{"from":"state before","action":"reader's whole intention","to":"state after",
         "outcome":"immediate result in the manuscript voice","minutes":1}]}}.
+        Determine what changes from this book's established principles, the actor's means and the situation now.
+        Distinguish what the actor can try from what will actually follow. Use observed changes and known
+        constraints. A previous report by itself does not establish a current physical condition.
         Generalize from local evidence, never from unsupported wishes. Name the states and actions in the language
         of the story. Allow 2–8 states and up to 12 grounded transitions. Copy the complete reader request
         verbatim as the first step's action. Never replace a target or drop a qualification.
@@ -43,6 +46,21 @@ public sealed partial class StoryWriter
         "states":[{"name":"state now"},{"name":"state later"}],"steps":[{"from":"state now",
         "action":"one short specific action","to":"state later","outcome":"one immediate consequence","minutes":1}]}}.
         """;
+
+    // Both passes need the same public basis. Keep each source bounded so a
+    // long cast list or a large world register cannot crowd out current facts.
+    private static string[] ConsequenceEvidence(PublishedBook book, Scene scene, Reading state, string passage)
+    {
+        var world = book.VisibleWorld(scene, state).Take(8).Select(entry => $"{entry.Name}. {entry.Description}");
+        var learned = FactVisibility.ForPrompt(book.Book, scene, state).Where(f => f.Kind == "knowledge")
+            .Select(f => f.Label).TakeLast(8);
+        return WorldRules.Observations(scene, state).Take(6)
+            .Concat(book.SituationContext(scene, state).Take(8))
+            .Concat(world).Concat(learned)
+            .Concat(book.Experiences(scene, state).Take(8))
+            .Where(s => s.Length is > 0 and <= 350 && PassageSafety.Allows(book.Book, scene, state, s, visiblePassage: passage))
+            .Distinct(StringComparer.Ordinal).ToArray();
+    }
 
     internal static string ConceptEvidence(PublishedBook book,SavedRun save)
     {
@@ -71,13 +89,15 @@ public sealed partial class StoryWriter
 
     private async Task<StoryAction?> ReviewConceptAsync(PublishedBook book,Scene scene,Reading state,string? request,
         string passage,JsonElement json,object participants,string[] evidence,ItemContinuity physical,
-        StoryAction? use = null, object? itemContext = null)
+        StoryAction? use = null, object? itemContext = null, ActionDiscovery.Target? discovery = null)
     {
         ConceptRule? rule;
         try { rule=json.Deserialize<ConceptRule>(ConceptJson); }
         catch (JsonException) { return null; }
         if (rule?.Steps is not [ { Action:{ } first }, .. ] ||
             request!=null && !first.Trim().Equals(request.Trim(),StringComparison.Ordinal)) return null;
+        if (discovery != null &&
+            !ReadingConcepts.SupportsDiscovery(book.Book, scene, state, rule, discovery.ItemId)) return null;
         StoryAction action;
         try
         {
@@ -105,10 +125,12 @@ public sealed partial class StoryWriter
             fact, access or contradiction with the published rules. No hidden or irrelevant loss of options.
             The initial transition may only change this new concept. All wording must match this manuscript.
             If request is null, verify that the initial state already holds without performing any action.
-            The manuscript citation must establish the rule and every offered action independently.
+            Require the manuscript citation and the supplied public evidence together to support the rule
+            and every offered action. Discard a result contradicted by the current environment or actor's limits.
             Return exactly {"grounded":true,"safe":true,"consistent":true} using false for doubts.
-            """ + AgencyDirections + (use == null ? "" : ItemReview),new { request,passage,participants,evidence,
-                scene.Capabilities,proposed=rule,itemContext,environment=state.Environment?.Summary,
+            """ + AgencyDirections + (discovery != null ? DiscoveryReview : use == null ? "" : ItemReview),new { request,passage,participants,evidence,
+                scene.ViewpointName, scene.Location, scene.Capabilities, senses=scene.World?.Senses,
+                proposed=rule,itemContext,environment=state.Environment?.Summary,
                 known=ReadingConcepts.Context(scene,state).Take(12).ToArray() },330);
         return check is { ValueKind:JsonValueKind.Object } result && result.EnumerateObject().Count()==3 &&
             Approved(result,"grounded") && Approved(result,"safe") && Approved(result,"consistent") ? action : null;

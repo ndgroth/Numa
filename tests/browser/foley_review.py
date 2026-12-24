@@ -1,4 +1,4 @@
-"""After --foley-publication, pass Studio DLL, disposable test port and the Gold Rush edition folder."""
+"""After --foley-publication, pass Studio DLL, disposable test port and the Nika edition folder."""
 
 from contextlib import contextmanager
 import json
@@ -49,7 +49,7 @@ def pending(port, evidence):
         RETURNING encode(convert_to(parts::text,'UTF8'),'hex');
     """)
     if not moved:
-        raise RuntimeError("Run --foley-publication on the disposable Gold Rush database first.")
+        raise RuntimeError("Run --foley-publication on the disposable Nika database first.")
     parts = bytes.fromhex(moved)
     try:
         yield moved
@@ -120,7 +120,7 @@ def main():
     port = int(sys.argv[2])
     book = json.loads((Path(sys.argv[3]) / "book.json").read_bytes())
     if not 1024 <= port <= 65535 or book["id"] != BOOK:
-        raise ValueError("Supply the local Numa test database port and the Gold Rush edition folder.")
+        raise ValueError("Supply the local Numa test database port and the Nika edition folder.")
     scene = next(s for s in book["scenes"] if s["id"] == SCENE)
     cue = next(c for c in scene["passageSounds"] if f"{c['cue']}:{c['start']}" == KEY)
     passage = scene["passage"].encode("utf-16-le")
@@ -134,7 +134,7 @@ def main():
             exercise(page, base, port, evidence)
             assert not errors, errors
             browser.close()
-    print("Gold Rush Foley review passed for preview, scene search, attachment and confirmed dismissal.")
+    print("Nika Foley review passed for preview, scene search, attachment and confirmed dismissal.")
 
 
 if __name__ == "__main__":

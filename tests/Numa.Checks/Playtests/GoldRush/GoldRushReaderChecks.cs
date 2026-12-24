@@ -157,6 +157,6 @@ internal static class GoldRushReaderChecks
         var reopened = await reader.GetAsync(original.Id);
         Check.That(reopened.Paragraphs.SequenceEqual(original.Paragraphs) && reopened.KnownFacts.Contains(memory) &&
             reopened.KnownFacts.Contains(joke), "The fork leaves the first reading intact.");
-        Console.WriteLine("Passed Gold Rush through the reader and Studio, including Karla's message, recall, audio and forked detour.");
+        Console.WriteLine("Passed Nika through the reader and Studio, including Karla's message, recall, audio and forked detour.");
     }
 }

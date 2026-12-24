@@ -11,7 +11,11 @@ namespace Numa.BookStudio;
 public sealed record CitedSituation(string Key, string Label, string Kind, StudioEvidence Evidence,
     decimal? Value = null, string? Unit = null, string? Stage = null, string? CounterpartyId = null,
     IReadOnlyList<SituationUpdate>? Updates = null, SituationWording? Wording = null, decimal? Minimum = null, decimal? Maximum = null,
-    string? ValueWords = null);
+    string? ValueWords = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public CitedRoutine? Routine { get; init; }
+}
 
 public sealed record SituationUpdate(int Choice, string Contact, decimal? Delta = null, string? Stage = null,
     bool Close = false, bool RequireCurrent = false, string? DeltaWords = null);
@@ -39,6 +43,7 @@ internal static partial class SituationPreparation
             return "Cite a literal quantity and its unit or a brief state description, without inventing a scale.";
         if (entry.Wording is not null && !HasSafeWording(scene, entry))
             return "A situation replacement needs one exact, independently replaceable assertion in the opening and neutral wording.";
+        if (entry.Routine != null && RoutineProblem(scene,entry,entry.Routine) is { } problem) return problem;
         var updates = entry.Updates ?? [];
         if (scene.Viewpoint == FullBookCompiler.BaselineId && (updates.Count != 0 || entry.CounterpartyId is not null))
             return "The complete source route can record observations only.";
@@ -161,6 +166,8 @@ internal static partial class SituationPreparation
         {
             var ordered = group.OrderBy(row => row.Order).ToArray();
             var first = ordered[0].Entry;
+            if (ordered.Skip(1).Any(row => row.Entry.Routine != null))
+                throw new InvalidDataException("A site routine must begin at the first observation of its measure.");
             var id = Id(group.Key.Viewpoint,first.Key);
             // Ordinals are internal identities. Only the exact source-language
             // descriptions of stages are visible, with no manufactured percentages.

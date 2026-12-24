@@ -141,6 +141,6 @@ internal static class PeopleBrowserChecks
             Check.That(people.Matches.Any(p => p.Name == target) && saved.Minute == view.Minute &&
                 saved.Revision == view.Revision && provider.Calls == 0, "lookup keeps the saved viewpoint and story clock");
         }
-        Console.WriteLine("Passed Gold Rush notebook and planning checks from Max and Karla without taking a turn.");
+        Console.WriteLine("Passed Nika notebook and planning checks from Max and Karla without taking a turn.");
     }
 }

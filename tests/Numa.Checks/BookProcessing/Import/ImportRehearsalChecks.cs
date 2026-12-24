@@ -17,7 +17,7 @@ internal static class ImportRehearsalChecks
     internal static async Task RunAsync()
     {
         var folder = Environment.GetEnvironmentVariable("NUMA_TEST_GOLD_RUSH_PROJECT") ??
-            Path.GetFullPath(Path.Combine(NumaLocalConnection.SolutionRoot(AppContext.BaseDirectory), "..", "..", "Prv", "Gold Rush"));
+            Path.GetFullPath(Path.Combine(NumaLocalConnection.SolutionRoot(AppContext.BaseDirectory), "..", "..", "Prv", "Nika"));
         var root = Directory.CreateTempSubdirectory("numa-rehearsal-");
         try { await CompareAsync(root.FullName, folder); }
         finally { root.Delete(recursive: true); }

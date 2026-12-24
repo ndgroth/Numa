@@ -46,6 +46,11 @@ internal static class SoundReviewChecks
         EditionCompiler.Write(directory, original.BookId, original.Edition, original.Title, original.Author, draft, source,
             [draft.Cast.Single(p => p.Name == "Ada").Id]);
         var placements = await ApprovedArtwork.ApplyAsync(Path.Combine(folder, ApprovedArtwork.InputName), directory, default);
+        var targeted=placements.Single(p=>p.IntendedSceneIds is { Count:>0 });
+        var reopened=JsonSerializer.Deserialize<ArtworkPlacement>(JsonSerializer.Serialize(targeted));
+        Check.That(reopened==targeted && reopened.GetHashCode()==targeted.GetHashCode() &&
+            reopened!=targeted with { IntendedSceneIds=["another-site"] },
+            "reloaded artwork preserves specific scene targets and detects a changed target");
         var unresolved = placements.Count(p => p.Scene == null);
         Check.That(unresolved > 0 && unresolved < placements.Count, "the fixture has both matched and omitted artwork");
         var prior = await EditionPlaytest.RunAsync(StoryPackage.Load(directory), draft, source: source);

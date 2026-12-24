@@ -210,7 +210,9 @@ public static partial class PassageLayout
         var moment = reading.Moments[^1];
         // The reader can see the published narration. The character and the
         // story provider can act only on the encounter authored for that role.
-        if (moment.Narration is not null)
+        // A private comparison with a prior choice is never evidence of a new
+        // object, person or condition in the current scene.
+        if (moment.Narration is not null || moment.Source is Moment.ReflectionSource or Moment.ComparisonSource)
             return SceneContinuity.Passage(book.Scene(moment.SceneId), reading.State);
         var parts = Parts(book.Book,reading,reading.Moments.Count-1);
         var end = SourceReading.VisibleThrough(book,reading) ?? moment.Text.Length;
@@ -392,7 +394,7 @@ public static partial class PassageLayout
                 scene.Media?.Delivery(scene,state,speaker.Id,lineStart) ?? LineDelivery.FromTag(text,span,cuts);
             if (CharacterReality.Masked(scene,state,speaker.Id))
                 speaker = speaker with { Id=$"masked:{scene.ViewpointId}:{speaker.Name}",Portrait=null };
-            lines.Add(new(offset+span.Start,span.Length,speaker,delivery,scene.Chapter,span.Take));
+            lines.Add(new(offset+span.Start,span.Length,speaker,delivery,scene.PresentationChapter,span.Take));
         }
     }
 

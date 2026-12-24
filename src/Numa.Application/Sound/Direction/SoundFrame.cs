@@ -4,7 +4,10 @@ using System.Text.RegularExpressions;
 
 namespace Numa.Web.Services;
 
-public sealed record SoundAnchor(string Key, string Cue, int Word, string Evidence, DescribedSound? Design = null);
+public sealed record SoundAnchor(string Key, string Cue, int Word, string Evidence, DescribedSound? Design = null)
+{
+    internal bool ContactContinues { get; init; }
+}
 
 public sealed record AcousticChange(int Word, string? Room = null, bool? DoorOpen = null,
     bool? WindowOpen = null, bool? Hush = null, bool? Urgent = null, bool? ExteriorDoorOpen = null)
@@ -226,7 +229,7 @@ public sealed record SoundFrame(string Location, string Scene, string Passage, s
         void Add(string key, string cue, int start, int end, DescribedSound? design = null)
         {
             if (start < parts.VisibleStart || end <= from || end > through || end <= start) return;
-            resolved.Add((key,cue,end,SoundDirector.ContactEvidence(cue,text,start,end,through),design));
+            resolved.Add((key,cue,end,SoundDirector.ContactEvidence(cue,design?.Description,text,start,end,from,through),design));
         }
         void ScanVisible(string? visible, int origin, string prefix)
         {
@@ -268,7 +271,10 @@ public sealed record SoundFrame(string Location, string Scene, string Passage, s
         foreach (var item in resolved.OrderBy(item=>item.End))
         {
             while (more && starts.Current.Index < item.End) { word++; more=starts.MoveNext(); }
-            anchors.Add(new(item.Key,item.Cue,Math.Max(word,0),item.Evidence,item.Design));
+            anchors.Add(new(item.Key,item.Cue,Math.Max(word,0),item.Evidence,item.Design)
+            {
+                ContactContinues = SoundDirector.ContactContinues(item.Cue,item.Design?.Description,text,item.End,through)
+            });
         }
         return ([..sounds],anchors,score);
     }

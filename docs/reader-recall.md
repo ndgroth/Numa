@@ -2,7 +2,7 @@
 
 Use **Explore → Discoveries** to check what the current character knows. Use **Personal notes → Search reading** to find something you remember reading on this path, including passages from another viewpoint. Searching or opening a preview leaves story time and the current page alone.
 
-The English questions below use the existing reasoning feature in interactive scenes in format 22 and later. They record a recall turn with zero elapsed story minutes. A book supplies its own evidence, characters and correspondence. The names and topics below are examples. The notebook and passage search can also work with older editions. In particular, *Gold Rush* 3.0.7 uses format 19.
+The English questions below use the existing reasoning feature in interactive scenes in format 22 and later. They record a recall turn with zero elapsed story minutes. A book supplies its own evidence, characters and correspondence. The names and topics below are examples. The notebook and passage search can also work with older editions. In particular, *Nika* 3.0.7 uses format 19.
 
 ## Batch 1. Check what someone told you
 
@@ -59,4 +59,4 @@ dotnet $checks --intelligence
 python tests/browser/first_reader.py
 ```
 
-The current-edition check follows *Gold Rush* through viewpoint changes, a later callback and replay. The personal-notes compatibility check uses an earlier gate route. The focused checks also exercise independent stories, including deliberately conflicting, delayed, confidential and retracted reports. The browser script above covers the offline pager. The [full personal notes browser test](../tests/browser/personal_notes.py) requires a disposable local reader with the matching edition.
+The current-edition check follows *Nika* through viewpoint changes, a later callback and replay. The personal-notes compatibility check uses an earlier gate route. The focused checks also exercise independent stories, including deliberately conflicting, delayed, confidential and retracted reports. The browser script above covers the offline pager. The [full personal notes browser test](../tests/browser/personal_notes.py) requires a disposable local reader with the matching edition.

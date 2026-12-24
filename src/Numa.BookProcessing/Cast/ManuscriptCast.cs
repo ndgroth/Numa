@@ -44,6 +44,7 @@ public sealed class ManuscriptCast
     private sealed record Reply(List<CastSighting> People);
     internal sealed record Anchor(int Chapter, StudioEvidence Evidence, CastSighting Person, string Digest);
     internal List<Anchor> Anchors { get; } = [];
+    internal LiteraryReading? Literary { get; private set; }
     private readonly Dictionary<string, CastProfile> prior;
     private readonly Dictionary<string, CastProfile> names;
     private readonly List<CastWindow> windows = [];
@@ -55,7 +56,7 @@ public sealed class ManuscriptCast
         names = UniqueNames(prior.Values);
     }
 
-    private static Dictionary<string, CastProfile> UniqueNames(IEnumerable<CastProfile> people) =>
+    internal static Dictionary<string, CastProfile> UniqueNames(IEnumerable<CastProfile> people) =>
         people.SelectMany(p => p.Aliases.Append(p.Name).Select(a => (Key:StudioSource.Key(a), Person:p)))
             .GroupBy(pair => pair.Key).Where(g => g.Key.Length > 0 && g.DistinctBy(x => x.Person.Id).Count() == 1)
             .ToDictionary(g => g.Key, g => g.First().Person);
@@ -64,13 +65,17 @@ public sealed class ManuscriptCast
     internal static string Hash(object data) => Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(data)));
 
     public static async Task<ManuscriptCast> ReadAsync(ImportedBook source, CastSeed? seed, IStoryProvider provider,
-        string cache, IProgress<StudioProgress>? progress = null, CancellationToken token = default)
+        string cache, IProgress<StudioProgress>? progress = null, CancellationToken token = default, bool readLiterature = false)
     {
         var result = new ManuscriptCast(seed);
         var previous = seed?.Review is { Version: Version } review
             ? review.Windows.DistinctBy(w => w.Digest).ToDictionary(w => w.Digest) : [];
-        var calls = new StudioModelCalls(provider, Directory.CreateDirectory(cache).FullName);
+        var calls = new StudioModelCalls(readLiterature ? LiteraryAnalysis.Extractor(provider) : provider,
+            Directory.CreateDirectory(cache).FullName);
         var passages = StudioSource.Windows(source).ToArray();
+        var observations = new List<LiteraryObservation>();
+        int rejected = 0, empty = 0;
+        long characters = 0;
         // A short form is a useful candidate only when this version also supplies the
         // full name. Common first names and unverified surnames cannot establish identity.
         if (result.prior.Count > 0)
@@ -94,10 +99,56 @@ public sealed class ManuscriptCast
             var passage = passages[i];
             var paragraphs = passage.Paragraphs.Select((p, index) => new { number = index + 1, p.Text }).ToArray();
             var digest = Hash(new { Version, paragraphs });
-            progress?.Report(new("Analysing the cast", i, passages.Length,
+            progress?.Report(new(readLiterature ? "Reading the manuscript and cast" : "Analysing the cast", i, passages.Length,
                 $"Section {passage.Chapter} · {result.reused} unchanged passages reused."));
             List<CastSighting> people;
-            if (previous.TryGetValue(digest, out var saved) && Valid(saved.People, passage))
+            if (readLiterature)
+            {
+                // One model read for both purposes. Only source-relative ordinals go into
+                // the checkpoint so a moved or renumbered chapter can be rebound locally.
+                const string stage = "literary reading";
+                const string instruction = Prompt + "\n" + LiteraryAnalysis.Instructions;
+                const string previousInstruction = Prompt + "\n" + LiteraryAnalysis.PreviousInstructions;
+                var input = new { paragraphs };
+                var reused = calls.HasCheckpoint(stage, StoryTask.Reasoning, instruction, input);
+                IReadOnlyList<LiteraryObservation> bound = [];
+                void Validate(LiteraryAnalysis.WindowReport value)
+                {
+                    if (value.People is not { Count: <= 24 })
+                        throw new InvalidDataException("List up to 24 participants in this passage.");
+                    bound = LiteraryAnalysis.Bind(passage, value.Observations);
+                }
+
+                // Rebind existing work without guessing an observer. New or
+                // damaged windows always use the current reading instructions.
+                LiteraryAnalysis.WindowReport? reply = null;
+                if (!reused && await calls.ReadCheckpointAsync<LiteraryAnalysis.WindowReport>(
+                    stage,StoryTask.Reasoning,previousInstruction,input,token) is { } old)
+                {
+                    try
+                    {
+                        Validate(old);
+                        reply = old;
+                        reused = true;
+                    }
+                    catch (InvalidDataException)
+                    {
+                        // The earlier citation no longer validates against this passage.
+                    }
+                }
+                reply ??= await calls.ReadAsync<LiteraryAnalysis.WindowReport>(stage, StoryTask.Reasoning,
+                    instruction,input,Validate,token);
+                rejected += reply.Observations.Count - bound.Count;
+                if (bound.Count == 0) empty++;
+                observations.AddRange(bound);
+                characters += passage.Paragraphs.Sum(p => (long)p.Text.Length);
+                if (reused) result.reused++;
+                people = reply.People.Where(p => p != null)
+                    .Select(p => p with { Paragraph=LiteraryAnalysis.Locate(passage,p.Paragraph,p.Quote)+1 })
+                    .Where(p => Valid([p],passage)).DistinctBy(p => StudioSource.Key(p.Name)).ToList();
+                if (people.Count != reply.People.Count) result.localOnly++;
+            }
+            else if (previous.TryGetValue(digest, out var saved) && Valid(saved.People, passage))
             {
                 people = saved.People;
                 result.reused++;
@@ -128,6 +179,10 @@ public sealed class ManuscriptCast
             foreach (var person in people.OrderBy(p => p.Paragraph))
                 result.Anchors.Add(new(passage.Chapter, new(passage.Paragraphs[person.Paragraph-1].Id, person.Quote), person, digest));
         }
+        if (readLiterature)
+            result.Literary = new(LiteraryAnalysis.Version, source.Sha256, passages.Length, passages.Length,
+                characters, observations.DistinctBy(o => (o.Evidence, o.Kind, o.Observer, o.Summary)).ToArray())
+                { RejectedObservations=rejected, EmptyWindows=empty };
         progress?.Report(new("Cast passages checked", passages.Length, passages.Length,
             $"{result.Anchors.Count} attributed observations · {result.localOnly} passages using local attribution."));
         return result;

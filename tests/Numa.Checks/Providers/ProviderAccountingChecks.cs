@@ -105,6 +105,11 @@ internal static class ProviderAccountingChecks
               "actions":[{"id":"close","label":"Close the hatch","passage":"The hatch clicked shut.","to":"ending"}]},
              {"id":"ending","title":"Evening","location":"Cabin","passage":"The room was quiet.","ending":true}]}
             """u8.ToArray();
+        return CreateCatalog(book);
+    }
+
+    internal static BookCatalog CreateCatalog(byte[] book)
+    {
         var world = """{"entries":[]}"""u8.ToArray();
         var package = StoryPackage.Load(book, world);
         var cover = SHA256.HashData([3,5,8]);

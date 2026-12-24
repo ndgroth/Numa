@@ -73,7 +73,7 @@ public sealed partial class SoundDirector
         var mode = layer.Repeat=="loop" ? "continuous" :
             recurring || cue!="thunderroll" && layer.Repeat=="random" && IsStillAudible(evidence) ? "intermittent" : "once";
         var crisp = layer.Crisp || SharpOnset.IsMatch(evidence);
-        var level = LightContact.IsMatch(evidence) ? "light" : StrongContact.IsMatch(evidence) ? "strong" : "";
+        var level = ContactLevel(evidence);
         var slow = SlowSound.IsMatch(evidence);
         var fast = FastSound.IsMatch(evidence);
         var pace = slow ? ", slow and spaced out" : fast ? ", with brisk timing" : "";

@@ -40,4 +40,4 @@ In interactive scenes that support reasoning questions (format 22 or later), a q
 
 ## Verification
 
-Run the checks executable with `--choice-timing` for the shared story fixture, normal question entry, rendered reader and reload checks. The `--gold-intelligence` checks exercise a journey in the 3.3.0 edition of Gold Rush. The implementation uses shared code and requires no edition conversion.
+Run the checks executable with `--choice-timing` for the shared story fixture, normal question entry, rendered reader and reload checks. The `--gold-intelligence` checks exercise a journey in the 3.3.0 edition of Nika. The implementation uses shared code and requires no edition conversion.

@@ -63,7 +63,8 @@ internal static class CharacterExchanges
                     yield return Apology(book, person, incident, french);
             }
             if (!ScenePossessions.CanTransfer(scene)) continue;
-            var cautious = incident != null || Reluctant(reading, scene, person);
+            var cautious = incident != null || Reluctant(reading, scene, person) ||
+                person.Agency?.RequestPassage == null && CharacterDeliberation.Withdrawn(book,reading,person.Id,scene.ViewpointId);
             foreach (var item in reading.PersonalItems.Where(i => i.HolderId == person.Id && IsKnownPossession(scene, reading, person, i)))
             {
                 var name = item.Name;

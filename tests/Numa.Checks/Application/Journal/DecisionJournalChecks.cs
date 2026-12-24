@@ -31,7 +31,7 @@ internal static class DecisionJournalChecks
         Check.That(branch.History.Count == 1 && branch.Id != current.Id && revised.History[1].Title == other.History[1].Title &&
             (await reader.GetAsync(current.Id)).Revision == current.Revision,
             "choosing differently restarts immediately before the recorded decision and leaves the original intact");
-        Console.WriteLine("Passed Gold Rush decision review, saved suggestions, linked consequences and restart.");
+        Console.WriteLine("Passed Nika decision review, saved suggestions, linked consequences and restart.");
     }
 
     internal static async Task RunAsync()

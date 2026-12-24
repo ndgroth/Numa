@@ -114,7 +114,7 @@ public sealed partial class PostgresReadingStore : IReadingStore, IModelTaskSett
                     IF EXISTS (
                         SELECT 1 FROM pg_catalog.pg_class c
                         JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-                        WHERE n.nspname = 'numa_reader' AND c.relname IN ('book_feedback','favorite_imports','book_reviews','experience_feedback','personal_notes')
+                        WHERE n.nspname = 'numa_reader' AND c.relname IN ('book_feedback','favorite_imports','book_reviews','experience_feedback','personal_notes','import_priorities')
                           AND (c.relkind <> 'r' OR c.relpersistence <> 'p'
                             OR c.relowner <> (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = current_user)))
                     THEN RAISE EXCEPTION 'Unexpected book feedback table ownership or type'; END IF;
@@ -165,6 +165,10 @@ public sealed partial class PostgresReadingStore : IReadingStore, IModelTaskSett
                 );
                 CREATE INDEX IF NOT EXISTS experience_feedback_due ON numa_reader.experience_feedback(email_due,id)
                     WHERE email_due IS NOT NULL;
+                CREATE TABLE IF NOT EXISTS numa_reader.import_priorities (
+                    topic text PRIMARY KEY CHECK (topic IN ('choices','continuity','characters','world','voice')),
+                    votes bigint NOT NULL CHECK (votes > 0)
+                );
                 """, connection, tx);
             await command.ExecuteNonQueryAsync(token);
             await tx.CommitAsync(token);

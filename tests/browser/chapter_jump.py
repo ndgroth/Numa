@@ -45,8 +45,8 @@ def check(page, base):
 
     def shelf():
         page.goto(base + "/bookshelf")
-        button("Expand readings for Gold Rush").click()
-        return page.get_by_role("region", name="Readings of Gold Rush")
+        button("Expand readings for Nika").click()
+        return page.get_by_role("region", name="Readings of Nika")
 
     def open_jump():
         trigger = page.locator("[data-chapter-jump-trigger]")
@@ -80,7 +80,7 @@ def check(page, base):
         expect(page.locator(".chapter-number")).to_contain_text("Chapter 1 ")
 
     page.goto(base + "/bookshelf")
-    button("Start a new reading of Gold Rush").click()
+    button("Start a new reading of Nika").click()
     dialog = page.locator("#chapter-jump")
     try:
         open_jump()
@@ -135,7 +135,7 @@ def check(page, base):
         expect(destination).to_be_visible()
         readings = shelf()
         expect(readings.get_by_text(re.compile("^Debug reading"))).to_have_count(1)
-        expect(page.get_by_role("article", name="Gold Rush", exact=True).locator(".shelf-resume")).to_have_attribute(
+        expect(page.get_by_role("article", name="Nika", exact=True).locator(".shelf-resume")).to_have_attribute(
             "href", urlsplit(original).path)
         page.goto(late)
         discard()

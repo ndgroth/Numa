@@ -9,9 +9,22 @@ public sealed partial class PostgresReadingStore
     {
         await using var connection = await OpenAsync(token);
         await EnsureFeedbackTablesAsync(connection, token);
-        await using var command = new NpgsqlCommand("""
-            INSERT INTO numa_reader.experience_feedback(id,category,rating,message,reply_email,email_due)
-            VALUES ($1,$2,$3,$4,$5,CASE WHEN $6 THEN now() END) ON CONFLICT(id) DO NOTHING
+        await using var command = FeedbackCommand(connection,feedback);
+        await command.ExecuteNonQueryAsync(token);
+    }
+
+    internal static NpgsqlCommand FeedbackCommand(NpgsqlConnection connection,ExperienceFeedback feedback)
+    {
+        if (feedback.ImportTopic != null && !ImportFeedback.Valid(feedback.ImportTopic))
+            throw new InvalidDataException("Unknown import feedback topic.");
+        var command = new NpgsqlCommand("""
+            WITH added AS (
+                INSERT INTO numa_reader.experience_feedback(id,category,rating,message,reply_email,email_due)
+                VALUES ($1,$2,$3,$4,$5,CASE WHEN $6 THEN now() END) ON CONFLICT(id) DO NOTHING RETURNING 1
+            )
+            INSERT INTO numa_reader.import_priorities AS totals(topic,votes)
+            SELECT $7,1 FROM added WHERE $7 IS NOT NULL
+            ON CONFLICT(topic) DO UPDATE SET votes=totals.votes+1
             """, connection);
         command.Parameters.AddWithValue(feedback.Id);
         command.Parameters.AddWithValue(feedback.Category.ToString().ToLowerInvariant());
@@ -19,7 +32,20 @@ public sealed partial class PostgresReadingStore
         command.Parameters.AddWithValue(feedback.Message);
         command.Parameters.AddWithValue(NpgsqlDbType.Text, (object?)feedback.ReplyEmail ?? DBNull.Value);
         command.Parameters.AddWithValue(feedback.RequiresEmail);
-        await command.ExecuteNonQueryAsync(token);
+        command.Parameters.AddWithValue(NpgsqlDbType.Text, (object?)feedback.ImportTopic ?? DBNull.Value);
+        return command;
+    }
+
+    public async Task<string?> ImportPriorityAsync(CancellationToken token)
+    {
+        await using var connection = await OpenAsync(token);
+        await EnsureFeedbackTablesAsync(connection, token);
+        await using var command = new NpgsqlCommand("""
+            SELECT topic FROM numa_reader.import_priorities WHERE votes >= 5
+            ORDER BY votes DESC,topic LIMIT 1
+            """,connection);
+        var topic = await command.ExecuteScalarAsync(token) as string;
+        return ImportFeedback.Valid(topic) ? topic : null;
     }
 
     public async Task<FeedbackDelivery?> ClaimFeedbackDeliveryAsync(CancellationToken token)

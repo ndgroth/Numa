@@ -27,6 +27,12 @@ public interface IStoryProvider
     Task<JsonElement?> AskAsync(StoryTask task, string instruction, object input, int maxTokens,
         CancellationToken cancellationToken = default);
 
+    // The authoring service supplies the contract. Providers without schema
+    // support still pass through the same deserialization and evidence checks.
+    Task<JsonElement?> AskStructuredAsync(StoryTask task,string instruction,object input,JsonElement schema,int maxTokens,
+        CancellationToken cancellationToken=default) =>
+        AskAsync(task,instruction,input,maxTokens,cancellationToken);
+
     // Explicitly separate interactive writing from imports, diagnostics and
     // media planning, even when they use the same task and model.
     Task<JsonElement?> AskStoryAsync(StoryTask task, string instruction, object input, int maxTokens,

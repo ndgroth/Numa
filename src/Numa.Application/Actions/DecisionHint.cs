@@ -12,6 +12,12 @@ public sealed record DecisionHint(int Minutes, string? Warning = null, string? L
     public int? PauseAfter { get; init; }
     public bool ChangesChapter { get; init; }
     public string? ChapterJump { get; init; }
+    public string? EarlierChoice { get; init; }
+
+    internal static string? Reason(BookEdition book, Scene scene, Reading state, StoryAction action) =>
+        ReadingConnections.EarlierChoice(book,scene,state,action) is { } earlier
+            ? StoryEnvironment.French(book) ? $"Après votre choix « {earlier} »" : $"After you chose “{earlier}”"
+            : null;
 
     public string BudgetLabel(int minutes) =>
         Minutes > minutes ? $"{Minutes-minutes} min over" :
@@ -44,6 +50,7 @@ public sealed record DecisionHint(int Minutes, string? Warning = null, string? L
             var changesChapter = chapter is > 0 && scene.Chapter > 0 && chapter != scene.Chapter;
             result[action.Id] = new(timing.Minutes)
             {
+                EarlierChoice = Reason(published.Book,scene,state,action),
                 ChangesChapter = changesChapter,
                 ChapterJump = changesChapter && chapter is int next && next != scene.Chapter + 1
                     ? $"Moves to chapter {published.Metadata.ChapterLabel(next)}" : null,

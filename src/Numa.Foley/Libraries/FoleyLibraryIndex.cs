@@ -60,7 +60,16 @@ public sealed partial class FoleyLibraryIndex
             var sound = take.Sound;
             var seconds = take.Clip.Seconds!.Value;
             if (!need.Loop && (seconds > need.Seconds * 2 + 1 || seconds * 3 < need.Seconds)) continue;
-            if (profile.SingleContact && need.Seconds == 1 && (seconds > 2 || !sound.Feature("single"))) continue;
+            // A counted performance repeats a single take. A pre-recorded
+            // sequence would multiply the number of audible contacts.
+            if (need.Seconds == 1 && (profile.SingleContact || need.Style == "knock") &&
+                (seconds > 2 || !sound.Feature("single") || sound.Feature("counted") ||
+                 sound.Feature("repeated") || sound.Feature("walking"))) continue;
+            if (profile.SingleContact && profile.Footwork && need.Seconds > 1 &&
+                (!sound.Feature("walking") || sound.Feature("counted"))) continue;
+            if ((profile.Footwork || source == "door") &&
+                (request.Feature("gentle") && sound.Feature("forceful") ||
+                 request.Feature("forceful") && sound.Feature("gentle"))) continue;
             if (!sound.Compatible(need,request,source,profile)) continue;
             var difference = need.Seconds - seconds;
             var score = sound.Overlap(request) * 2 - (need.Loop ? Math.Max(0, difference) : Math.Abs(difference));

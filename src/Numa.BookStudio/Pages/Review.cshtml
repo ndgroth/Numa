@@ -368,6 +368,12 @@ else
                         <p class="review-kind">@entry.Kind</p>
                         <h3>@entry.Title</h3>
                         @if (!string.IsNullOrWhiteSpace(entry.Summary)) { <p>@entry.Summary</p> }
+                        @if (entry.HistoryThread is {} history && Model.Project is { Draft: {} version } manuscript)
+                        {
+                            <a asp-page="/Histories" asp-route-id="@manuscript.Id" asp-route-revision="@version"
+                               asp-route-thread="@history" asp-route-section="@entry.HistorySection"
+                               asp-fragment="@(entry.HistorySection!=null ? "outline" : null)">@(entry.HistorySection!=null ? "Compare this section" : "Compare original and alternative paths")</a>
+                        }
                         @if (entry.Route is { } route)
                         {
                             var inspected = Model.InspectRole == entry.Id;

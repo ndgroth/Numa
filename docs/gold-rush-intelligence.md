@@ -1,4 +1,4 @@
-# Gold Rush 3.1.0 playtest
+# Nika 3.1.0 playtest
 
 The live bookshelf showed 3.0.8. The local comparison package was 3.0.7. These results cover the English rehearsal of 3.1.0 built on 3.0.7. The local publisher reads the current 3.0.8 package from PostgreSQL, reapplies the interactive changes and repeats the checks before publishing. The rehearsal alone does not establish publication.
 
@@ -65,6 +65,6 @@ dotnet $checks --gold-rush-walkthrough $edition
 dotnet $checks --character-responses $edition
 dotnet $checks --route-review $edition
 dotnet $checks --editorial-review
-dotnet $checks --project-import '../../Prv/Gold Rush' $edition
+dotnet $checks --project-import '../../Prv/Nika' $edition
 ```
 

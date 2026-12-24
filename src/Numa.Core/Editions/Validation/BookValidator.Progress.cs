@@ -72,6 +72,7 @@ internal static partial class BookValidator
                     throw new BookValidationException($"'{action.Id}' contains an invalid arc change.");
                 if (action.Inspection != null || book.FormatVersion >= 20 && action.Timing?.Activity != null ||
                     action.Carrier != null || action.Team != null || action.TeamRequires != null || action.KnowledgeRequires != null ||
+                    action.PerspectiveRequires != null ||
                     EvidenceHistory.Gated(action) || Correspondence.Gated(action) || action.Object is not null || action.BeliefRequires is not null || action.ArcRequires.Count > 0 || action.NeedsSituation ||
                     action.Requires.Concat(action.Forbids).Any(eventEffects.Contains)) needsBackup = true;
             }
@@ -79,6 +80,7 @@ internal static partial class BookValidator
                 action.Held is null && action.Exchange is null && action.Handoff is null && action.Inspection == null &&
                 (book.FormatVersion < 20 || action.Timing?.Activity == null) &&
                 action.Carrier == null && action.Team == null && action.TeamRequires == null && action.KnowledgeRequires == null &&
+                action.PerspectiveRequires == null &&
                 !EvidenceHistory.Gated(action) && !Correspondence.Gated(action) && action.BeliefRequires is null && action.ArcRequires.Count == 0 && !action.NeedsSituation;
             // The state-space check handles ordinary facts. Dynamic conditions also need a safe
             // route under every inventory or viewpoint projection.

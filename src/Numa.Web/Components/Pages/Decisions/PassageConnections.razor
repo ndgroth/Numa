@@ -1,0 +1,63 @@
+@namespace Numa.Web.Components.Pages
+
+@if (Segment?.AfterParagraph is null && View.Personas.Count == 0 && View.Connections is { Count: > 0 } links)
+{
+    var french = links[0].French;
+    <details class="passage-connections" lang="@(french ? "fr" : null)">
+        <summary>
+            @(french ? "Échos de passages précédents" : "Connections to earlier passages")
+            @if (links.Count > 1) { <span> · @Math.Min(3, links.Count)</span> }
+        </summary>
+        @foreach (var link in links.Take(3))
+        {
+            var behavior = link.Behavior is { } reading && reading.SupportedBy(link.Earlier, link.Current) ? reading : null;
+            <section>
+                <h2>@link.Heading</h2>
+                <dl>
+                    @foreach (var (label, chapter, quote, anchor) in new[]
+                    {
+                        (french ? "Passage antérieur" : "Earlier passage", link.EarlierChapter, link.Earlier, behavior?.EarlierAnchor),
+                        (french ? "Passage actuel" : "Current passage", View.Chapter, link.Current, behavior?.LaterAnchor)
+                    })
+                    {
+                        <dt>@(label)@Chapter(chapter, french)</dt>
+                        <dd>
+                            @if (anchor != null)
+                            {
+                                var start = quote.IndexOf(anchor, StringComparison.Ordinal);
+                                <blockquote dir="auto">@(quote[..start])<mark>@anchor</mark>@(quote[(start + anchor.Length)..])</blockquote>
+                            }
+                            else
+                            {
+                                <blockquote dir="auto">@quote</blockquote>
+                            }
+                        </dd>
+                    }
+                </dl>
+                @if (behavior != null)
+                {
+                    var stated = behavior.Basis == "stated";
+                    var qualifier = stated ? (french ? "Explication donnée plus tard" : "Explanation given later")
+                        : (french ? "Interprétation possible" : "Possible reading");
+                    <dl class="behavior-reading">
+                        <dt>@qualifier · @behavior.Heading(french)</dt>
+                        <dd dir="auto">@behavior.Explanation</dd>
+                        @if (!stated && behavior.Alternative is { } alternative)
+                        {
+                            <dt>@(french ? "Autre interprétation" : "Alternative reading")</dt>
+                            <dd dir="auto">@alternative</dd>
+                        }
+                    </dl>
+                }
+            </section>
+        }
+    </details>
+}
+
+@code {
+    [Parameter, EditorRequired] public ReadingView View { get; set; } = null!;
+    [Parameter] public SourceSegment? Segment { get; set; }
+
+    private string? Chapter(int number, bool french) => number > 0
+        ? $" · {(french ? "Chapitre" : "Chapter")} {View.ChapterLabel(number)}" : null;
+}

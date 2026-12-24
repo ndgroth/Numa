@@ -5,7 +5,8 @@ namespace Numa.Web.Services;
 // The page is transient input, never a turn or part of a saved receipt.
 public sealed record ChoicePage(int Start, int End)
 {
-    public static IReadOnlyDictionary<string, ChoiceWindow>? Project(PublishedBook book, SavedRun reading)
+    public static IReadOnlyDictionary<string, ChoiceWindow>? Project(PublishedBook book, SavedRun reading,
+        IReadOnlyList<StoryAction>? available = null)
     {
         var current = reading.Moments[^1];
         if (current.Detour != null ||
@@ -16,9 +17,19 @@ public sealed record ChoicePage(int Start, int End)
         var shift = ChoiceWindow.WordCount(current.Text.AsSpan(0, position.Start)) +
             ChoiceWindow.WordCount(position.Source.Passage.AsSpan(0, position.Anchor)) -
             ChoiceWindow.WordCount(position.Source.Passage.AsSpan(0, position.Offset));
-        if (shift == 0) return windows;
-        return windows.ToDictionary(pair => pair.Key, pair =>
+        // These contacts are known at the end of the scene. The earlier
+        // page must not reveal their names, offers or shared circumstances.
+        var afterPassage = (available ?? StoryEngine.Available(book.Book,reading.State))
+            .Where(a => a.IsConversation || a.FulfillsIntention != null).ToArray();
+        if (shift == 0 && afterPassage.Length == 0) return windows;
+        var projected = windows.ToDictionary(pair => pair.Key, pair =>
             new ChoiceWindow(Math.Max(1, pair.Value.FirstWord + shift), pair.Value.LastWord + shift), StringComparer.Ordinal);
+        if (afterPassage.Length != 0)
+        {
+            var end = new ChoiceWindow(ChoiceWindow.WordCount(current.Text));
+            foreach (var action in afterPassage) projected[action.Id] = end;
+        }
+        return projected;
     }
 
     private static (Scene Source, int Start, int Offset, int Anchor)? Locate(PublishedBook book, SavedRun reading)
@@ -59,7 +70,7 @@ public sealed record ChoicePage(int Start, int End)
     internal IReadOnlyList<StoryAction> Available(PublishedBook book, SavedRun reading,
         IReadOnlyList<StoryAction> pool, string? actionId, string? request)
     {
-        if (Project(book, reading) is not { } windows) return pool;
+        if (Project(book, reading, pool) is not { } windows) return pool;
         bool Allowed(string id) => !windows.TryGetValue(id, out var window) || window.Overlaps(Start, End);
         if (Start < 0 || End <= Start || End > ChoiceWindow.WordCount(reading.Moments[^1].Text) ||
             actionId != null && !Allowed(actionId) ||

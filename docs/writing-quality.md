@@ -92,14 +92,14 @@ The [recovery checks](../tests/Numa.Checks/Application/Narration/NarrativeRecove
 
 ## Verifying generation modes
 
-From the repository root, run the focused checks with the latest numbered *Gold Rush* package in the development library.
+From the repository root, run the focused checks with the latest numbered *Nika* package in the development library.
 
 ```powershell
 dotnet run --project tests/Numa.Checks -- --generation
 ```
 
-The [dynamic prose checks](../tests/Numa.Checks/Application/Narration/DynamicProseChecks.cs) use a controlled writer and reviewer. They compare selecting and typing a decision in a separate harbour story, reject a draft and verify the fallback. In *Gold Rush* they follow a choice by Max through a linked chapter and check that its later consequence remains available. Karla's fixed dialogue and ordinary chapter navigation exercise paths that leave the writer idle.
+The [dynamic prose checks](../tests/Numa.Checks/Application/Narration/DynamicProseChecks.cs) use a controlled writer and reviewer. They compare selecting and typing a decision in a separate harbour story, reject a draft and verify the fallback. In *Nika* they follow a choice by Max through a linked chapter and check that its later consequence remains available. Karla's fixed dialogue and ordinary chapter navigation exercise paths that leave the writer idle.
 
 The [reading checks](../tests/Numa.Checks/Providers/ReadingGenerationChecks.cs) cover opt-in, stale tabs, switching off, forks, replay and a denied review. Append `--postgres` to `--generation` to exercise the credit ledger with a temporary account on a dedicated local Numa development or test database. The checks simulate payments and provider responses.
 
-For browser coverage, run `python tests/browser/reading_tools.py http://127.0.0.1:16684 --generation` with a disposable offline reader at that address seeded with *Gold Rush*. This creates a fixture account and tests desktop and phone settings, limits, reload and draft retention.
+For browser coverage, run `python tests/browser/reading_tools.py http://127.0.0.1:16684 --generation` with a disposable offline reader at that address seeded with *Nika*. This creates a fixture account and tests desktop and phone settings, limits, reload and draft retention.

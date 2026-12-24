@@ -137,7 +137,7 @@ public static partial class ReaderIntentions
 
     private static (StoryAction Action,Reading State) Arm(BookEdition book,Scene scene,Reading state,WatchCondition condition,string label)
     {
-        if (CapacityError(Pending(scene,state).Count()) is { } full)
+        if (CapacityError(Pending(scene,state,book).Count()) is { } full)
             throw new InvalidOperationException(full);
         if (Pending(scene,state).Any(d => d.Watch is { } prior &&
             (prior with { SinceRevision=null, Alternatives=null }) == (condition with { Alternatives=null }) &&

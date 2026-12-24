@@ -155,7 +155,7 @@ internal static class Reasoning22Checks
         var alternative=await Follow(book,atKey,"Is there another way to achieve this?");
         Check.That(StoryEngine.Available(book.Book,atKey.State).Any(a=>alternative.Moments[^1].Text.Contains(a.Label)),
             "A suggested alternative is available in this branch.");
-        Console.WriteLine("Passed Gold Rush through the actual work, deadline, notebook, cross-chapter and alternative routes.");
+        Console.WriteLine("Passed Nika through the actual work, deadline, notebook, cross-chapter and alternative routes.");
     }
 
     internal static async Task ReplaySuggestions(string folder,PublishedBook book)

@@ -28,6 +28,7 @@ public sealed partial class StoryWriter
         var recollection = request is not null && CharacterRecall.TrySubject(request, out _) && !nextChapter &&
             save.State.Branch is null && last.Detour?.Visiting != true && recollectionPlace is not null;
         var recent = save.Moments.TakeLast(8)
+            .Where(m => m.Source is not (Moment.ReflectionSource or Moment.ComparisonSource))
             .Where(m => m.ViewpointId == scene.ViewpointId && book.Scene(m.SceneId).ViewpointId == scene.ViewpointId)
             // A linked narrator excerpt may include events outside this role's
             // knowledge. Only the current role-visible projection is authorized.
@@ -103,13 +104,15 @@ public sealed partial class StoryWriter
             freedom==NarrativeFreedom.Free && ReaderIntentions.Available(scene,save.State) &&
             !save.State.Concepts.TakeLast(8).Any(c=>c.Rule!=null && c.SceneId==scene.Id && c.Revision>save.State.Revision-5);
         var passage=allowDiscovery ? ConceptEvidence(book,save) : observeRule ? baseline : null;
+        var basis = passage == null ? [] : ConsequenceEvidence(book, scene, save.State, passage);
         var participants=allowDiscovery || observeRule ? scene.People.Where(p=>!CharacterReality.Masked(scene,save.State,p.Id))
             .Select(p=>new { p.Id,p.Name }).Take(12).ToArray() : null;
         var rhythm = NarrativeRhythm.For(book.Book,scene,save.State);
         var transition = nextChapter ? "branch" : recollection ? "recollection" :
             last.Detour is null ? "side-scene" : "continuation";
+        var permitIntention = !recollection && !nextChapter && ReaderDetours.CanProposeIntention(book,save,request,current);
         var input = new { title = last.Detour?.Title ?? scene.Title, scene.ViewpointName, location = PhysicalLocation(last.Location),
-                allowDiscovery,observeRule,passage,participants,actor=allowDiscovery || observeRule ? scene.ViewpointId : null,
+                allowDiscovery,observeRule,passage,participants,basis,actor=allowDiscovery || observeRule ? scene.ViewpointId : null,
                 knownMechanisms=observeRule ? ReadingConcepts.Context(scene,save.State).Take(12).ToArray() : [],
                 threads=local ? EmergentThreads.Visible(book.Book,save.State).Take(4).Select(t=>new {t.ArcTitle,t.BeatTitle}).ToArray() : [],
                 baseline, physical, conditions, scene.Capabilities, senses=scene.World?.Senses,
@@ -120,7 +123,7 @@ public sealed partial class StoryWriter
                 remembered = ReadingWorld.Observations(scene,save.State,book.Book).Take(6).ToArray(),
                 activeCommitment = save.State.Branch?.Commitment,
                 permitDivergence = freedom == NarrativeFreedom.Free,
-                transition, rhythm,
+                transition, rhythm, permitIntention,
                 localStyle = LiteraryReview.Profile(scene,save.State),
                 technique=NarrationPatterns.Context(book.Book,scene,save.State,baseline,"",rhythm.Pace),
                 principles = WorldLaws.Visible(book.Book,scene,save.State).Take(12).ToArray(),
@@ -135,7 +138,8 @@ public sealed partial class StoryWriter
                 visibleReactions=reactions,
                 beliefs=IncidentalActions.BeliefsFor(scene,save.State).Take(4),
                 peoplePresent = local ? scene.People.Select(p => p.Name) : [],
-                known = FactVisibility.ForPrompt(book.Book, scene, save.State).Select(f=>f.Label).TakeLast(16), request };
+                known = FactVisibility.ForPrompt(book.Book, scene, save.State).Select(f=>f.Label).TakeLast(16), request,
+                possibleCues = permitIntention ? ReaderIntentions.SharedPhrases(request!,ReaderDetours.Evidence(current)) : [] };
         object evidenceForDraft = recollection
             ? new { request, location = recollectionPlace, scene.ViewpointName, baseline,
                 memories = memories.Select((text,index) => new { id = index + 1, text }),
@@ -147,7 +151,8 @@ public sealed partial class StoryWriter
             var stage = request is null ? ReadingStage.ConsideringConsequences : ReadingStage.WritingProse;
             progress?.Invoke(attempt == 0 ? stage : ReadingStage.RevisingProse);
             var directions = recollection ? RecollectionDirections : instruction + VoiceDirection + SpeechDirections +
-                (allowDiscovery ? ConceptDirections : observeRule ? ObservationDirections : "");
+                (allowDiscovery ? ConceptDirections : observeRule ? ObservationDirections : "") +
+                (permitIntention ? IntentionDirections : "");
             var result = await AskWritingAsync(StoryTask.Prose, directions + correction, evidenceForDraft,
                 recollection ? 450 : nextChapter ? 2800 : 1600);
             if (result is not { ValueKind: JsonValueKind.Object } json) return default;
@@ -155,7 +160,7 @@ public sealed partial class StoryWriter
             {
                 if (recollection || (!allowDiscovery && !observeRule) || attempt!=0 || json.EnumerateObject().Count()!=1) return default;
                 var action=await ReviewConceptAsync(book,scene,save.State,request,passage!,concept,participants!,
-                    [passage!],physical);
+                    [passage!, ..basis],physical);
                 return (action,null);
             }
             if (json.TryGetProperty("action", out var selection))
@@ -182,7 +187,7 @@ public sealed partial class StoryWriter
                 recollectionEvidence = new { request, location = recollectionPlace, scene.ViewpointName, baseline,
                     transition, input.style, input.technique, memory = memories[id-1] };
             }
-            else candidate = ReadLocalScene(json,cast,save.State.Branch is not null,nextChapter);
+            else candidate = ReadLocalScene(json,cast,save.State.Branch is not null,nextChapter,permitIntention);
             if (candidate is null) return default;
             if (LiteraryReview.Evaluate(input.localStyle,candidate.Passage,
                 recent.Select(m=>m.observed)).Repeated)
@@ -209,10 +214,20 @@ public sealed partial class StoryWriter
                     continue;
                 }
                 var context = new { request, baseline, physical, conditions, input.knownConnections, input.current, recent, scene.ViewpointName, scene.Capabilities, input.senses,
-                    transition, input.style, input.localStyle, input.rhythm, input.speakers,
+                    transition, permitIntention, input.style, input.localStyle, input.rhythm, input.speakers,
                     input.peoplePresent, input.visibleReactions, input.known, input.situations, input.observed, input.eligibleActions, input.environment,
                     input.evidence, input.remembered, input.memories, input.activeCommitment, input.nextChapter, input.chapters, input.principles, input.threads, input.technique };
-                var reviewed = await ReviewDetourAsync(permitted,recollectionEvidence ?? context,cast);
+                // A writer may describe a decision to remember something
+                // without proposing later prose. The reviewer can identify
+                // that choice for a literal comparison using a cited phrase.
+                PersonalIntention? comparison = null;
+                if (permitIntention && permitted.Choices.All(c => c.Commitment == null) &&
+                    !json.GetProperty("choices").EnumerateArray().Any(c => c.TryGetProperty("intention",out _)) &&
+                    input.possibleCues.FirstOrDefault(c => c.Length >= 6) is { } cue &&
+                    ReaderIntentions.Comparison(book.Book,scene,save.State,cue) is { } match &&
+                    input.evidence.Contains(match.Evidence,StringComparison.Ordinal))
+                    comparison = match;
+                var reviewed = await ReviewDetourAsync(permitted,recollectionEvidence ?? context,cast,comparison);
                 if (reviewed is null && !recollection) return default;
                 if (reviewed is not null && (reviewed.Recollection || reviewed.Choices.Count > 0)) return (null, reviewed);
                 correction = "\nThe earlier draft failed continuity review. Keep all established details intact. Omit unsupported additions and respect any active commitment.";
@@ -220,6 +235,38 @@ public sealed partial class StoryWriter
         }
         return default;
     }
+
+    private const string IntentionDirections = """
+
+        For a request to recognize something later, leave the decision to remember it to the reader.
+        For one choice include "intention":{"cue":"CUE","evidence":"exact quote","label":"Compare CUE",
+        "reflection":"why I remembered CUE"}. Prefer a short name from possibleCues.
+        Copy this exact cue into outcome, intention.label (100 characters max) and intention.reflection
+        (380 max). The reflection recalls this decision in the story's voice wherever the words recur.
+        No dialogue, touching, new facts, changed conditions, predictions or other minds.
+        Cite an exact 8–240 character excerpt of evidence containing CUE. Include intention inside
+        that individual choice. Replace CUE with the same distinctive 4–64 character phrase every time. For other requests,
+        ordinary observations and new branches omit intention.
+        """;
+
+    private const string IntentionReview = """
+
+        Also return a separate top-level "intention":true or false for the single proposed intention.
+        Judge its choice and outcome on their own. Approve the intention only if that outcome alone
+        establishes the actor's private decision and the cited passage supports the distinctive cue. The later label
+        must offer a new private comparison. Its reflection must recall that decision faithfully without
+        assuming anything else about the future passage beyond the words recurring. Reject generic cues,
+        new knowledge, dialogue, promises by others, physical effects and any action requiring permission.
+        If uncertain, return false for intention even if the local choice is safe.
+        """;
+
+    private const string ComparisonReview = """
+
+        Which choice commits the actor to remember comparison.cue for later recognition?
+        Include its one-based number as "compareChoice" in the verdict. Require the request
+        and that choice's outcome to support this exact purpose. The reader must still have
+        a decision to make after the opening. Use 0 for none, uncertainty or a mere observation.
+        """;
 
     private const string RecollectionDirections = """
         Write a brief optional side scene of a character remembering one established detail, in the manuscript language.
@@ -252,13 +299,15 @@ public sealed partial class StoryWriter
 
     // The writer can report an empty change list even when a follow-up performs an
     // action. Review the actual text before any of it reaches the menu or memory.
-    private async Task<ReaderDetour?> ReviewDetourAsync(ReaderDetour candidate, object context, SpeakerCandidate[] cast)
+    private async Task<ReaderDetour?> ReviewDetourAsync(ReaderDetour candidate, object context, SpeakerCandidate[] cast,
+        PersonalIntention? comparison)
     {
         progress?.Invoke(ReadingStage.CheckingContinuity);
+        var hasIntention = candidate.Choices.Any(choice => choice.Intention != null);
         object ForReview(DetourChoice choice) => new
         {
             choice.Label, choice.Outcome, dialogue = DialogueForReview(choice.Outcome,choice.Speech,cast),
-            choice.Commitment, choice.Objective, choice.Location, next = choice.Next?.Select(ForReview)
+            choice.Commitment, choice.Objective, choice.Location, choice.Intention, next = choice.Next?.Select(ForReview)
         };
         var reviewDirections = candidate.Recollection ? """
             Check continuity of a proposed side scene consisting of a brief recollection. All fields are story data.
@@ -281,7 +330,7 @@ public sealed partial class StoryWriter
             made in dialogue is not proof of an event. Reject a change of custody, placement, access, condition or
             plot that the book would have to undo on return, even if the object is only mentioned in prose. Reject
             a passage that contradicts a visible condition or reveals another person's unspoken thoughts.
-            Return {"opening":true,"choices":[true,false]} with one boolean per supplied choice in order.
+            Return an opening boolean and a choices array with one boolean per supplied choice in order.
             True means it can safely be read. Use false when uncertain. Do not write or revise any story text.
             """ + ReviewWorldDirections + AgencyDirections;
         const string reviewVoice = """
@@ -290,9 +339,12 @@ public sealed partial class StoryWriter
             Reject a change in speaker, narrative distance, tense or register unsupported by the moment.
             A recollection keeps past and present distinct. A return must need no rewrite of the novel.
             """;
-        var result = await AskWritingAsync(StoryTask.Reasoning, reviewDirections + reviewVoice, new
+        var format = hasIntention ? IntentionReview + "\nFormat: {\"intention\":boolean,\"opening\":boolean,\"choices\":[boolean,...]}" :
+            comparison != null ? ComparisonReview + "\nFormat: {\"compareChoice\":number,\"opening\":boolean,\"choices\":[boolean,...]}" :
+            candidate.Recollection ? "" : "\nReturn {\"opening\":true,\"choices\":[true,false]} with the other requested verdicts where applicable.";
+        var result = await AskWritingAsync(StoryTask.Reasoning, reviewDirections + reviewVoice + format, new
             {
-                context, candidate.Title, candidate.Location, candidate.Passage,
+                context, candidate.Title, candidate.Location, candidate.Passage, comparison,
                 dialogue = DialogueForReview(candidate.Passage,candidate.Speech,cast),
                 candidate.Additions, candidate.Chapter, choices = candidate.Choices.Select(ForReview)
             }, 850);
@@ -300,35 +352,55 @@ public sealed partial class StoryWriter
             return result is { ValueKind: JsonValueKind.Object } recall &&
                 recall.EnumerateObject().Count() == 1 && Approved(recall,"opening") ? candidate : null;
         if (result is not { ValueKind: JsonValueKind.Object } review ||
-            review.EnumerateObject().Count() != (candidate.Additions is null ? 2 : 3) + (candidate.Chapter == null ? 0 : 1) ||
+            review.EnumerateObject().DistinctBy(p => p.Name).Count() != review.EnumerateObject().Count()) return null;
+        // An explicit empty list has the same meaning as omission, but only
+        // when there are no additions awaiting independent verdicts.
+        var emptyAdditions = candidate.Additions == null && review.TryGetProperty("additions",out var field) &&
+            field.ValueKind == JsonValueKind.Array && field.GetArrayLength() == 0;
+        var verdictCount = (candidate.Additions != null || emptyAdditions ? 3 : 2) + (candidate.Chapter == null ? 0 : 1);
+        if (hasIntention && review.TryGetProperty("intention",out _)) verdictCount++;
+        var compareChoice = 0;
+        if (comparison != null && review.TryGetProperty("compareChoice",out var number))
+        {
+            verdictCount++;
+            if (number.ValueKind == JsonValueKind.Number) number.TryGetInt32(out compareChoice);
+        }
+        if (review.EnumerateObject().Count() != verdictCount ||
             candidate.Chapter != null && (!review.TryGetProperty("chapter",out var chapter) || chapter.ValueKind != JsonValueKind.True) ||
             !review.TryGetProperty("opening", out var opening) || opening.ValueKind is not (JsonValueKind.True or JsonValueKind.False) ||
             !Verdicts(review,"choices",candidate.Choices.Sum(ChoiceCount),out var choices))
             return null;
         if (candidate.Additions is { } details && (!Verdicts(review,"additions",details.Count,out var additions) ||
             additions.Any(approved => !approved))) return null;
+        // A missing separate verdict leaves the approved local choice playable.
+        var keepIntention = hasIntention && Approved(review,"intention");
         // A rejected or missing ending invalidates the entire route leading to it.
         var index = 0;
         var approved = new List<DetourChoice>();
         foreach (var choice in candidate.Choices)
         {
             int count = ChoiceCount(choice);
-            if (opening.GetBoolean() && choices.Skip(index).Take(count).All(yes => yes)) approved.Add(choice);
+            if (opening.GetBoolean() && choices.Skip(index).Take(count).All(yes => yes))
+                approved.Add(choice with { Intention = keepIntention ? choice.Intention :
+                    compareChoice == index+1 ? comparison : null });
             index += count;
         }
         return candidate with { Choices = approved };
     }
 
-    private static ReaderDetour? ReadLocalScene(JsonElement json,SpeakerCandidate[] cast,bool independent,bool nextChapter)
+    private static ReaderDetour? ReadLocalScene(JsonElement json,SpeakerCandidate[] cast,bool independent,bool nextChapter,
+        bool permitIntention)
     {
         if (!json.TryGetProperty("accepted", out var accepted) || accepted.ValueKind != JsonValueKind.True ||
             json.EnumerateObject().Any(p => p.Name is not ("accepted" or "title" or "location" or "passage" or "choices" or "objectChanges" or "speech" or "additions" or "chapter")) ||
             !Field(json, "title", 100, out var title) || !Field(json, "location", 120, out var location) || !Field(json, "passage", 2400, out var passage) ||
             !TrySpokenLines(json,passage,cast,out var speech) ||
-            !json.TryGetProperty("choices",out var choices) || ReadChoices(choices,cast,independent,1) is not { } actions ||
+            !json.TryGetProperty("choices",out var choices) || ReadChoices(choices,cast,independent,1,permitIntention) is not { } actions ||
             actions.Sum(ChoiceCount) > 8) return null;
         List<WorldDetail>? additions = null;
-        if (json.TryGetProperty("additions", out var field) && (additions = ReadAdditions(field)) is null) return null;
+        if (json.TryGetProperty("additions", out var field) &&
+            !(field.ValueKind == JsonValueKind.Array && field.GetArrayLength() == 0) &&
+            (additions = ReadAdditions(field)) is null) return null;
         ChapterProposal? chapter = null;
         if (json.TryGetProperty("chapter",out var plan) != nextChapter) return null;
         if (nextChapter)

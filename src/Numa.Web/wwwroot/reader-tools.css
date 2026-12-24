@@ -102,6 +102,7 @@ body:has([data-before-arrival], [data-paginate]:not([data-sound-end]) [data-arri
 .decision-duration, .decision-warning { font:500 .8rem/1.4 var(--sans); white-space:nowrap; color:var(--muted); }
 .decision-warning { color:var(--red-ink); font-weight:650; }
 .decision-jump { font:650 .8rem/1.4 var(--sans); color:var(--red-ink); text-align:end; }
+.decision-cause { max-inline-size: 40%; font:500 .8rem/1.4 var(--sans); color:var(--muted); text-align:end; overflow-wrap:anywhere; }
 .decision-suffix { display:none; }
 .decision-duration { display:grid; justify-items:end; font-variant-numeric:tabular-nums; }
 .decision-duration strong { color:var(--red-ink); white-space:normal; text-align:end; }

@@ -1,6 +1,6 @@
 # How characters follow up and remember
 
-To try a choice with a delayed effect in *Gold Rush* 3.0.7, start a new reading as **Richard**. In chapter 1 choose **Look again at this detail**. Keep the detail, or use the next arrow to leave it behind. Richard next appears in chapter 30. Only the path where you kept the detail offers **Recall the moment from chapter 1**. The personal bookmark buttons work separately.
+To try a choice with a delayed effect in *Nika* 3.0.7, start a new reading as **Richard**. In chapter 1 choose **Look again at this detail**. Keep the detail, or use the next arrow to leave it behind. Richard next appears in chapter 30. Only the path where you kept the detail offers **Recall the moment from chapter 1**. The personal bookmark buttons work separately.
 
 ## Batch 1 · Independent plans
 
@@ -34,11 +34,11 @@ Older cast routes sometimes have two links to the same destination. One carries 
 14. **Continue without keeping this memory** uses the normal chapter link. In the reader, this is the next arrow. In Studio, it is a separate button.
 15. **Recall the moment** appears only when the current viewpoint has both the public detail and its earned callback. Recalling it uses the one-time opportunity and leaves the knowledge intact.
 
-The [Gold Rush walkthrough](../tests/Numa.Checks/Core/Memory/EncounterMemoryChecks.cs) exercised both outcomes in 131 scenes across 37 viewpoints, including 11 questions, 30 other quotations and 90 narrated details. This measures playable memory choices. [Studio’s route counts](studio-routes.md) still measure authored story choices and exclude memory controls.
+The [Nika walkthrough](../tests/Numa.Checks/Core/Memory/EncounterMemoryChecks.cs) exercised both outcomes in 131 scenes across 37 viewpoints, including 11 questions, 30 other quotations and 90 narrated details. This measures playable memory choices. [Studio’s route counts](studio-routes.md) still measure authored story choices and exclude memory controls.
 
 ## Batch 4 · Ask about an earlier conversation
 
-In an interactive scene with reasoning questions enabled (story format 22 or later), use **Write your own action** below the text on **Read**. Replace Vela with a name the current viewpoint knows. *Gold Rush* 3.0.7 uses format 19. The bilingual conversation examples below run in the [independent dialogue checks](../tests/Numa.Checks/Application/Reading/ConversationRecallChecks.cs).
+In an interactive scene with reasoning questions enabled (story format 22 or later), use **Write your own action** below the text on **Read**. Replace Vela with a name the current viewpoint knows. *Nika* 3.0.7 uses format 19. The bilingual conversation examples below run in the [independent dialogue checks](../tests/Numa.Checks/Application/Reading/ConversationRecallChecks.cs).
 
 | # | English | Français |
 |---|---|---|

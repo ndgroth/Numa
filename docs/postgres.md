@@ -48,7 +48,7 @@ The Windows launcher enables pgvector in the dedicated Numa database when its Po
 
 When semantic recall is enabled, the reader and Book Studio use the dedicated database to cache candidate embeddings and rank eligible memories by cosine distance. The index stores an embedding, a content hash and the embedding model digest. Request text and journal prose stay out of the index. Entries expire after seven days and are pruned in batches on new writes. If pgvector is unavailable, the ranker scores the same candidates in process. [Story recall settings](evolving-concepts.md#literary-feedback-and-memory)
 
-After building Numa, run `--memory-experience --postgres` with the [checks executable](memory-retrieval-benchmark.md#reproduce) to verify vector reuse, eligible-candidate filtering and a Gold Rush reading against the local Numa database.
+After building Numa, run `--memory-experience --postgres` with the [checks executable](memory-retrieval-benchmark.md#reproduce) to verify vector reuse, eligible-candidate filtering and a Nika reading against the local Numa database.
 
 ## Runtime checks and concurrent saves
 

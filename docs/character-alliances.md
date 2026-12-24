@@ -48,7 +48,7 @@ The [shared dialogue checks](../tests/Numa.Checks/Web/Shared/SharedDialogueCheck
 
 | Source reading | Distinct speaker pairs | Pairs across multiple visits | Pairs heard in groups |
 |---|---:|---:|---:|
-| Gold Rush 3.0.7, first 12 chapters | 14 | 3 | 9 |
+| Nika 3.0.7, first 12 chapters | 14 | 3 | 9 |
 | War and Peace 1.3.1, first 35 chapters | 32 | 5 | 19 |
 
 Run the focused checks from the repository root with restored dependencies. The final two commands also use the local development editions.

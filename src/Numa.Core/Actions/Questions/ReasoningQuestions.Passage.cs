@@ -90,8 +90,7 @@ public static partial class ReasoningQuestions
             var passage=SceneContinuity.Passage(scene,state);
             // A compiled use is a real action while this particular item is
             // accessible. A navigation label is never evidence of a decision.
-            var uses = available.Where(a => a.ItemUpdate?.SourceId is { } source &&
-                scene.ItemUses?.Any(u => u.ItemId == source && u.Label == a.Label) == true && Safe(a.Label));
+            var uses = available.Where(a => a.SourceUse != null && Safe(a.Label));
             var choices=Actions().Where(a => !ReadingControls.Utility(a)).Concat(uses).DistinctBy(a => a.Id)
                 .Select(a=>(Action:a,Words:Terms(a.Label),Minutes:WorldRules.Duration(scene,a))).ToArray();
             if (choices.Length==0) yield break;

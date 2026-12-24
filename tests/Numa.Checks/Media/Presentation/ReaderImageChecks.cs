@@ -60,7 +60,7 @@ internal static class ReaderImageChecks
         Check.That(ReaderImagePlan.For(edition,await Saved(typed),0)==plan,"the same resolved custom action shares the authored choice's image plan");
         var replay = await reader.ForkAsync(folded.Id,folded.History.Count-1);
         Check.That(ReaderImagePlan.For(edition,await Saved(replay),0)==plan,"replaying a saved moment gives the same durable image key inputs");
-        Console.WriteLine("Passed reader illustration planning for Gold Rush authored choices, custom actions and replay.");
+        Console.WriteLine("Passed reader illustration planning for Nika authored choices, custom actions and replay.");
     }
 
     private sealed class LocalInterpreter : ILocalActionInterpreter

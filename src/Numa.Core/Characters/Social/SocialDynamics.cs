@@ -139,6 +139,8 @@ public static partial class SocialDynamics
             addressed ??= questions[0].SubjectId;
         }
         scene = scene.At(state);
+        if (book.FormatVersion >= BookEdition.SimulationFormat && questions.Length > 0)
+            state = CharacterDeliberation.ObserveQuestions(book,scene,state,questions);
         var pending = new List<SocialChange>();
         var candidates = new List<(ConversationRule Rule, SocialChange? Question)>();
         int? arrival = null;

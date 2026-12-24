@@ -17,7 +17,7 @@ public static class ReaderActions
 
     public static bool CanPersonalize(string? request,StoryAction action) =>
         IsStoryPrompt(request) && !action.IsReaderControl && !action.IsConcept && action.SourceUse?.InferenceEvidence == null &&
-        !action.IsReplyFollowUp &&
+        !action.IsReplyFollowUp && !action.IsConversation &&
         !EncounterMemory.IsReflection(action);
 
     public static ChoiceCard? SpokenChoice(IReadOnlyList<ChoiceCard> visible, int index, string label) =>
@@ -118,10 +118,15 @@ public static class ReaderActions
                 reviewed = await reviewer.CanSignalAsync(book,save,words);
         }
         var spoken = CharacterDialogue.Speak(book.Book,save.State,target,words,null,channel.Id,reviewed);
-        if (spoken.State.SituationHistory.Count != save.State.SituationHistory.Count ||
+        if (SocialInteractions.Resolved(spoken.State,target) ||
+            spoken.State.SituationHistory.Count != save.State.SituationHistory.Count ||
             !CharacterDialogue.CanReply(scene,spoken.State,target,out _)) return spoken;
         var partner = scene.People.Single(p => p.Id == target);
-        var reply = writerForRequest() is { Enabled:true } writer ? await writer.ReplyAsync(book,spoken.State,partner,words) : null;
+        var reaction = SocialInteractions.ReactToSpeech(book.Book,scene,save.State,spoken.State,partner,words,local:false);
+        if (!ReferenceEquals(reaction,spoken.State)) return (spoken.Action,reaction);
+        if (writerForRequest() is not { Enabled:true } writer)
+            return (spoken.Action,SocialInteractions.ReactToSpeech(book.Book,scene,save.State,spoken.State,partner,words,local:true));
+        var reply = await writer.ReplyAsync(book,spoken.State,partner,words);
         return reply is null ? spoken : CharacterDialogue.WithReply(book.Book,spoken,partner.Id,reply);
     }
 
@@ -164,6 +169,20 @@ public static class ReaderActions
         available=SourceReading.VisibleChoices(book,save,available);
         var exact = StoryEngine.MatchAction(available,request);
         var named = exact != null || StoryEngine.NamesPreparedAction(book.Book,save.State,request);
+        if (!named && ReaderConnections.Request(request))
+        {
+            var result = await ReaderConnections.CompareAsync(book,save,available,request,writerForRequest);
+            return (result.Action,result.State,null,null);
+        }
+        if (!named && request.StartsWith("notice:",StringComparison.OrdinalIgnoreCase))
+        {
+            if (!ReaderPlans.CanMarkPhrase(book,save))
+                throw new InvalidOperationException("Choose a phrase from a complete character passage in Free mode with space for an intention.");
+            var notice = ReaderIntentions.Notice(book.Book,save.State,request[7..].Trim());
+            return (notice.Action,notice.State,null,null);
+        }
+        if (!named && ReaderIntentions.NamesPendingReflection(book.Book,book.Scene(save.State.SceneId),save.State,request))
+            throw new InvalidOperationException("That intention cannot be carried out yet.");
         if (!named && save.Moments[^1].Detour == null)
         {
             var displayed = save.Input?.Choices ?? save.Moments[^1].Menu;
@@ -265,6 +284,16 @@ public static class ReaderActions
         if (StoryEngine.MatchAction(available,request) == null && !StoryEngine.NamesPreparedAction(book.Book,save.State,request) &&
             ReaderIntentions.Available(scene,save.State))
         {
+            if (!sequenced && ReaderIntentions.ForLater(request) is { } detail && ReaderPlans.CanMarkPhrase(book,save))
+            {
+                var options = ReaderIntentions.SharedPhrases(detail,SceneContinuity.Passage(scene,save.State))
+                    .Distinct(StringComparer.Ordinal)
+                    .Where(c => ReaderIntentions.Comparison(book.Book,scene,save.State,c) != null)
+                    .Select(c => "notice: " + c).ToArray();
+                if (options.Length == 0) throw new InvalidOperationException("Choose words from this character’s current passage.");
+                throw new ClarificationNeeded(options,ReaderIntentions.InFrench(request) || StoryEnvironment.French(book.Book)
+                    ? "Quels mots voulez-vous comparer s’ils reviennent ?" : "Which words should I look for in later passages?");
+            }
             if (CharacterRecall.TrySubject(request,out var subject))
             {
                 var french = ReaderIntentions.InFrench(request) || StoryEnvironment.French(book.Book);
@@ -379,6 +408,12 @@ public static class ReaderActions
         var origin = book.Scene(save.State.SceneId).At(save.State);
         var destination = book.Scene(next.SceneId).At(next);
         var turn = StoryEngine.ResolvedTurn(book.Book,save.State,action,next);
+        if (action.FulfillsIntention is int revision)
+        {
+            var decision = save.State.Directives.FindLast(d => d.Revision == revision && d.Intention != null);
+            return (turn.Passage,action.Connection != null || decision?.Intention?.Reflection == null
+                ? Moment.ComparisonSource : Moment.ReflectionSource,null);
+        }
         if (origin.ReplyReturn is { } reply && next.SceneId == reply.SourceId &&
             origin.Actions.Any(a => a.Id == action.Id))
             return (turn.Passage, "authored", action.Speech);
@@ -411,7 +446,7 @@ public static class ReaderActions
             (narration,speech) = await writer.NarrateWithSpeakersAsync(book,save.State,action,next,visible);
         }
         var outcome = narration ?? turn.Passage;
-        if (next.Environment != null && action.Id != "speak-to-character")
+        if (next.Environment != null && action.Id != "speak-to-character" && action.Interaction == null)
         {
             var adapted = StoryEnvironment.Adapt(origin,new(outcome,speech ?? turn.Speech ?? [],[]),next.Environment);
             if (adapted.Passage != outcome)
@@ -421,7 +456,9 @@ public static class ReaderActions
             }
         }
         var text = layout.Render(outcome);
-        var source = action.IsConcept ? "reviewed rule" : narration is not null || action.HasGeneratedReply ?
+        var source = action.Interaction != null ? action.Interaction.Reviewed ||
+            SocialDynamics.Transcript(next)?.Response is "reviewed" or "reviewed-signal" or "reviewed-silence" ? "ai" : "reader" :
+            action.IsConcept ? "reviewed rule" : narration is not null || action.HasGeneratedReply ?
             "ai" : action.Id=="speak-to-character" ? "reader" : "authored";
         return WithConversation(book.Book,destination,next,text,source,speech);
     }
@@ -635,11 +672,18 @@ public static class ReaderActions
         return ApplyChoice(book, state, available, id, sourceThrough);
     }
 
-    public static Reading RememberMenu(Reading state, Moment previous)
+    public static Reading RememberMenu(Reading state, Moment previous, bool observedPassage = false,
+        ushort observedPerspectives = 0)
     {
-        if (previous.Menu is not { Count: > 0 } menu) return state;
+        if (previous.Menu is not { Count: > 0 } && !observedPassage) return state;
         var turns = new List<Turn>(state.Turns);
-        turns[^1] = turns[^1] with { Offered = menu.Select(c => c.Id).Take(StoryEngine.MaximumSuggestions).ToList() };
+        turns[^1] = turns[^1] with
+        {
+            ObservedPassage = observedPassage,
+            ObservedPerspectives = observedPassage ? observedPerspectives : (ushort)0,
+            Offered = previous.Menu is { Count: > 0 } menu
+                ? menu.Select(c => c.Id).Take(StoryEngine.MaximumSuggestions).ToList() : turns[^1].Offered
+        };
         return state with { Turns = turns };
     }
 

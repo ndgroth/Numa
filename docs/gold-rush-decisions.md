@@ -1,4 +1,4 @@
-# Gold Rush 3.2.0 · Published English edition
+# Nika 3.2.0 · Published English edition
 
 Published to the local Numa database on 18 December 2026. A fresh database read verified the manuscript, 93 chapters, reader media hashes, private profiles and edition fingerprint. The [local reader](http://127.0.0.1:5088/bookshelf) served the 3.2.0 cover with the expected SHA-256. Start a new reading to use this edition. Existing saves stay with their original edition.
 
@@ -61,6 +61,6 @@ The two English command suites resolved 60 of 60 executable requests and clarifi
 
 ## Publication check
 
-The running bookshelf displayed Gold Rush with the label **EDITION 3.2.0** and the **Start a new reading of Gold Rush** button.
+The running bookshelf displayed Nika with the label **EDITION 3.2.0** and the **Start a new reading of Nika** button.
 
 Both the deployed and updated reader libraries loaded the same 1,092 scenes, verified every public asset and played all 42 comparisons with the initiating and follow-up choices visible. Numa checked the previous edition and digest under its publication lock. The 3.2.0 digest read back from PostgreSQL was `B405ED9BA6B0B3A8ACDCC0D28B36D50C70ECCB5B03D2FF6A5C5B4F35C8D41EFC`.

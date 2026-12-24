@@ -4,7 +4,7 @@ The reader can explore available actions, ask about them, revisit a decision and
 
 ## Batch 1 · Browse actions
 
-Open **Browse actions** beside the suggested choices when the scene has additional public actions. In *Gold Rush* 3.0.7, try searching for “lapel” at Max's opening. **Back to choices** restores the original menu.
+Open **Browse actions** beside the suggested choices when the scene has additional public actions. In *Nika* 3.0.7, try searching for “lapel” at Max's opening. **Back to choices** restores the original menu.
 
 1. Page through extra actions, up to four at a time.
 2. Search by one or more words in the label, in any order.

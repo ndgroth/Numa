@@ -22,22 +22,25 @@ internal static class InferredItemChecks
         [new("Covered", Use, "Showing blue", Outcome, 1),
          new("Showing blue", Reset, "Covered", "The stripe disappears into the signal wheel.", 1)]);
 
-    private sealed class Review(ConceptRule proposal, bool approve = true) : IStoryProvider
+    private sealed class Review(ConceptRule proposal, bool approve = true, AiCreditAccess? credit = null,
+        string expectedLabel = Use, string expectedCitation = Evidence) : IStoryProvider
     {
         public bool Enabled => true;
         public List<string> Calls { get; } = [];
+        public List<AiCreditAccess.Authorization> Permissions { get; } = [];
 
         public Task<JsonElement?> AskAsync(StoryTask task, string instruction, object input, int maxTokens,
             CancellationToken cancellationToken = default)
         {
             Check.That(task == StoryTask.Reasoning && Calls.Count < 2, "one bounded proposal and independent review");
+            if (credit != null) Permissions.Add(credit.Current ?? throw new InvalidOperationException("Missing approval."));
             var payload = JsonSerializer.SerializeToElement(input, JsonSerializerOptions.Web);
             var context = payload.GetProperty("itemContext");
             Check.That(context.GetProperty("actor").GetString() == "Ren" &&
                 context.GetProperty("item").GetString() == "signal wheel" &&
-                context.GetProperty("action").GetString() == Use && context.GetProperty("minutes").GetInt32() == 1 &&
-                context.GetProperty("citation").GetString() == Evidence &&
-                payload.GetProperty("passage").GetString()!.Contains(Evidence),
+                context.GetProperty("action").GetString() == expectedLabel && context.GetProperty("minutes").GetInt32() == 1 &&
+                context.GetProperty("citation").GetString() == expectedCitation &&
+                payload.GetProperty("passage").GetString()!.Contains(expectedCitation),
                 "each inference pass receives the active actor, exact local method and visible evidence");
             Calls.Add(payload.GetRawText());
             object result = Calls.Count == 1 ? new { concept = proposal } :
@@ -46,7 +49,7 @@ internal static class InferredItemChecks
         }
     }
 
-    private static PublishedBook Edition(string passage = Evidence, bool inferred = true, int format = 28)
+    private static PublishedBook Edition(string passage = Evidence, bool inferred = true, int format = 28, bool prepared = true)
     {
         var book = new BookEdition
         {
@@ -61,9 +64,9 @@ internal static class InferredItemChecks
                 {
                     Id = "dome", Title = "Night watch", Location = "Dome", Chapter = 1, Passage = passage,
                     ViewpointId = Actor, ViewpointName = "Ren", AllowIncidentalItems = true,
-                    Capabilities = new() { Abilities = [Use], CanUseStorage = false },
+                    Capabilities = prepared ? new() { Abilities = [Use], CanUseStorage = false } : null,
                     Possessions = [new("wheel", "signal wheel", Actor)],
-                    ItemUses = [new("wheel", Use, Attempt, false) { InferenceEvidence = inferred ? Evidence : null }],
+                    ItemUses = prepared ? [new("wheel", Use, Attempt, false) { InferenceEvidence = inferred ? Evidence : null }] : null,
                     Actions = [new() { Id = "leave", Label = "Leave the dome", Passage = "Ren walks outside.", To = "ridge" }]
                 },
                 new() { Id = "ridge", Title = "The ridge", Location = "Ridge", Chapter = 2,
@@ -71,7 +74,16 @@ internal static class InferredItemChecks
             ]
         };
         book.Validate();
-        return new(book, new(), "observatory-digest", new Dictionary<string, string>());
+        return new(book, new WorldGuide
+        {
+            Entries = [
+                new() { Id = "guide", Name = "Signal wheel", Kind = "object", Status = "established",
+                    Tags = ["scene:dome"], PublicFrom = 1, Description = "A counterweight returns the stripe.",
+                    Source = Hidden, Continuity = Hidden },
+                new() { Id = "closed", Name = "Report", Kind = "object", Status = "established",
+                    Tags = ["scene:dome"], PublicFrom = 2, Description = Future, Source = Hidden }
+            ]
+        }, "observatory-digest", new Dictionary<string, string>());
     }
 
     private static SavedRun Open(PublishedBook book) => PreviewNavigation.Open(book, book.StartReading(null));
@@ -95,6 +107,7 @@ internal static class InferredItemChecks
 
     internal static async Task RunAsync()
     {
+        await CheckAutomaticUseAsync();
         var book = Edition();
         var opening = Open(book);
         var scene = book.Scene("dome");
@@ -107,7 +120,8 @@ internal static class InferredItemChecks
             var used = await Submit(book, opening, provider, typed);
             Check.That(provider.Calls.Count == 2 && provider.Calls.All(input =>
                     !input.Contains(Hidden) && !input.Contains(Future) && !input.Contains("archivist") &&
-                    !input.Contains("archive-code") && !input.Contains("gold-rush")),
+                    !input.Contains("archive-code") && !input.Contains("gold-rush") &&
+                    input.Contains("A counterweight returns the stripe.")),
                 "inference uses the current actor and local citation without private or later book data");
             Check.That(used.State is { Revision: 1, SceneId: "dome", Turns: [{ ActionId: Id, Label: Use }] } &&
                 used.State.Minute == opening.State.Minute + 1 && used.Moments.Count == 2 &&
@@ -125,6 +139,13 @@ internal static class InferredItemChecks
                 "a stale click cannot repeat the spent step");
             Check.That(!StoryEngine.Available(book.Book, restored.State with { PersonalItems = [] }).Any(a => a.Label == Reset),
                 "the follow-up disappears when the particular tool is lost");
+            var fog = new EnvironmentCondition("Mist", "Thick mist covers the dome.", "Mist fills the air.", null, null, 2)
+                { Kind = "fog" };
+            var changed = StoryEnvironment.Change(book.Book, restored.State, fog).State;
+            Check.That(!StoryEngine.Available(book.Book, changed).Any(a => a.Label == Reset) &&
+                StoryEngine.ResolveCustom(book.Book, StoryEnvironment.Change(book.Book, changed, null).State, Reset) != null &&
+                ReadingConcepts.Visible(scene, restored.State).Single().Alternatives.Count == 0,
+                "new conditions suspend a learned result and corrections cannot skip its required steps");
             var reset = await Submit(book, restored, provider, true, Reset);
             Check.That(ReadingConcepts.Visible(scene, reset.State).Single().Value == "Covered" &&
                 StoryEngine.Available(book.Book, reset.State).Any(a => a.Id == Id && a.Label == Use),
@@ -170,6 +191,61 @@ internal static class InferredItemChecks
         Check.That(unused.Calls.Count == 0, "offline resolution and unsolicited or invalid clicks stay local");
         Check.Throws<BookValidationException>(() => Edition(format: 27), "unresolved effects require the new format");
         Check.Throws<BookValidationException>(() => Edition(Evidence + " " + Evidence), "the local citation must be unique");
+        await CheckSavedReadingAsync(book);
         Console.WriteLine("Passed typed and clicked item inference, evidence, replay, reach and offline fallback.");
+    }
+
+    private static async Task CheckAutomaticUseAsync()
+    {
+        const string words = "Ren rested the signal wheel on its supports.";
+        const string label = "Test the signal wheel’s balance";
+        var book = Edition(words, format: 7, prepared: false);
+        var opening = Open(book);
+        var method = opening.Moments.Single().Menu!.Single(c => c.Label == label);
+        var rule = new ConceptRule("Wheel balance", words, "Untested", [new("Untested"), new("Steady")],
+            [new("Untested", label, "Steady", "The signal wheel stays level.", 1)]);
+        var mock = new Review(rule, expectedLabel: label, expectedCitation: words);
+        var writer = new StoryWriter(mock);
+        var runner = new ReaderTurn(() => writer, (edition, state, _) => Task.FromResult(MenuComposer.Local(edition, state)),
+            (_, _, _) => writer);
+        var result = await runner.AdvanceAsync(book, opening,
+            new(Guid.NewGuid(),0,method.Id,false,null,null), null, GenerationMode.FullyDynamic);
+        Check.That(mock.Calls.Count == 2 && result.State.Concepts.Single().Value == "Steady" &&
+            result.State.PersonalItems.SequenceEqual(opening.State.PersonalItems) &&
+            !StoryEngine.Available(book.Book, result.State).Any(a => a.Id == method.Id),
+            "an automatically discovered method can acquire a reviewed consequence on a legacy package");
+    }
+
+    private static async Task CheckSavedReadingAsync(PublishedBook book)
+    {
+        const string owner = "mode-reader";
+        var catalog = ProviderAccountingChecks.CreateCatalog(JsonSerializer.SerializeToUtf8Bytes(book.Book, JsonSerializerOptions.Web));
+        var store = new MemoryStore();
+        var account = await store.BookOwnerAsync(owner, book.Book.Id);
+        var credit = new AiCreditAccess(new ReadingGenerationChecks.Meter());
+        var mock = new Review(Rule, credit: credit);
+        ReaderLibrary OpenLibrary() => new(catalog, store, account, new(mock), new(mock, credit), credit);
+        var reader = OpenLibrary();
+        var opening = await reader.StartAsync(book.Book.Id);
+        var active = await reader.SetGenerationAsync(opening.Id, opening.Revision,
+            new(GenerationMode.FullyDynamic, 36, 80));
+        var result = await reader.ChooseAsync(active.Id, active.Revision, Id, active.SubmissionId);
+        var retry = await reader.ChooseAsync(active.Id, active.Revision, Id, active.SubmissionId);
+        var reloaded = await OpenLibrary().GetAsync(active.Id);
+        Check.That(result.Revision == retry.Revision && reloaded.Choices.Any(c => c.Label == Reset) &&
+            reloaded.Concepts.Single().Value == "Showing blue" && mock.Permissions.Count == 2 &&
+            mock.Permissions.All(p => p.ReadingId == active.Id && p.Operation == active.SubmissionId &&
+                p.MaximumCents == 36 && p.ReadingLimitCents == 80), "both calls share one authorized operation and replay is free");
+        var fork = await reader.ForkAsync(active.Id, 0);
+        Check.That(fork.Concepts.Count == 0 && fork.Choices.Any(c => c.Id == Id) && mock.Calls.Count == 2,
+            "forking before the action discards only this reading's later effect");
+        var single = new Review(Rule, credit: credit);
+        var promptReader = new ReaderLibrary(catalog, store, account, new(single), new(single, credit), credit);
+        var prompted = await promptReader.CustomAsync(fork.Id, fork.Revision, Use, fork.SubmissionId, paidAi: true);
+        Check.That(prompted.Concepts.Single().Value == "Showing blue" && single.Permissions.Count == 2 &&
+            single.Permissions.All(p => p.Operation == fork.SubmissionId && p.Owner == owner &&
+                p.MaximumCents == AiCreditAccess.PromptLimitCents) && credit.Current == null &&
+            prompted.Generation == GenerationSettings.Authored,
+            "an explicitly approved prompt uses only that operation and leaves automatic generation off");
     }
 }

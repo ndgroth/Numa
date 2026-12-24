@@ -12,7 +12,8 @@ public sealed partial class StudioIllustrator
         List<StudioEvidence> Evidence,string? Reference=null,string? ReferenceSha256=null);
 
     private static bool Restricted(Scene scene) =>
-        scene.World?.Reality?.Identities is { Count:>0 } || !WorldRules.CanSense(scene,scene.ViewpointId,"sight");
+        scene.HistoryScope != null || scene.World?.Reality?.Identities is { Count:>0 } ||
+        !WorldRules.CanSense(scene,scene.ViewpointId,"sight");
 
     private static bool Depicts(Scene scene,string actor) =>
         scene.ViewpointId == actor || scene.People.Any(p=>p.Id==actor);

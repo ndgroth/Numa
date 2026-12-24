@@ -54,7 +54,7 @@ internal static class MenuReferenceChecks
             "a browser belongs to one projection and the question does not bill or advance");
         var other = await reader.ChooseRelatedAsync(view.Id,view.Revision,first,view.SubmissionId);
         Check.That(other.History[^1].Title == first.Label, "the confirmed action uses the saved prepared command");
-        Console.WriteLine("Passed Gold Rush number references, polite ordinals, filtered positions and stale menu checks.");
+        Console.WriteLine("Passed Nika number references, polite ordinals, filtered positions and stale menu checks.");
     }
 
     internal static void CheckPage(ReaderLibrary reader, ReadingView view, ActionBrowser page)

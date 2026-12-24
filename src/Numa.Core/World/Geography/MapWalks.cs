@@ -8,10 +8,10 @@ public sealed record MapWalk(string ActionId, string PlaceId, string Label, int 
 
 public sealed partial class StoryGeography
 {
-    private sealed record Footpath(Scene Origin, string PlaceId, MapPlace Destination, MapWalk Walk);
+    private sealed record Footpath(Scene Origin, string PlaceId, MapPlace Destination, MapWalk Walk, string Arrival);
     private ILookup<string, Footpath> footpaths = Array.Empty<Footpath>().ToLookup(p => p.PlaceId);
-    private IReadOnlyDictionary<(string Actor, string Location), MapScene> priorSites =
-        new Dictionary<(string, string), MapScene>();
+    private IReadOnlyDictionary<(string Actor, string Location, string? Scope), MapScene> priorSites =
+        new Dictionary<(string, string, string?), MapScene>();
 
     // A geographic path can serve other listeners at the same place in
     // this chapter. Never borrow another role's scene, prose or privileges.
@@ -28,7 +28,7 @@ public sealed partial class StoryGeography
             return action is { To: not null, Minutes: > 0 and <= 1440, Requires.Count: 0, Forbids.Count: 0,
                 Add.Count: 0, Remove.Count: 0, SituationRequires.Count: 0, SituationChanges.Count: 0,
                 ArcRequires.Count: 0, ArcChanges.Count: 0, Timing: null, Held: null, Object: null,
-                KnowledgeRequires: null, BeliefRequires: null, MessageRequires: null, TeamRequires: null,
+                KnowledgeRequires: null, BeliefRequires: null, PerspectiveRequires: null, MessageRequires: null, TeamRequires: null,
                 DisclosureRequires: null, Pursuit: null, Handoff: null, Exchange: null } ? action : null;
         }
 
@@ -44,25 +44,31 @@ public sealed partial class StoryGeography
                 !JourneysFrom(target).Any(back => PlainWalk(back) is { } home &&
                     home.To == leg.SceneId && home.Minutes == go.Minutes)) continue;
             paths.Add(new(source, origin, destination, new($"map-walk-{index}", destination.Id,
-                $"Walk to {destination.Name}", go.Minutes, leg.Metres, leg.Path)));
+                $"Walk to {destination.Name}", go.Minutes, leg.Metres, leg.Path), target));
         }
         footpaths = paths.OrderByDescending(p => p.Origin.Chapter).ToLookup(p => p.PlaceId, StringComparer.Ordinal);
 
         // A repeated label is useful only when the edition puts it at one
         // unambiguous site for these eyes, with a verified public departure.
         priorSites = Scenes.Select(s => (Site:s, Scene:book.FindScene(s.SceneId)!))
-            .GroupBy(pair => (pair.Scene.ViewpointId, pair.Scene.Location))
+            .GroupBy(pair => (pair.Scene.ViewpointId, pair.Scene.Location, pair.Scene.HistoryScope))
             .Where(group => group.Select(p => p.Site.PlaceId).Distinct(StringComparer.Ordinal).Count() == 1)
             .SelectMany(group => group.Where(p => footpaths[p.Site.PlaceId].Any(path => path.Origin.Id == p.Scene.Id))
                 .OrderBy(p => p.Scene.Chapter).Take(1))
-            .ToDictionary(p => (p.Scene.ViewpointId, p.Scene.Location), p => p.Site);
+            .ToDictionary(p => (p.Scene.ViewpointId, p.Scene.Location, p.Scene.HistoryScope), p => p.Site);
     }
 
-    public MapScene? EarlierSite(BookEdition book, Scene scene) =>
-        scene.ViewpointId != "source-narrator" && At(scene.Id) is null &&
-        priorSites.TryGetValue((scene.ViewpointId, scene.Location), out var site) &&
-        book.FindScene(site.SceneId) is { } origin && origin.Chapter < scene.Chapter &&
-        origin.PlaceId == scene.PlaceId ? site : null;
+    public MapScene? EarlierSite(BookEdition book, Scene scene)
+    {
+        if (scene.ViewpointId == "source-narrator" || At(scene.Id) != null) return null;
+        if (priorSites.TryGetValue((scene.ViewpointId,scene.Location,scene.HistoryScope),out var site) &&
+            book.FindScene(site.SceneId) is { } earlier && earlier.Chapter < scene.Chapter &&
+            earlier.PlaceId == scene.PlaceId) return site;
+        // A later original encounter can expose destinations that the
+        // committed history never reached. Carry only the site of entry.
+        return scene.HistoryOrigin is { } origin && origin.PlaceId == scene.PlaceId &&
+            origin.Location == scene.Location ? At(origin.Id) ?? EarlierSite(book,origin) : null;
+    }
 
     public IEnumerable<MapWalk> WalksFrom(BookEdition book, Reading state, MapScene site) =>
         WalkOptions(book, state, site).Select(o => o.Walk);
@@ -84,15 +90,14 @@ public sealed partial class StoryGeography
         if (scene.Ending || scene.Interventions.Count != 0 || scene.ReplyReturn is not null ||
             scene.ViewpointId == "source-narrator" || state.Branch != null || ReadingWorld.Position(state) >= 0 ||
             ReaderIntentions.Freedom(state) == NarrativeFreedom.Faithful || JourneysFrom(scene.Id).Any() ||
-            state.Events.Any(e => e.Outcome == EventOutcome.Pending) || !ReferenceEquals(At(site.SceneId), site) ||
+            state.Events.Any(e => e.Outcome == EventOutcome.Pending &&
+                book.EventsById.GetValueOrDefault(e.RuleId)?.Routine == null) || !ReferenceEquals(At(site.SceneId), site) ||
             scene.World?.Routes.Count > 0 || scene.Capabilities?.Limits.Count > 0) yield break;
         if (site.SceneId != scene.Id && !ReferenceEquals(EarlierSite(book, scene), site) && (At(scene.Id) != null ||
             PovChoices.ChapterOpening(book, scene) is not { } link ||
             link.Chapter.Id != site.SceneId || link.Chapter.Location != scene.Location)) yield break;
         var from = Place(site.PlaceId)!;
-        foreach (var path in footpaths[site.PlaceId].Where(p => p.Origin.Chapter == scene.Chapter ||
-            p.Origin.Chapter < scene.Chapter && p.Origin.ViewpointId == scene.ViewpointId)
-            .DistinctBy(p => p.Destination.Id))
+        foreach (var path in ReachableWalks(book,scene,site))
         {
             var walk = path.Walk;
             if (!site.KnownPlaces.Contains(walk.PlaceId) || state.Minute > int.MaxValue - 2 * walk.Minutes ||
@@ -123,6 +128,38 @@ public sealed partial class StoryGeography
                 ReadingWorld.Allows(book, scene, state, new StoryAction { Id = $"world-{index}-back",
                     Label = back.Label, Passage = back.Outcome, Minutes = walk.Minutes, WorldAction = new("back", index, -1) }))
                 yield return (walk, action, addition);
+        }
+    }
+
+    // A public path can continue through one known junction. Follow the
+    // actual arrival scene, never another person's access at the same address.
+    // Both legs already have an independent, unconditional return.
+    private IEnumerable<Footpath> ReachableWalks(BookEdition book, Scene scene, MapScene site)
+    {
+        var direct = footpaths[site.PlaceId].Where(p => p.Origin.HistoryScope == scene.HistoryScope
+            ? p.Origin.Chapter == scene.Chapter || p.Origin.Chapter < scene.Chapter && p.Origin.ViewpointId == scene.ViewpointId
+            : scene.HistoryOrigin != null && p.Origin.HistoryScope == null && p.Origin.Id == site.SceneId)
+            .DistinctBy(p => p.Destination.Id).ToArray();
+        foreach (var path in direct) yield return path;
+        if (book.FormatVersion < BookEdition.SimulationFormat) yield break;
+        var seen = direct.Select(f => f.Destination.Id).Append(site.PlaceId).ToHashSet(StringComparer.Ordinal);
+        foreach (var first in direct.Where(p => site.KnownPlaces.Contains(p.Destination.Id)))
+        foreach (var next in footpaths[first.Destination.Id])
+        {
+            if (next.Origin.Id != first.Arrival || !site.KnownPlaces.Contains(next.Destination.Id) ||
+                seen.Contains(next.Destination.Id) || first.Walk.Path[^1] != next.Walk.Path[0] ||
+                first.Walk.Path.Count + next.Walk.Path.Count > 513 ||
+                first.Walk.Minutes + next.Walk.Minutes > 1440 ||
+                first.Walk.Metres + next.Walk.Metres > 2000000) continue;
+            var label = StoryEnvironment.French(book)
+                ? $"Aller à {next.Destination.Name} par {first.Destination.Name}"
+                : $"Walk to {next.Destination.Name} via {first.Destination.Name}";
+            if (label.Length > 120) continue;
+            var walk = new MapWalk($"{first.Walk.ActionId}-via-{next.Walk.ActionId}", next.Destination.Id,label,
+                first.Walk.Minutes+next.Walk.Minutes, first.Walk.Metres+next.Walk.Metres,
+                [..first.Walk.Path,..next.Walk.Path.Skip(1)]);
+            seen.Add(next.Destination.Id);
+            yield return new(first.Origin,site.PlaceId,next.Destination,walk,next.Arrival);
         }
     }
 }

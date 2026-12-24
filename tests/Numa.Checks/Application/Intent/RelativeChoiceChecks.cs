@@ -110,6 +110,6 @@ internal static class RelativeChoiceChecks
         Check.That(same.Minute == view.Minute && same.Revision == view.Revision && provider.Calls == 0 &&
             reader.ReviewMenuRequest(same, "The last option", 0, page) is { Label: null },
             "relative requests cost no turn or provider call and a stale page cannot select a choice");
-        Console.WriteLine("Passed Gold Rush relative menu, filtered choices and clarification order.");
+        Console.WriteLine("Passed Nika relative menu, filtered choices and clarification order.");
     }
 }

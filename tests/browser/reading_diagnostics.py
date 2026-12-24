@@ -35,7 +35,7 @@ def run(base, journal, promotion, main_viewpoint, alternate_viewpoint, edition):
 
         def start(viewpoint):
             page.goto(base + "/bookshelf")
-            button("Start a new reading of Gold Rush").click()
+            button("Start a new reading of Nika").click()
             show_cast(page)
             page.locator("#persona-filter").fill(viewpoint)
             button(viewpoint).click()
@@ -52,9 +52,9 @@ def run(base, journal, promotion, main_viewpoint, alternate_viewpoint, edition):
         expect(button("Manage account")).to_be_visible()
         try:
             expect(page.locator("#book-search")).to_be_visible()
-            if promotion and not button("Start a new reading of Gold Rush").is_visible():
+            if promotion and not button("Start a new reading of Nika").is_visible():
                 page.goto(base + "/catalogue")
-                page.get_by_role("button", name=re.compile(r"^Start reading Gold Rush\b")).click()
+                page.get_by_role("button", name=re.compile(r"^Start reading Nika\b")).click()
                 page.get_by_label("Promotion code").fill(promotion)
                 button("Redeem code").click()
                 expect(page).to_have_url(re.compile(r"/bookshelf$"))
@@ -101,7 +101,7 @@ def run(base, journal, promotion, main_viewpoint, alternate_viewpoint, edition):
             assert len({t["edition"] for t in turns}) == 1, turns
             assert edition is None or all(t["edition"] == edition for t in turns), turns
             assert any(r["kind"] == "metric" and r["data"]["name"] == "numa.turn.stage.duration" for r in rows)
-            print(f"Gold Rush {turns[0]['edition']} passed diagnostics checks for two viewpoints and subsequent turns.")
+            print(f"Nika {turns[0]['edition']} passed diagnostics checks for two viewpoints and subsequent turns.")
         finally:
             page.goto(base + "/account/delete")
             page.locator("input[name=password]").fill(password)

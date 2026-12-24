@@ -69,7 +69,7 @@ In a format 5 or later character's `readingVoice`, an optional `casting` number 
 
 In `book.json`, an optional `pronunciations` object accepts up to 512 case-sensitive single words with short letter or hyphen respellings. For example, `{"Keane":"Keen"}` changes the spoken copy only. The reader sends the speech provider just the resulting excerpt and its current performance profile. Directed dialogue can use `embarrassed`, `angry`, `exhausted` or `authoritative` in addition to the [standard deliveries](adaptive-media.md).
 
-On disk, a private `authoring/sound-cues.json` with `verifyEvidence` enabled binds each cue to a verbatim excerpt and each dialogue span to a SHA-256 hash of its UTF-8 text. Positions count UTF-16 units. Validation checks both record sets before publication. Review any unmatched or changed line. For Gold Rush see the [edition guide](../../NumaData/books/gold-rush/2.5.6/AUTHORING.md).
+On disk, a private `authoring/sound-cues.json` with `verifyEvidence` enabled binds each cue to a verbatim excerpt and each dialogue span to a SHA-256 hash of its UTF-8 text. Positions count UTF-16 units. Validation checks both record sets before publication. Review any unmatched or changed line. For Nika see the [edition guide](../../NumaData/books/gold-rush/2.5.6/AUTHORING.md).
 
 Existing editions use visible prose, acknowledged story arcs and current conditions. A format 12 scene can specify a recurring musical theme inside [its media directions](adaptive-media.md). For example, two distant scenes can both carry the same theme while their moods differ.
 
@@ -133,6 +133,6 @@ python tests/browser/voice_commands.py
 node --test tests/browser/actor_positions.mjs
 ```
 
-With the local Studio preview and Gold Rush available, `python tests/browser/cinematic_local.py` opens a fresh preview and verifies a real device recording, timed cues, pause, resume, headphone playback and stop. It blocks cloud speech, online recording searches and paid enrichment.
+With the local Studio preview and Nika available, `python tests/browser/cinematic_local.py` opens a fresh preview and verifies a real device recording, timed cues, pause, resume, headphone playback and stop. It blocks cloud speech, online recording searches and paid enrichment.
 
 Run `python tests/browser/voice_commands_local.py` for the microphone path. The fixture supplies locally synthesized English commands through a virtual audio stream, uses the installed recognizer and checks that cancellation preserves the page and confirmation turns it once. It never requests microphone hardware.

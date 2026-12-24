@@ -72,6 +72,10 @@ internal static class SoundPerformances
             var design=sound.Cue==StorySound.Custom ? new DescribedSound("recorded effect","once") : null;
             anchors.Add(new(entry.Key,sound.Cue,word,window.Text[range.Start..range.End],design));
         }
+        // The prepared take may encode a surface or extra contacts beyond
+        // this page. Keep the local onset and its visible qualifiers instead.
+        foreach (var anchor in anchors)
+            if (anchor.ContactContinues) prepared.Remove(anchor.Key);
         return frame with { Anchors=anchors,Prepared=prepared };
     }
 

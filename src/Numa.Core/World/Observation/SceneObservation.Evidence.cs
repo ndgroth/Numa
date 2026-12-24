@@ -49,7 +49,7 @@ public static partial class SceneObservation
         "est" or "sont" or "a" or "ont" or "etait" or "etaient" or "avait" or "et" or "ou" or "de" or "du" or
         "avec" or "pour" or "qui" or "que" or "se" or "quand";
 
-    private static bool FunctionWord(string key) => Article(key) || Position(key) || key is
+    internal static bool FunctionWord(string key) => Article(key) || Position(key) || key is
         "is" or "are" or "was" or "were" or "have" or "had" or "has" or "in" or "of" or "for" or "to" or
         "he" or "she" or "we" or "you" or "they" or "there" or "what" or "who" or "which" or "how" or
         "time" or "fear" or "idea" or "sound" or "silence" or "secret" or "status" or "memory" or "reaction" or

@@ -31,11 +31,13 @@ internal static class Cross22Checks
     }
 
     // Keep the installed edition intact and exercise the real package loader.
-    private static PublishedBook Edition(string id,Dictionary<string,CharacterRealityRules> rules,int version=22)
+    private static PublishedBook Edition(string id,Dictionary<string,CharacterRealityRules> rules,int? version=null)
     {
         var path=Program.LatestBookPath(id);
         var data=JsonNode.Parse(File.ReadAllBytes(Path.Combine(path,"book.json")))!.AsObject();
-        data["formatVersion"]=version;
+        // Adding a calculation must not downgrade an installed edition's other features.
+        // The negative compatibility check below explicitly requests the older format.
+        data["formatVersion"] = version ?? Math.Max(22, data["formatVersion"]?.GetValue<int>() ?? 1);
         foreach (var (scene,model) in rules)
         {
             var site=data["scenes"]!.AsArray().Single(s=>s!["id"]!.ToString()==scene)!;
@@ -78,7 +80,7 @@ internal static class Cross22Checks
             Impressions=[new("erratum",Viewer,"clue","The clock was one minute fast.") {
                 ActionId="check-erratum",SupersedesKey="offset",RetentionMinutes=2 }]
         };
-        PublishedBook Load(CharacterRealityRules desk,int version=22) => Edition("the-last-beacon",
+        PublishedBook Load(CharacterRealityRules desk,int? version=null) => Edition("the-last-beacon",
             new() { ["ticket-window"]=ticket,["counter"]=desk,["landing"]=landing },version);
         Check.Throws<BookValidationException>(()=>Load(counter,21),"Evidence references require format 22.");
         Check.Throws<BookValidationException>(()=>Load(counter with

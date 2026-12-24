@@ -27,6 +27,10 @@ public sealed record ConceptChange(int Revision,int Origin,string ActorId,string
     // Bound by the engine from a committed use, never supplied by a provider.
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
     public string? SourceItemId { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Discovered { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? ItemCircumstances { get; init; }
 }
 public sealed record ReadingCorrection(int Revision,string ActorId,string Kind,string Key,string Previous,string Replacement);
 public sealed record ConceptCard(int Id,string Label,string Value,string Evidence,string Basis,IReadOnlyList<string> Alternatives);
@@ -53,7 +57,7 @@ public static partial class ReadingConcepts
         !ReaderIntentions.Available(scene,state) ? [] : Current(state,scene.ViewpointId).Select(c=>
             new ConceptCard(c.Start.Origin,c.Start.Rule!.Label,c.Latest.Value,
                 c.Start.ActorId==scene.ViewpointId ? c.Start.Rule.Evidence : "",c.Latest.Basis,
-                c.Start.SourceItemId==null && c.Start.ActorId==scene.ViewpointId && c.Start.SceneId==scene.Id &&
+                !c.Start.Discovered && c.Start.SourceItemId==null && c.Start.ActorId==scene.ViewpointId && c.Start.SceneId==scene.Id &&
                     state.Concepts.FindLast(x=>x.Origin==c.Start.Origin)==c.Latest
                     ? c.Start.Rule.States.Where(s=>s.Holder==Holder(c.Start.Rule,c.Latest.Value) && s.Name!=c.Latest.Value)
                         .Select(s=>s.Name).ToArray() : [])).Take(32).ToArray();
@@ -100,7 +104,7 @@ public static partial class ReadingConcepts
             if (!Here(book,scene,start) ||
                 !current.KnownTo.Contains(scene.ViewpointId) ||
                 (Holder(rule,current.Value) ?? start.ActorId)!=scene.ViewpointId ||
-                start.SourceItemId != null && !CanFollowItem(book, scene, state, start)) continue;
+                (start.SourceItemId != null || start.Discovered) && !CanFollowItem(book, scene, state, start)) continue;
             foreach (var (index,step) in rule.Steps.Index())
             {
                 if (step.From!=current.Value || !Ready(scene,state,step) || !MayReceive(book,scene,state,rule,step.To) ||
@@ -184,7 +188,11 @@ public static partial class ReadingConcepts
 
     // An unsolicited observation can make a choice available, never take it.
     // The existing committed turn owns the inference. No new turn or time passes.
-    public static Reading ObserveRule(BookEdition book,Reading state,StoryAction proposal,string visible)
+    public static Reading ObserveRule(BookEdition book,Reading state,StoryAction proposal,string visible) =>
+        ObserveRule(book, state, proposal, visible, null);
+
+    internal static Reading ObserveRule(BookEdition book, Reading state, StoryAction proposal, string visible,
+        ActionDiscovery.Target? discovery)
     {
         if(proposal.Concept?.NewRule is not { } rule || rule.Memory!=null ||
             state.Revision<=0 || state.Concepts.Any(c=>c.Origin==state.Revision) ||
@@ -192,8 +200,13 @@ public static partial class ReadingConcepts
         var scene=book.FindScene(state.SceneId)!.At(state);
         var verified=Propose(book,state,rule,visible);
         if(verified.Id!=proposal.Id || verified.Label!=proposal.Label)return state;
+        if (discovery != null && !SupportsDiscovery(book,scene,state,rule,discovery.ItemId)) return state;
         var change=new ConceptChange(state.Revision,state.Revision,scene.ViewpointId,scene.Id,
-            rule.Initial,"reviewed inference",[scene.ViewpointId]) { Rule=rule };
+            rule.Initial,"reviewed inference",[scene.ViewpointId])
+        {
+            Rule = rule, SourceItemId = discovery?.ItemId, Discovered = discovery != null,
+            ItemCircumstances = discovery == null ? null : Circumstances(book, scene, state)
+        };
         return state with {Concepts=[..state.Concepts,change]};
     }
 
@@ -205,7 +218,7 @@ public static partial class ReadingConcepts
         return StoryEngine.ApplyResolved(book,state,verified);
     }
 
-    internal static Reading Record(Scene scene,Reading state,StoryAction action)
+    internal static Reading Record(BookEdition book, Scene scene, Reading before, Reading state, StoryAction action)
     {
         if (action.Concept is not { } update) return state;
         var rule=update.NewRule ?? state.Concepts.First(c=>c.Origin==update.Origin).Rule!;
@@ -213,7 +226,11 @@ public static partial class ReadingConcepts
         var audience=new[]{scene.ViewpointId,owner}.OfType<string>().Distinct().ToArray();
         var change=new ConceptChange(state.Revision,update.Origin,scene.ViewpointId,scene.Id,update.Target,
             update.Correction ? "reader correction" : update.NewRule!=null ? "reviewed inference" : "experienced",audience)
-            { Rule=update.NewRule, SourceItemId=update.NewRule != null ? action.SourceUse?.ItemId : null };
+            {
+                Rule = update.NewRule, SourceItemId = update.NewRule != null ? action.SourceUse?.ItemId : null,
+                ItemCircumstances = update.NewRule != null && action.SourceUse != null
+                    ? Circumstances(book, scene, before) : null
+            };
         var memories=state.CharacterMemories;
         if (rule.Memory!=null && owner!=null)
         {

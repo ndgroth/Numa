@@ -1,6 +1,6 @@
 # Reanalyse a published interactive edition
 
-The historical Gold Rush proposals below require the exact 2.5.4 source digests. The commands use the pre-audio source snapshot under ../NumaData/local/gold-audio. If restoring it elsewhere, substitute its path. New proposals should target the [current edition](../../NumaData/books/gold-rush/2.5.6/AUTHORING.md) and its digests.
+The historical Nika proposals below require the exact 2.5.4 source digests. The commands use the pre-audio source snapshot under ../NumaData/local/gold-audio. If restoring it elsewhere, substitute its path. New proposals should target the [current edition](../../NumaData/books/gold-rush/2.5.6/AUTHORING.md) and its digests.
 
 ```powershell
 dotnet run -c Release --project src/Numa.Author -- reanalyse ../NumaData/local/gold-audio/2.5.4 2.8.1 ../NumaData/books/gold-rush/adaptations/2.5.4-format22.json
@@ -24,7 +24,7 @@ An optional fourth argument supplies an [authored proposal file](../../NumaData/
 dotnet run -c Release --project src/Numa.Author -- reanalyse ../NumaData/books/the-last-beacon/1.2.1 2.2.1
 ```
 
-In the Gold Rush candidate, revisit the gate after working the latch in Graham's sight. Try the optional wage account after the lesson, then switch to Graham. At the library table, photograph the letter and recall it. At the globe, send the photograph and delete the local copy. In the alternate motel opening, wait and check for a ride again.
+In the Nika candidate, revisit the gate after working the latch in Graham's sight. Try the optional wage account after the lesson, then switch to Graham. At the library table, photograph the letter and recall it. At the globe, send the photograph and delete the local copy. In the alternate motel opening, wait and check for a ride again.
 
 Inspect `comparisons` in `authoring/reanalysis.json` for paired probes from real starts. Each reached case records the scenario and steps leading to the action. The search covers up to 64 bindings, 24 steps per route and 768 transitions. Unreached cases are listed separately. The verifier still checks original actions, destinations and passages, exercises the source commands on the new edition, and checks the candidate's own replay receipts. Changes in unchosen alternatives appear in `alternativeChanges`.
 
@@ -41,7 +41,7 @@ dotnet run -c Release --project src/Numa.Author -- reanalyse ../NumaData/local/e
 dotnet run -c Release --project src/Numa.Author -- compare ../NumaData/local/edition-upgrades/the-last-beacon/2.3.0 ../NumaData/books/the-last-beacon/adaptations/2.3.0-comparisons.json
 ```
 
-In Gold Rush, work the latch yourself. Try the rail with one hand and then indicate the rubbed paint or change your grip. On the kitchen steps, draft and send a question. Return to the gate and follow Graham on the drive. He can read the message, ignore it or answer after understanding it. After his reply, return to Max and wait one minute for delivery. In The Last Beacon, help Bea, write a note at the counter, leave it and follow Bea. Wait one minute and open the note.
+In Nika, work the latch yourself. Try the rail with one hand and then indicate the rubbed paint or change your grip. On the kitchen steps, draft and send a question. Return to the gate and follow Graham on the drive. He can read the message, ignore it or answer after understanding it. After his reply, return to Max and wait one minute for delivery. In The Last Beacon, help Bea, write a note at the counter, leave it and follow Bea. Wait one minute and open the note.
 
 ## Finding contradictions
 
@@ -67,7 +67,7 @@ dotnet run -c Release --project src/Numa.Author -- reanalyse ../NumaData/books/t
 dotnet run -c Release --project src/Numa.Author -- compare ../NumaData/local/edition-upgrades/the-last-beacon/2.4.0 ../NumaData/books/the-last-beacon/adaptations/2.4.0-comparisons.json
 ```
 
-In Gold Rush, work the latch yourself and test the weight. Answer the question aloud or demonstrate the problem. Offer to hold the gate and decide whether to follow through. Back on the steps, send the question and wait six minutes. The recipient can answer while the reader stays with Max.
+In Nika, work the latch yourself and test the weight. Answer the question aloud or demonstrate the problem. Offer to hold the gate and decide whether to follow through. Back on the steps, send the question and wait six minutes. The recipient can answer while the reader stays with Max.
 
 In The Last Beacon, have Bea put her answer inside the tin. Either decision about the separate envelope lets Kit return to the ticket counter. Check the tin before unfolding the reply. The original route to the envelope ending still requires Bea to leave it.
 
@@ -93,7 +93,7 @@ dotnet run -c Release --project src/Numa.Author -- reanalyse ../NumaData/books/t
 dotnet run -c Release --project src/Numa.Author -- compare ../NumaData/local/edition-upgrades/the-last-beacon/2.5.0 ../NumaData/books/the-last-beacon/adaptations/2.5.0-comparisons.json
 ```
 
-In Gold Rush, try the latch yourself, then test the rail with one hand. Answer “The second one” or combine an answer with “When will you fix it?” In a separate branch, ask about the mark on the post, then ask “How do you know?” On the kitchen steps, send the gate question and try “Keep working until Graham replies.” In The Last Beacon, visit the landing and ask “How can I inspect the lunch tin?” Confirm the return journey before checking what is inside.
+In Nika, try the latch yourself, then test the rail with one hand. Answer “The second one” or combine an answer with “When will you fix it?” In a separate branch, ask about the mark on the post, then ask “How do you know?” On the kitchen steps, send the gate question and try “Keep working until Graham replies.” In The Last Beacon, visit the landing and ask “How can I inspect the lunch tin?” Confirm the return journey before checking what is inside.
 
 ## Checking consequences in format 20
 
@@ -122,7 +122,7 @@ dotnet run -c Release --project src/Numa.Author -- discover ../NumaData/local/ed
 dotnet run -c Release --project src/Numa.Author -- replay ../NumaData/local/edition-upgrades/the-last-beacon/2.6.0 interactions local/tin-search.json
 ```
 
-In Gold Rush, ask about the mark on the post, then compare it with the catch to verify the gardener's statement. On the steps, draft the question and fork before revising it. Compare the two replies and the shared commitment. In The Last Beacon, ask about the tin, read the fare time and stamping instructions, and check the harbour log. Compare the till clock with the radio, then examine the landing print and check the camera clock.
+In Nika, ask about the mark on the post, then compare it with the catch to verify the gardener's statement. On the steps, draft the question and fork before revising it. Compare the two replies and the shared commitment. In The Last Beacon, ask about the tin, read the fare time and stamping instructions, and check the harbour log. Compare the till clock with the radio, then examine the landing print and check the camera clock.
 
 ## Checking connected decisions in format 21
 
@@ -153,7 +153,7 @@ dotnet run -c Release --project src/Numa.Author -- replay ../NumaData/local/edit
 dotnet run -c Release --project tests/Numa.Checks -- --check-connected ../NumaData/local/edition-upgrades
 ```
 
-In Gold Rush, count the paid days in the hall. At the gate, inspect the catch, leave it ajar, then ask why the answer changed. Try promising to hold the gate before returning to the steps and compare the time available before and after a delay. In The Last Beacon, check when the ticket was stamped, send the original time, check the clock and send a correction. Follow Bea and read the slips in both orders. The decision to copy an earlier time stays in the journal even when the form can be amended.
+In Nika, count the paid days in the hall. At the gate, inspect the catch, leave it ajar, then ask why the answer changed. Try promising to hold the gate before returning to the steps and compare the time available before and after a delay. In The Last Beacon, check when the ticket was stamped, send the original time, check the clock and send a correction. Follow Bea and read the slips in both orders. The decision to copy an earlier time stays in the journal even when the form can be amended.
 
 ## Comparing the consequences of matched choices
 
@@ -188,7 +188,7 @@ dotnet run -c Release --project src/Numa.Author -- compare ../NumaData/local/edi
 dotnet run -c Release --project src/Numa.Author -- compare ../NumaData/local/edition-upgrades/the-last-beacon/2.9.0 ../NumaData/books/the-last-beacon/adaptations/2.9.0-comparisons.json
 ```
 
-In Gold Rush, read the schedule before budgeting for five to seven paid days. Ask Graham to measure the gate, wait six minutes, then try the rail again. Compare the revised finish with a reading where the rail stayed still. In The Last Beacon, check when a fare is stamped, read the service strip on the till, and ask “Did the ferry leave before 08:10?” Compare the answer after checking the radio. In a separate reading ask Bea to omit Kit's name, agree to the request as Bea and decide how to file the report. Check which evidence changes Kit's trust.
+In Nika, read the schedule before budgeting for five to seven paid days. Ask Graham to measure the gate, wait six minutes, then try the rail again. Compare the revised finish with a reading where the rail stayed still. In The Last Beacon, check when a fare is stamped, read the service strip on the till, and ask “Did the ferry leave before 08:10?” Compare the answer after checking the radio. In a separate reading ask Bea to omit Kit's name, agree to the request as Bea and decide how to file the report. Check which evidence changes Kit's trust.
 
 ## Automatic chapter review in format 22
 
@@ -208,7 +208,7 @@ dotnet run -c Release --project tests/Numa.Checks -- --check-extended ../NumaDat
 dotnet run -c Release --project src/Numa.Author -- compare ../NumaData/local/edition-upgrades/the-last-beacon/2.8.0 ../NumaData/books/the-last-beacon/adaptations/2.8.0-comparisons.json
 ```
 
-In Gold Rush, work out a week's wages in the hall. Copy the sentence in the library and ask whether the two copies are independent. Check the notebook at the cabinet and ask about weekly pay again. In another reading, try the latch, ask Graham to measure the gate, wait two minutes for him to start, then compare four minutes of progress with the finished measurement six minutes later.
+In Nika, work out a week's wages in the hall. Copy the sentence in the library and ask whether the two copies are independent. Check the notebook at the cabinet and ask about weekly pay again. In another reading, try the latch, ask Graham to measure the gate, wait two minutes for him to start, then compare four minutes of progress with the finished measurement six minutes later.
 
 In The Last Beacon, check the ticket and the clock. Show Bea only the clock evidence, then try the photograph before and after verifying the camera clock. In a separate fork send a carbon copy, follow Bea and return her reading of the figures. Keep the letter, go back for the tin and open the reply. Clarify the number, then follow Bea again. Confirm her understanding by sending and reading a clean copy. Compare two runs in which she does or does not enter the mistaken time before the clarification.
 
@@ -237,7 +237,7 @@ On 13 December 2026 the following independent 2.1.0 editions were staged. The fu
 
 | Source | Enriched scenes | Citations | Candidate paths | Commands |
 | --- | ---: | ---: | ---: | ---: |
-| Gold Rush 1.10.3 | 10 | 11 | 17 | 345 |
+| Nika 1.10.3 | 10 | 11 | 17 | 345 |
 | The Last Beacon 1.1.0 | 1 | 1 | 13 | 47 |
 | Tom Sawyer 1.3.0 | 51 | 62 | 15 | 189 |
 | War and Peace 1.3.0 | 152 | 173 | 13 | 512 |

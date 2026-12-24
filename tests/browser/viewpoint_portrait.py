@@ -1,4 +1,4 @@
-"""Exercise the current chapter routes or the legacy Gold Rush 2.5.9 gate fixture."""
+"""Exercise the current chapter routes or the legacy Nika 2.5.9 gate fixture."""
 import os
 import re
 import sys
@@ -33,7 +33,7 @@ def run(base):
 
         def select(name):
             page.goto(base + "/bookshelf")
-            button("Start a new reading of Gold Rush").click()
+            button("Start a new reading of Nika").click()
             expect(page.locator(".reader-opening")).to_be_visible()
             expect(card).to_have_count(0)
             expect(profile).to_have_count(0)
@@ -114,7 +114,7 @@ def run(base):
             assert position() == before, f"Opening {name} changed the reading or current page"
 
         register_reader(page, base, "Viewpoint")
-        cover = page.get_by_role("article", name="Gold Rush", exact=True).locator(".book-cover img")
+        cover = page.get_by_role("article", name="Nika", exact=True).locator(".book-cover img")
         legacy = urlsplit(cover.get_attribute("src")).path.endswith("/2.5.9")
         if legacy:
             max_name, max_photo = "Max Morrow", "opening-max-casting-headshot.jpg"

@@ -27,6 +27,8 @@ public static class FullCastProfiles
         var paragraphs = source?.Chapters.SelectMany(c => c.Paragraphs.Select(p => (p.Id,c.Number,p.Text)))
             .ToDictionary(p => p.Id);
         var routes = draft.Scenes.ToLookup(s => s.Viewpoint);
+        var turningPoints = draft.Literary?.Reviews.Where(r => r.Decision is "accept" or "arc")
+            .SelectMany(r => new[] { r.Earlier,r.Later }).ToLookup(e => e.ParagraphId);
         foreach(var person in draft.Cast)
         {
             token.ThrowIfCancellationRequested();
@@ -43,6 +45,15 @@ public static class FullCastProfiles
             var earlier = before?.CastObservations.Select(e=>e.Quote).ToHashSet();
             var changed = earlier is { Count: > 0 } ? observed.Where(o=>!earlier.Contains(o.Evidence.Quote)).ToArray() : [];
             var priority = StudioSource.Sample(changed,6);
+            if (route.Length > 12 && turningPoints != null)
+            {
+                // Preserve both sides of reviewed developments if the actor already has a cited
+                // encounter there. No private interpretation is passed to the disposition writer.
+                var relevant = route.Where(o => turningPoints[o.Evidence.ParagraphId].Any(point =>
+                    o.Evidence.Quote.Contains(point.Quote,StringComparison.Ordinal) ||
+                    point.Quote.Contains(o.Evidence.Quote,StringComparison.Ordinal))).ToArray();
+                priority = priority.Concat(StudioSource.Sample(relevant,4)).DistinctBy(o => o.Evidence).ToArray();
+            }
             var stages=priority.Concat(StudioSource.Sample(route,12-priority.Length))
                 .DistinctBy(o=>o.Evidence).OrderBy(o=>o.Chapter).ToArray();
             var priorRole = before?.PickerRole;
@@ -101,7 +112,8 @@ public static class FullCastProfiles
         foreach (var item in all)
             if (ReferenceEquals(output[item.Person.Id], item.Person))
                 output[item.Person.Id] = item.Person with { AnalysisKey = null };
-        return draft with{Cast=draft.Cast.Select(p=>output[p.Id]).ToList()};
+        var profiles = draft with { Cast = draft.Cast.Select(p => output[p.Id]).ToList() };
+        return await CharacterStudies.EnrichAsync(profiles,source,provider,cacheDir,progress,token);
     }
 
     // Keep brief appearances together without sending several full timelines in one request.

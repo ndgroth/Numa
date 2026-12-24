@@ -1,4 +1,4 @@
-"""Private marks and named paths on a disposable offline reader with Gold Rush."""
+"""Private marks and named paths on a disposable offline reader with Nika."""
 import os
 import re
 import sys
@@ -79,7 +79,7 @@ def run(base):
             page.wait_for_function("() => CSS.highlights.get('numa-personal')?.size > 0")
 
         register_reader(page, base, "Annotations")
-        button("Start a new reading of Gold Rush").click()
+        button("Start a new reading of Nika").click()
         expect(page.locator(".reader-opening")).to_be_visible()
         activate(page, page.locator(".opening-lead"))
         expect(visible.locator(".prose-link").first).to_be_visible()
@@ -191,7 +191,7 @@ def run(base):
         button("Save name").click()
         expect(page.locator(".path-label").first).to_contain_text("A walk to the gate")
         page.goto(base + "/bookshelf")
-        button("Expand readings for Gold Rush").click()
+        button("Expand readings for Nika").click()
         saved = page.locator(f'a.library-run[href="{urlsplit(original).path}"]')
         expect(saved).to_contain_text("A walk to the gate")
         saved.click()

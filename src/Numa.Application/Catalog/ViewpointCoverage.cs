@@ -33,7 +33,7 @@ public sealed record ViewpointCoverage(int Scenes, int TotalChapters, IReadOnlyL
 
     public IReadOnlyList<string>? ChapterLabels { get; init; }
     private static IEnumerable<Scene> PlayableScenes(BookEdition book) =>
-        book.Scenes.Where(s => !s.Ending && s.Id != "choose-viewpoint");
+        book.Scenes.Where(s => !s.Ending && s.HistoryScope == null && s.Id != "choose-viewpoint");
     internal static int ChapterCount(BookEdition book) =>
         PlayableScenes(book).Select(s => s.Chapter).DefaultIfEmpty().Max();
 
@@ -74,7 +74,7 @@ public sealed record ViewpointCoverage(int Scenes, int TotalChapters, IReadOnlyL
         pending.Push(first);
         while (pending.TryPop(out var id))
         {
-            if (book.FindScene(id) is not { Ending: false } scene || PovChoices.IsPicker(book, scene)) continue;
+            if (book.FindScene(id) is not { Ending: false, HistoryScope:null } scene || PovChoices.IsPicker(book, scene)) continue;
             yield return scene;
             foreach (var action in scene.Actions)
                 if (action.To is { } next && seen.Add(next)) pending.Push(next);

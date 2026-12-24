@@ -78,6 +78,10 @@ Catalogue imports and direct publications prepare each selected title after its 
 
 Numa searches up to 4,096 approved recordings by prompt and keywords, respecting material, gesture, duration, looping, performer count and mood. An incomplete inventory disables new purchases. The most frequent eligible gaps are grouped by sound description and format. The server sends only a fixed sound description and recording settings to ElevenLabs. The import pass excludes character names, narrative text and private editorial notes.
 
+For footsteps, heel taps and door knocks, the reader and Studio use the words attached to each action. In “Slow footsteps rang on the boards, then her heel tapped twice quickly on marble,” the first sound is a slow walk on wood. The second uses one marble tap played twice. The original word cue stays in place. If a page ends before the material or count appears, the reader uses the details visible on that page.
+
+For two to four counted heel taps or door knocks, Studio looks for a recording of one contact and schedules each hit separately. The default gap between starts is 640 ms, with 360 ms for a quick sequence and 900 ms for a slow one. A walk requests three, four or six seconds according to pace. An explicit short design, such as a brief shower, keeps its own duration and playback mode even when another sound starts at the same words.
+
 The sound effects budget and provider settings apply. `Numa:Ai:Tasks:SoundEffects:MaximumNewPerImport` defaults to 8 new takes per edition pass and accepts 0 through 32. Zero disables paid import preparation. If the provider declines a request or becomes unavailable, preparation keeps its successful matches and stops requesting audio. Valid automatically generated recordings are tagged **Auto-added** and available for reuse. Separate Studio auditions still require approval.
 
 For a published title, use these arguments with the web host.
@@ -141,4 +145,4 @@ python tests/browser/cinematic_reading.py
 
 For publication verification use an empty disposable loopback `numa_reader_test` database with the Numa role and schema. Run `Numa.Checks --foley-publication <port> <edition-folder> <sheet-path>`, then `python tests/browser/foley_review.py <Studio.dll> <port> <edition-folder>` on that same test database. These checks use the real placement IDs with bundled test audio. They never require a provider key.
 
-The sound continuity check exercises 240 weather and movement turns on three independent branches. The current *Gold Rush* check covers the opening, other viewpoints and delayed consequences. The audio checks also cover the library fan and rain on the roof. Historical gate and arc checks use the 2.5.9 fixture that contains those routes.
+The sound continuity check exercises 240 weather and movement turns on three independent branches. The current *Nika* check covers the opening, other viewpoints and delayed consequences. The audio checks also cover the library fan and rain on the roof. Historical gate and arc checks use the 2.5.9 fixture that contains those routes.

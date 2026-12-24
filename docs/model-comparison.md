@@ -37,7 +37,7 @@ The earlier 471 requests were not retained verbatim. A fresh sample used 70 loca
 
 | Edition | Earlier direct matches | Updated direct matches |
 | --- | ---: | ---: |
-| Gold Rush 1.10.3 | 3 | 4 |
+| Nika 1.10.3 | 3 | 4 |
 | L’île des verres | 19 | 21 |
 | The Adventures of Tom Sawyer 1.3.0 | 11 | 13 |
 | War and Peace 1.3.0 | 8 | 11 |

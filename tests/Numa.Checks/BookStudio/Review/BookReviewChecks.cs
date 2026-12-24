@@ -136,7 +136,7 @@ internal static class BookReviewChecks
             Check.That(await speech.OnGetAsync("gold-rush", "speech", null, null) is PageResult &&
                 speech.Total > 0 && speech.Records.Count <= ReviewModel.PageSize && !speech.UsesSpeechModel &&
                 speech.Records.All(record => record.Evidence.Any(evidence => evidence.Quote!.Contains(record.Summary!))),
-                "published Gold Rush speaker review displays bounded source evidence with baseline ordering");
+                "published Nika speaker review displays bounded source evidence with baseline ordering");
             var fromSnapshot = Review();
             await fromSnapshot.OnGetAsync("gold-rush","overview",null,null,sourceChapter:74);
             Check.That(fromSnapshot.SourceText?.Text == "A paragraph kept in the source snapshot.",
@@ -145,7 +145,7 @@ internal static class BookReviewChecks
         finally { root.Delete(recursive: false); }
     }
 
-    private sealed class StoredEditorial(IReadOnlyDictionary<string,byte[]> files) : IEditionEditorialFiles
+    internal sealed class StoredEditorial(IReadOnlyDictionary<string,byte[]> files) : IEditionEditorialFiles
     {
         public Task<byte[]?> EditorialFileAsync(string bookId,string edition,string name,CancellationToken token) =>
             Task.FromResult(files.GetValueOrDefault(name));

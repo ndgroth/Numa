@@ -1,12 +1,12 @@
 # Numa Decision Systems engineering requirements
 
-For the Gold Rush edition, also apply the [Gold Rush project instructions](<../../Prv/Gold Rush/AGENTS.md>).
+For the Nika edition, also apply the [Nika project instructions](<../../Prv/Nika/AGENTS.md>).
 
 These rules apply to the reader, story engine, provider integrations, data packages, database tooling and authoring tools.
 
-Gold Rush is an example. Implement new behavior and fixes in shared code for arbitrary books, characters and situations. Keep authored prose, names, chapter references, portraits and story-specific decisions in edition data. Verify shared behavior with an unrelated book or independent fixture as well as Gold Rush.
+Nika is an example. Implement new behavior and fixes in shared code for arbitrary books, characters and situations. Keep authored prose, names, chapter references, portraits and story-specific decisions in edition data. Verify shared behavior with an unrelated book or independent fixture as well as Nika.
 
-Use the latest authored *Gold Rush* edition as the primary playtest for reader and Book Studio changes. Exercise its opening, alternate viewpoints, and later consequences as applicable. Use other books, including *War and Peace*, for additional coverage of different genres, lengths and casts. Keep book-specific content in the edition and test selection in development configuration.
+Use the latest authored *Nika* edition as the primary playtest for reader and Book Studio changes. Exercise its opening, alternate viewpoints, and later consequences as applicable. Use other books, including *War and Peace*, for additional coverage of different genres, lengths and casts. Keep book-specific content in the edition and test selection in development configuration.
 
 ## Numa branding
 
@@ -30,7 +30,7 @@ Use the latest authored *Gold Rush* edition as the primary playtest for reader a
 
 ## Storage and authoring
 
-- For Gold Rush, the linked project folder is the sole authoring authority. Keep only the publication built from that master and its matching active deployment files. Do not keep a second version as an archive, unpublished candidate, staging copy, Studio fork or whole-book test fixture. Test against the current publication or independent fixtures. Preserve the editable source project, its production materials and other titles.
+- For Nika, the linked project folder is the sole authoring authority. Keep only the publication built from that master and its matching active deployment files. Do not keep a second version as an archive, unpublished candidate, staging copy, Studio fork or whole-book test fixture. Test against the current publication or independent fixtures. Preserve the editable source project, its production materials and other titles.
 
 - When publishing a new version of a book, retain only the new published edition. Delete all earlier personal and shared readings for that title, including progress, choices, journals, notes, bookmarks and shared sessions. Delete all data exclusive to superseded editions, including database rows, editorial snapshots, old packages, caches, archives and unreferenced media. Apply this across every publication path. Preserve the editable master, other books, independent authoring work, shared library assets and anything referenced by the new edition.
 - Validate the replacement before deleting old data. Commit the database replacement and cleanup atomically, then verify the live edition and remove obsolete local copies. A failed publication must leave the previous edition playable. Check that no old readings or edition-specific data remain and report anything that could not be removed.
@@ -39,5 +39,5 @@ Use the latest authored *Gold Rush* edition as the primary playtest for reader a
 - Keep `bin` and `obj` excluded from SDK input globs even when redirecting build output. Never clean `local` wholesale. Preserve databases, credentials, drafts, uploads, voices, artwork and active work. Verify archived or duplicate assets by content before removing working copies.
 - Use PostgreSQL for reading persistence. The local launcher owns its cluster and its port. Use the dedicated Numa database, role and schema in every environment. Treat Red Rock and other applications’ instances, roles, schemas, volumes and data as outside this project.
 - Keep manuscripts, book packages, artwork, authoring workspaces, and book test data outside the application tree. Published editions and their referenced media load from PostgreSQL. Local development uses the sibling `NumaData` folder unless `Numa__Data__Path` selects another external location.
-- Treat the Gold Rush manuscript and approved visual references as read-only sources during publication. Record source references and label interpretations or proposals. When the author requests a manuscript edit, verify the source hash and apply the accepted change directly to the single master in the Gold Rush folder.
+- Treat the Nika manuscript and approved visual references as read-only sources during publication. Record source references and label interpretations or proposals. When the author requests a manuscript edit, verify the source hash and apply the accepted change directly to the single master in the Nika folder.
 - Use server-side secrets. Keep credentials, databases, generated candidates and local process metadata out of the source tree’s tracked files. Package public art and reader data explicitly. Respect the appearance and material locks in the parent project before preparing any new depiction.

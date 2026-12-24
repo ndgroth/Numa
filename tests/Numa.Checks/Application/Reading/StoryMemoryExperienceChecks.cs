@@ -93,7 +93,7 @@ internal static class StoryMemoryExperienceChecks
             command.Parameters.AddWithValue(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(shared))));
             Check.That((bool)(await command.ExecuteScalarAsync())!, "a shared speech memory reached the real PostgreSQL index");
         }
-        Console.WriteLine("Passed Gold Rush callbacks through generation, review, reload, a fork and shared dialogue.");
+        Console.WriteLine("Passed Nika callbacks through generation, review, reload, a fork and shared dialogue.");
 
         async Task Say(string words) => run = await reader.SpeakAsync(run.Id, run.Revision, "graham-pike", words);
     }

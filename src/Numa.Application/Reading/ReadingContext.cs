@@ -138,6 +138,7 @@ public sealed record ReadingContext(string Time, DateTimeOffset SavedAt,
         // A step inside a side scene can be a decision. Opening a recollection
         // or returning to the book should never displace it in the recap.
         if (id == "reader-detour") return before.Detour is { Recollection: false } && moment.Detour is { Recollection: false };
+        if (moment.Source is Moment.ReflectionSource or Moment.ComparisonSource) return false;
         return id is not (CharacterRecall.ActionId or WorldStudy.ActionId or StoryEnvironment.ActionId or
             "reader:instruction" or "correct-reading" or "wait-in-place" or "observe-surroundings" or "survey-scene") &&
             !id.StartsWith("clock:", StringComparison.Ordinal);

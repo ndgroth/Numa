@@ -21,9 +21,16 @@ public sealed partial class FoleyLibraryIndex
                 chapter < 1 || book.SoundFile(cue, chapter) != null) continue;
             var slot = new StoryRecording(cue, chapter);
             if (occupied.Contains(slot)) continue;
+            // A chapter file plays once. Only the sound sheet can repeat
+            // an isolated take at the requested intervals.
+            if (need.Contacts > 1)
+            {
+                slots[slot] = null;
+                continue;
+            }
             // Studio assignments affect the entire chapter. Avoid suggesting a
             // single take for different materials, performers or rhythms.
-            var signature = need with { SceneId = "", Key = "", Gain = 1 };
+            var signature = need.RecordingRequest();
             if (!slots.TryAdd(slot, signature) && slots[slot] != signature) slots[slot] = null;
         }
 

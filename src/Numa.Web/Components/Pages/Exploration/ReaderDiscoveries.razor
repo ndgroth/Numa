@@ -1,4 +1,10 @@
 @namespace Numa.Web.Components.Pages
+@if (VisiblePerspectives() is { Count: > 0 } timeline)
+{
+    <ReaderPerspectives @key="timeline" View="View" Notes="timeline" />
+    if (!browser.Filtered && browser.Matches.Count == 0) return;
+    <h3>Other discoveries</h3>
+}
 <div class="mail-filters">
     <label class="note-search">Search discoveries
         <input type="search" placeholder="Person, place, topic or words" maxlength="100"
@@ -123,6 +129,17 @@ else
     private IReadOnlyList<PassageBlock> blocks = [];
 
     protected override void OnInitialized() => browser = new(View, Segment, SeenThrough);
+
+    private IReadOnlyList<PerspectiveNote> VisiblePerspectives()
+    {
+        // Even a changed "Current" label on an earlier quote can spoil the end of the passage.
+        if (SeenThrough <= 0 || View.Personas.Count != 0 || Segment != Math.Max(0, View.SourceSegments.Count - 1) ||
+            View.SourceSegments.ElementAtOrDefault(Segment)?.AfterParagraph != null ||
+            View.Notes?.Value.Perspectives is not { Count: > 0 } entries) return [];
+        var last = (View.SourceSegments.ElementAtOrDefault(Segment)?.Blocks ?? View.Passage).LastOrDefault();
+        return last != null && last.WordStart < SeenThrough &&
+            last.WordStart + Numa.Core.ChoiceWindow.WordCount(last.Text) <= SeenThrough ? entries : [];
+    }
 
     private void Clear()
     {

@@ -13,6 +13,9 @@ public sealed record PreparedExploration(PreparedTurn Opening, PreparedTurn Foll
     internal bool ConflictsWith(IEnumerable<string> choiceLabels) =>
         Keys(Opening).Concat(Keys(Followup)).Intersect(choiceLabels.Select(StudioSource.Key)).Any();
 
+    internal IEnumerable<string> Phrases() => Opening.Aliases.Append(Opening.Label)
+        .Concat(Followup.Aliases.Append(Followup.Label));
+
     private static IEnumerable<string> Keys(PreparedTurn turn) => turn.Aliases.Append(turn.Label).Select(StudioSource.Key);
 
     internal static bool Usable(PreparedTurn? turn) => turn is not null &&

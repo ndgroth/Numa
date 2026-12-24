@@ -151,7 +151,7 @@ internal static class SoundRepairChecks
                 quiet++;
             }
         }
-        Console.WriteLine($"Gold Rush isolated custom cues: {total} total, {eligible} lookup eligible, {local} local only, {quiet} intentionally silent.");
+        Console.WriteLine($"Nika isolated custom cues: {total} total, {eligible} lookup eligible, {local} local only, {quiet} intentionally silent.");
     }
 
     private static async Task CheckAtmospheresAsync()

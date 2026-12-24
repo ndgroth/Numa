@@ -69,7 +69,7 @@ public sealed partial class StudioWorkspace
     private IStoryProvider Writer(IServiceScope scope) => personal
         ? scope.ServiceProvider.GetRequiredKeyedService<IStoryProvider>(BookProcessingServices.AnalysisClient)
         : scope.ServiceProvider.GetRequiredService<IStoryProvider>();
-    private static IStoryProvider PreparationWriter(IStoryProvider writer) =>
+    internal static IStoryProvider PreparationWriter(IStoryProvider writer) =>
         writer is OpenRouterClient router ? router.ForManuscriptPreparation() : writer;
     // Studio routes take a GUID and resolve an editorial folder. Distinct leaf names
     // keep the private project out of those routes even under an aliased root path.
@@ -587,6 +587,17 @@ public sealed partial class StudioWorkspace
                         draft = await SocialPreparation.PrepareReunionsAsync(draft,source,preparation,AnalysisCache(p,"reunion-cache"),reporter,stop.Token);
                         draft = await TransferPreparation.EnrichAsync(draft,source,preparation,AnalysisCache(p,"transfer-cache"),reporter,stop.Token);
                         draft = await MaterialContinuity.EnrichAsync(draft,source,preparation,AnalysisCache(p,"world-continuity-cache"),reporter,stop.Token,requireCompletedAnalysis:true);
+                        if (draft.Literary is { } analysis)
+                        {
+                            var limit = Math.Clamp(1+analysis.Windows/80,1,3);
+                            var review = SceneImprovement.Plan(draft,limit:limit);
+                            draft = await SceneImprovement.ImproveAsync(draft,review,preparation,AnalysisCache(p,"role-cache"),
+                                reporter,stop.Token);
+                            draft = await AlternativeHistories.ContinueAsync(draft,source,preparation,
+                                AnalysisCache(p,"thread-cache"),reporter,stop.Token,
+                                services.GetRequiredService<IConfiguration>().GetValue("Numa:Studio:ReconstructionLimit",
+                                    AlternativeHistories.ChapterLimit));
+                        }
                         if (!personal) draft = await PairedRoutePreparation.PrepareAsync(draft,source,preparation,AnalysisCache(p,"paired-cache"),stop.Token);
                     }
                     finished = await CompileDraftAsync(p,source,draft,stop.Token,inputKey,sectionWork);
@@ -642,26 +653,39 @@ public sealed partial class StudioWorkspace
                 await supplied.WriteRelationshipsAsync(Folder(id), token);
         }
         var baselineSourceHash = AnalysisBaselineHash(project);
-        var cast = await ManuscriptCast.ReadAsync(source,seed,provider,AnalysisCache(project,"cast-pass"),reporter,token);
+        var cast = await ManuscriptCast.ReadAsync(source,seed,completeBook ? preparation : provider,
+            AnalysisCache(project,"cast-pass"),reporter,token,readLiterature:completeBook);
         var voice = await ManuscriptVoiceAnalysis.AnalyzeAsync(manuscript,provider,AnalysisCache(project,"voice-cache"),reporter,token,
             baselineSourceHash);
-        var threads = await StudioStoryThreads.AnalyzeAsync(source,preparation,AnalysisCache(project,"thread-cache"),reporter,token,
-            requireCompletedAnalysis:true, baselineSourceHash:baselineSourceHash);
+        LiteraryAnalysis.Result? literary = null;
+        if (cast.Literary is { } reading)
+        {
+            var store = scope.ServiceProvider.GetService<PostgresReadingStore>();
+            var priority = store == null || reading.Observations.Count==0 ? null : await store.ImportPriorityAsync(token);
+            var cache = AnalysisCache(project,"thread-cache");
+            reading = await CloseReading.AssessAsync(source,reading,preparation,cache,priority,reporter,token);
+            literary = await LiteraryAnalysis.AnalyzeAsync(source,reading,preparation,cache,reporter,token);
+        }
+        var threads = literary?.Threads ?? await StudioStoryThreads.AnalyzeAsync(source,preparation,
+            AnalysisCache(project,"thread-cache"),reporter,token,requireCompletedAnalysis:true,baselineSourceHash:baselineSourceHash);
         var request = new StudioRequest(project.Title,project.Author,project.Period,names,project.KeyScenesOnly)
             { Voice=voice.Voice,Threads=threads,DeferParticipation=true };
         StudioDraft draft;
         if (completeBook)
         {
             reporter.Report(new("Building complete text", 0, source.Chapters.Count, "Linking every section and the requested viewpoints."));
-            draft = CreateCompleteDraft(project, source, request, cast, token);
+            draft = CreateCompleteDraft(project, source, request, cast, token) with { Literary = literary?.Reading };
             if (string.IsNullOrWhiteSpace(project.Period))
-                draft = draft with { Setting=await CompleteSetting.InferAsync(provider,source,draft.Setting,AnalysisCache(project,"setting-cache"),token) };
+                draft = draft with { Setting=await CompleteSetting.InferAsync(provider,source,draft.Setting,
+                    AnalysisCache(project,"setting-cache"),token,draft.Literary) };
             draft = cast.Reconcile(draft,source);
             if (supplied != null) draft = supplied.BindProfiles(draft);
             draft = await FullCastProfiles.EnrichAsync(draft,provider,AnalysisCache(project,"cast-cache"),reporter,token,source,seed);
             draft = await FullRoleEnrichment.EnrichAsync(draft,provider,AnalysisCache(project,"role-cache"),reporter,token,
                 concurrency:scope.ServiceProvider.GetRequiredService<IConfiguration>().GetValue("Numa:Studio:WritingConcurrency",6),
                 revisionReviewKeys:source.RevisionReviewKeys);
+            draft = await AlternativeHistories.PrepareAsync(draft,source,preparation,
+                AnalysisCache(project,"thread-cache"),reporter,token);
         }
         else
         {
@@ -737,6 +761,9 @@ public sealed partial class StudioWorkspace
             if (p.Draft != expected) throw new InvalidOperationException("The draft has changed. Reload the project.");
             if (string.IsNullOrWhiteSpace(p.Author)) throw new InvalidDataException("Save the book’s title and author before compiling.");
             var current = p.Draft == null ? null : Draft(p);
+            if (!JsonSerializer.SerializeToUtf8Bytes(draft.Histories, Json).AsSpan()
+                .SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(current?.Histories, Json)))
+                throw new InvalidDataException("Rebuild alternative histories from the reviewed source before changing the draft.");
             if (draft.ApprovedResponses.Count != 0 && (current == null ||
                 draft.ApprovedResponses.Except(current.ApprovedResponses).Any()))
                 throw new InvalidDataException("Review new or edited responses beside their source in Book Studio.");
@@ -821,7 +848,7 @@ public sealed partial class StudioWorkspace
         var writer = new SourceOpportunities(provider);
         var period = string.IsNullOrWhiteSpace(project.Period) ? draft.Setting.Period : project.Period;
         var choices = await writer.PrepareAsync(source,project.Title,period,AnalysisCache(project,"section-cache"),progress,token,
-            draft.Voice,draft.Threads,concurrency,AnalysisBaselineHash(project));
+            draft.Voice,draft.Threads,concurrency,AnalysisBaselineHash(project),draft.Literary);
         return await writer.ReviewAsync(source,choices,AnalysisCache(project,"section-review-cache"),progress,token,concurrency);
     }
 
@@ -915,7 +942,7 @@ public sealed partial class StudioWorkspace
             Save(Path.Combine(directory, "authoring", RevisionFile), sourceRevision);
         if (opportunities is not null)
         {
-            SourceOpportunities.Bind(directory,source,opportunities);
+            SourceOpportunities.Bind(directory,source,opportunities,draft);
             await SourceSpeech.ApplyAsync(directory,writer,AnalysisCache(p,"dialogue-cache"),report,token,ImportConcurrency());
         }
         if (draft.IncludesCompleteSource) await RestoreArtworkRoutesAsync(p, source, directory, token);

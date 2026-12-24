@@ -52,6 +52,8 @@ internal static class CapabilityImportChecks
         Check.That(book.FormatVersion == 7 && scene.Passage == string.Join("\n\n", source.Chapters[0].Paragraphs.Select(p => p.Text)) &&
             route.ItemUses is [{ConsumedOnUse:true}] && use != null && route.Capabilities?.Abilities.Contains("eat")==true,
             "a newly discovered viewpoint can be followed from the original route and can act on its immediate surroundings");
+        Check.That(ReasoningQuestions.Suggestions(book, active).Any(p => p.ActionId == use && p.Excerpt == route.Passage),
+            "a basic format 7 import can explain its available action without a live review");
         var result = StoryEngine.Apply(book,active,use!);
         Check.That(result.PersonalItems.Single().Consumed && StoryEngine.ResolveCustom(book,result,"I eat the last pear") is null &&
             SceneContinuity.Passage(route,result) != route.Passage, "the same item cannot be used up twice or reappear in the opening");
@@ -179,6 +181,8 @@ internal static class CapabilityImportChecks
             Jori can phase-tune the fog crystal on the bloom pad, making the fog crystal resonant, then gliss the fog crystal, making the fog crystal opaline.
 
             Sena could vesperize the drift prism from the wind loom, making the drift prism sunlit.
+
+            Tova can phase-tune the fog crystal on the bloom pad, making the fog crystal dim, then phase-tune the fog crystal, making the fog crystal luminous.
             """u8.ToArray(), "resonance.md", default);
         var draft = FullBookCompiler.CreateDraft(source, new("Resonance", "Writer", "", ["Jori"]));
         var actor = draft.Cast.Single(p => p.Name == "Jori");
@@ -217,6 +221,12 @@ internal static class CapabilityImportChecks
         Check.That(StoryEngine.ResolveCustom(book, other, first) == null && alternative != null &&
             StoryEngine.Apply(book, other, alternative).Turns.Last().Passage == "The drift prism became sunlit.",
             "another viewpoint uses its own source method, condition and tense");
+        var third = package.StartReading("as-" + draft.Cast.Single(p => p.Name == "Tova").Id);
+        var dim = StoryEngine.Apply(book, third, StoryEngine.ResolveCustom(book, third, first)!);
+        var lit = StoryEngine.Apply(book, dim, StoryEngine.ResolveCustom(book, dim, first)!);
+        Check.That(dim.Turns[^1].Attempt?.Condition == "dim" && lit.Turns[^1].Attempt?.Condition == "luminous" &&
+            StoryEngine.ResolveCustom(book, lit, first) == null && tuned.Turns[^1].Attempt?.Condition == "resonant",
+            "the identical method and target derive distinct effects from the actor and the prior state");
 
         foreach (var suffix in new[] { "making it resonant.", "making the bloom pad resonant.",
             "making the fog crystal resonant in rain.", "making the fog crystal resonant if charged.",

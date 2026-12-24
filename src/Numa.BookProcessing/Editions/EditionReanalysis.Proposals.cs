@@ -112,7 +112,7 @@ internal sealed partial class EditionReanalysis
             if (route == null || string.IsNullOrWhiteSpace(route.Scene) || string.IsNullOrWhiteSpace(route.Destination) ||
                 source.FindScene(route.Scene) is not { } site || !Playable(site) ||
                 site.Actions.Find(a => a.Id == route.Action) is not { To:not null, Requires:[var fact], Minutes:0,
-                    Speech.Count:0, Add.Count:0, Remove.Count:0, Forbids.Count:0, Timing:null } prior ||
+                    Speech.Count:0, Add.Count:0, Remove.Count:0, Forbids.Count:0, Timing:null, PerspectiveRequires:null } prior ||
                 source.FindScene(route.Destination) is not { } at || !Playable(at) || site.ViewpointId != at.ViewpointId ||
                 route.Aliases is not { Length:<=12 } || route.Minutes is <1 or >1440 ||
                 string.IsNullOrWhiteSpace(route.Passage) || route.Passage.Length > 800 ||

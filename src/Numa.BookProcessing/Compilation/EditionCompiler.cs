@@ -184,13 +184,22 @@ public static partial class EditionCompiler
                     option.Forecast?.Learns == true || option.Strategy != null)) == true ||
                 scene.Choices.Any(choice => choice.Document != null || choice.DisclosureRequires != null ||
                     choice.Account?.Basis == "cover" || choice.Forecast?.Learns == true || choice.Episode != null));
+        var memories = LiteraryBindings(draft, playableIds);
+        var perspectives = PerspectiveBindings(draft,playableIds,cast);
         var book = new BookEdition
         {
             Observations = draft.Observations,
             Volumes = draft.Volumes,
             Calendar = draft.Calendar,
             Responses = ResponseReview.Compile(draft),
-            FormatVersion = draft.Scenes.Any(s => s.ItemUses?.Any(u => u.Use.InferenceEvidence != null) == true)
+            FormatVersion = perspectives.Count > 0 ? BookEdition.PerspectiveFormat :
+                memories.Values.Any(m => m.Links.Any(l => l.Behavior != null)) ? BookEdition.BehaviorFormat :
+                memories.Count > 0 ? BookEdition.LiteraryFormat :
+                draft.Histories is { Paths.Count: >0 } ? BookEdition.HistoryFormat :
+                draft.Literary != null || draft.EventRules.Any(e => e.Routine != null) ||
+                draft.Scenes.Any(s => s.SituationEvidence?.Any(e => e.Routine != null) == true)
+                ? BookEdition.SimulationFormat :
+                draft.Scenes.Any(s => s.ItemUses?.Any(u => u.Use.InferenceEvidence != null) == true)
                 ? SceneItemUse.InferenceFormat :
                 draft.ApprovedReplies?.Any(r => r.Consequences != null) == true ? ReplyConsequences.Format :
                 draft.ApprovedReplies is { Count: > 0 } ? DialogueReturn.Format : requires25 ? 25 :
@@ -264,9 +273,19 @@ public static partial class EditionCompiler
         SituationPreparation.BindClaims(book,draft,source);
         SourceSituationTimeline.Bind(book,draft,source);
         ReplyScenes.Bind(book, draft, source, communication);
+        BindHistories(book, draft, mapAnchors);
         foreach (var scene in book.Scenes)
+        {
+            if (perspectives.TryGetValue(scene.Id,out var observations))
+                scene.Perspectives.AddRange(observations);
+            if (memories.TryGetValue(scene.Id,out var memory))
+            {
+                scene.LiteraryCues.AddRange(memory.Cues);
+                scene.LiteraryLinks.AddRange(memory.Links);
+            }
             if (scene.SourceEntryOffset is not null || scene.Interventions.Count != 0)
                 scene.CharacterDetails = null;
+        }
         var geography = mapAnchors.Count == 0 ? null : new StoryGeography
         {
             Version = 1, Credit = ManuscriptGeography.Credit, Places = mapPlaces.Values.ToArray(), Scenes = mapAnchors
@@ -363,11 +382,13 @@ public static partial class EditionCompiler
                 Speech = StudioSpeech.Bind(episode, episode.Passage, cast),
                 Communication = localCommunication,
                 CharacterDetails = CastObservations.Disclosed(episode,cast),
+                ResponsePolicies = CharacterStudies.Policies(episode,cast),
                 People = episode.Present.Where(p => p != person.Id).Select(p =>
                     ParticipantAnalysis.Compile(episode, person, cast[p], localCommunication?.GetValueOrDefault(p))).ToList(),
                 IncidentalItems = episode.Details.Where(d => d.Kind == "prop").Select(d => d.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
             };
             if (episode.World != null) book.EventRules.AddRange(episode.World.Events(episode,sceneId));
+            SituationPreparation.BindRoutines(book,episode,sceneId);
             foreach (var claim in episode.LocationClaims)
             {
                 var span = scene.Passage.IndexOf(claim.Evidence.Quote,StringComparison.Ordinal);
@@ -379,6 +400,8 @@ public static partial class EditionCompiler
             for (var n = 0; n < currentMind.Length; n++)
                 book.Facts.Add(PrivateFact(currentMind[n], "psychology", episode.Traits[n], person.Id));
             if (episode.Exploration is { } exploration) scene.Actions.AddRange(exploration.Bind(sceneId, person.Id, book.Facts));
+            if (episode.AdditionalExploration is {} added)
+                scene.Actions.AddRange(added.Bind(sceneId+".review",person.Id,book.Facts));
             for (var n = 0; n < episode.Choices.Count; n++)
             {
                 var choice = episode.Choices[n];

@@ -12,7 +12,7 @@ public static class ChapterReplay
         Chapters(book, book.Scenes).Select(group => group.FirstOrDefault(s => !s.Ending) ?? group.First());
 
     private static IEnumerable<IGrouping<(int Chapter, string ViewpointId), Scene>> Chapters(BookEdition book, IEnumerable<Scene> scenes) =>
-        scenes.Where(s => s.Chapter > 0 && !PovChoices.IsPicker(book, s) && s.ReplyReturn == null)
+        scenes.Where(s => s.Chapter > 0 && s.HistoryScope == null && !PovChoices.IsPicker(book, s) && s.ReplyReturn == null)
             .GroupBy(s => (s.Chapter, s.ViewpointId));
 
     public static ChapterRoute? Plan(BookEdition book, int chapter, string viewpointId,

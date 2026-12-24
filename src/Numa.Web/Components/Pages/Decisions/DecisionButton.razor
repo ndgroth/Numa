@@ -12,6 +12,10 @@
     {
         <span>@Label</span>
     }
+    @if (Hint?.EarlierChoice is { } earlier)
+    {
+        <small aria-hidden="true" class="decision-cause">@earlier</small>
+    }
     @if (Hint?.ChapterJump is { } jump)
     {
         <small aria-hidden="true" class="decision-jump">@jump</small>
@@ -37,7 +41,8 @@
 </button>
 
 @code {
-    private string? TimeDescription => Hint?.ChapterJump ?? Timing;
+    private string? TimeDescription => Hint?.EarlierChoice is not { } earlier ? Hint?.ChapterJump ?? Timing :
+        $"{earlier}. {Hint.ChapterJump ?? Timing}".Trim();
     private string? Timing => Hint?.Estimate is not { } estimate ? null :
         Hint.Caution == null ? estimate : $"{estimate}. {Hint.Caution}.";
 

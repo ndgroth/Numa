@@ -20,11 +20,14 @@ internal sealed partial class EditionReanalysis
 
     private static bool Playable(Scene scene) => !scene.Ending && scene.Id != "choose-viewpoint" &&
         scene.ViewpointId != "source-narrator" && scene.Interventions.Count == 0;
-    private static bool Fallback(StoryAction action) =>
+    private static bool RouteFallback(StoryAction action) =>
         action.Requires.Count == 0 && action.Forbids.Count == 0 && action.Held == null && action.Object == null &&
         action.Handoff == null && action.Exchange == null && action.Pursuit == null && action.BeliefRequires == null &&
         action.ArcRequires.Count == 0 && action.SituationRequires.Count == 0 && action.SituationChanges.Count == 0 &&
-        action.Document == null && action.DisclosureRequires == null && action.Account == null;
+        action.PerspectiveRequires == null;
+
+    private static bool Fallback(StoryAction action) =>
+        RouteFallback(action) && action.Document == null && action.DisclosureRequires == null && action.Account == null;
 
     // Bind an existing document chain only when all entrances grant the
     // same physical fact and the copied words occur in the displayed original.

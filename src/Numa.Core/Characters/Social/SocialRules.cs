@@ -97,6 +97,10 @@ public sealed record ReputationEffect(string Topic, string Statement, int Direct
 
 public sealed record SocialChange(int Revision, string SceneId, string Key, string ActorId, string SubjectId, string Kind)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool DeliberateReply { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? QuestionEstimateUntil { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ReputationEffect? Reputation { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

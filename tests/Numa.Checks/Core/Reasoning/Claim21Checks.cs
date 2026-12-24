@@ -165,7 +165,7 @@ internal static class Claim21Checks
             site["world"]!["reality"]=JsonSerializer.SerializeToNode(model,JsonSerializerOptions.Web);
         });
         Check.That(book.Scene("role.source-narrator.1").Passage.Contains("fifty dollars a day"),
-            "The daily rate comes from the first chapter of Gold Rush.");
+            "The daily rate comes from the first chapter of Nika.");
         var opening=PreviewNavigation.Open(book,book.StartReading("as-"+max));
         var unknown=await Play(book,opening,query);
         var amount=await Play(book,opening,"count-paid-days",query);

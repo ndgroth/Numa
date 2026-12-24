@@ -1,4 +1,4 @@
-"""Use disposable loopback data. Default Tom Sawyer uses guests, --chapters tests Gold Rush accounts."""
+"""Use disposable loopback data. Default Tom Sawyer uses guests, --chapters tests Nika accounts."""
 import re
 import sys
 from urllib.parse import urlsplit
@@ -51,7 +51,7 @@ def check_chapters(browser, origin):
     friend = browser.new_page(viewport=LAPTOP)
     for page in [host, friend]:
         register_reader(page, origin, "Shared")
-    activate(host, host.locator("article.shelf-book", has_text="Gold Rush").locator(".read-together"))
+    activate(host, host.locator("article.shelf-book", has_text="Nika").locator(".read-together"))
     expect(host.locator(".shared-advanced input[type=search]")).to_be_hidden()
     expect(host.locator(".shared-roles button").first).to_be_in_viewport()
     for role in ("Max", "Karla"):
@@ -137,7 +137,7 @@ def check_chapters(browser, origin):
     expect(friend.locator("numa-story-time")).not_to_have_attribute("data-phase", "Before dawn")
     host.close()
     friend.close()
-    print("Gold Rush role availability, page starts, private bookmarks and local TV screens passed.")
+    print("Nika role availability, page starts, private bookmarks and local TV screens passed.")
 
 
 def check_mode(browser, origin, synchronized):

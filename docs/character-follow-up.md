@@ -1,6 +1,6 @@
 # How characters follow up on messages, questions and promises
 
-Open **Explore → Conversations → Follow an exchange** to review dialogue you have already reached. Select **Only lines with a question** and choose a speaker. Under **Next speaker**, choose another character or **No other speaker nearby**. You can try this in *Gold Rush* 3.0.7 and *War and Peace* 1.3.1.
+Open **Explore → Conversations → Follow an exchange** to review dialogue you have already reached. Select **Only lines with a question** and choose a speaker. Under **Next speaker**, choose another character or **No other speaker nearby**. You can try this in *Nika* 3.0.7 and *War and Peace* 1.3.1.
 
 The first three batches concern interactive story rules supplied by an edition. The fourth works with attributed dialogue in existing readings. All four use local story data.
 
@@ -48,7 +48,7 @@ A change of speaker describes the sequence on the page. It cannot establish that
 
 | Source reading | Question lines | Different voice nearby | No different voice nearby |
 |---|---:|---:|---:|
-| Gold Rush 3.0.7, first 12 chapters | 42 | 23 | 19 |
+| Nika 3.0.7, first 12 chapters | 42 | 23 | 19 |
 | War and Peace 1.3.1, first 35 chapters | 74 | 27 | 47 |
 
 These counts describe the sampled passages. Each line with at least one question mark counts once.

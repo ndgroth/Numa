@@ -37,7 +37,7 @@ The latest eight local packages were processed as separate 2.0.0 candidates. Eac
 
 | Source | New speaker spans | New sound cues | Scenes with a new motif | Matching paths | Commands replayed |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Gold Rush 1.10.3 | 0 | 0 | 138 | 17 | 345 |
+| Nika 1.10.3 | 0 | 0 | 138 | 17 | 345 |
 | The Last Beacon 1.1.0 | 0 | 0 | 3 | 13 | 47 |
 | Tom Sawyer 1.3.0 | 192 | 1 | 27 | 15 | 194 |
 | War and Peace 1.3.0 | 2,025 | 24 | 109 | 13 | 545 |
@@ -46,4 +46,4 @@ The latest eight local packages were processed as separate 2.0.0 candidates. Eac
 
 The four samples opened immediately at their endings. The counts measure preparation and replay. No human voice or music review was performed. [Upgrade checks](../tests/Numa.Checks/BookProcessing/Publication/UpgradeChecks.cs) verify that a reading opened before a new edition still resolves to its original digest and can take the same next action after reload.
 
-The editorial scan found 1,025 passage references for review, including 7 in Gold Rush, 2 in The Last Beacon, 148 in Tom Sawyer and 868 in War and Peace. No references were omitted. These are possible clues. They did not alter the actions available to readers.
+The editorial scan found 1,025 passage references for review, including 7 in Nika, 2 in The Last Beacon, 148 in Tom Sawyer and 868 in War and Peace. No references were omitted. These are possible clues. They did not alter the actions available to readers.

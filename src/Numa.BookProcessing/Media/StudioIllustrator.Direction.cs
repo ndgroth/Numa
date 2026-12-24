@@ -81,7 +81,8 @@ public sealed partial class StudioIllustrator
                 return slot with { Subject = $"{actor.Name}. {note} Show this subject at first appearance. " +
                     "For people use a head-and-shoulders portrait. Preserve a nonhuman subject’s own anatomy, materials and scale in a centered character study." };
             }
-            if (slot.Chapter is not int chapter) return slot;
+            if (slot.Chapter is not int chapter ||
+                slot.SceneId is { } site && book.FindScene(site)?.HistoryScope != null) return slot;
             var stage = guide.Stages.Where(s => s.FromChapter <= chapter && chapter <= s.ToChapter).Select(s => s.Brief);
             return slot with { Subject = string.Join(" ", stage.Prepend(slot.Subject)) };
         }

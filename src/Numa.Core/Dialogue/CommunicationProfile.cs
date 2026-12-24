@@ -92,7 +92,9 @@ public static partial class CharacterDialogue
         throw NoSpokenMode(options);
     }
 
-    public static string SignalExample(Scene scene) => Profile(scene,scene.ViewpointId)?.Signal ?? "signals";
+    internal static string? KnownSignal(Scene scene, string actor) => Profile(scene,actor)?.Signal;
+
+    public static string SignalExample(Scene scene) => KnownSignal(scene,scene.ViewpointId) ?? "signals";
 
     public static bool EstablishedSignal(Scene scene, string text)
     {

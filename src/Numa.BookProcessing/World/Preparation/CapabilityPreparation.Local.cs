@@ -130,7 +130,7 @@ internal static partial class CapabilityPreparation
         return IncidentalActions.ParsePickup(label) == null && !scene.Choices.Any(c => Command(c.Label) == Command(label));
     }
 
-    private static bool DirectStatement(string? paragraph, string sentence)
+    internal static bool DirectStatement(string? paragraph, string sentence)
     {
         if (paragraph == null || paragraph == sentence) return true;
         if (paragraph.Length > 4096) return false;

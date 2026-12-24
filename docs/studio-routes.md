@@ -58,4 +58,4 @@ dotnet run --project tests/Numa.Checks --no-build -- --studio-routes
 node --test tests/browser/studio_history.mjs
 ```
 
-With the development editions installed, `--current-edition` checks Gold Rush, including a late Max decision and Karla’s delayed callback. The `--reader-history` suite also checks the route counts against the scenes in War and Peace.
+With the development editions installed, `--current-edition` checks Nika, including a late Max decision and Karla’s delayed callback. The `--reader-history` suite also checks the route counts against the scenes in War and Peace.

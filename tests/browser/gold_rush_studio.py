@@ -1,4 +1,4 @@
-"""Verify the local Studio preview from both Gold Rush openings."""
+"""Verify the local Studio preview from both Nika openings."""
 
 import re
 import sys
@@ -35,13 +35,13 @@ def verify(browser, studio, reader):
     with page.expect_navigation():
         page.get_by_role("button", name="Start again").click()
     for chapter in range(1, 90):
-        expect(page.locator(".intro .kicker")).to_have_text(f"Gold Rush · Chapter {chapter}")
+        expect(page.locator(".intro .kicker")).to_have_text(f"Nika · Chapter {chapter}")
         if chapter in (1, 89):
             page.get_by_text("Act here", exact=True).click()
             choose(page, "remember-hotel-map" if chapter == 1 else "recall-hotel-map")
         if chapter == 45:
             page.reload()
-            expect(page.locator(".intro .kicker")).to_have_text("Gold Rush · Chapter 45")
+            expect(page.locator(".intro .kicker")).to_have_text("Nika · Chapter 45")
         choose(page, "continue-manuscript")
     expect(page.get_by_text("End of this route.", exact=True)).to_be_visible()
     expect(page.locator("section.reader")).to_contain_text("Karla turned her hand toward the table. Max went in.")
@@ -82,7 +82,7 @@ def verify_interactive(browser, studio):
     interludes = {34: "silk-blouse-1", 46: "julian-coat-1", 59: "the-weekend-1", 64: "leave-collar-followup",
                   74: "the-appointment-card-1"}
     for chapter in range(4, 90):
-        expect(page.locator(".intro .kicker")).to_have_text(f"Gold Rush · Chapter {chapter}")
+        expect(page.locator(".intro .kicker")).to_have_text(f"Nika · Chapter {chapter}")
         if chapter == 74:
             expect(page.locator("section.reader")).not_to_contain_text("Come in, Max.")
         elif chapter == 85:

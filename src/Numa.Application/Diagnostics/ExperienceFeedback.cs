@@ -5,11 +5,20 @@ namespace Numa.Web.Services;
 
 public enum FeedbackCategory { Feedback, Complaint, Question }
 
+// Only an explicitly chosen category contributes to import priorities.
+// No free text, account, book, edition or reading identifier is an analysis input.
+public static class ImportFeedback
+{
+    public static bool Valid(string? topic) => topic is "choices" or "continuity" or "characters" or "world" or "voice";
+}
+
 public sealed record ExperienceFeedback(Guid Id, FeedbackCategory Category, int? Rating, string Message, string? ReplyEmail)
 {
+    public string? ImportTopic { get; init; }
     public bool RequiresEmail => Category is FeedbackCategory.Complaint or FeedbackCategory.Question;
 
-    public static ExperienceFeedback? Parse(string id, string category, string rating, string message, string replyEmail)
+    public static ExperienceFeedback? Parse(string id, string category, string rating, string message, string replyEmail,
+        string? importTopic = null)
     {
         FeedbackCategory? kind = category switch
         {
@@ -35,7 +44,11 @@ public sealed record ExperienceFeedback(Guid Id, FeedbackCategory Category, int?
             !MailAddress.TryCreate(replyEmail, out var address) || !string.Equals(address.Address, replyEmail, StringComparison.OrdinalIgnoreCase)))
             return null;
 
-        return new(key, kind.Value, stars, message, replyEmail.Length == 0 ? null : replyEmail);
+        if (!string.IsNullOrEmpty(importTopic) && !ImportFeedback.Valid(importTopic)) return null;
+        return new(key, kind.Value, stars, message, replyEmail.Length == 0 ? null : replyEmail)
+        {
+            ImportTopic = string.IsNullOrEmpty(importTopic) ? null : importTopic
+        };
     }
 }
 

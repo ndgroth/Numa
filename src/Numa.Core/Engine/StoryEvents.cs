@@ -25,6 +25,8 @@ public sealed record RecurringChange(string Subject,int EveryMinutes,int Occurre
 public sealed record StoryEventRule(string Id, StoryTrigger? Trigger, string ActorId, string SiteSceneId, string Intention)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SiteRoutine? Routine { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Initiative? Initiative { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Appointment? Appointment { get; init; }
@@ -128,7 +130,8 @@ public static class StoryEvents
     // Effects of a long choice happen on completion. An earlier initiative
     // cannot use information about to be disclosed, moved or handed over.
     // Explicitly timed actions already pass through their own checkpoints.
-    internal static Reading? BeforeCompletion(BookEdition book, Scene origin, Scene destination, Reading before, int duration)
+    internal static Reading? BeforeCompletion(BookEdition book, Scene origin, Scene destination, Reading before, int duration,
+        bool leavingSite = false)
     {
         int finish = before.Minute + duration;
         if (book.FormatVersion < 18 || duration < 2 || !before.Events.Exists(e =>
@@ -139,7 +142,7 @@ public static class StoryEvents
             SceneId=origin.Id, Location=origin.Location, ActionId="initiative:elapsed" };
         var elapsed = before with { Revision=turn.Revision, Minute=turn.Minute, Turns=[..before.Turns,turn] };
         return Advance(book,origin,origin,elapsed,duringAction:true,
-            travelling:InTransit(book,origin,destination.Id)) with
+            travelling:leavingSite || InTransit(book,origin,destination.Id)) with
             { Revision=before.Revision, Minute=before.Minute, Turns=before.Turns };
     }
 
@@ -194,6 +197,9 @@ public static class StoryEvents
         var facts = result.Facts.ToHashSet(StringComparer.Ordinal);
         foreach (var rule in triggers)
         {
+            // The first encounter starts a finite schedule. Re-entering the
+            // site must not restart it after the last slot or a missed shift.
+            if (rule.Routine != null && history.Any(e => e.RuleId == rule.Id)) continue;
             if (rule.PlanId is { } plan)
             {
                 if (book.Plans[plan].First().Id != rule.Id) continue;
@@ -407,7 +413,21 @@ public static class StoryEvents
             history[i] = occurrence with { Outcome = obsolete ? EventOutcome.Cancelled : EventOutcome.Applied,
                 ResolvedRevision = turn.Revision, ResolutionOrder = NextOrder(),
                 ResolvedMinute = obsolete && (!ordered || !due) ? turn.Minute : occurrence.DueMinute };
-            if (obsolete) continue;
+            void NextCycle()
+            {
+                if (rule.Recurrence is not { } cycle || occurrence.Cycle+1>=cycle.Occurrences ||
+                    occurrence.DueMinute>int.MaxValue-cycle.EveryMinutes) return;
+                history.Add(new(rule.Id,turn.Revision,occurrence.DueMinute,occurrence.DueMinute+cycle.EveryMinutes,
+                    rule.ActorId,[]){Cycle=occurrence.Cycle+1,ParentOccurrence=i,Outcome=EventOutcome.Pending});
+                Schedule(history.Count-1);
+            }
+            if (obsolete)
+            {
+                // Ordinary recurrence stops on failure. A scheduled duty can
+                // miss a slot while the operator or a tool is unavailable.
+                if (rule.Routine != null && due) NextCycle();
+                continue;
+            }
             if (rule.Forecast?.WaitMinutes is int delay)
             {
                 // This was an actual decision to wait. A separate occurrence keeps
@@ -442,15 +462,7 @@ public static class StoryEvents
                     travelling ? origin.ViewpointId : null);
             if (book.FormatVersion>=23 && book.Schedules!=null)
                 CharacterSchedules.Reconsider(book,result,history,site,rule.ActorId,occurrence.DueMinute,change:rule.Id);
-            // A recurring local process follows the calendar even through a
-            // long wait. Stop on failure or exhaustion of its authored span.
-            if(rule.Recurrence is { } cycle && occurrence.Cycle+1<cycle.Occurrences &&
-                occurrence.DueMinute<=int.MaxValue-cycle.EveryMinutes)
-            {
-                history.Add(new(rule.Id,turn.Revision,occurrence.DueMinute,occurrence.DueMinute+cycle.EveryMinutes,
-                    rule.ActorId,[]){Cycle=occurrence.Cycle+1,ParentOccurrence=i,Outcome=EventOutcome.Pending});
-                Schedule(history.Count-1);
-            }
+            NextCycle();
             // A long wait can span several links. Anchor each delay to its immediate
             // cause and re-evaluate prerequisites at execution, in clock order.
             foreach (var child in book.EventChildren[rule.Id].Concat(
@@ -554,6 +566,7 @@ public static class StoryEvents
             !rule.LocationIndependent && destination.ViewpointId == rule.ActorId && destination.Id != site.Id &&
                 (site.PlaceId is null || destination.PlaceId != site.PlaceId) && !site.Fixtures.Intersect(destination.Fixtures).Any())
             return null;
+        if (rule.Routine is { } routine) return routine.Perform(book,rule,site,destination,result,minute,travelling);
         var applied=Situations.ApplyEvent(book,result,rule,minute);
         if(applied!=null && rule.Fulfils is { } duty)
         {
@@ -572,6 +585,7 @@ public static class StoryEvents
     private static Reading Discover(BookEdition book, Scene scene, Reading reading)
     {
         if (reading.Branch != null || ReadingWorld.Position(reading)>=0) return reading;
+        reading = SiteRoutine.Observe(book,scene,reading);
         var found = new List<CharacterMemory>();
         foreach (var (rule, discovery) in book.Discoveries[scene.Id])
         {

@@ -122,7 +122,7 @@ def run(base, generation_only=False):
                 page.screenshot(path=Path(folder) / ("tools-" + label + ".png"))
 
         register_reader(page, base, "Modes")
-        button("Start a new reading of Gold Rush").click()
+        button("Start a new reading of Nika").click()
         # The latest edition lists both Max and Max Morrow. The first is
         # the linked chapter route with the chapter plate and full narration.
         expect(page.locator(".persona-picker")).to_be_visible()

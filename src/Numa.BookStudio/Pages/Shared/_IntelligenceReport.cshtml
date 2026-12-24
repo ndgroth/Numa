@@ -1,0 +1,90 @@
+@model Numa.BookStudio.Pages.ProjectModel
+@if (Model.Playtest is { Intelligence: {Version:1} report } test)
+{
+    <section class="paper intelligence" id="intelligence" aria-labelledby="assessment-title">
+        <p class="kicker">Import assessment · Edition @Model.Book.Edition</p>
+        <h2 id="assessment-title">Story intelligence</h2>
+        <p>These measures describe the imported material and the paths exercised in play.
+            A high coverage score can still miss a motive or a clue.</p>
+        @if (report.UnverifiedGroups + report.UnverifiedReadings + report.UnverifiedHistories + report.InvalidContinuations > 0)
+        {
+            <p class="notice"><strong>Incomplete model checks</strong> · @report.UnverifiedReadings editorial passes ·
+                @report.UnverifiedGroups comparison groups · @report.UnverifiedHistories alternative histories · @report.InvalidContinuations continuations.
+                Unverified interpretations were excluded. Inspect the cited evidence before publishing.</p>
+        }
+        @if (report.PartialGroups + report.PartialPasses > 0)
+        {
+            <p class="notice"><strong>Partial results</strong> · Usable evidence retained in @report.PartialPasses editorial passes and @report.PartialGroups comparison groups.
+                @report.RejectedFindings findings and @report.RejectedLinks comparisons failed individual checks.</p>
+        }
+        <div class="assessment-grid">
+        @foreach (var metric in report.Measures)
+        {
+            <article>
+                <div class="metric-heading"><strong>@metric.Dimension</strong>
+                    <span>@(metric.Percent is int percent ? $"{percent}%" : "—")</span></div>
+                @if (metric.Total>0)
+                {
+                    <meter aria-label="@metric.Dimension" min="0" max="@metric.Total" value="@metric.Passed"></meter>
+                    <small>@metric.Passed.ToString("N0") / @metric.Total.ToString("N0") · @metric.Confidence</small>
+                }
+                else
+                {
+                    <small>No applicable evidence</small>
+                }
+                <p>@metric.Evidence</p>
+                @if (metric.Passed < metric.Total || metric.Total == 0)
+                {
+                    <small>@metric.NextCheck</small>
+                }
+            </article>
+        }
+        </div>
+        <p>@report.CosmeticPairs compared pairs had no observed downstream difference or reached the same ending.
+            @report.InconclusivePairs lacked a common continuation.</p>
+        @if (test.Histories is {} histories)
+        {
+            <p>@histories.Proposed alternative histories prepared · @histories.Reached reached in play · @histories.Verified verified · @histories.DistinctEndings distinct endings.</p>
+        }
+        <details>
+            <summary>Reader strategies and replay checks</summary>
+            <p>Each strategy uses up to 12 commands. A preference may be absent from an encounter. Each completed trace is replayed with the same commands.</p>
+            @foreach (var trial in report.Trials)
+            {
+                <p><strong>@trial.Style</strong> · @trial.Turns turns · @trial.Decisions decisions with alternatives ·
+                    @trial.Rejections blocked repeats tested · @trial.Result @trial.Failure</p>
+            }
+        </details>
+        <div class="actions">
+            <a asp-page="/Review" asp-route-id="@Model.Book.Id" asp-route-tab="analysis">Inspect cited evidence</a>
+            <a asp-page="/Review" asp-route-id="@Model.Book.Id" asp-route-tab="routes">Compare routes</a>
+            <a asp-page="/Review" asp-route-id="@Model.Book.Id" asp-route-tab="quality">Review import issues</a>
+        </div>
+        @if (Model.Improvements is { Targets.Count: >0 } plan)
+        {
+            <h3>Improve analysis</h3>
+            <p>Review the highest priority scenes first. An approved exploration adds a local action and an earned follow-up.
+                Existing choices and the original text stay intact.</p>
+            <ol>
+            @foreach (var target in plan.Targets)
+            {
+                <li>Section @target.Chapter · @target.Title · @target.Reason</li>
+            }
+            </ol>
+            <form method="post" asp-page-handler="Improve" asp-route-id="@Model.Book.Id" class="actions">
+                <input type="hidden" name="expected" value="@Model.Book.Draft" />
+                <label>AI review size and estimated cost in USD
+                    <select name="maximum">
+                        @for (int i=1;i<=plan.Targets.Count;i++)
+                        {
+                            <option value="@i">First @i · up to @(2*i) calls · $@((i * plan.EstimateUsd / plan.Targets.Count).ToString("F3",System.Globalization.CultureInfo.InvariantCulture))</option>
+                        }
+                    </select>
+                </label>
+                <button type="submit" class="secondary" disabled="@Model.Status.Busy">Improve analysis</button>
+            </form>
+            <p class="hint">Estimates use the maximum request size and configured price ceilings. Cached results can reduce the cost.
+                This updates the draft and reruns the playtest. Publishing remains a separate step.</p>
+        }
+    </section>
+}

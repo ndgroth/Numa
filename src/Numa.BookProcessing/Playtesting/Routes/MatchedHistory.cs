@@ -309,11 +309,11 @@ internal static partial class MatchedHistory
         };
     }
 
-    private static SavedRun Reload(SavedRun run) =>
+    internal static SavedRun Reload(SavedRun run) =>
         JsonSerializer.Deserialize<SavedRun>(JsonSerializer.SerializeToUtf8Bytes(run, JsonSerializerOptions.Web),
             JsonSerializerOptions.Web) ?? throw new InvalidDataException("The preview could not be restored.");
 
-    private static bool SameAfterReload(SavedRun run)
+    internal static bool SameAfterReload(SavedRun run)
     {
         var restored = Reload(run);
         return restored.State.SceneId == run.State.SceneId && restored.State.Revision == run.State.Revision &&

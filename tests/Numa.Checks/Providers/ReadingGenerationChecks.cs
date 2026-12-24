@@ -10,7 +10,7 @@ internal static class ReadingGenerationChecks
 
     // The real atomic reservation checks run in AiCreditChecks. Here the
     // provider records the exact authority available at the time of each call.
-    private sealed class Meter : IAiCreditStore, IAsyncDisposable
+    internal sealed class Meter : IAiCreditStore, IAsyncDisposable
     {
         internal bool Busy { get; set; }
         public Task<IAsyncDisposable?> TryLockAiOperationAsync(string owner, Guid operation) =>

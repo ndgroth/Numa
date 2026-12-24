@@ -90,6 +90,12 @@
 .discovery-options { margin-block: 0 .6rem; padding: .65rem .85rem; border: 1px solid var(--line); border-radius: .4rem; }
 .discovery-options summary { cursor: pointer; color: var(--navy); font-weight: 600; }
 .discovery-options .mail-filters { margin-top: .8rem; }
+.perspective-timeline {overflow-wrap:anywhere;}
+.perspective-timeline summary {padding-block:.4rem;}
+.perspective-timeline ol {padding-inline-start:1.55rem; margin-block:.3rem;}
+.perspective-timeline li::marker {color:var(--muted);}
+.perspective-timeline li:last-child {border-bottom:0;}
+.perspective-timeline blockquote {margin:.3rem 0 0; font-family:var(--reading-font);}
 .discovery-options > label { display: flex; align-items: center; gap: .55rem; min-height: 42px; cursor: pointer; }
 .discovery-options > label input { flex: 0 0 1.1rem; height: 1.1rem; margin: 0; }
 .mail-more {margin-top:1rem;}

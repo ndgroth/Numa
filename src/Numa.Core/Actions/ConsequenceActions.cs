@@ -9,6 +9,7 @@ internal static class ConsequenceActions
         if(!ReaderIntentions.Available(scene,state) || ReaderIntentions.Freedom(state)==NarrativeFreedom.Faithful ||
             state.Revision==0 || state.Minute==int.MaxValue || allowed.Count==0)return;
         void Offer(StoryAction? option) => TryOffer(book, scene, state, allowed, option);
+        ReaderIntentions.OfferReflections(book,scene,state,allowed);
         Offer(ContextualReasoning.Prepare(book, scene, state));
         if(state.Environment is {} condition)
         {
@@ -23,19 +24,20 @@ internal static class ConsequenceActions
     // All derived options obey the same collision, disclosure and physical
     // checks. An unavailable authored method still reserves its command.
     internal static bool TryOffer(BookEdition book, Scene scene, Reading state,
-        List<StoryAction> allowed, StoryAction? option)
+        List<StoryAction> allowed, StoryAction? option, string? earlierExcerpt = null)
     {
         if(option==null || option.Label.Length>160 || option.Passage.Length>600 ||
             allowed.Any(a=>a.Id==option.Id || ReaderIntentions.EquivalentCommands(a.Label,option.Label) ||
                 a.Aliases.Any(s=>ReaderIntentions.EquivalentCommands(s,option.Label))) ||
             StoryEngine.NamesPreparedAction(book,state,option.Id) ||
             StoryEngine.NamesPreparedAction(book,state,option.Label) || WorldLaws.NamesOperation(scene,option.Label) ||
-            PhysicalItems.NamesUse(book,scene,option.Label) || ReadingWorld.NamesInteraction(state,option.Label) ||
-            ReadingConcepts.NamesStep(book,state,scene,option.Label) ||
+            option.SourceUse?.Discovered != true && PhysicalItems.NamesUse(book,scene,option.Label) ||
+            ReadingWorld.NamesInteraction(state,option.Label) ||
+            !option.IsConcept && ReadingConcepts.NamesStep(book,state,scene,option.Label) ||
             !WorldRules.Eligible(book,scene,state,option) || !SocialDynamics.Eligible(scene,state,option) ||
             !CharacterReality.Eligible(scene,state,option) || !Embodiment.Eligible(scene,state,option) ||
             ReadingConcepts.Denied(scene,state,option) || !PassageSafety.Allows(book,scene,state,option.Label) ||
-            !PassageSafety.Allows(book,scene,state,option.Passage))return false;
+            !PassageSafety.Allows(book,scene,state,option.Passage,approvedOutcome:earlierExcerpt))return false;
         allowed.Add(option);
         return true;
     }

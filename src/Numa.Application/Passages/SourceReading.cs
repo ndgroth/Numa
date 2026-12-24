@@ -28,6 +28,17 @@ public static class SourceReading
 
     public static int FinalPart(PublishedBook book,SavedRun reading) => Boundaries(book,reading).Count();
 
+    // A locally resolved turn can replace the source text at the same scene.
+    // In that case even a still eligible action has no visible paragraph marker.
+    public static IReadOnlyDictionary<string,int> VisibleInterventions(PublishedBook book,SavedRun reading)
+    {
+        var cuts = new Dictionary<string,int>(StringComparer.Ordinal);
+        foreach (var boundary in Boundaries(book,reading))
+            foreach (var choice in boundary.Choices.Concat(boundary.Viewpoints))
+                cuts.TryAdd(choice.Id,boundary.Cut);
+        return cuts;
+    }
+
     // A role tied to a paragraph remains tied to it even after that marker
     // drops out of the remaining text or becomes unavailable.
     public static IEnumerable<(StoryCharacter Person, StoryAction Action)> SectionViewpoints(BookEdition book,Scene scene) =>

@@ -7,10 +7,15 @@ public enum GenerationMode { Authored, Hybrid, FullyDynamic }
 
 public sealed record GenerationSettings(GenerationMode Mode, int TurnLimitCents, int ReadingLimitCents)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool DiscoverActions { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ReviewMemories { get; init; }
     public const int MaximumReadingLimitCents = 10_000;
     public static GenerationSettings Authored { get; } = new(GenerationMode.Authored, AiCreditAccess.PromptLimitCents, 500);
 
-    internal bool Valid() => Enum.IsDefined(Mode) && TurnLimitCents is > 0 and <= AiCreditAccess.PromptLimitCents &&
+    internal bool Valid() => Enum.IsDefined(Mode) && (!(DiscoverActions || ReviewMemories) || Mode == GenerationMode.FullyDynamic) &&
+        TurnLimitCents is > 0 and <= AiCreditAccess.PromptLimitCents &&
         ReadingLimitCents is > 0 and <= MaximumReadingLimitCents;
 
     // Permission to attempt a turn. The resolver still checks the exact

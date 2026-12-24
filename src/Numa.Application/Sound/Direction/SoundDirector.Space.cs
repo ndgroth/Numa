@@ -135,8 +135,12 @@ public sealed partial class SoundDirector
         if (frame.ContinuingPositions is not null)
             foreach (var (key,path) in frame.ContinuingPositions)
                 if (beds.Contains(key)) Set(key,path);
-        SpatialEvidence(frame.Passage,key=>beds.Contains(key) || PassageEffectsVisible(frame) && effects.Contains(key),Set);
-        SpatialEvidence(frame.Outcome,key=>!frame.Arrival && beds.Contains(key) || effects.Contains(key),Set);
+        // A cue-wide inference would put every contact at the last one's
+        // distance. Repeated contacts have their own bounded evidence.
+        bool SharedEffect(string key) => effects.Contains(key) &&
+            (!IsContact(key, null) || !frame.Anchors.Where(a => a.Cue == key).Skip(1).Any());
+        SpatialEvidence(frame.Passage,key=>beds.Contains(key) || PassageEffectsVisible(frame) && SharedEffect(key),Set);
+        SpatialEvidence(frame.Outcome,key=>!frame.Arrival && beds.Contains(key) || SharedEffect(key),Set);
         // The source must already be audible. Reposition a continuing layer
         // across a committed action without starting another copy of the clip.
         var room = Acoustics(frame);

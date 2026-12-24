@@ -75,6 +75,10 @@
         <div class="tools saved-intention" @key="card.Id">
             <span id="intention-@card.Id">
                 @if (card.Id == Plans.NextOrderId) { <strong>Next order · </strong> }
+                else if (card.Cue != null)
+                {
+                    <strong>@(card.ReadyAction == null ? "Saved phrase" : card.Related ? "Related passage" : "Phrase found") · </strong>
+                }
                 @card.Label
             </span>
             @if (confirming == card.Id)
@@ -90,7 +94,12 @@
                 @if (card.ReadyAction != null)
                 {
                     <button type="button" class="button button-secondary" disabled="@Busy" aria-describedby="intention-@card.Id"
-                            @onclick="() => CarryOut(card.Id)">Carry out</button>
+                            @onclick="() => CarryOut(card.Id)">@(card.Cue == null ? "Carry out" : "Compare")</button>
+                }
+                else if (card.Cue is { } cueText && Plans.ReviewableIntentions.Contains(card.Id))
+                {
+                    <button type="button" class="text-link" disabled="@Busy" aria-describedby="intention-@card.Id connection-help"
+                            @onclick="() => PrepareComparison(cueText)">Draft a connection check</button>
                 }
                 @if (Plans.Routes.TryGetValue(card.Id,out var route))
                 {
@@ -102,6 +111,10 @@
             }
         </div>
     }
+    @if (Plans.ReviewableIntentions.Count > 0)
+    {
+        <small id="connection-help">Live AI can check whether this passage develops a saved detail in different words. Drafting is free. Sending the prompt may use credits.</small>
+    }
     @{ var error = DraftError; }
     <div class="tools intention-editor">
         <label>Intention type
@@ -109,6 +122,7 @@
                 <option value="goal">Goal</option>
                 <option value="always">Whenever possible</option>
                 <option value="when">Conditional order</option>
+                @if (Plans.CanNotice) { <option value="notice">Recurring phrase</option> }
             </select>
         </label>
         @if (Conditional)
@@ -118,16 +132,31 @@
                        maxlength="@ReaderIntentions.MaximumConditionLength" placeholder="A place or observable event" />
             </label>
         }
-        <label>@(kind == "goal" ? "Goal" : "Action")
-            <input @bind="intention" @bind:event="oninput" disabled="@Busy" aria-describedby="intention-help"
-                   maxlength="@ReaderIntentions.MaximumIntentionLength" placeholder="@(kind == "goal" ? "What you want to achieve" : "An exact action")" />
-        </label>
+        @if (Notice)
+        {
+            <label>Exact phrase
+                <input @bind="cue" @bind:event="oninput" disabled="@Busy" aria-describedby="intention-help"
+                       autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="@ReaderIntentions.MaximumCueLength"
+                       placeholder="Copy words from this passage" />
+            </label>
+        }
+        else
+        {
+            <label>@(kind == "goal" ? "Goal" : "Action")
+                <input @bind="intention" @bind:event="oninput" disabled="@Busy" aria-describedby="intention-help"
+                       maxlength="@ReaderIntentions.MaximumIntentionLength" placeholder="@(kind == "goal" ? "What you want to achieve" : "An exact action")" />
+            </label>
+        }
         <button type="button" class="button button-secondary" disabled="@(Busy || error != null)" @onclick="Save">Save</button>
     </div>
     <small id="intention-help" role="status">
-        @if (error != null && (Plans.RemainingIntentions == 0 || intention.Length > 0 || Conditional && condition.Length > 0))
+        @if (error != null && (Plans.RemainingIntentions == 0 || DraftText.Length > 0 || Conditional && condition.Length > 0))
         {
             @error
+        }
+        else if (Notice)
+        {
+            <text>Copy 4–@ReaderIntentions.MaximumCueLength characters exactly. You can compare the passages offline if the words recur or the book establishes another name for them.</text>
         }
         else if (Conditional) { <text>When your character observes the condition, you can carry out the action if it is available.</text> }
         else if (kind == "always") { <text>This order stays saved after you carry it out.</text> }
@@ -174,6 +203,7 @@
 
 @code {
     private Task PrepareTracking() => Draft.InvokeAsync("Track: ");
+    private Task PrepareComparison(string text) => Draft.InvokeAsync("connect: " + text);
     [Parameter,EditorRequired] public ReaderPlans Plans { get; set; } = null!;
     [Parameter] public bool Busy { get; set; }
     [Parameter] public EventCallback<string> Run { get; set; }
@@ -206,11 +236,14 @@
     }
     private string subject = "";
     private Task Recall() => Run.InvokeAsync($"recall: {subject.Trim()}");
-    private string kind = "goal", intention = "", condition = "";
+    private string kind = "goal", intention = "", condition = "", cue = "";
     private int? confirming;
     private bool Conditional => kind == "when";
-    private string? DraftError => ReaderIntentions.IntentionError(intention.Trim(),
-        Conditional ? condition.Trim() : null, Plans.Intentions.Count);
+    private bool Notice => kind == "notice";
+    private string DraftText => Notice ? cue : intention;
+    private string? DraftError => Notice && Plans.RemainingIntentions > 0
+        ? ReaderIntentions.CueError(cue.Trim())
+        : ReaderIntentions.IntentionError(DraftText.Trim(), Conditional ? condition.Trim() : null, Plans.Intentions.Count);
     private Task Silence() => Run.InvokeAsync("stay silent");
     private Task Follow() => Run.InvokeAsync("follow orders");
     private Task Wait(ReaderPlans current) =>
@@ -226,8 +259,8 @@
 
     private Task Save()
     {
-        if (Busy || DraftError != null) return Task.CompletedTask;
-        var instruction = Conditional ? $"when: {condition.Trim()} then {intention.Trim()}" : $"{kind}: {intention.Trim()}";
+        if (disposed || Busy || Notice && !Plans.CanNotice || DraftError != null) return Task.CompletedTask;
+        var instruction = Conditional ? $"when: {condition.Trim()} then {intention.Trim()}" : $"{kind}: {DraftText.Trim()}";
         return Run.InvokeAsync(instruction);
     }
     private Task Change(NarrativeFreedom mode) => Run.InvokeAsync($"freedom: {mode}");

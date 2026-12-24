@@ -112,7 +112,7 @@ internal static class ResponseApprovalChecks
                 s.Start >= observed.Turns[^1].Passage.Length - proposal.Length) == 2 &&
             !control.Turns[^1].Passage.Contains(proposal) && observed.SceneId == control.SceneId,
             "only the glance at the plate receives the proposed response in the temporary edition");
-        Console.WriteLine("Passed a private chapter 83 response trial with current profiles and the archived Gold Rush adaptation.");
+        Console.WriteLine("Passed a private chapter 83 response trial with current profiles and the archived Nika adaptation.");
     }
 
     internal static async Task RunAsync()

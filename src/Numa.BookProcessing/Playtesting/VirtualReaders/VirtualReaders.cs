@@ -15,7 +15,7 @@ public static partial class VirtualReaders
     internal static string StoryDigest(StoryPackage package) =>
         Convert.ToHexStringLower(package.BookDigest.Span) + Convert.ToHexStringLower(package.WorldDigest.Span);
 
-    private static PublishedBook Edition(StoryPackage package)
+    internal static PublishedBook Edition(StoryPackage package)
     {
         return new(package.Book,package.Guide,StoryDigest(package),new Dictionary<string,string>());
     }
@@ -202,8 +202,13 @@ public static partial class VirtualReaders
         if (report.Version != 1 || report.BookId != edition.Book.Id || report.Edition != edition.Book.Edition ||
             report.Digest != edition.Digest) throw new InvalidDataException("This report belongs to a different edition or revision.");
         var path = ReplayPath(report, pathId);
+        return await ReplayStepsAsync(package,edition,new Planner(edition),path,token);
+    }
+
+    private static async Task<VirtualPath> ReplayStepsAsync(StoryPackage package, PublishedBook edition, Planner plan,
+        VirtualPath path, CancellationToken token)
+    {
         var budget = path.Completion?.Budget ?? ReplayLimit(path);
-        var plan = new Planner(edition);
         var run = new Run(edition,plan,path.Scenario,path.Id) { Probed=true };
         run.Open(package);
         if (path.Evaluation!=null) run.StartEvaluation();
@@ -236,6 +241,8 @@ public static partial class VirtualReaders
         public bool Probed { get; set; }
         public bool Finished => Failure != null || Scene.Ending;
         public IReadOnlyList<StoryAction> Options { get; private set; } = [];
+        private IReadOnlyDictionary<string,int>? markers;
+        public IReadOnlyDictionary<string,int> Markers => markers ??= SourceReading.VisibleInterventions(edition,Save);
         public LongRunEvaluation? Evaluation { get; private set; }
         private readonly Dictionary<string,int> visits = new(StringComparer.Ordinal);
 
@@ -324,6 +331,7 @@ public static partial class VirtualReaders
                     return;
                 }
                 Save = next;
+                markers = null;
                 Inspect(prior);
                 if (Failure==null) Timeline?.Observe(next,Options);
                 if (step.Kind=="idle-clock" && (next.State.Minute!=prior.State.Minute+1 ||

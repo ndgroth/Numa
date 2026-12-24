@@ -78,7 +78,7 @@ internal static class JournalPathChecks
             Check.That(tree.Nodes.Count == 2 && parent.Turns == 16 && child.Turns == 3 &&
                 child.ForkTurn == 2 && child.ParentNumber == parent.Number && parent.SharedTurn == 2 &&
                 child.Action == branch.History[3].Title && parent.Action == original.History[16].Title,
-                "inline and segmented Gold Rush saves share one branch map and public action labels");
+                "inline and segmented Nika saves share one branch map and public action labels");
             Check.That((await db.PathHeadsAsync(owner + "-else", original.Id, 10, CancellationToken.None)).Count == 0,
                 "another owner cannot see the map");
             await using var services = new ServiceCollection().AddLogging().AddSingleton(library).BuildServiceProvider();

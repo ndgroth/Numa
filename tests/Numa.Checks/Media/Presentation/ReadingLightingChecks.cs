@@ -140,7 +140,7 @@ internal static class ReadingLightingChecks
         }
         finally { scratch.Delete(true); }
         Check.That(provider.Calls == 0, "the lighting projection makes no generation requests");
-        Console.WriteLine("Passed story time, environment, Gold Rush viewpoints, source cuts, arrival and lighting replay.");
+        Console.WriteLine("Passed story time, environment, Nika viewpoints, source cuts, arrival and lighting replay.");
     }
 
     private static void CheckPassageTime()

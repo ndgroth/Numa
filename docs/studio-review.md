@@ -52,4 +52,4 @@ dotnet run --no-build --project tests/Numa.Checks -- --studio-review
 dotnet run --no-build --project tests/Numa.Checks -- --studio-conversations
 ```
 
-With the local Gold Rush package available, `--current-edition` also compares Karla’s actual opening choices with the saved alternatives and checks a zero-minute recall.
+With the local Nika package available, `--current-edition` also compares Karla’s actual opening choices with the saved alternatives and checks a zero-minute recall.

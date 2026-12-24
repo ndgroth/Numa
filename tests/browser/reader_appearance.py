@@ -1,4 +1,4 @@
-"""Run with a disposable loopback Numa reader seeded with Gold Rush and Playwright Chromium installed.
+"""Run with a disposable loopback Numa reader seeded with Nika and Playwright Chromium installed.
 
 Usage: python tests/browser/reader_appearance.py http://127.0.0.1:16684
 The check creates one fixture account and one reading in the test database.
@@ -290,9 +290,9 @@ def run(base):
         expect(first).to_have_url(f"{base}/bookshelf")
         expect(first.get_by_role("heading", name="Your bookshelf")).to_be_visible()
         expect_light(first)
-        first.locator("#book-search").fill("Gold")
+        first.locator("#book-search").fill("Nika")
         check_settings_popup(first)
-        expect(first.locator("#book-search")).to_have_value("Gold")
+        expect(first.locator("#book-search")).to_have_value("Nika")
         check_uploads(first)
         check_profile(first)
 
@@ -305,7 +305,7 @@ def run(base):
         first.locator("#reader-country").select_option("US")
         expect(first.get_by_role("status").filter(has_text="Country saved to your account.")).to_be_visible()
         first.keyboard.press("Escape")
-        expect(first.get_by_role("article", name="Gold Rush", exact=True).locator(".cover-age.us")).to_be_visible()
+        expect(first.get_by_role("article", name="Nika", exact=True).locator(".cover-age.us")).to_be_visible()
 
         second = browser.new_page(viewport=PHONE, is_mobile=True, has_touch=True)
         second.on("pageerror", lambda error: errors.append(str(error)))
@@ -331,9 +331,9 @@ def run(base):
         expect(second.locator("#reader-country")).to_have_value("US")
 
         first.goto(f"{base}/bookshelf")
-        first.get_by_role("button", name="Start a new reading of Gold Rush", exact=True).click()
+        first.get_by_role("button", name="Start a new reading of Nika", exact=True).click()
         expect(first.get_by_role("article", name="Story text")).to_be_visible()
-        expect(first.locator(".reader-heading")).to_contain_text("Gold Rush")
+        expect(first.locator(".reader-heading")).to_contain_text("Nika")
         show_cast(first)
         check_popup_backdrops(first)
         activate(first, first.locator(".opening-lead"))
@@ -362,4 +362,4 @@ if __name__ == "__main__":
     if not origin or origin.scheme not in {"http", "https"} or origin.hostname not in {"127.0.0.1", "localhost", "::1"}:
         raise SystemExit("Pass the origin of a disposable loopback Numa reader.")
     run(sys.argv[1].rstrip("/"))
-    print("Passed standard light appearance, account settings, popups and Gold Rush map navigation.")
+    print("Passed standard light appearance, account settings, popups and Nika map navigation.")

@@ -2,7 +2,7 @@
 
 ## What the December 17 trial showed
 
-The *Gold Rush* trial verified 477 placements for 469 distinct images on three separate runs. A second novel produced nine playable routes and two additional endings before any manual editing. Readers can still finish the original novel or take either character's usual route.
+The *Nika* trial verified 477 placements for 469 distinct images on three separate runs. A second novel produced nine playable routes and two additional endings before any manual editing. Readers can still finish the original novel or take either character's usual route.
 
 The source was the ten chapters of Robert Louis Stevenson's *The Strange Case of Dr. Jekyll and Mr. Hyde* from [Project Gutenberg, ebook 43](https://www.gutenberg.org/ebooks/43). The trial used Markdown headings and omitted the archive wrapper and contents list. No prepared profiles, approved artwork or provider calls were supplied. The trial manuscript had SHA-256 `CF87B5A3C1AE0063B845C9285C3B62F507844CA0C19F5CD59554B474F0903D2C`.
 
@@ -45,7 +45,7 @@ dotnet $author rehearse $source $title $authorName
 
 The [rehearsal](../src/Numa.BookProcessing/Import/ConversionRehearsal.cs) imports the manuscript twice in separate temporary folders. It checks every chapter against the normalized imported text, including paragraph breaks. It prints aggregate JSON and removes its temporary editions. It disables OCR. A mismatched repeat or an invalid package fails the command.
 
-The [project trial](../tests/Numa.Checks/BookProcessing/Import/ImportRehearsalChecks.cs) uses the sibling *Gold Rush* project or `NUMA_TEST_GOLD_RUSH_PROJECT`. It reopens a temporary Studio workspace after a cancelled batch and uses deterministic offline responses for the chapter cache. These responses stay separate from the playable source routes.
+The [project trial](../tests/Numa.Checks/BookProcessing/Import/ImportRehearsalChecks.cs) uses the sibling *Nika* project or `NUMA_TEST_GOLD_RUSH_PROJECT`. It reopens a temporary Studio workspace after a cancelled batch and uses deterministic offline responses for the chapter cache. These responses stay separate from the playable source routes.
 
 ### Where inset placement comes from
 
@@ -55,7 +55,7 @@ The 120 photos that originally failed belong exclusively to alternate viewpoints
 
 Eight main-story images have an additional `alsoShow` instruction. Each names a second scene and a separate phrase. Studio stores the image once and checks each placement independently. An absent scene or ambiguous cue leaves that placement open for review.
 
-| Gold Rush trial | Seconds to playable source | Chapters prepared | Opening choices | Unresolved placements |
+| Nika trial | Seconds to playable source | Chapters prepared | Opening choices | Unresolved placements |
 |---|---:|---:|---:|---:|
 | Clean | 21.77 | 93 | 121 | 0 of 477 |
 | Resumed after six cached chapters | 22.22 | 87 | 121 | 0 of 477 |
@@ -77,7 +77,7 @@ By default the exit status covers technical checks only. Strict mode also requir
 
 | Local package | Openings checked | Referenced images | Shared stories |
 |---|---:|---:|---:|
-| Gold Rush 3.0.7 | 228 | 555 | 1 |
+| Nika 3.0.7 | 228 | 555 | 1 |
 | War and Peace 1.3.1 | 122 | 192 | 0 |
 | Tom Sawyer 1.4.2 | 19 | 51 | 1 |
 | The Last Beacon 1.2.1 | 1 | 3 | 1 |

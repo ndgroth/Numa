@@ -41,7 +41,7 @@ public static partial class SemanticWorld
     [GeneratedRegex(@"^(?:the |la |le |l[’'])?(?<a>.+?)\s+(?:is |est )(?<position>inside|on|under|in|dans|sur|sous)\s+(?<b>.+)$",Options)]
     private static partial Regex Placement();
 
-    private static string Clean(string value)=>Article().Replace(value.Trim().Trim('“','”','«','»','"').Trim(),"").Trim();
+    internal static string Clean(string value)=>Article().Replace(value.Trim().Trim('“','”','«','»','"').Trim(),"").Trim();
     private static bool Valid(string term)=>term.Length is >=1 and <=90 && Name().IsMatch(term) &&
         !StoryEngine.NormalizeWords(term).Split(' ').Any(w=>w is "which" or "but" or "who" or "that" or "where" or "how" or
             "until" or "each" or "and" or "or" or "yet" or "sans" or "que" or "qui" or "dont" or "mais" or "ou" or "et") &&

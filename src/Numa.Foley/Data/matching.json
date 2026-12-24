@@ -107,7 +107,13 @@
     {"name": "gravel", "all": [{"words": ["gravel", "pebbles"]}]}
   ],
   "features": [
-    {"name": "single", "all": [{"words": ["one", "single", "isolated", "tap", "taps"]}, {"words": ["walking", "walk", "strides", "steps"], "absent": true}]},
+    {"name": "single", "all": [{"words": ["one", "isolated", "tap", "heeltap", "step", "footstep", "footfall", "knock"], "roots": ["single"]}]},
+    {"name": "counted", "all": [{"words": ["double", "twice", "two", "triple", "thrice", "three", "four", "pair", "2", "3", "4"]}]},
+    {"name": "gentle", "all": [{"words": ["soft", "softly", "quiet", "quietly", "gentle", "gently", "faint"]}]},
+    {"name": "forceful", "all": [{"words": ["loud", "loudly", "forceful", "forcefully", "firm", "firmly", "strong"]}]},
+    {"name": "repeated", "all": [{"words": ["multiple", "several", "repeated", "repeating", "series", "sequence", "taps", "heeltaps", "clicks", "knocks"]}]},
+    {"name": "walking", "all": [{"words": ["walking", "walk", "walks", "strides", "pacing", "steps", "footfalls", "marching", "running"]}]},
+    {"name": "walking", "all": [{"words": ["footsteps"]}, {"words": ["isolated", "tap", "step", "footstep", "footfall"], "roots": ["single"], "absent": true}]},
     {"name": "knock", "all": [{"roots": ["knock"]}]},
     {"name": "double", "all": [{"words": ["double", "twice", "two"]}]},
     {"name": "slam", "all": [{"words": ["slam", "slamming", "slammed"]}]},
@@ -164,6 +170,7 @@
     {"name": "trace", "sources": ["paper"], "all": [{"words": ["finger", "fingertip"]}, {"words": ["trace", "tracing", "brushing", "sliding"]}]},
     {"name": "paperrustle", "sources": ["paper"], "all": [{"roots": ["rustle"]}, {"words": ["turn", "turning", "turns", "flip", "flipping", "tear", "tearing", "fold", "folding"], "absent": true}]},
     {"name": "creak", "sources": ["door"], "all": [{"words": ["creak", "creaking", "creaks", "creaked"]}]},
+    {"name": "knock", "sources": ["door"], "all": [{"roots": ["knock"]}]},
     {"name": "clink", "sources": ["glass"], "all": [{"roots": ["clink"]}]},
     {"name": "rub", "all": [{"words": ["rub", "rubs", "rubbing", "friction", "sliding"]}], "sources": ["latex"]},
     {"name": "squeak", "all": [{"words": ["squeaks", "squeaky"], "roots": ["squeak"]}], "sources": ["latex"]},

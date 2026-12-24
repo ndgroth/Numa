@@ -109,6 +109,27 @@
 .page-controls :is([data-next-page], [data-page-continue]):hover:enabled { background: var(--mud-palette-primary-darken); }
 .page-controls .page-button[hidden] { display: none; }
 
+/* Only the final screen can show a comparison. Keep it outside the
+   measured story text, the narration queue and the numbered decisions. */
+[data-paginate]:is(:not([data-sound-end]), [data-before-arrival], [data-more-pages]) > .passage-connections {
+    display: none;
+}
+.passage-connections { max-width: 45rem; margin: .45rem auto 0; overflow-wrap: anywhere; }
+.passage-connections summary {
+    cursor: pointer; color: var(--navy); font: 600 .95rem/1.5 var(--sans); padding-block: .7rem;
+}
+.passage-connections section { border-top: 1px solid var(--line); padding-block: .9rem; }
+.passage-connections h2 { margin: 0; font: 600 1rem/1.45 var(--sans); }
+.passage-connections dl, .passage-connections dd { margin: 0; }
+.passage-connections dt { margin-block: .8rem .25rem; font: 500 .86rem/1.4 var(--sans); color: var(--muted); }
+.passage-connections blockquote {
+    margin: 0; padding-inline-start: .9rem; border-inline-start: 2px solid var(--line);
+    white-space: pre-wrap; font: calc(1.05rem * var(--reading-text-scale, 1))/1.55 var(--reading-font, var(--serif));
+}
+.passage-connections mark { color: inherit; background: color-mix(in srgb, #f8c243 32%, var(--surface)); font-weight: 600; }
+.passage-connections .behavior-reading dt { color: var(--navy); font-weight: 650; }
+.passage-connections .behavior-reading dd { font: calc(.98rem * var(--reading-text-scale, 1))/1.55 var(--sans); }
+
 /* The outcome belongs to the previous scene. Reveal the new scene's
    actions only once its first paragraph is on the page. */
 :is([data-before-arrival], [data-paginate]:not([data-sound-end]):has([data-arrival])) :is(.scene-decisions, .decision-backdrop) {

@@ -100,7 +100,7 @@ internal static class ReaderSoundChecks
     {
         var fixture = new BookCatalog(Program.Fixture("station")).Current("station-at-dawn");
         async Task<SoundLayer[]> Play(string? sky, string prose, int? start = null, int? end = null,
-            string? baseline = null, PassageSound? once = null, int? soundBreak = null)
+            string? baseline = null, PassageSound? once = null, int? soundBreak = null, SoundPerformance? performance = null)
         {
             var book = new BookEdition
             {
@@ -125,7 +125,9 @@ internal static class ReaderSoundChecks
             };
             var reading = PreviewNavigation.Open(edition,edition.StartReading(null));
             var frame = SoundFrame.FromReading(edition,reading,start,end);
-            return (await SoundPlayback.BaselineAsync(frame,director,library,default)).Layers.ToArray();
+            if (performance != null) frame = SoundPerformances.Prepare(frame, [performance]);
+            var plan = await SoundPlayback.BaselineAsync(frame,director,library,default);
+            return SoundPerformances.Apply(plan,frame,_ => null).Layers.ToArray();
         }
 
         const string crossing = "Rain beat the windows. The passengers waited. The cabin was sealed. Rain tapped the glass.";
@@ -186,6 +188,24 @@ internal static class ReaderSoundChecks
             hallway.Any(l=>l.Files[0].EndsWith("/softsteps-1.mp3") && l.Variation?.MinRate>1),
             "two audible sequences in the same room keep their own surface and cadence");
         var unseen = await Play(null,"One heel struck the hardwood floor.",0,3);
+        const string gallery = "A distant heel tapped softly three times on wood. Nearby a heel tapped loudly on stone.";
+        var galleryTaps = (await Play(null,gallery)).Where(l=>l.Key.StartsWith("heeltap:",StringComparison.Ordinal)).ToArray();
+        Check.That(galleryTaps is [{ Pulses: 3, Word: 3 }, { Pulses: 0 }] &&
+            galleryTaps[0].Files[0].EndsWith("/woodheeltap-1.mp3",StringComparison.Ordinal) &&
+            galleryTaps[1].Files[0].EndsWith("/stoneheeltap-1.mp3",StringComparison.Ordinal) &&
+            galleryTaps[0].Gain < galleryTaps[1].Gain && galleryTaps[0].Space?.From.Metres > (galleryTaps[1].Space?.From.Metres ?? 1),
+            "two contacts of the same kind have independent surfaces, intensity, distance and timing");
+        var partial = (await Play(null,gallery,0,4)).Single();
+        Check.That(partial is { Word: 3, Pulses: 0 } && partial.Files[0].EndsWith("/heeltap-1.mp3",StringComparison.Ordinal),
+            "the recording cannot anticipate a count or surface first visible on a later page");
+        var tap = SoundDirector.MergeSourceSounds(gallery).First();
+        var parts = Enumerable.Range(0,3).Select(i => new SoundPart(0,i*640,new string('d',64),.65,1,0,0,16,16,"wood")).ToArray();
+        var prepared = new SoundPerformance("pier",$"{tap.Cue}:{tap.Start}:{tap.Length}",parts);
+        Check.That((await Play(null,gallery,0,4,performance:prepared)).Single().Performance is null &&
+            (await Play(null,gallery,performance:prepared)).First(l => l.Word == 3).Performance?.Length == 3,
+            "a prepared sequence needs the same visible contact details as the local mix");
+        Check.That((await Play(null,"Someone knocked three times on the wooden door.")) is [{ Pulses: 3, Repeat: "once" }],
+            "a counted knock is a finite sequence of isolated contacts");
         var hardwood = await Play(null,"One heel struck the hardwood floor.");
         Check.That(unseen.Single(l=>l.Key.StartsWith("heeltap:")).Files[0].EndsWith("/heeltap-1.mp3") &&
             hardwood.Single(l=>l.Key.StartsWith("heeltap:")).Files[0].EndsWith("/woodheeltap-1.mp3"),
@@ -371,8 +391,8 @@ internal static class ReaderSoundChecks
         var nearRoof = await SoundPlayback.BaselineAsync(next,director,library,default);
         Check.That(nearFan.Layers.Any(l=>l is { Key:"ventilation",Repeat:"loop",Space.From.Material:"panel" }) &&
             !nearFan.Layers.Any(l=>l.Key=="rain") && nearRoof.Layers.Any(l=>l is { Key:"rain",Space.From.Material:"roof" }),
-            "the Gold Rush library passage separates the screened fan from roof rain and keeps later rain off the earlier page");
-        Console.WriteLine("Passed Gold Rush library roof and fan acoustic playtest.");
+            "the Nika library passage separates the screened fan from roof rain and keeps later rain off the earlier page");
+        Console.WriteLine("Passed Nika library roof and fan acoustic playtest.");
     }
 
     private sealed class SoundProvider(string json):IStoryProvider

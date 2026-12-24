@@ -60,6 +60,6 @@ internal static class PassageResultsChecks
         Check.That(search.Visible.Any(m => m.Start == excerpt.Start && m.Words == query) &&
             search.Visible.All(m => m.End <= excerpt.End) && (await library.GetAsync(marked.Id)).Revision == marked.Revision &&
             provider.Calls == 0, "the bookmarked manuscript opening stops at the last seen word");
-        Console.WriteLine("Passed bounded match navigation, reading order, clearing filters and the Gold Rush opening.");
+        Console.WriteLine("Passed bounded match navigation, reading order, clearing filters and the Nika opening.");
     }
 }

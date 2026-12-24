@@ -13,6 +13,8 @@ public sealed record ReviewEntry(string Title, string Kind, string? Id = null, s
     public IEnumerable<ReviewCitation> Evidence { get; init; } = [];
     public ReviewEdit? Edit { get; init; }
     internal bool CompareRoute { get; init; }
+    internal string? HistoryThread { get; init; }
+    internal int? HistorySection { get; init; }
     internal RouteDetails? Route { get; init; }
 
     internal bool Matches(string query, int? chapter, Func<string, int?> sectionFor)
@@ -76,6 +78,55 @@ internal sealed partial class BookReviewRecords(StudioDraft? draft, BookEdition?
 
     private IEnumerable<ReviewEntry> Analysis()
     {
+        if (draft?.Histories is { } histories)
+        {
+            yield return new("Alternative histories", "Private analysis",
+                Summary:"An optional intervention can replace the normal sequence. A source link alone does not establish that the route was reached.")
+            {
+                Fields=[F("Developments examined",histories.Examined.ToString()),
+                    F("Reviewed alternatives",histories.Paths.Count.ToString()), F("Invalid replies",histories.InvalidReplies.ToString())]
+            };
+            foreach (var path in histories.Paths)
+            {
+                var reconstruction = path.Continuation?.Reconstruction;
+                yield return new(path.Story.Goal,"Alternative history",path.ThreadId,path.Story.Dependency)
+                {
+                    HistoryThread=path.ThreadId,
+                    Chapters=reconstruction==null
+                        ? [path.Chapter,path.LaterChapter,.. path.Continuation?.Encounters.Select(e=>e.Chapter) ?? []]
+                        : [path.Chapter,path.LaterChapter],
+                    Fields=[F("Viewpoint",draft.Cast.FirstOrDefault(c=>c.Id == path.Viewpoint)?.Name),
+                        F("Optional preparation",path.Story.Prepare.Label),F("Leave the original route",path.Story.Commit.Label),
+                        F("Concession",path.Story.Relent.Label),F("Continued effort",path.Story.Pursue.Label),
+                        F("Available conclusion",path.Story.Close.Title),F("After continued effort",path.Story.Fulfil.Title),
+                        F("After preparation and effort",path.Story.Combine.Title)],
+                    Evidence=Cite([path.Earlier],"Original opportunity").Concat(Cite([path.Later],"Prevented event"))
+                        .Concat(Cite(path.Dependencies,"Potential downstream effect"))
+                        .Concat((reconstruction==null ? path.Continuation?.Encounters ?? [] : []).SelectMany(e=>Cite([e.Evidence],
+                            e.Treatment=="preserve" ? "Retained encounter" : "Replaced encounter")))
+                };
+                // Every section is separately searchable and uses the existing
+                // record pager. A single record never renders hundreds of scenes.
+                if (reconstruction==null) continue;
+                var included=path.Continuation!.Encounters.ToDictionary(e=>e.Chapter);
+                foreach (var chapter in reconstruction.Chapters)
+                {
+                    var scene=included.GetValueOrDefault(chapter.Chapter);
+                    var row=new HistoryChapter(chapter,scene,null);
+                    yield return new($"Section {chapter.Chapter} · {row.Status}","Alternative history · Section plan",
+                        path.ThreadId,scene?.Passage ?? chapter.Reason)
+                    {
+                        HistoryThread=path.ThreadId, HistorySection=chapter.Chapter,
+                        Chapters=[chapter.Chapter], Fields=[F("Goal",path.Story.Goal),F("Reason",chapter.Reason),
+                            F("Decision",scene?.Choice?.Decision.Label),
+                            F("Later response",scene?.Choice?.Followup.Label)],
+                        Evidence=(chapter.Evidence==null ? [] : Cite([chapter.Evidence])).Concat(Cite(chapter.Causes,"Earlier cause"))
+                    };
+                }
+            }
+        }
+        if (draft?.Literary is { } reading)
+            foreach (var record in LiteraryEntries(reading,draft.Cast)) yield return record;
         var style = book?.NarrativeStyle;
         if (style is not null)
             yield return new("Narrative direction", "Playable edition", Summary: style.Tone)

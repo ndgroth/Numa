@@ -44,7 +44,7 @@ internal static class ReaderMediaGuideChecks
         const string house = "the-house-system";
         var chapters = book.Scenes.Where(s=>s.ViewpointId==narrator && !s.Ending).ToDictionary(s=>s.Chapter);
         Check.That(chapters.Count == 102 && chapters.Values.All(s=>s.Image!=null && edition.Assets.ContainsKey(s.Image)),
-            "all Gold Rush chapters retain their published plates");
+            "all Nika chapters retain their published plates");
         var entries = ChapterReplay.Targets(book).ToArray();
         foreach (var scene in entries)
         {

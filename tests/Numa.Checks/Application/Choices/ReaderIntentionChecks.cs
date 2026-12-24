@@ -172,13 +172,34 @@ internal static class ReaderIntentionChecks
         await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
         await renderer.Dispatcher.InvokeAsync(async () =>
         {
-            var component = await renderer.RenderComponentAsync<IntentionPanel>(ParameterView.FromDictionary(
-                new Dictionary<string, object?> { [nameof(IntentionPanel.Plans)] = plans }));
-            var html = component.ToHtmlString();
+            async Task<string> Render(ReaderPlans current)
+            {
+                var component = await renderer.RenderComponentAsync<IntentionPanel>(ParameterView.FromDictionary(
+                    new Dictionary<string, object?> { [nameof(IntentionPanel.Plans)] = current }));
+                return component.ToHtmlString();
+            }
+            var html = await Render(plans with { CanNotice = false });
             Check.That(html.Contains("5 of 8 slots available") && html.Contains("order-preview") &&
                 html.Contains("Listen for footsteps") && !html.Contains("red-locker") &&
-                html.Contains("Conditional order") && !html.Contains("Confirm cancellation"),
+                html.Contains("Conditional order") && !html.Contains("Confirm cancellation") &&
+                !html.Contains("Recurring phrase"),
                 "the plans panel describes capacity and the next order without exposing internal action IDs");
+            var phrases = await Render(plans with
+            {
+                CanNotice = true, ReviewableIntentions = [101],
+                Intentions = [..plans.Intentions,
+                    new(101,"Compare the white door",null,false) { Cue = "white door" },
+                    new(102,"Reconsider the short year","private-action-id",false) { Cue = "short year" },
+                    new(103,"Compare the crossings","private-related-id",false) { Cue = "crossings", Related = true }]
+            });
+            Check.That(phrases.Contains("Recurring phrase") && phrases.Contains("2 of 8 slots available") &&
+                phrases.Contains("Related passage") && phrases.Contains("Draft a connection check") &&
+                phrases.Contains("Sending the prompt may use credits") && !phrases.Contains("private-related-id") &&
+                phrases.Contains("Saved phrase") && phrases.Contains("Compare the white door") &&
+                phrases.Contains("Phrase found") && phrases.Contains("Reconsider the short year") &&
+                phrases.Contains(">Compare</button>") && phrases.Contains(">Carry out</button>") &&
+                !phrases.Contains("private-action-id"),
+                "saved phrases share the plan slots and distinguish a ready comparison without revealing its action ID");
         });
     }
 

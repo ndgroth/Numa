@@ -126,12 +126,20 @@ public sealed record DialogueOption(string Id, string Label, bool Signal)
         new(mode.Id, mode.Signal ? mode.AudibleOnly ? "Audible signal" : "Gesture or signal" : mode.Language ?? "Speech", mode.Signal)
         { AudibleOnly = mode.AudibleOnly, SpokenReply = mode.SpokenReply };
 }
+public sealed record PassageConnection(string Heading, int EarlierChapter, string Earlier, string Current, string Relation)
+{
+    public bool French { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public BehaviorReading? Behavior { get; init; }
+}
+
 public sealed record ReadingView(Guid Id, int Revision, string BookId, string BookTitle, string SceneTitle,
     string Location, int Chapter, int Minute, string? ImageUrl, bool Ended, IReadOnlyList<string> Paragraphs,
     IReadOnlyList<ChoiceCard> Choices, IReadOnlyList<string> KnownFacts, IReadOnlyList<HistoryCard> History,
     IReadOnlyList<BookmarkCard> Bookmarks, IReadOnlyList<string> Inventory, string? ViewpointName = null)
 {
     internal StoredRun? Snapshot { get; init; }
+    public IReadOnlyList<PassageConnection> Connections { get; init; } = [];
     [System.Text.Json.Serialization.JsonIgnore]
     public Guid? DebugSourceId => Snapshot?.Save.DebugSourceId;
     public GenerationSettings Generation { get; init; } = GenerationSettings.Authored;
@@ -199,6 +207,10 @@ public sealed record Moment(string Title, string SceneId, string Location, int C
     List<CharacterMemory>? CharacterMemories = null, List<CharacterBelief>? CharacterBeliefs = null,
     List<CharacterTrait>? CharacterTraits = null)
 {
+    public const string ReflectionSource = "reviewed AI reflection";
+    public const string ComparisonSource = "passage comparison";
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<PassageConnection>? Connections { get; init; }
     public ReaderDetour? Detour { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ActionSequence? Sequence { get; init; }
@@ -225,6 +237,8 @@ public sealed record Moment(string Title, string SceneId, string Location, int C
 public sealed record ChapterExcerpt(string SceneId, int PrefixLength);
 public sealed record DetourChoice(string Label, string Outcome)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public PersonalIntention? Intention { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? Objective { get; init; }
     public List<SpokenSpan>? Speech { get; init; }

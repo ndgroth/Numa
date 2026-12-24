@@ -8,9 +8,15 @@ public sealed partial class Scene
     internal (int Start,int End)? PlateEvidence { get; set; }
     internal string? ReviewedOpeningPlate { get; set; }
 
-    internal string? ReviewedPortrait(string id, string? original) =>
-        ReaderPortraits != null && ReaderPortraits.TryGetValue(id,out var assignment) &&
-        (original is null || assignment.Replace) ? assignment.File : original;
+    internal string? ReviewedPortrait(string id, string? original)
+    {
+        // A later chapter may have a new look only because of the event that
+        // this reading prevented. Retain the last established appearance.
+        if (HistoryOrigin is { } origin && id == ViewpointId)
+            return ViewpointPortrait ?? origin.ReviewedPortrait(id, origin.ViewpointPortrait ?? original);
+        return ReaderPortraits != null && ReaderPortraits.TryGetValue(id,out var assignment) &&
+            (original is null || assignment.Replace) ? assignment.File : original;
+    }
 }
 
 public static class DialogueCast

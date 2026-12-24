@@ -185,7 +185,7 @@ internal static class OpeningDiscoveryChecks
         Check.That(routes.Overlap().Count == nina.Coverage.Count &&
             (await reader.GetAsync(view.Id)).Revision == view.Revision && provider.Calls == 0,
             "comparing a late route with the full book leaves the live opening untouched");
-        Console.WriteLine("Passed Gold Rush filtered route comparison without taking a turn.");
+        Console.WriteLine("Passed Nika filtered route comparison without taking a turn.");
 
         if (Version.Parse(book.Book.Edition) < new Version(3, 6, 1)) return;
         var cast = new OpeningRoutes(view);
@@ -225,7 +225,7 @@ internal static class OpeningDiscoveryChecks
             skipped.Choices.All(c => c.Id != "keane-second-key") && provider.Calls == 0,
             "only Adriana's decision to look for the answer unlocks the later question about the key");
         var people = cast.Matches.Where(p => !p.IsManuscript).ToList();
-        Console.WriteLine($"Passed Gold Rush ranking with {people.Count} characters. Adriana is #{people.IndexOf(adriana) + 1}. " +
+        Console.WriteLine($"Passed Nika ranking with {people.Count} characters. Adriana is #{people.IndexOf(adriana) + 1}. " +
             $"First five: {string.Join(", ", people.Take(5).Select(p => p.Name))}. Passed incidental role rejection and Adriana's later choice.");
     }
 }

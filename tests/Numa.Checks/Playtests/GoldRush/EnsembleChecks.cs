@@ -19,8 +19,15 @@ internal static class EnsembleChecks
         {
             // Complete-source editions distinguish route IDs from profile IDs.
             var profiles = roles.Where(r => r.Person.Id != FullBookCompiler.BaselineId).ToArray();
-            Check.That(profiles.Length > 0 && profiles.Select(r => r.Person.Id).ToHashSet()
-                .SetEquals(edition.Metadata.CharacterProfiles!.Keys), "each playable character has an introduction");
+            // Authored viewpoints can supplement the imported cast. They use the
+            // reader's public introduction when no catalogue override was supplied.
+            var listed = edition.Metadata.CharacterProfiles!;
+            var playable = profiles.Select(r => r.Person.Id).ToHashSet();
+            Check.That(playable.Count > 0 && listed.Count > 0 && playable.IsSupersetOf(listed.Keys) &&
+                profiles.All(r => (edition.Metadata.BaselineCastChapters?.ContainsKey(r.Person.Id) == false ||
+                    listed.ContainsKey(r.Person.Id)) &&
+                    edition.Introduction(r.Person) is { Role.Length: > 0 and <= 110, Description.Length: > 0 and <= 1200 }),
+                "imported viewpoints retain their catalogue entries and every opening has a usable public introduction");
             foreach (var (person, choice) in roles)
             {
                 var picked = StoryEngine.Apply(book, start, choice.Id);

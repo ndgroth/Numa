@@ -121,9 +121,69 @@ internal static class WorldImportChecks
                 EditionCompiler.Check(restored,book,["ido"]).Any(issue => issue.Contains("Review the opening.")),
                 "earlier source fallback notes become informational while genuine review findings keep blocking compilation");
             await CheckIndependentReviewsAsync(draft, book, temp.FullName);
+            await CheckMethodBindingsAsync(temp.FullName);
+            await ReviewedMethodChecks.RunAsync(temp.FullName);
             Console.WriteLine("Passed cited perception, exposure and travel import, draft review, cache recovery and v8 publication.");
         }
         finally { temp.Delete(true); }
+    }
+
+    private static async Task CheckMethodBindingsAsync(string root)
+    {
+        const string opportunity = "Neri can windfold the copper disc on the sill";
+        AdaptedScene Local(string passage)
+        {
+            var evidence = new StudioEvidence("p1", passage);
+            var scene = new AdaptedScene(1,1,"neri","At the window","Landing",passage,[],[],[evidence],[],
+                [new("Wait","Neri waited.","",null,null,"","")]);
+            return CapabilityPreparation.Local(scene, new("neri","Neri",[],"A visitor.","","",[evidence]));
+        }
+        Task<StudioDraft> Enrich(string folder, AdaptedScene scene, CitedItemUse proposal)
+        {
+            var book = new ImportedBook("Landing.md","landing",1,
+                [new(1,"Landing",[new("p1",1,1,scene.Passage)])],[]);
+            var draft = new StudioDraft(new("A summer","Landing",["Follow the source."],[],scene.Evidence),
+                [new("neri","Neri",[],"A visitor.","","",scene.Evidence)],[scene]);
+            return WorldPreparation.EnrichAsync(draft,book,new MethodPlanner(proposal),Path.Combine(root,folder));
+        }
+
+        var unresolved = Local(opportunity + ".");
+        var method = unresolved.ItemUses!.Single();
+        bool Valid(CitedItemUse entry) => CapabilityPreparation.Problem(unresolved, unresolved.Capabilities,
+            [entry], CapabilityPreparation.Reachable(unresolved), _ => unresolved.Passage) == null;
+        Check.That(Valid(method) && !Valid(method with { Basis = "inferred" }) &&
+            !Valid(method with { Use = method.Use with { InferenceEvidence = "the copper disc" } }),
+            "an unresolved result is bound to the exact source quotation");
+        await Check.ThrowsAsync<InvalidDataException>(() =>
+            Enrich("untrusted", unresolved with { ItemUses = null }, method),
+            "a provider cannot opt an item into dynamic outcomes even with a valid source quote");
+        await Check.ThrowsAsync<InvalidDataException>(() =>
+            Enrich("duplicate", unresolved, method with { Use = method.Use with { InferenceEvidence = null } }),
+            "a fixed provider response cannot replace a local unresolved method");
+
+        var conditional = Local(opportunity + ", making the copper disc luminous.");
+        var examine = new SceneItemUse(conditional.Details.Single().PlacedItemId!, "Examine the disc",
+            "Neri examined the copper disc.", false);
+        var retained = await Enrich("retained", conditional, new(examine, "source", conditional.Evidence.Single()));
+        Check.That(retained.Scenes.Single() is { World.Laws: [{ Rule.Operation.Condition: "luminous" }],
+            ItemUses: [{ Use.Label: "Examine the disc" }] }, "a separate action preserves the cited effect on the object");
+        var shortcut = examine with { Aliases = [method.Use.Label] };
+        await Check.ThrowsAsync<InvalidDataException>(() =>
+            Enrich("shortcut", conditional, new(shortcut, "source", conditional.Evidence.Single())),
+            "an item alias cannot turn a conditional world operation into an unconditional one");
+    }
+
+    private sealed class MethodPlanner(CitedItemUse proposal) : IStoryProvider
+    {
+        public bool Enabled => true;
+        public Task<JsonElement?> AskAsync(StoryTask task, string instruction, object input, int maxTokens,
+            CancellationToken token = default)
+        {
+            if (instruction.Contains("NUMA_WORLD_REVIEW", StringComparison.Ordinal))
+                return Task.FromResult<JsonElement?>(JsonSerializer.SerializeToElement(new { accepted = true, reason = "" }));
+            var plan = new { scene = 0, elements = Array.Empty<object>(), itemUses = new[] { proposal } };
+            return Task.FromResult<JsonElement?>(JsonSerializer.SerializeToElement(new { scenes = new[] { plan } }, JsonSerializerOptions.Web));
+        }
     }
 
     private static async Task CheckIndependentReviewsAsync(StudioDraft draft, ImportedBook book, string root)

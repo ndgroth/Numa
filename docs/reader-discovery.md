@@ -32,6 +32,12 @@ Open **Filter by source and order** in Discoveries. The options come from what t
 
 These settings work alongside the existing text, entry type, conflict and out-of-date filters. **Read passage** opens the available text without advancing the story.
 
+### Character perspectives
+
+After finishing a passage, open **Notebook → Discoveries → What I know and believe**. Each entry names the subject and, where relevant, the person involved. It shows the supporting words, chapter and turn. **Earlier** marks a position that has changed or expired. Someone can tell two people different stories. Hearing one is separate from believing it or checking it against a document.
+
+The list shows up to 64 recent entries, six at a time. When there is more than one page, search by topic, person or words, or filter by **Current** or **Earlier**. Switching characters changes whose evidence you see. Older editions can show recorded observations, claims and choices. New imports can also include reviewed passages about suspicion, private plans and what a character thinks another person knows.
+
 ## Batch 4 · Read Together conversations
 
 Open **Search messages** in Friends’ chat or **Search dialogue** in Character dialogue. Each search stays in its own channel.

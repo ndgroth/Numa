@@ -42,6 +42,7 @@ public sealed record ViewpointNotes(IReadOnlyList<RecordedVisit> Visits, IReadOn
     public IReadOnlyList<ReadingNote> AwaitingReply { get; init; } = [];
     public IReadOnlyList<ReadingNote> Overheard { get; init; } = [];
     public IReadOnlyList<AccountNote> Accounts { get; init; } = [];
+    public IReadOnlyList<PerspectiveNote> Perspectives { get; init; } = [];
     public IReadOnlyList<string> OtherObservations { get; init; } = [];
     public int PlayableChapters { get; init; }
 
@@ -63,7 +64,7 @@ public sealed record ViewpointNotes(IReadOnlyList<RecordedVisit> Visits, IReadOn
 
     internal static ViewpointNotes For(PublishedBook published, SavedRun save, Scene scene,
         IReadOnlyList<FactDefinition> visible, IReadOnlyList<DialoguePartner> contacts,
-        IEnumerable<string> observations, IEnumerable<ReviewedAccount> reviewed)
+        IEnumerable<string> observations, IReadOnlyList<AccountReview.Entry> reviewed)
     {
         var state = save.State;
         var observer = scene.ViewpointId;
@@ -169,7 +170,7 @@ public sealed record ViewpointNotes(IReadOnlyList<RecordedVisit> Visits, IReadOn
         ReadingNote[] Pending(bool incoming) => questions.Where(q => q.Incoming == incoming).Take(32)
             .Select(q => new ReadingNote(q.Text,TurnOf(q.Revision),q.Person)).ToArray();
         var outstanding = completeScene ? ReadingReview.Commitments(book,scene,state).Take(32).ToArray() : [];
-        var accounts = reviewed.Select(a => new AccountNote(a, TurnOf(a.Revision))).ToArray();
+        var accounts = reviewed.Select(a => new AccountNote(a.Row, TurnOf(a.Row.Revision))).ToArray();
         foreach (var note in accounts)
             if (note.Turn >= 0 && note.Account.Speaker is { } speaker)
                 relationships.Add(new(note.Account.Text, note.Turn, speaker));
@@ -201,6 +202,7 @@ public sealed record ViewpointNotes(IReadOnlyList<RecordedVisit> Visits, IReadOn
             Agreements = completeScene ? ReadingReview.History(book, scene, state) : [],
             ToAnswer = Pending(true),
             Accounts = accounts,
+            Perspectives = PerspectiveTimeline.For(published,save,reviewed),
             // Accounts have their own disclosure, correction and freshness checks.
             // The broad KnownFacts summary must not put a withdrawn report back here.
             OtherObservations = observations.Except(evidence.Values.Select(f => f.Label)).Where(Visible).ToArray(),

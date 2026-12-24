@@ -145,12 +145,27 @@ public sealed class ReaderTurn(
         if (action.WorldAction != null)
             return Audit(await ReaderDetours.WorldMomentAsync(book, save, next, request, LocalMenu));
 
+        if (action.Interaction is { Mode.Signal: false } contact && plan == null &&
+            automatic == GenerationMode.FullyDynamic && submission.Id != Guid.Empty &&
+            save.Generation is { Mode: GenerationMode.FullyDynamic, DiscoverActions: true } &&
+            !related && !choosingPersona && current.Detour == null && intervention == null &&
+            SourceReading.CurrentCut(save) == null && page?.Remainder(book,save) == null &&
+            (request == null ? actionId == action.Id : StoryEngine.MatchAction(available,request) == action.Id) &&
+            SocialInteractions.BeforeReply(next,action) is { } speaking && RequestWriter() is { Enabled:true } writer)
+        {
+            var partner = origin.At(speaking).People.Single(p => p.Id == contact.Target);
+            if (await writer.ReactionAsync(book,speaking,partner,contact.Words) is { } answer)
+                next = SocialInteractions.WithReviewedReply(book.Book,next,action,answer);
+        }
+
         var destination = book.Scene(next.SceneId);
         // The moment stores the final menu. An earlier marker may instead have
         // its own decisions, or only viewpoint links and no decisions at all.
         if (save.Input?.Choices is { } markerChoices)
             current = current with { Menu = [.. markerChoices] };
-        next = ReaderActions.RememberMenu(next, current);
+        var observed = intervention == null && !choosingPersona && LiteraryArrival.Observed(book,save,origin,page);
+        next = ReaderActions.RememberMenu(next,current,observed,
+            observed ? PerspectiveHistory.Observed(book.Book,origin,before) : (ushort)0);
         stage?.Invoke("resolve");
         var (text, source, speech) = await ReaderActions.RenderAsync(book, save, action, next, plan?.Next ?? request,
             () => intervention is null && automatic != GenerationMode.Hybrid ? writerForRequest() : null,
@@ -194,6 +209,19 @@ public sealed class ReaderTurn(
         };
         moment = CharacterReading.Open(book, next, moment, action);
         var updated = save with { State = next, Moments = SourceReading.Append(save, moment, origin, intervention) };
+        if (origin.Id != destination.Id && origin.ViewpointId == destination.ViewpointId && !choosingPersona)
+            updated = LiteraryArrival.OnArrival(book,updated,destination);
+        // This is a separate, explicit per-reading opt-in. Never infer on
+        // opening, menu display, a partial page, or a switch of viewpoint.
+        if (automatic == GenerationMode.FullyDynamic && submission.Id != Guid.Empty &&
+            save.Generation is { Mode: GenerationMode.FullyDynamic } automaticSettings &&
+            (automaticSettings.DiscoverActions || automaticSettings.ReviewMemories) &&
+            plan == null && intervention == null && !related && !choosingPersona && !environment &&
+            dialogueTarget == null && current.Detour == null && origin.ViewpointId == destination.ViewpointId &&
+            origin.Id != destination.Id && origin.Interventions.Count == 0 &&
+            page?.Remainder(book,save) == null &&
+            !before.Turns.Any(t => t.FromSceneId == destination.Id || t.SceneId == destination.Id))
+            updated = await ReaderConnections.DiscoverAsync(book,updated,RequestWriter);
         if (readThrough != null) updated.Moments[^2] = current with { ReadThrough = readThrough };
         if (personalize && plan is null && !environment && action.Id != "speak-to-character" &&
             !destination.Ending && origin.ViewpointId == destination.ViewpointId && updated.Moments.Count >= 3 &&

@@ -140,6 +140,28 @@ internal static partial class AdaptiveRoutingChecks
         transport.Respond=(_,_)=>Task.FromResult(Reply("""{"ok":true}"""));
         var preparationConfig = Config();
         var preparation = Client(preparationConfig).ForManuscriptPreparation();
+        var schema=JsonSerializer.SerializeToElement(new { type="object",properties=new { ok=new {type="boolean"} },
+            required=new[]{"ok"},additionalProperties=false });
+        await preparation.AskStructuredAsync(StoryTask.Reasoning,"Check.",new { chapter=2 },schema,256);
+        var constrained=transport.Sent.Single().GetProperty("response_format");
+        Check.That(constrained.GetProperty("type").GetString()=="json_schema" &&
+            constrained.GetProperty("json_schema").GetProperty("strict").GetBoolean() &&
+            constrained.GetProperty("json_schema").GetProperty("schema").GetProperty("required")[0].GetString()=="ok",
+            "a structured authoring request carries the server's schema");
+        preparationConfig["Numa:Ai:Tasks:Reasoning:StructuredWriting"]="false";
+        await preparation.AskStructuredAsync(StoryTask.Reasoning,"Check.",new { chapter=2 },schema,256);
+        Check.That(transport.Sent.Last().GetProperty("response_format").GetProperty("type").GetString()=="json_object",
+            "schema support can be disabled for the task without disabling server validation");
+        preparationConfig["Numa:Ai:Tasks:Reasoning:StructuredWriting"]=null;
+        transport.Sent.Clear();
+        var focused=preparation.ForSceneReview();
+        Check.That(await focused.AskAsync(StoryTask.Prose,"Write.",new { passage=new string('x',16384) },512)==null &&
+            await focused.AskAsync(StoryTask.Reasoning,"Check.",new {},OpenRouterClient.ReviewTokens+1)==null &&
+            transport.Sent.Count==0,"scene improvement rejects input and output above the quoted budget before dispatch");
+        await focused.AskAsync(StoryTask.Reasoning,"Check.",new { passage="A bell rang." },OpenRouterClient.ReviewTokens);
+        Check.That(transport.Sent.Single().GetProperty("provider").GetProperty("max_price").GetProperty("completion").GetDecimal()==40 &&
+            OpenRouterClient.SceneReviewEstimateUsd>0,"scene review applies the price ceiling used for the Studio estimate");
+        transport.Sent.Clear();
         Check.That(preparation.ForWorldRepair() is null, "deep world repair requires explicit operator configuration");
         preparationConfig[Root+"WorldRepair"]="true";
         preparationConfig[Root+"Reasoning:Deep:Model"]=Other;
@@ -154,6 +176,23 @@ internal static partial class AdaptiveRoutingChecks
         preparationConfig[Root+"TargetUsd"]="0.00001";
         Check.That(await repair.AskAsync(StoryTask.Reasoning,"Repair.",new { proposed = "item" },128)==null &&
             transport.Sent.Count==1, "a repair exceeding the per-call budget is skipped");
+        transport.Sent.Clear();
+        preparationConfig[Root+"TargetUsd"]="0.04";
+        preparationConfig[Root+"Reasoning:Fast:Model"]="models/extraction";
+        preparationConfig[Root+"Reasoning:Fast:InputPerMillion"]="0.1";
+        preparationConfig[Root+"Reasoning:Fast:OutputPerMillion"]="1";
+        preparationConfig[Root+"Reasoning:Fast:ExpectedMs"]="500";
+        var extraction = preparation.ForLiteraryAnalysis(critique:false);
+        var critique = preparation.ForLiteraryAnalysis(critique:true);
+        await Ask(extraction,task:StoryTask.Reasoning);
+        preparationConfig[Root+"LiteraryAnalysis"]="true";
+        await extraction.AskAsync(StoryTask.Reasoning,"Extract.",new { text = new string('x',16000) },2000);
+        await Ask(critique,task:StoryTask.Reasoning);
+        preparationConfig[Root+"Reasoning:Deep:OutputPerMillion"]="100";
+        await Ask(critique,task:StoryTask.Reasoning);
+        Check.That(transport.Sent.Select(r => r.GetProperty("model").GetString()).SequenceEqual([Main,"models/extraction",Other,Main]) &&
+            transport.Sent[1].GetProperty("provider").GetProperty("max_price").GetProperty("completion").GetDecimal()==1,
+            "only explicitly configured, price-bounded import tiers change models, independent of input length");
         transport.Sent.Clear();
         Check.That((await Ask(Client(Config())))?.GetProperty("ok").GetBoolean()==true && transport.Sent.Count==1,
             "a healthy first answer never calls an alternate");

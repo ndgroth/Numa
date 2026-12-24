@@ -1,0 +1,111 @@
+@model Numa.BookStudio.Pages.HistoriesModel
+@{
+    var trail=Model.Selected.Continuation!;
+    var plan=trail.Reconstruction!;
+}
+<section id="outline" class="paper history-brief history-outline" aria-labelledby="outline-heading">
+    <p class="kicker">Editorial outline · Contains spoilers</p>
+    <h2 id="outline-heading">Which encounters still fit?</h2>
+    <p>The plan covers @plan.Chapters.Count sections around the decision in section @Model.Selected.LaterChapter.
+        @trail.Encounters.Count encounters were included across @plan.ReviewedBatches reviewed groups.
+        The playtest counts on the manuscript page show which were verified.</p>
+    @if (plan.UnverifiedBatches>0)
+    {
+        <p class="notice">@plan.UnverifiedBatches groups could not be verified. Inspect omitted sections before approving this edition.</p>
+    }
+    <form method="get" action="#outline" class="review-filters">
+        <input type="hidden" name="revision" value="@Model.Project.Draft" />
+        <input type="hidden" name="thread" value="@Model.Selected.ThreadId" />
+        <input type="hidden" name="steps" value="@Model.Steps" />
+        <label>Show
+            <select name="filter">
+                <option value="">All planned sections</option>
+                <option value="preserve" selected="@(Model.Filter=="preserve")">Retained encounters</option>
+                <option value="replace" selected="@(Model.Filter=="replace")">Replaced encounters</option>
+                <option value="linked" selected="@(Model.Filter=="linked")">Decisions and later responses</option>
+                <option value="unknown" selected="@(Model.Filter=="unknown")">Needs evidence</option>
+                <option value="omitted" selected="@(Model.Filter=="omitted")">Other omissions</option>
+            </select>
+        </label>
+        <label>Section<input type="number" min="1" name="section" value="@Model.Section" placeholder="All" /></label>
+        <button type="submit" class="secondary">Filter</button>
+        @if (Model.Section!=null || Model.Filter!=null)
+        {
+            <a asp-page="/Histories" asp-all-route-data="Model.Link" asp-fragment="outline">Clear filters</a>
+        }
+    </form>
+    @if (Model.Rows.Count==0)
+    {
+        <p>No planned section matches these filters.</p>
+    }
+    @foreach (var row in Model.Rows)
+    {
+        var item=row.Plan;
+        <details data-history-section="@item.Chapter" open="@(Model.Section==item.Chapter)">
+            <summary>Section @item.Chapter · @row.Status
+                @if (row.Encounter is {} current) { <text> · @current.Title</text> }
+            </summary>
+            <p>@item.Reason</p>
+            <div class="history-pair">
+                <blockquote>
+                    @if (item.Evidence is {} evidence)
+                    {
+                        <a asp-page="/Source" asp-route-id="@Model.Project.Id" asp-route-paragraph="@evidence.ParagraphId"
+                           asp-fragment="@evidence.ParagraphId">Source evidence</a>
+                        <p>@evidence.Quote</p>
+                        @if (item.Passage is {} passage && passage!=evidence.Quote) { <p>@passage</p> }
+                    }
+                    else
+                    {
+                        <a asp-page="/Source" asp-route-id="@Model.Project.Id" asp-route-section="@item.Chapter">Inspect manuscript section @item.Chapter</a>
+                    }
+                    @foreach (var cause in item.Causes)
+                    {
+                        <a asp-page="/Source" asp-route-id="@Model.Project.Id" asp-route-paragraph="@cause.ParagraphId"
+                           asp-fragment="@cause.ParagraphId">Earlier cause</a>
+                        <p>@cause.Quote</p>
+                    }
+                    @if (item.Travel is {} travel)
+                    {
+                        <a asp-page="/Source" asp-route-id="@Model.Project.Id" asp-route-paragraph="@travel.Evidence.ParagraphId"
+                           asp-fragment="@travel.Evidence.ParagraphId">Travel evidence · @travel.Minutes min</a>
+                        <p>@travel.Evidence.Quote</p>
+                    }
+                </blockquote>
+                <blockquote>
+                    @if (row.Encounter is {} encounter)
+                    {
+                        <strong>Alternative encounter</strong>
+                        <p>@encounter.Passage</p>
+                        @if (encounter.Investigate is {} investigate) { <p><strong>Optional investigation</strong> · @investigate.Label</p> }
+                        <p><strong>Continue</strong> · @encounter.Forward.Label · @encounter.Minutes min</p>
+                        @if (encounter.Choice is {} choice)
+                        {
+                            <p><strong>Alternate decision</strong> · @choice.Decision.Label</p>
+                            <a asp-page="/Histories" asp-all-route-data="Model.Link" asp-route-section="@choice.ConsequenceChapter"
+                               asp-fragment="outline">Check the consequence in section @choice.ConsequenceChapter</a>
+                        }
+                        @if (row.Trigger is { Choice:{} earlier } trigger)
+                        {
+                            <p><strong>Only after “@earlier.Decision.Label”</strong></p>
+                            <p>@earlier.Consequence</p>
+                            <p><strong>Available response</strong> · @earlier.Followup.Label</p>
+                            <a asp-page="/Histories" asp-all-route-data="Model.Link" asp-route-section="@trigger.Chapter"
+                               asp-fragment="outline">Check the decision in section @trigger.Chapter</a>
+                        }
+                    }
+                    else
+                    {
+                        <strong>No encounter on this route</strong>
+                        <p>@(item.Treatment=="unknown" ? "The evidence did not establish a safe continuation here." :
+                            "The source supported a candidate. The adaptation omitted this encounter.")</p>
+                    }
+                </blockquote>
+            </div>
+        </details>
+    }
+    @if (Model.Comparison!=null)
+    {
+        <div class="actions"><a href="#next-move">Back to the comparison</a></div>
+    }
+</section>

@@ -5,6 +5,11 @@ namespace Numa.Core;
 
 public sealed class BookEdition
 {
+    public const int SimulationFormat = 29;
+    public const int HistoryFormat = 30;
+    public const int LiteraryFormat = 31;
+    public const int BehaviorFormat = 32;
+    public const int PerspectiveFormat = 33;
     private static readonly JsonSerializerOptions PackageJson = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -296,6 +301,12 @@ public sealed record RelationshipAspect(string From, string To, string Aspect);
 
 public sealed partial class Scene
 {
+    // A committed history is a separate route, even when it shares both a
+    // chapter number and a physical location with the original encounter.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? HistoryScope { get; init; }
+    internal Scene? HistoryOrigin { get; set; }
+    [JsonIgnore] public int PresentationChapter => HistoryOrigin?.Chapter ?? Chapter;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SceneWorld? World { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -418,6 +429,8 @@ public sealed partial class StoryAction
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ActionTiming? Timing { get; init; }
     [JsonIgnore] public FollowUpKind? FollowUp { get; internal init; }
+    [JsonIgnore] public int? FulfillsIntention { get; internal init; }
+    [JsonIgnore] internal MemoryMatch? Connection { get; init; }
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
     public PursuitRequirement? Pursuit { get; init; }
     public IReadOnlyList<SituationRequirement> SituationRequires { get; init; } = [];
@@ -467,6 +480,7 @@ public sealed partial class StoryAction
     [JsonIgnore] internal ItemTransfer? Transfer { get; init; }
     [JsonIgnore] internal PersonalItem? ItemUpdate { get; init; }
     [JsonIgnore] internal SceneItemUse? SourceUse { get; init; }
+    [JsonIgnore] internal string? UseTarget => ItemUpdate?.Name ?? SourceUse?.ObservedName;
     [JsonIgnore] internal SocialResponse? SocialResponse { get; init; }
     [JsonIgnore] internal int? FollowupOfRevision { get; init; }
     [JsonIgnore] public bool IsEmotionalFollowup => FollowupOfRevision.HasValue;
@@ -481,7 +495,10 @@ public sealed partial class StoryAction
     [JsonIgnore] public bool IsConcept => Concept!=null;
     [JsonIgnore] internal ReaderDirective? Directive { get; init; }
     [JsonIgnore] internal bool Concurrent { get; init; }
-    [JsonIgnore] public bool IsIncidental => Concurrent || IsConcept || IsReaderControl || Attempt != null || WorldAction is not null || IsWorldRecall || Transfer is not null || ItemUpdate is not null || CharacterReaction ||
+    [JsonIgnore] internal SocialInteraction? Interaction { get; init; }
+    [JsonIgnore] internal ListeningPair? Listening { get; init; }
+    [JsonIgnore] internal bool IsConversation => Interaction != null || Listening != null;
+    [JsonIgnore] public bool IsIncidental => IsConversation || Concurrent || IsConcept || IsReaderControl || Attempt != null || WorldAction is not null || IsWorldRecall || Transfer is not null || SourceUse != null || ItemUpdate is not null || CharacterReaction ||
         Id is "take-incidental-item" or "attempt-incidental-item" or "stow-incidental-item" or "place-incidental-item" or "retrieve-incidental-item" or "observe-surroundings" or "survey-scene" or "wait-in-place";
 }
 
@@ -496,7 +513,7 @@ public sealed class ActionRule
     public StoryAction Action { get; init; } = new();
 
     public bool AppliesTo(Scene scene) => !scene.Ending &&
-        (Scenes.Count == 0 || Scenes.Contains(scene.Id, StringComparer.Ordinal)) &&
+        (Scenes.Count == 0 ? scene.HistoryScope == null : Scenes.Contains(scene.Id, StringComparer.Ordinal)) &&
         (Locations.Count == 0 || Locations.Contains(scene.Location, StringComparer.Ordinal));
 }
 

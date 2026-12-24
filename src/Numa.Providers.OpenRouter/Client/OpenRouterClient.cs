@@ -16,6 +16,18 @@ public sealed class OpenRouterClient(HttpClient http, IConfiguration config, IMo
 {
     private bool ReportPaymentFailure { get; init; }
     private bool WorldRepair { get; init; }
+    private bool? LiteraryCritique { get; init; }
+    private bool FocusedReview { get; init; }
+    private const int ReviewBytes = 16 * 1024;
+    public const int ReviewTokens = 1100;
+    public static decimal SceneReviewEstimateUsd =>
+        AdaptiveRouting.Prices.For(StoryTask.Prose).Estimate(ReviewBytes,ReviewTokens) +
+        AdaptiveRouting.Prices.For(StoryTask.Reasoning).Estimate(ReviewBytes,ReviewTokens);
+    public OpenRouterClient ForSceneReview() => new(http, config, models, logger, gate, creditAccess, creditStore)
+        { ReportPaymentFailure = true, FocusedReview = true };
+    public OpenRouterClient ForLiteraryAnalysis(bool critique) =>
+        new(http, config, models, logger, gate, creditAccess, creditStore)
+            { ReportPaymentFailure = true, LiteraryCritique = critique };
     private readonly OpenRouterRequestGate gate = requestGate ?? new();
     public OpenRouterClient ForManuscriptPreparation() => new(http, config, models, logger, gate, creditAccess, creditStore) { ReportPaymentFailure = true };
     public OpenRouterClient? ForWorldRepair()
@@ -55,8 +67,12 @@ public sealed class OpenRouterClient(HttpClient http, IConfiguration config, IMo
         CancellationToken cancellationToken = default) =>
         AskCoreAsync(task,instruction,input,maxTokens,true,cancellationToken);
 
+    public Task<JsonElement?> AskStructuredAsync(StoryTask task,string instruction,object input,JsonElement schema,
+        int maxTokens,CancellationToken cancellationToken=default) =>
+        AskCoreAsync(task,instruction,input,maxTokens,false,cancellationToken,schema);
+
     private async Task<JsonElement?> AskCoreAsync(StoryTask task,string instruction,object input,int maxTokens,
-        bool story,CancellationToken cancellationToken)
+        bool story,CancellationToken cancellationToken,JsonElement? authoringSchema=null)
     {
         if (task is StoryTask.TextToSpeech or StoryTask.SoundEffects || !Enabled || !Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) ||
             uri.Scheme is not ("http" or "https")) return null;
@@ -76,7 +92,8 @@ public sealed class OpenRouterClient(HttpClient http, IConfiguration config, IMo
             var system = instruction + "\nRespond with one JSON object.";
             var useSchema = bool.TryParse(config[$"Numa:Ai:Tasks:{task}:StructuredWriting"],out var taskChoice)
                 ? taskChoice : structuredWriting;
-            var schema = useSchema && input is JsonElement payload ? WritingContract.Schema(task,payload) : null;
+            var schema = useSchema ? authoringSchema ??
+                (input is JsonElement payload ? WritingContract.Schema(task,payload) : null) : null;
             object format = schema.HasValue
                 ? new { type="json_schema", json_schema = new { name=task==StoryTask.Prose ? "numa_passage" : "numa_review",
                     strict=true,schema=schema.Value } }
@@ -84,9 +101,19 @@ public sealed class OpenRouterClient(HttpClient http, IConfiguration config, IMo
             var framing = schema.HasValue ? JsonSerializer.SerializeToUtf8Bytes(format,RequestOptions).Length : 0;
             var call = new Generation(task,uri,system,inputJson,format,bytes+Encoding.UTF8.GetByteCount(system)+framing,
                 Math.Clamp(maxTokens,1,4096),creditAccess?.Current);
+            if (FocusedReview && (call.Bytes > ReviewBytes || call.Tokens > ReviewTokens ||
+                task is not (StoryTask.Prose or StoryTask.Reasoning))) return null;
             var prices = AdaptiveRouting.Prices.For(task);
             AdaptiveRouting.Alternate? alternate = null, fiction = null;
-            if (WorldRepair)
+            var literary = LiteraryCritique is bool critique && task == StoryTask.Reasoning
+                ? AdaptiveRouting.Literary(config,settings,critique,call.Bytes,call.Tokens,timeoutSeconds) : null;
+            if (literary is { } stage)
+            {
+                (settings, prices) = (stage.Route.Settings, stage.Prices);
+                StoryMetrics.ProviderRoutes.Add(1,taskTag,new("tier","Literary" + stage.Route.Tier));
+                if (call.Authorization is null) timeout.CancelAfter(Timeout.InfiniteTimeSpan);
+            }
+            else if (WorldRepair)
             {
                 if (task != StoryTask.Reasoning) return null;
                 var route = AdaptiveRouting.Choose(config, task, settings, inputJson, call.Bytes, call.Tokens, timeoutSeconds);
@@ -114,7 +141,7 @@ public sealed class OpenRouterClient(HttpClient http, IConfiguration config, IMo
             else if (call.Authorization is null) timeout.CancelAfter(Timeout.InfiniteTimeSpan);
 
             if (alternate == null && fiction == null)
-                return (await SendAsync(call,settings,prices,false,WorldRepair,timeout.Token)).Data;
+                return (await SendAsync(call,settings,prices,false,WorldRepair,timeout.Token,capPrice:literary.HasValue || FocusedReview)).Data;
 
             var deadline = TimeSpan.FromMilliseconds((alternate ?? fiction!).DeadlineMs);
             var remaining = deadline - System.Diagnostics.Stopwatch.GetElapsedTime(started);
@@ -173,7 +200,7 @@ public sealed class OpenRouterClient(HttpClient http, IConfiguration config, IMo
         Math.Max(1,PriceCents(prices.Estimate(call.Bytes,call.Tokens)));
 
     private async Task<Attempt> SendAsync(Generation call,ModelTaskSettings settings,AdaptiveRouting.Prices prices,
-        bool allowFallback,bool retry,CancellationToken token)
+        bool allowFallback,bool retry,CancellationToken token,bool capPrice = false)
     {
         token.ThrowIfCancellationRequested();
         var model = Value(settings.Model) ?? throw new FormatException("Model is required.");
@@ -182,7 +209,7 @@ public sealed class OpenRouterClient(HttpClient http, IConfiguration config, IMo
             throw new FormatException($"Invalid reasoning effort for {call.Task}.");
         using var activity = StoryMetrics.Provider(call.Task, model)?.SetTag("outcome", "unusable");
         var reserved = Reservation(call,prices);
-        var capped = call.Authorization != null || allowFallback || retry;
+        var capped = call.Authorization != null || allowFallback || retry || capPrice;
         var provider = capped ? new { max_price = new { prompt=prices.Input, completion=prices.Output, request=0 } } : null;
         Guid? reservation = null;
         int charged = 0;
@@ -234,7 +261,7 @@ public sealed class OpenRouterClient(HttpClient http, IConfiguration config, IMo
             if (root.TryGetProperty("id",out var id) && id.ValueKind == JsonValueKind.String &&
                 id.GetString() is { Length: >0 and <=200 } key) generation=key;
             reported = ProviderUsage.Record(root, call.Task, activity);
-            var overBudget = (allowFallback || retry) && reported>prices.Estimate(call.Bytes,call.Tokens);
+            var overBudget = (allowFallback || retry || capPrice) && reported>prices.Estimate(call.Bytes,call.Tokens);
             if (reservation is not null)
             {
                 if (reported is null) throw UnverifiedUsage();

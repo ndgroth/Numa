@@ -8,6 +8,12 @@ namespace Numa.Core;
 // edition supplies the wording even when the object has no global use verb.
 public sealed record SceneItemUse(string ItemId, string Label, string Passage, bool ConsumedOnUse = true)
 {
+    // Computed at validation. An edition cannot opt itself into this path.
+    [JsonIgnore] internal bool Discovered { get; init; }
+    // A literal position in a sparse edition permits a local check only.
+    // It never creates an inventory object or a transfer right.
+    [JsonIgnore] internal string? ObservedName { get; init; }
+    [JsonIgnore] internal string? Observation { get; init; }
     public const int InferenceFormat = 28;
     // An attributed opportunity with an unresolved result. Established uses
     // and all previous packages keep their original, fixed consequences.
@@ -54,11 +60,11 @@ public static partial class PhysicalItems
             {
                 var name = scene.InitialPlacements.Find(p => p.Id == use.ItemId)?.Name ??
                     scene.Possessions.Find(p => p.Id == use.ItemId)?.Name;
+                var start = scene.Passage.IndexOf(citation, StringComparison.Ordinal);
                 if (book.FormatVersion < SceneItemUse.InferenceFormat ||
                     name == null || !NamesItem(citation, name) || !NamesItem(use.Label, name) ||
                     scene.Capabilities?.Abilities.Contains(use.Label, StringComparer.OrdinalIgnoreCase) != true ||
-                    scene.Passage.IndexOf(citation, StringComparison.Ordinal) is var start &&
-                        (start < 0 || start != scene.Passage.LastIndexOf(citation, StringComparison.Ordinal)))
+                    start < 0 || start != scene.Passage.LastIndexOf(citation, StringComparison.Ordinal))
                     throw new BookValidationException($"'{scene.Id}' needs a format 28 item method, a matching ability and one local citation.");
             }
             if (Names(scene,index,use).Distinct().Any(name => !commands.Add(name)))
@@ -69,37 +75,42 @@ public static partial class PhysicalItems
     internal static bool NamesItem(string text, string name) =>
         (" " + StoryEngine.NormalizeWords(text) + " ").Contains(" " + StoryEngine.NormalizeWords(name) + " ", StringComparison.Ordinal);
 
-    internal static IEnumerable<StoryAction> LocalUses(Scene scene, Reading state)
+    internal static IEnumerable<PersonalItem> AccessibleItems(Scene scene, Reading state)
     {
-        var uses = scene.ItemUses!;
         // A loose prop can be used where it is described, without assuming
         // this actor can pick it up. A prior move supersedes its source location.
-        var accessible = state.PersonalItems.Where(i => i.HolderId == scene.ViewpointId && i.Placement is null &&
+        return state.PersonalItems.Where(i => i.HolderId == scene.ViewpointId && i.Placement is null &&
                 (i.Container is null || scene.Capabilities?.CanUseStorage != false))
             .Concat(IncidentalActions.PlacedHere(scene,state).Where(i =>
                 i is { HolderId:null, Placement.Preposition:"on" } && scene.InitialPlacements.Any(p =>
                     p.Id == i.SourceId && p.Surface.Equals(i.Placement.Surface,StringComparison.OrdinalIgnoreCase))))
             .Where(i => i.SourceId != null && WorldRules.CanReach(scene,state,i.SourceId) && !i.Consumed && i.LentBy is null &&
-                (i.Id != Guid.Empty || state.PersonalItems.Count < IncidentalActions.MaximumItems))
-            .ToLookup(i => i.SourceId, StringComparer.Ordinal);
+                (i.Id != Guid.Empty || state.PersonalItems.Count < IncidentalActions.MaximumItems));
+    }
+
+    internal static IEnumerable<StoryAction> LocalUses(Scene scene, Reading state)
+    {
+        var uses = scene.ItemUses ?? [];
+        var accessible = AccessibleItems(scene, state).ToLookup(i => i.SourceId, StringComparer.Ordinal);
         for (var index=0; index<uses.Count; index++)
         {
             var use = uses[index];
             var matches = accessible[use.ItemId];
             if (matches.Count() != 1) continue;
-            var item = matches.First();
-            if (item.Id == Guid.Empty)
-            {
-                // Menu preparation and resolution may enumerate this action
-                // independently. Only the committed turn materializes the item.
-                var identity = SHA256.HashData(Encoding.UTF8.GetBytes($"{state.Id:N}\0{use.ItemId}"));
-                item = item with { Id=new Guid(identity.AsSpan(0,16)), AcquiredMinute=state.Minute };
-            }
+            var item = Materialize(state, matches.First());
             yield return new StoryAction
             {
                 Id=UseId(scene,index), Label=use.Label, Aliases=[..use.Aliases], Passage=use.Passage,
                 ItemUpdate=AfterUse(item,use.ConsumedOnUse), Minutes=1, SourceUse=use
             };
         }
+    }
+
+    internal static PersonalItem Materialize(Reading state, PersonalItem item)
+    {
+        // Only a committed use materializes a previously untouched placement.
+        if (item.Id != Guid.Empty) return item;
+        var identity = SHA256.HashData(Encoding.UTF8.GetBytes($"{state.Id:N}\0{item.SourceId}"));
+        return item with { Id = new Guid(identity.AsSpan(0,16)), AcquiredMinute = state.Minute };
     }
 }

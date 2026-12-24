@@ -53,6 +53,7 @@ public static class StoryEngine
             return ReadingWorld.Available(book,scene,reading);
         var facts = reading.Facts.ToHashSet(StringComparer.Ordinal);
         var choices = EligibleActions(book, scene, facts, Visited(reading));
+        PerspectiveHistory.Filter(book,scene,reading,choices);
         if (book.FormatVersion >= ReplyHistory.SpokenFormat && reading.SocialHistory.Count > 0)
             ReplyHistory.Append(book, scene, reading, choices);
         if (book.ResponseIndex is { } responses)
@@ -95,6 +96,8 @@ public static class StoryEngine
             choices.RemoveAll(a=>ReadingConcepts.Denied(scene,reading,a) || !Embodiment.Eligible(scene,reading,a));
             choices.AddRange(ReadingConcepts.Actions(book,scene,reading,choices));
             ConsequenceActions.Append(book,scene,reading,choices);
+            ActionDiscovery.Append(book,scene,reading,choices);
+            SocialInteractions.Append(book,scene,reading,choices);
         }
         if (book.FormatVersion >= 20) Correspondence.ResolveAnswers(book,scene,reading,choices);
         return choices;
@@ -171,10 +174,12 @@ public static class StoryEngine
                 Destination = destination,
                 NewDestination = destination && !visited.Contains(action.To!)
             };
-        }).OrderByDescending(choice => choice.Priority)
+        }).OrderBy(choice => choice.Action.IsConversation)
+          .ThenByDescending(choice => choice.Priority)
           .ThenByDescending(choice => choice.Action.Forecast?.Evaluate(reading, scene.ViewpointId).Score ?? 0)
           .ThenByDescending(choice => EncounterChoices.IsResponse(choice.Action))
           .ThenByDescending(choice => choice.BuildsOnDecision)
+          .ThenByDescending(choice => choice.Action.SourceUse?.Discovered == true || choice.Action.IsConcept)
           .ThenByDescending(choice => choice.Interest)
           .ThenByDescending(choice => choice.Quiet)
           .ThenBy(choice => choice.LastUse)
@@ -307,7 +312,8 @@ public static class StoryEngine
         var outcome = action.Result(book,scene,before);
         var destination = outcome.To is null ? scene : book.Scenes.First(s => s.Id == outcome.To);
         if (firstSituationChange == null && destination.ViewpointId == scene.ViewpointId &&
-            StoryEvents.BeforeCompletion(book,scene,destination,reading,minutes) is { } elapsed)
+            StoryEvents.BeforeCompletion(book,scene,destination,reading,minutes,
+                leavingSite:book.FormatVersion >= BookEdition.SimulationFormat && action.WorldAction?.Kind == "go") is { } elapsed)
         {
             reading = elapsed;
             firstSituationChange = reading.SituationHistory.Count;
@@ -343,6 +349,9 @@ public static class StoryEngine
             items = items.Any(i => i.Id == updated.Id)
                 ? items.Select(i => i.Id == updated.Id ? updated : i).ToList() : [..items,updated];
         var memories = new List<CharacterMemory>(reading.CharacterMemories);
+        if (!action.IsConcept && action.SourceUse is { Discovered: true, InferenceEvidence: { } noticed })
+            memories.Add(new(scene.ViewpointId, scene.ViewpointId, "observed-detail", action.SourceUse.Observation ?? noticed, scene.Id, turn.Revision,
+                ItemId: action.ItemUpdate?.Id) { TriggerActionId = action.Id });
         if (action.RememberPassage ||
             action.Add.Any(id=>book.FixtureFacts.ContainsKey(id) && !reading.Facts.Contains(id)) ||
             action.Remove.Any(id=>book.FixtureFacts.ContainsKey(id) && reading.Facts.Contains(id)))
@@ -372,11 +381,13 @@ public static class StoryEngine
             Turns = [.. reading.Turns, turn]
         };
         if (action.Id is WorldStudy.ActionId or CharacterRecall.ActionId) return result;
+        if (action.FulfillsIntention != null)
+            return ReaderIntentions.Record(book,scene,before,result,action);
         result = PredictionLearning.BeginChoice(book, scene, before, result, action);
         if (!ActionTiming.WasInterrupted(turn))
             result = ReaderIntentions.Record(book,scene,before,result,action);
         result = CorrectionHistory.RecordDecision(book,scene,before,result,action);
-        result = ReadingConcepts.Record(scene,result,action);
+        result = ReadingConcepts.Record(book,scene,before,result,action);
         result = Embodiment.Record(scene,reading,result,action);
         if (action.Id == "reader:instruction") return ReaderIntentions.CompleteAmounts(book,scene,result);
         if (action.SocialResponse is { } response) result = CharacterExchanges.Remember(result, scene, response);
@@ -430,11 +441,14 @@ public static class StoryEngine
         result = CharacterReality.Advance(destination,result,destination.Id==scene.Id ? action.Id : null);
         result = NarrativeDepth.Record(book,scene,destination,before,result,action);
         result = ReaderIntentions.CompleteAmounts(book,destination.At(result),result);
-        if (action.Id is not ("speak-to-character" or "reader-detour"))
+        if (action.Interaction == null && action.Id is not ("speak-to-character" or "reader-detour"))
             result = SocialDynamics.Advance(book,destination,result,destination.Id == scene.Id ? action.Id : null);
         if (book.FormatVersion >= 21)
             result = ObservableChanges.AfterTurn(book,scene,destination,before,result);
-        return ReaderIntentions.Notify(book,destination.At(result),before,result);
+        result = ReaderIntentions.Notify(book,destination.At(result),before,result);
+        if (action.Listening is { } pair) return SocialInteractions.Listen(book,scene.At(result),result,pair);
+        return action.Interaction is { } interaction
+            ? SocialInteractions.Resolve(book,scene,before,result,action.Id,interaction) : result;
     }
 
     public static string? ResolveCustom(BookEdition book, Reading reading, string input) =>

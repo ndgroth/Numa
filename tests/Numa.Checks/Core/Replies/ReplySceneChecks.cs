@@ -51,6 +51,18 @@ internal static class ReplySceneChecks
             var prior = StoryPackage.Load(path).Book;
             SourceDialogueChecks.Report(draft, source);
             var compiled = await RehearseAsync(draft, source, routes, Path.Combine(root.FullName, "after"));
+            // Restoring media can carry a newer format into an otherwise
+            // unchanged edition. Exercise the same return paths after that step.
+            var combined = await RehearseAsync(draft,source,routes,Path.Combine(root.FullName,"combined"),
+                prepare:async directory =>
+                {
+                    var path = Path.Combine(directory,"book.json");
+                    var data = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllBytesAsync(path))!;
+                    data["formatVersion"] = BookEdition.PerspectiveFormat;
+                    await File.WriteAllBytesAsync(path,JsonSerializer.SerializeToUtf8Bytes(data));
+                });
+            Check.That(combined.FormatVersion == BookEdition.PerspectiveFormat && compiled.FormatVersion == ReplyConsequences.Format,
+                "reply requirements survive a newer package format without changing standalone reply compilation");
             Check.That(prior.FormatVersion < DialogueReturn.Format && compiled.Scenes.Count == prior.Scenes.Count + 2 &&
                 prior.Scenes.All(old => compiled.FindScene(old.Id) is { } updated && updated.Passage == old.Passage &&
                     old.Actions.Select(a => a.Id).SequenceEqual(updated.Actions.Take(old.Actions.Count).Select(a => a.Id))),
@@ -96,7 +108,7 @@ internal static class ReplySceneChecks
         var (edition, package) = BookCatalog.LoadEditionFolder(output);
         var book = package.Book;
         var scenes = book.Scenes.Where(s => s.ReplyReturn != null).ToArray();
-        Check.That(scenes.Length == places.Length && book.FormatVersion == ReplyConsequences.Format &&
+        Check.That(scenes.Length == places.Length && book.FormatVersion >= ReplyConsequences.Format &&
             scenes.All(s => s.Actions.Count == 2 && s.Actions.All(a => a.To == s.ReplyReturn!.SourceId)),
             "compile optional answers with a common return point");
         var state = package.StartReading("as-" + FullBookCompiler.BaselineId);

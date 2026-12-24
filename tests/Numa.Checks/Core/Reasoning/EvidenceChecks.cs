@@ -95,6 +95,13 @@ internal static class EvidenceChecks
         var hidden = await Submit(deleted, "Hide the card");
         var visit = await Submit(hidden, "Follow Ren");
         var untouched = await Submit(deleted, "Follow Ren");
+        var told = PerspectiveTimeline.For(published,Reload(complicated));
+        var heard = PerspectiveTimeline.For(published,Reload(visit));
+        Check.That(told.Any(n => n is { Kind:"pretends", Other:"Ren", Text:Claim, Current:true }) &&
+            told.Any(n => n is { Kind:"pretends", Other:"Sky", Text:"The berth is nine.", Current:true }) &&
+            heard.Any(n => n is { Kind:"heard", Other:"Kit", Text:Claim }) &&
+            heard.All(n => n.Kind != "pretends" && n.Text != Mark && !n.Text.Contains("nine")),
+            "only the speaker sees both cover stories, the listener has one report without the truth flag");
         Check.That(StoryEngine.Available(book, visit.State).Select(a => a.Label)
             .SequenceEqual(StoryEngine.Available(book, untouched.State).Select(a => a.Label)) &&
             !Offered(visit, "object") && !EvidenceHistory.Visible(book, book.Scenes[1], visit.State).Any(x => x.Contains(Mark)),
@@ -108,6 +115,8 @@ internal static class EvidenceChecks
             "an ordinary question preserves the account given to this listener");
         var checkedFile = await Submit(asked, "Check the file");
         var repeated = await Submit(Reload(checkedFile), "Check the file");
+        Check.That(PerspectiveTimeline.For(published,Reload(checkedFile)).Any(n =>
+            n is { Kind:"knows", Text:Mark, Current:true }), "checking the document gives Ren direct evidence");
         Check.That(checkedFile.Moments[^1].Text.Contains(Mark) && Offered(repeated, "object") && !Offered(asked, "object") &&
             CharacterRecall.Assess(book, checkedFile.State, Topic).Kind == RecollectionKind.Disputed &&
             SocialDynamics.Attitude(repeated.State, "ren", "protagonist").Suspicion == 1 &&
@@ -216,7 +225,7 @@ internal static class EvidenceChecks
                 "photograph-letter", "turn-globe", "send-note-photo");
             Check.That(letter.SocialHistory.Count(s => s.Document != null) == 4 &&
                 letter.SocialHistory.Last(s => s.Document != null).Document is { HolderId: "karla-reich", SourceId: "letter-photo" },
-                "Gold Rush can distinguish a copied line from the photograph forwarded to a remote recipient");
+                "Nika can distinguish a copied line from the photograph forwarded to a remote recipient");
             var wages = Play(gold, "open-gate", "take-room", "withhold-rate");
             Check.That(wages.Facts.Contains("rate") && wages.SocialHistory.Any(s => s.ActorId == "graham-pike" &&
                 s.Kind == "heard" && s.Claim?.TruthFact == null), "the gardener receives the statement without private wages");

@@ -31,7 +31,7 @@ def register_reader(page, base, purpose):
     expect(page.get_by_role("button", name="Manage account", exact=True)).to_be_visible()
     if code := os.getenv("NUMA_TEST_PROMOTION_CODE") or os.getenv("NUMA_THEME_TEST_PROMOTION_CODE"):
         page.goto(base + "/catalogue")
-        page.get_by_role("button", name=re.compile(r"^Start reading Gold Rush\b")).click()
+        page.get_by_role("button", name=re.compile(r"^Start reading Nika\b")).click()
         page.get_by_label("Promotion code").fill(code)
         page.get_by_role("button", name="Redeem code", exact=True).click()
         expect(page).to_have_url(re.compile(r"/bookshelf$"))

@@ -5,6 +5,11 @@ public enum NarrativeFreedom { Faithful, Guided, Free }
 public sealed record ReaderDirective(int Revision,string ActorId,string Kind,string Text)
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public PersonalIntention? Intention { get; init; }
+    [System.Text.Json.Serialization.JsonInclude]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    internal MemoryMatch? Connection { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ActivityState? Job { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public WatchCondition? Watch { get; init; }
@@ -14,7 +19,11 @@ public sealed record ReaderDirective(int Revision,string ActorId,string Kind,str
     public DirectorCue? Event { get; init; }
 }
 
-public sealed record IntentionCard(int Id,string Label,string? ReadyAction,bool Order);
+public sealed record IntentionCard(int Id,string Label,string? ReadyAction,bool Order)
+{
+    public string? Cue { get; init; }
+    public bool Related { get; init; }
+}
 
 public sealed class ClarificationNeeded(IReadOnlyList<string> options,
     string message="Which action do you mean? Choose one or add more detail.") :
@@ -63,20 +72,26 @@ public static partial class ReaderIntentions
         (request.StartsWith("if ",StringComparison.OrdinalIgnoreCase) ||
             request.StartsWith("when ",StringComparison.OrdinalIgnoreCase) && !request.EndsWith('?')) &&
             ConditionalRequest().IsMatch(request) ||
-        new[] { "goal:","always:","when:","cancel intention ","carry out ","freedom:","direct:","recall:" }
+        new[] { "goal:","always:","when:","cancel intention ","carry out ","freedom:","direct:","recall:","notice:" }
             .Any(prefix => request.StartsWith(prefix,StringComparison.OrdinalIgnoreCase));
 
     public static bool Available(Scene scene,Reading state) => !scene.Ending && state.Branch == null &&
         ReadingWorld.Position(state) < 0 && scene.Id != "choose-viewpoint" && scene.Interventions.Count == 0 &&
         scene.ViewpointId != "source-narrator";
 
-    private static IEnumerable<ReaderDirective> Pending(Scene scene,Reading state)
+    // Clock and watch callers need only ordinary instructions. Include private
+    // comparisons only when their original route and decision can be verified.
+    private static IEnumerable<ReaderDirective> Pending(Scene scene,Reading state,BookEdition? book = null)
     {
         var closed = new HashSet<int>();
-        foreach (var instruction in state.Directives.AsEnumerable().Reverse().Where(d => d.ActorId == scene.ViewpointId))
+        for (int i = state.Directives.Count - 1; i >= 0; i--)
         {
+            var instruction = state.Directives[i];
+            if (instruction.ActorId != scene.ViewpointId) continue;
             if (instruction.Kind is "cancel" or "fulfilled" && instruction.Reference is int id) closed.Add(id);
-            if (instruction.Kind is "goal" or "always" or "when" or "watch" && !closed.Contains(instruction.Revision))
+            if (!closed.Contains(instruction.Revision) && (instruction.Kind is "goal" or "always" or "when" or "watch" ||
+                instruction.Kind == "reflection" && book != null && RetainsDecision(state,instruction) &&
+                SameHistory(book,scene,state,instruction)))
                 yield return instruction;
         }
     }
@@ -103,8 +118,18 @@ public static partial class ReaderIntentions
     {
         if (state.Directives.Count == 0 || !Available(scene,state)) return [];
         var cards = new List<IntentionCard>();
-        foreach (var instruction in Pending(scene,state))
+        foreach (var instruction in Pending(scene,state,book))
         {
+            if (instruction.Intention is { } intention)
+            {
+                if (!PassageSafety.Allows(book,scene,state,intention.Label))
+                    continue;
+                pool ??= StoryEngine.Available(book,state);
+                var opportunity = pool.FirstOrDefault(a => a.FulfillsIntention == instruction.Revision);
+                cards.Add(new(instruction.Revision,intention.Label,opportunity?.Id,false)
+                    { Cue = intention.Cue, Related = opportunity?.Connection != null });
+                continue;
+            }
             if (instruction.Watch != null)
             {
                 if (instruction.Watch.Fallback is { } follow && Ready(state,instruction))
@@ -146,8 +171,15 @@ public static partial class ReaderIntentions
             added.Add(new(next.Revision,scene.ViewpointId,"focus",item.Name) { ItemId=item.Id });
         if (action.Directive == null && before.Directives.Count > 0 && Available(scene,before))
         {
-            foreach (var order in Pending(scene,before))
+            foreach (var order in Pending(scene,before,book))
             {
+                if (order.Intention != null)
+                {
+                    if (action.FulfillsIntention == order.Revision)
+                        added.Add(new(next.Revision,scene.ViewpointId,"fulfilled",action.Label)
+                            { Reference=order.Revision, Connection=action.Connection });
+                    continue;
+                }
                 if (Ready(before,order) && order.Watch?.Fallback is { Contact:null } &&
                     Confirmable(scene,before,[action],order) == action.Id)
                     added.Add(new(next.Revision,scene.ViewpointId,"fulfilled",action.Label) { Reference=order.Revision });
@@ -209,7 +241,8 @@ public static partial class ReaderIntentions
             };
             return (wait,StoryEngine.ApplyResolved(book,state,wait));
         }
-        if (!IsControl(request) || request.StartsWith("direct:",StringComparison.OrdinalIgnoreCase)) return null;
+        if (!IsControl(request) || request.StartsWith("direct:",StringComparison.OrdinalIgnoreCase) ||
+            request.StartsWith("notice:",StringComparison.OrdinalIgnoreCase)) return null;
         if (request.Any(char.IsControl) || request.Length > 400)
             throw new InvalidOperationException("Keep the instruction on one line of up to 400 characters.");
         var revision = state.Revision+1;
@@ -261,7 +294,7 @@ public static partial class ReaderIntentions
             }
             else
             {
-                if (IntentionError(text, trigger, Pending(scene,state).Count()) is { } error)
+                if (IntentionError(text, trigger, Pending(scene,state,book).Count()) is { } error)
                     throw new InvalidOperationException(error);
                 passage = "A personal intention was saved.";
             }

@@ -1,0 +1,261 @@
+@page "/manuscripts/{id:guid}/histories"
+@model HistoriesModel
+@{
+    var project = Model.Project;
+    var path = Model.Selected;
+    var trail = path.Continuation;
+    ViewData["Title"] = $"Alternative histories · {project.Title}";
+    async Task Pager(HistoriesModel.Window window,string name)
+    {
+        if (window.Pages<2) return;
+        <div class="review-pager" role="navigation" aria-label="@name">
+            @if (window.Number>1)
+            {
+                <a asp-page="/Histories" asp-all-route-data="Model.Navigate(window,window.Number-1)" asp-fragment="@window.Anchor">Previous</a>
+            }
+            <span>Page @window.Number of @window.Pages</span>
+            @if (window.Number<window.Pages)
+            {
+                <a asp-page="/Histories" asp-all-route-data="Model.Navigate(window,window.Number+1)" asp-fragment="@window.Anchor">Next</a>
+            }
+        </div>
+    }
+}
+<div class="intro">
+    <a asp-page="/Project" asp-route-id="@project.Id" asp-fragment="histories">← Back to manuscript</a>
+    <p class="kicker">Private editorial review · @project.Title · @project.Edition</p>
+    <h1>Alternative histories</h1>
+</div>
+@if (Model.Paths.Count > 1)
+{
+    <nav class="review-tabs" aria-label="Alternative histories">
+        @foreach (var history in Model.Paths)
+        {
+            <a asp-page="/Histories" asp-route-id="@project.Id" asp-route-revision="@project.Draft"
+               asp-route-thread="@history.ThreadId" aria-current="@(history == path ? "page" : null)">§@history.Chapter · @history.Story.Goal</a>
+        }
+    </nav>
+}
+<section class="paper history-brief">
+    <p class="kicker">@Model.Viewpoint · Section @path.Chapter</p>
+    <h2>@path.Story.Goal</h2>
+    <p>@path.Story.Dependency</p>
+    @if (trail?.Reconstruction is {} coverage)
+    {
+        <p><a href="#outline">Review @coverage.Chapters.Count planned sections</a> · @trail.Encounters.Count included ·
+            @Model.Unresolved need evidence · @Model.Omitted other omissions</p>
+    }
+    @if (Model.Decision is {} decision)
+    {
+        <details>
+            <summary>Why these moments are linked · @decision.Relation</summary>
+            <p>@decision.Interpretation</p>
+            <p><strong>Review</strong> · @decision.Reason</p>
+        </details>
+    }
+    <div class="history-pair">
+        <blockquote>
+            <a asp-page="/Source" asp-route-id="@project.Id" asp-route-paragraph="@path.Earlier.ParagraphId"
+               asp-fragment="@path.Earlier.ParagraphId">Original opportunity · Section @path.Chapter</a>
+            <p>@path.Earlier.Quote</p>
+        </blockquote>
+        <blockquote>
+            <a asp-page="/Source" asp-route-id="@project.Id" asp-route-paragraph="@path.Later.ParagraphId"
+               asp-fragment="@path.Later.ParagraphId">Event the intervention prevents · Section @path.LaterChapter</a>
+            <p>@path.Later.Quote</p>
+        </blockquote>
+    </div>
+    @if (path.Dependencies.Count > 0)
+    {
+        <details>
+            <summary>Possible downstream effects (@path.Dependencies.Count)</summary>
+            <p class="hint">A causal chain links each event to one verified preceding cause. Other links may be changes or disclosures. They cannot cancel a scheduled event on their own.</p>
+            <ol>
+                @foreach (var effect in path.Dependencies)
+                {
+                    <li><a asp-page="/Source" asp-route-id="@project.Id" asp-route-paragraph="@effect.ParagraphId"
+                        asp-fragment="@effect.ParagraphId">Section @Model.Chapters[effect.ParagraphId]</a> ·
+                        <strong>@(Model.Causal.Contains(effect) ? "Causal chain" : "Related passage")</strong> · @effect.Quote</li>
+                }
+            </ol>
+        </details>
+    }
+</section>
+@if (Model.Comparison is {} run)
+{
+    var sameSection=trail?.Reconstruction?.Chapters.FirstOrDefault(c=>c.Chapter==run.CurrentSection);
+    <section class="history-workbench" aria-labelledby="compare">
+        <h2 id="compare">Compare the two paths</h2>
+        <p>Both start at the same decision. Try the alternative one move at a time. Your saved preview stays where you left it.</p>
+        <div class="history-pair">
+            <section id="original" class="paper">
+                <p class="kicker">Original path</p>
+                <h3>Continue without intervening</h3>
+                @if (sameSection is { Passage:{} original, Evidence:{} source })
+                {
+                    <a asp-page="/Source" asp-route-id="@project.Id" asp-route-paragraph="@source.ParagraphId"
+                       asp-fragment="@source.ParagraphId">Original encounter in section @sameSection.Chapter</a>
+                    <p class="review-value">@original</p>
+                }
+                else
+                {
+                    <p class="review-value">@run.Opportunity</p>
+                }
+                <p class="hint">Studio followed the first available onward choice in this viewpoint.</p>
+                <ol class="history-steps" start="@(Model.OriginalWindow.Offset+1)">
+                @foreach (var turn in run.Original.Skip(Model.OriginalWindow.Offset).Take(HistoriesModel.Window.Size))
+                {
+                    <li><strong>@turn.Label</strong><br />
+                        <a asp-page="/Source" asp-route-id="@project.Id" asp-route-section="@turn.Section">Section @turn.Section</a> · @turn.Result
+                        @if (turn.Minutes>0) { <small> · @turn.Minutes min</small> }
+                    </li>
+                }
+                </ol>
+                @{ await Pager(Model.OriginalWindow,"Original path pages"); }
+                @if (run.OriginalStop is {} stop) { <p class="notice">@stop</p> }
+                else
+                {
+                    <p class="kicker">Reached in section @path.LaterChapter</p>
+                    <p>@path.Later.Quote</p>
+                }
+            </section>
+            <section class="paper history-alternative">
+                <p class="kicker">Alternative path · @run.Elapsed min elapsed</p>
+                @if (run.Alternative.Count>0)
+                {
+                    <details id="moves" open="@(Model.Request.Query.ContainsKey("movesPage"))">
+                        <summary>Decisions taken (@run.Alternative.Count)</summary>
+                        <ol class="history-steps" start="@(Model.MovesWindow.Offset+1)">
+                        @foreach (var (index,turn) in run.Alternative.Index().Skip(Model.MovesWindow.Offset).Take(HistoriesModel.Window.Size))
+                        {
+                            <li><strong>@turn.Label</strong> · Section @turn.Section
+                                @if (turn.Minutes>0) { <small> · @turn.Minutes min</small> }
+                                <p>@turn.Result</p>
+                                @if (index<run.Alternative.Count-1)
+                                {
+                                    <a asp-page="/Histories" asp-route-id="@project.Id" asp-route-revision="@project.Draft"
+                                       asp-route-thread="@path.ThreadId" asp-route-steps="@(Model.Steps[..(index+1)])"
+                                       asp-fragment="compare">Resume here</a>
+                                }
+                            </li>
+                        }
+                        </ol>
+                        @{ await Pager(Model.MovesWindow,"Decisions taken pages"); }
+                    </details>
+                }
+                <div id="next-move" tabindex="-1" data-current-section="@run.CurrentSection">
+                    @if (run.Alternative.Count>0)
+                    {
+                        <p><strong>@run.Alternative[^1].Label</strong> · @run.Alternative[^1].Result</p>
+                    }
+                    <p class="kicker">Section @run.CurrentSection · @(run.Withdrawn ? "Original route restored" : run.Ended ? "Ending" : "Your move")</p>
+                    <h3>@run.CurrentTitle</h3>
+                    <p class="review-value">@run.CurrentPassage</p>
+                    @if (sameSection!=null)
+                    {
+                        <p><a asp-page="/Histories" asp-all-route-data="Model.Link" asp-route-section="@run.CurrentSection"
+                              asp-fragment="outline">Compare with section @run.CurrentSection</a></p>
+                    }
+                    @if (run.Stance != null) { <p><strong>Current attitude</strong> · @run.Stance</p> }
+                    @if (run.Options.Count>0)
+                    {
+                        <div class="history-actions">
+                        @foreach (var (index,option) in run.Options.Index())
+                        {
+                            <a class="button secondary" asp-page="/Histories" asp-route-id="@project.Id" asp-route-revision="@project.Draft"
+                               asp-route-thread="@path.ThreadId" asp-route-steps="@(Model.Steps + (index+1))" asp-fragment="next-move">
+                                @option.Label @if(!option.Suggested){<small> · Try by name</small>}
+                            </a>
+                        }
+                        </div>
+                        @if (run.CanAdvance)
+                        {
+                            <p><a asp-page="/Histories" asp-all-route-data="Model.Link" asp-route-advance="true" asp-fragment="next-move">Advance through single choices</a></p>
+                            <p class="hint">Follow up to @HistoryComparison.AdvanceLimit moves with a single path. Stop before a decision or ending.</p>
+                        }
+                    }
+                    else if (!run.Ended && !run.Withdrawn) { <p class="notice">No further move is available in this comparison.</p> }
+                </div>
+                @if (run.Advanced>0)
+                {
+                    <p class="hint">Followed @run.Advanced single choices. Open Decisions taken to revisit a move.</p>
+                }
+                @if (Model.Steps.Length>0)
+                {
+                    <div class="actions">
+                        <a asp-page="/Histories" asp-route-id="@project.Id" asp-route-revision="@project.Draft" asp-route-thread="@path.ThreadId"
+                           asp-route-steps="@(Model.Steps[..^1])" asp-fragment="next-move">Undo last move</a>
+                        <a asp-page="/Histories" asp-route-id="@project.Id" asp-route-revision="@project.Draft"
+                           asp-route-thread="@path.ThreadId" asp-fragment="compare">Start again</a>
+                    </div>
+                }
+            </section>
+        </div>
+    </section>
+}
+else if (Model.Notice!=null) { <p class="notice">@Model.Notice</p> }
+<details class="paper">
+    <summary>What unlocks the endings? · Contains spoilers</summary>
+    <p>These are the conditions in the draft. Try the steps above to check them on this reading.</p>
+    <ul>
+        <li><strong>@path.Story.Close.Title</strong> · Reach the decision in section @path.LaterChapter.</li>
+        <li><strong>@path.Story.Fulfil.Title</strong> · Choose “@path.Story.Pursue.Label”.</li>
+        <li><strong>@path.Story.Combine.Title</strong> · First “@path.Story.Prepare.Label”, then “@path.Story.Pursue.Label”.</li>
+        @if (trail is { CarryOn:{} more, Settle:{} settle })
+        {
+            <li><strong>@settle.Title</strong> · Choose “@more.Label” and follow the remaining encounters.</li>
+            @if (trail.Recall is {} extra && trail.Encounters.FirstOrDefault(e=>e.Investigate!=null)?.Investigate is {} act)
+            {
+                <li><strong>@extra.Title</strong> · Follow the extended path and choose “@act.Label” when available.</li>
+            }
+        }
+    </ul>
+</details>
+@if (trail?.Reconstruction!=null)
+{
+    <partial name="_HistoryOutline" model="Model" />
+    await Pager(Model.OutlineWindow,"Section plan pages");
+}
+else if (trail!=null)
+{
+    <section class="paper history-brief">
+        <p class="kicker">Editorial outline · Contains spoilers</p>
+        <h2>Which encounters still fit?</h2>
+        <p>Compare the original wording with the proposed continuation. Keeping a passage does not restore its former choices, transfers or timers.</p>
+        @foreach (var encounter in trail.Encounters)
+        {
+            <details>
+                <summary>Section @encounter.Chapter · @(encounter.Treatment=="preserve"?"Retained":"Replaced") · @encounter.Title</summary>
+                <div class="history-pair">
+                    <blockquote>
+                        <a asp-page="/Source" asp-route-id="@project.Id" asp-route-paragraph="@encounter.Evidence.ParagraphId"
+                            asp-fragment="@encounter.Evidence.ParagraphId">Source evidence</a>
+                        <p>@encounter.Evidence.Quote</p>
+                    </blockquote>
+                    <blockquote>
+                        <strong>Alternative encounter</strong>
+                        <p>@encounter.Passage</p>
+                        @if (encounter.Investigate is {} investigate) { <p><strong>Optional investigation</strong> · @investigate.Label</p> }
+                        <p><strong>Continue</strong> · @encounter.Forward.Label · @encounter.Minutes min</p>
+                    </blockquote>
+                </div>
+            </details>
+        }
+        @if (trail.CarryOn is {} carry)
+        {
+            <details>
+                <summary>Continue beyond section @path.LaterChapter · @carry.Label</summary>
+                <p>@trail.Closing</p>
+                <p><strong>Available conclusion</strong> · @trail.Settle?.Label</p>
+                @if (trail.Recall is {} recall)
+                {
+                    <p><strong>After investigating</strong> · @recall.Label</p>
+                }
+            </details>
+        }
+    </section>
+}
+<div class="actions">
+    <a asp-page="/Review" asp-route-id="@project.Id" asp-route-tab="analysis" asp-route-q="alternative history">Review alternative histories</a>
+    @if (project.Build==project.Draft) { <a asp-page="/Preview" asp-route-id="@project.Id">Play draft</a> }
+</div>

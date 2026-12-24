@@ -195,7 +195,7 @@ internal static class EditionWalkthroughChecks
                 "the complete main route carries the approved chapter art and score and plays the prepared atmospheric effects");
         }
         Check.That(run.Ended && chapters.SetEquals(Enumerable.Range(1, labels.Count)), "the main reading reaches the canonical ending after a resume");
-        Console.WriteLine($"Passed a continuous reading of Gold Rush through all {labels.Count} chapters.");
+        Console.WriteLine($"Passed a continuous reading of Nika through all {labels.Count} chapters.");
 
         if (book.Book.Scenarios.Any(s => s.Id == "as-source-narrator"))
             await CompleteManuscriptAsync(catalog, book);
@@ -261,8 +261,17 @@ internal static class EditionWalkthroughChecks
         var joke = await Return(departure, "view-karla-reich-1-a");
         var alternative = await reader.ForkAsync(joke.Id, 0);
         var photo = await Return(alternative, "view-karla-reich-1-b");
+        bool RemembersJoke(ReadingView view) => view.Notes!.Value.Perspectives.Any(n =>
+            n is { Kind:"knows", Current:true, Topic:"The joke about the house" } &&
+            n.Text.Contains("the house eating him",StringComparison.Ordinal));
+        Check.That(RemembersJoke(joke) && !RemembersJoke(photo) && !RemembersJoke(departure),
+            "Karla's notebook at chapter 30 remembers the earned airport message only on her own route");
         Check.That(joke.Choices.Any(c => c.Id == callback) && !photo.Choices.Any(c => c.Id == callback),
             "only the reading that sent the airport joke can revisit it");
+        var earlier = departure.Choices.Single(c => c.Id == "view-karla-reich-1-a").Label;
+        Check.That(joke.DecisionHints.TryGetValue(callback,out var hint) && hint.EarlierChoice == $"After you chose “{earlier}”" &&
+            !photo.DecisionHints.ContainsKey(callback) && joke.Plans!.Causes.Any(c => c.Contains(earlier,StringComparison.Ordinal)),
+            "Karla's earlier decision explains the airport callback only on the route that earned it");
         await Check.ThrowsAsync<InvalidOperationException>(
             () => reader.ChooseAsync(photo.Id, photo.Revision, callback, photo.SubmissionId),
             "a stale action from the other reading cannot recover an unsent message");
@@ -478,7 +487,7 @@ internal static class EditionWalkthroughChecks
         }
         var final = (await store.GetAsync(owner, source.Id)).Save.State;
         Check.That(book.Scene(final.SceneId).Ending && source.Chapter == chapterCount, "The complete manuscript route reaches its ending.");
-        Console.WriteLine($"Passed Gold Rush {book.Book.Edition} opening, alternate viewpoint, persisted consequences and complete route.");
+        Console.WriteLine($"Passed Nika {book.Book.Edition} opening, alternate viewpoint, persisted consequences and complete route.");
     }
 
     private static async Task CompleteManuscriptAsync(BookCatalog catalog, PublishedBook book)

@@ -8,7 +8,7 @@ public sealed partial class StoryAction
 {
     [JsonIgnore] internal ReplyFollowUp? ReplyFollowUp { get; init; }
     [JsonIgnore] public bool IsReplyFollowUp => ReplyFollowUp != null;
-    [JsonIgnore] public string? ReplyRecipientId => ReplyFollowUp?.OtherId;
+    [JsonIgnore] public string? ReplyRecipientId => ReplyFollowUp?.OtherId ?? Interaction?.Target;
     [JsonIgnore] public int? ReplyAgreementOrigin => ReplyFollowUp?.Agreement?.Origin;
 }
 

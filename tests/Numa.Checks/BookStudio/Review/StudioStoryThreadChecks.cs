@@ -46,12 +46,20 @@ internal static class StudioStoryThreadChecks
                         return r;
                     }
                     var ignored=ReachLast(reading);
-                    var followed=ReachLast(StoryEngine.Apply(package.Book,reading,
-                        StoryEngine.ResolveCustom(package.Book,reading,connection.Opening.Label)!));
+                    var decision=StoryEngine.Apply(package.Book,reading,
+                        StoryEngine.ResolveCustom(package.Book,reading,connection.Opening.Label)!);
+                    var followed=ReachLast(StoryAudit.Check(package.Book,reading,decision));
                     var returnAction=StoryEngine.ResolveCustom(package.Book,followed,connection.Followup.Label);
                     Check.That(returnAction!=null && StoryEngine.ResolveCustom(package.Book,ignored,connection.Followup.Label)==null &&
                         StoryEngine.Apply(package.Book,followed,returnAction).SceneId==ignored.SceneId,
                         "an early choice earns its material payoff eight sections later without displacing the main path");
+                    var resumed=JsonSerializer.Deserialize<Reading>(JsonSerializer.SerializeToUtf8Bytes(followed))!;
+                    var current=package.Book.FindScene(resumed.SceneId)!;
+                    var followup=StoryEngine.Available(package.Book,resumed).Single(a=>a.Id==returnAction);
+                    Check.That(DecisionHint.Reason(package.Book,current,resumed,followup)==$"After you chose “{connection.Opening.Label}”" &&
+                        DecisionHint.Reason(package.Book,current,ignored,followup)==null &&
+                        DecisionHint.Reason(package.Book,current,ReachLast(decision),followup)==null,
+                        "an imported choice cites its actual earlier decision after reload, without exposing a private thread or an unplayed outcome");
                     if (count==2)
                     {
                         var other=connection.Alternative ?? throw new InvalidDataException("Lost the second path.");

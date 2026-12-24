@@ -185,9 +185,13 @@ public static class EditionUpgrade
         {
             var current = after.FindScene(scene.Id);
             if (current==null || current.Passage!=scene.Passage || current.ViewpointId!=scene.ViewpointId ||
+                !current.LiteraryCues.SequenceEqual(scene.LiteraryCues) ||
+                !current.LiteraryLinks.SequenceEqual(scene.LiteraryLinks) ||
+                !current.Perspectives.SequenceEqual(scene.Perspectives) ||
                 (analysis == null && scene.Actions.Count != current.Actions.Count) ||
                 current.Actions.Count < scene.Actions.Count ||
                 scene.Actions.Zip(current.Actions).Any(pair =>
+                    pair.First.PerspectiveRequires != pair.Second.PerspectiveRequires ||
                     (pair.First.Id,pair.First.To,pair.First.Passage) != (pair.Second.Id,pair.Second.To,pair.Second.Passage) &&
                     analysis?.PreservedByInspection(scene.Id,pair.First,pair.Second,after) != true))
                 throw new InvalidDataException($"The upgrade changed an authored route in {scene.Id}.");

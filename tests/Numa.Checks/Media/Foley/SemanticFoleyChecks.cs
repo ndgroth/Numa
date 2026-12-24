@@ -1,4 +1,5 @@
 using Numa.Core;
+using Numa.Web.Services;
 
 namespace Numa.Checks;
 
@@ -7,7 +8,7 @@ internal static class SemanticFoleyChecks
     private sealed class Edition : ISoundEdition
     {
         public string Digest => new('a',64);
-        public BookEdition Book { get; } = new()
+        public BookEdition Book { get; init; } = new()
         {
             Id = "regatta", Edition = "1.0", Scenes = [new()
             {
@@ -70,6 +71,33 @@ internal static class SemanticFoleyChecks
             ("footsteps","footsteps") })
             Check.That(blocked.Choose(need with { Source = source, Description = description }) is null,
                 "generic cues cannot reuse a recording with unsupported audible details");
+        await CheckContactPlacementAsync();
         Console.WriteLine("Passed semantic Foley selection, exclusions, stale tags, offline fallback and query privacy.");
+    }
+
+    private static async Task CheckContactPlacementAsync()
+    {
+        var fixture = new Fixture();
+        fixture.Clips.AddRange([
+            new(Id('a'), "Single heel tap on wood.", 1, false, "local", true, DateTime.UnixEpoch),
+            new(Id('b'), "Single soft door knock.", 1, false, "local", true, DateTime.UnixEpoch),
+            new(Id('c'), "Three rapid heel taps on wood.", 1, false, "local", true, DateTime.UnixEpoch)
+        ]);
+        var edition = new Edition { Book = new BookEdition
+        {
+            Id = "regatta", Edition = "1.0", Scenes = [new()
+            {
+                Id = "dock", Chapter = 1,
+                Passage = "A distant heel tapped three times quickly on wood. Nearby, Jo knocked softly twice on the door."
+            }]
+        } };
+        var requests = SoundDirector.ImportNeeds(edition.Book, default);
+        var planned = await new FoleyPreparation(fixture, new SoundCatalogue(fixture, null!))
+            .PlanAsync(edition, requests, 0, default);
+        Check.That(planned.Additions.ToArray() is [{ Parts: var taps }, { Parts: var knocks }] &&
+            taps.Length == 3 && knocks.Length == 2 && taps.All(p => p.RecordingId == Id('a') && p.Material == "wood") &&
+            knocks.All(p => p.RecordingId == Id('b')) && taps[0].Distance > knocks[0].Distance &&
+            taps[0].AtMs == 0 && taps[1].AtMs < knocks[1].AtMs && taps[2].AtMs == 2 * taps[1].AtMs,
+            "preparation schedules the requested number of isolated contacts at each source's distance and pace");
     }
 }

@@ -1,4 +1,4 @@
-"""Run against a disposable, offline, loopback reader seeded with Gold Rush."""
+"""Run against a disposable, offline, loopback reader seeded with Nika."""
 import os
 import re
 import sys
@@ -36,7 +36,7 @@ def run(base):
 
         def select(name):
             page.goto(base + "/bookshelf")
-            button("Start a new reading of Gold Rush").click()
+            button("Start a new reading of Nika").click()
             expect(page.locator(".reader-opening")).to_be_visible()
             snap("opening")
             show_cast(page)
@@ -196,7 +196,7 @@ def run(base):
         assert drawer.evaluate("d => d.scrollWidth <= d.clientWidth")
         close()
         page.goto(base + "/bookshelf")
-        expect(page.get_by_role("article", name="Gold Rush", exact=True)).to_be_visible()
+        expect(page.get_by_role("article", name="Nika", exact=True)).to_be_visible()
         snap("library-phone")
         page.set_viewport_size({"width":1366,"height":850})
         snap("library")

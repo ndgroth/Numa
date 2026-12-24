@@ -103,6 +103,6 @@ internal static class SharedSetupChecks
             html.Contains($"Open seats ({invitation.Story.Roles.Length - 1})") && html.Contains(picker.OtherRoles(invitation.Story)) &&
             html.Contains("Create invitation") && !html.Contains("Most joint decisions") && provider.Calls == 0,
             "render the actual chapter invitation with its reviewed role and unclaimed seats, without provider calls");
-        Console.WriteLine("Passed Gold Rush shared setup and invitation rendering.");
+        Console.WriteLine("Passed Nika shared setup and invitation rendering.");
     }
 }

@@ -135,7 +135,7 @@ internal static class ConversationHistoryChecks
         var run = await reader.StartAsync("gold-rush", "as-source-narrator");
         for (int i = 1; i < 12; i++)
             run = await reader.ChooseAsync(run.Id, run.Revision, run.ContinueReading!.Id, run.SubmissionId);
-        CheckEdition(await reader.GetAsync(run.Id), "Gold Rush");
+        CheckEdition(await reader.GetAsync(run.Id), "Nika");
         Check.That((await reader.GetAsync(run.Id)).Revision == run.Revision && provider.Calls == 0,
             "reviewing the exchanges takes no turn and no provider call");
     }

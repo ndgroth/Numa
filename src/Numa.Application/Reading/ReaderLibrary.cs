@@ -669,8 +669,7 @@ public sealed partial class ReaderLibrary(BookCatalog catalog, IReadingStore sto
                 !origin.Actions.Any(a => a.Id == state.Turns.LastOrDefault()?.ActionId && ReadingControls.PassageLink(a))
                 ? new(prior.Chapter, prior.Detour?.Title ?? origin.Title, prior.Location) : null,
             Artwork = new ReadingArtwork(published, save, passages),
-            Notes = new(() => ViewpointNotes.For(published, save, scene, visible, contacts, observations,
-                accounts.Value.Select(e => e.Row))),
+            Notes = new(() => ViewpointNotes.For(published, save, scene, visible, contacts, observations, accounts.Value)),
             Geography = published.Guide.Geography is not { Scenes.Count: > 0 } ? null :
                 new(() => ReadingGeography.For(published, save, scene, viewpoint?.Name, contacts)),
             Context = ReadingContext.For(published, row, scene, visible),
@@ -685,7 +684,8 @@ public sealed partial class ReaderLibrary(BookCatalog catalog, IReadingStore sto
             Concepts = last.Detour==null ? ReadingConcepts.Visible(scene,state) : [],
             CanRequestChapter = chapterPrompt,
             DecisionHints = DecisionHint.For(published, scene, state, choices, liveChoices, last.Detour),
-            ChoiceWindows = ChoicePage.Project(published, save),
+            Connections = last.Connections ?? [],
+            ChoiceWindows = ChoicePage.Project(published, save, liveChoices),
             Plans = ReaderPlans.For(published, save, liveChoices, choices),
             NextVolumeTitle = scene.Ending && last.Detour == null && published.Book.Volumes?.Next is { } next &&
                 catalog.Latest.Any(p => p.Book.Id == next.BookId) &&

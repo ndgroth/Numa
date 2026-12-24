@@ -53,6 +53,7 @@ public sealed class PreviewModel(StudioWorkspace workspace, IMemoryCache package
         }
     }
     public ReaderPlans? Plans => ReaderPlans.For(Published,Preview);
+    public IReadOnlyList<PerspectiveNote> Perspectives => PerspectiveTimeline.For(Published, Preview);
     public IReadOnlyList<string> Clarifications { get; private set; } = [];
     public string? Error { get; private set; }
     [BindProperty(SupportsGet = true)] public string? CastQuery { get; set; }

@@ -88,7 +88,7 @@ internal static class GoldRushHandoffChecks
             VerifyHandoff(book, rota, edition);
         }
         VerifyObligations(edition, rota);
-        Console.WriteLine($"Passed Gold Rush {book.Edition} chapter 84 with saved decisions, silence, trust and broken trust.");
+        Console.WriteLine($"Passed Nika {book.Edition} chapter 84 with saved decisions, silence, trust and broken trust.");
     }
 
     private static void VerifyObligations(PublishedBook edition, Reading rota)

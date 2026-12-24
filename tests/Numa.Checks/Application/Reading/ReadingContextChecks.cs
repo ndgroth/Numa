@@ -55,7 +55,7 @@ internal static class ReadingContextChecks
             beforeMidnight.Context.Weather == arrival &&
             midnight.Context?.Time == (untimed ? "1 day elapsed" : "Day 2 · 00:00") &&
             midnight.Context.Weather == new WeatherOutlook(arrival.Tomorrow),
-            "Gold Rush uses only the arrival day's authored outlook until story midnight");
+            "Nika uses only the arrival day's authored outlook until story midnight");
         opening = await library.ForkAsync(opening.Id, 0);
         var sum = book.Scene(start.Scene).Actions.Single(a => a.Id == start.Scene + ".choice.1");
         var calculated = opening.Choices.Any(c => c.Id == sum.Id)

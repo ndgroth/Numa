@@ -238,6 +238,47 @@ else if(p.Draft!=null && p.Build==null && !status.Busy){<form method="post" asp-
         <p class="hint">These counts describe the compiled rules. The playtest below reports what actually happened.</p>
     }
     <p><a asp-page="/Review" asp-route-id="@p.Id" asp-route-tab="routes">Explore all character routes</a></p>
+    @if (test.ThreadDecisions is { Version: 1 } threads)
+    {
+        var verified = threads.Trials.Count(trial => trial.Result == "verified");
+        var repaired = threads.Trials.Count(trial => trial.WordingRepaired && trial.Result == "verified");
+        <details>
+            <summary>Story threads · @verified of @threads.CompiledPaths choice paths verified</summary>
+            <p>Studio compared pursuing a clue or taking an alternative with skipping it on the same route.
+                A verified follow-up survived a reload, worked only on the matching path and closed after use.</p>
+            <p>Of @threads.ProposedConnections proposed connections, @threads.UnboundConnections had no matching route.
+                A connection can have several paths across viewpoints. Studio selects up to 12 paths and
+                follows up to 384 shared steps per path, with a limit of 768 in total.</p>
+            @if (repaired > 0)
+            {
+                <p>@repaired verified paths use another reviewed phrase to avoid a command shared with an existing choice.</p>
+            }
+            <ul>
+            @foreach (var trial in threads.Trials)
+            {
+                var result = trial.Result switch
+                {
+                    "verified" => $"Verified after {trial.SharedSteps} shared steps. Opening {(trial.OpeningSuggested ? "suggested" : "typed")} · follow-up {(trial.FollowupSuggested ? "suggested" : "typed")}.",
+                    "budget" => "Untested within the playtest limit.",
+                    "not-reached" => "The principal route did not visit both scenes. Check the viewpoint and route.",
+                    "unearned" => "The skipped path could still use the follow-up. Check its prerequisite.",
+                    "diverged" => "The paths separated. Check whether both can reach the same place and time.",
+                    "opening-blocked" => "Check access to the first decision and whether another command uses its wording.",
+                    "followup-blocked" => "Check the later requirements and whether another command uses its wording.",
+                    "overlap" => "The decision left a competing choice open. Review which paths should close.",
+                    "ambiguous" => "Another action shares this command. Give the choices distinct wording.",
+                    "repeat" => "The follow-up remained available after use. Check its closing condition.",
+                    "reload" => "A saved outcome or menu changed on reload.",
+                    _ => "Check that the decision records its outcome for this viewpoint."
+                };
+                <li>Chapters @trial.StartChapter–@trial.EndChapter · @trial.Viewpoint ·
+                    @(trial.Alternative ? "Alternative" : "First choice") · @result
+                    <a asp-page="/Review" asp-route-id="@p.Id" asp-route-tab="arcs" asp-route-q="@trial.ThreadId">Review cited passages</a>
+                </li>
+            }
+            </ul>
+        </details>
+    }
     @if (test.Requests is { } requests)
     {
         <details>
@@ -323,7 +364,7 @@ else if(p.Draft!=null && p.Build==null && !status.Busy){<form method="post" asp-
     {
         <details>
             <summary>Compared two choices at @test.ChoiceComparisons.Count decisions</summary>
-            <p>Each pair followed the same subsequent actions for up to eight steps. The first observed difference ends the comparison.</p>
+            <p>Each pair followed the same subsequent actions for up to 16 steps. Studio records the first difference and checks for an earned response.</p>
             <ul>
             @foreach (var group in test.ChoiceComparisons.GroupBy(pair => pair.Effect))
             {
@@ -349,6 +390,45 @@ else if(p.Draft!=null && p.Build==null && !status.Busy){<form method="post" asp-
     <ol class="sources">@foreach(var c in Model.Source.Chapters){<li><a asp-page="/Source" asp-route-id="@p.Id" asp-route-section="@c.Number">@c.Title</a> @if(p.Pages > 0){<small>p. @c.Paragraphs.FirstOrDefault()?.Page</small>}</li>}</ol>
 </details>
 </aside></div>
+<partial name="_IntelligenceReport" model="Model" />
+@if (Model.Draft?.Histories is { Paths.Count: >0 } alternatives)
+{
+    <section class="paper" id="histories" aria-labelledby="history-heading">
+        <p class="kicker">Private editorial review</p>
+        <h2 id="history-heading">Alternative histories</h2>
+        <p>Inspect the source evidence, compare what changes and try each decision without disturbing your preview.</p>
+        @if (alternatives.InvalidContinuations>0)
+        {
+            <p class="notice">Studio withheld @alternatives.InvalidContinuations unverified continuations. Their shorter alternatives remain available.</p>
+        }
+        @if (p.Build==p.Draft && Model.Playtest?.Histories is {} verifiedPaths)
+        {
+            <p>@verifiedPaths.Verified of @verifiedPaths.Proposed paths verified · @verifiedPaths.DistinctEndings endings reached</p>
+            @if (verifiedPaths.Continued>0)
+            {
+                <p>@verifiedPaths.Continued extended paths · @verifiedPaths.Encounters encounters tested ·
+                    @verifiedPaths.Preserved retained · @verifiedPaths.Replaced replaced · @verifiedPaths.EarnedRecalls earned follow-ups</p>
+            }
+            @if (verifiedPaths.PlannedSections>0)
+            {
+                <p>@verifiedPaths.PlannedSections sections considered across the plans · @verifiedPaths.UnresolvedSections without an encounter ·
+                    @verifiedPaths.TestedLinks decision links tested.</p>
+                @if (verifiedPaths.UnverifiedBatches>0)
+                {
+                    <p class="notice">@verifiedPaths.UnverifiedBatches section groups failed verification. Review the omissions on each path.</p>
+                }
+            }
+        }
+        <div class="history-actions">
+        @foreach (var alternative in alternatives.Paths)
+        {
+            <a class="button secondary" asp-page="/Histories" asp-route-id="@p.Id" asp-route-revision="@p.Draft" asp-route-thread="@alternative.ThreadId">
+                Section @alternative.Chapter · @alternative.Story.Goal
+            </a>
+        }
+        </div>
+    </section>
+}
 @if (p.Build is null)
 {
     <section class="paper">
@@ -396,6 +476,19 @@ else if(p.Draft!=null && p.Build==null && !status.Busy){<form method="post" asp-
     </form>
 </section>
 @if(Model.Draft is {} d){
+@if(d.Literary is { } literary){
+    <section class="paper">
+        <h2>Manuscript evidence</h2>
+        <p>@literary.ReviewedWindows of @literary.Windows passages checked · @literary.Observations.Count cited observations ·
+            @d.Cast.Count(c => c.Study is { Findings.Count: > 0 }) character studies · @d.Threads.Count developments</p>
+        <p>Review how later evidence changes an earlier interpretation, who knew about it and which follow-ups were withheld.</p>
+        <div class="actions">
+            <a asp-page="/Review" asp-route-id="@p.Id" asp-route-tab="analysis">Review evidence</a>
+            <a asp-page="/Review" asp-route-id="@p.Id" asp-route-tab="analysis" asp-route-q="Character study">Character studies</a>
+            <a asp-page="/Review" asp-route-id="@p.Id" asp-route-tab="analysis" asp-route-q="Editorial decision">Editorial decisions</a>
+        </div>
+    </section>
+}
 @if(d.WorldVariations.Count > 0){
     <details class="paper"><summary>World changes (@d.WorldVariations.Count)</summary>
     @foreach(var change in d.WorldVariations){

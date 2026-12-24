@@ -47,7 +47,7 @@ internal static class GoldRushHistoryChecks
             Check.That(gabriel is { Result.Reloaded: true } && gabriel.Options.Any(c => c.Id == "view-gabriel-rivas-1-b"),
                 "a displayed listening choice is compared as an authored click rather than proposed narration");
         }
-        Console.WriteLine($"Passed {Cases.Length} matched Gold Rush histories with delayed opportunities, viewpoint checks and reloads.");
+        Console.WriteLine($"Passed {Cases.Length} matched Nika histories with delayed opportunities, viewpoint checks and reloads.");
     }
 
     private static async Task CheckPairAsync(BookCatalog catalog, PublishedBook edition, Pair pair)

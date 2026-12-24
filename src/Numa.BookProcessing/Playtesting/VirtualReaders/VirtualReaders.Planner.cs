@@ -55,7 +55,8 @@ public static partial class VirtualReaders
                     scene.IncidentalItems.Count>0 || scene.Actions.Any(a=>a.Handoff!=null || a.Exchange!=null),
                 Markers => scene.Interventions.Count>0,
                 Switch => Routes(scene).Any(a=>a.To!=null && Scenes[a.To].ViewpointId!=scene.ViewpointId),
-                Challenge => scene.Actions.Any(a=>a.Requires.Count+a.Forbids.Count>0 || a.Object!=null || a.Held!=null) ||
+                Challenge => scene.Actions.Any(a=>a.Requires.Count+a.Forbids.Count>0 || a.Object!=null ||
+                    a.Held!=null || a.PerspectiveRequires!=null) ||
                     CharacterDialogue.Contacts(scene).Any(p=>CharacterDialogue.Modes(scene,p.Id).All(m=>m.Signal)),
                 Events => book.EventRules.Any(r=>r.Trigger?.SceneId==scene.Id || r.OnEntry.Contains(scene.Id) ||
                     r.AlsoTriggeredBy.Any(t=>t.SceneId==scene.Id)),
@@ -156,8 +157,8 @@ public static partial class VirtualReaders
                         return Command(run,switchRole);
                     break;
                 case Markers:
-                    var marker = scene.Interventions.FirstOrDefault(i=>run.Options.Any(a=>a.Id==i.ActionId));
-                    if (marker != null) return new(scene.Id,"intervention",marker.ActionId,Offset:marker.Offset);
+                    if (run.Markers.FirstOrDefault() is { Key: {} id, Value:var position })
+                        return new(scene.Id,"intervention",id,Offset:position);
                     break;
                 case Objects:
                     if (scene.ViewpointId=="source-narrator") break;
@@ -244,9 +245,8 @@ public static partial class VirtualReaders
             var scene = run.Scene;
             if (ReadingControls.AtIntervention(scene,action.Id))
             {
-                var marker=scene.Interventions.FirstOrDefault(i=>i.ActionId==action.Id &&
-                    i.Offset >= (run.Save.Moments[^1].SourceOffset ?? 0));
-                return run.Strategy==Custom || marker==null ? null : new(scene.Id,"intervention",action.Id,Offset:marker.Offset);
+                return run.Strategy!=Custom && run.Markers.TryGetValue(action.Id,out var cut)
+                    ? new(scene.Id,"intervention",action.Id,Offset:cut) : null;
             }
             if (ReadingControls.PassageLink(action)) return new(scene.Id,"choice",action.Id);
             if (run.Strategy != Custom && !action.IsIncidental &&

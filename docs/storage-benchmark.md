@@ -14,11 +14,11 @@ dotnet run -c Release --project tests/Numa.Checks -- --storage-benchmark ../Numa
 
 ## 13 December 2026 measurements before incremental saves
 
-The offline reader played the source paths of three books and a separate 2,048-turn reading that repeatedly waited one minute in the opening of Gold Rush. This produced 2,601 turns in total. The reader built complete journals using an in-memory store. Nine snapshots went to the normal PostgreSQL reading store for one warm-up insert and reload each, followed by 20 timed updates and reloads at each checkpoint. All 180 timed writes and 180 timed reads passed the revision, identity, journal length and final outcome checks. No provider calls were made.
+The offline reader played the source paths of three books and a separate 2,048-turn reading that repeatedly waited one minute in the opening of Nika. This produced 2,601 turns in total. The reader built complete journals using an in-memory store. Nine snapshots went to the normal PostgreSQL reading store for one warm-up insert and reload each, followed by 20 timed updates and reloads at each checkpoint. All 180 timed writes and 180 timed reads passed the revision, identity, journal length and final outcome checks. No provider calls were made.
 
 | Reading | Turns | JSON bytes | Database column bytes | Write median / p95 (ms) | Read median / p95 (ms) |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Gold Rush 1.10.3 | 152 | 502,617 | 116,428 | 29.66 / 46.43 | 13.49 / 22.83 |
+| Nika 1.10.3 | 152 | 502,617 | 116,428 | 29.66 / 46.43 | 13.49 / 22.83 |
 | Tom Sawyer 1.3.0 | 36 | 522,269 | 248,586 | 45.21 / 73.61 | 19.14 / 44.29 |
 | War and Peace 1.3.0 | 365 | 4,279,084 | 1,985,338 | 139.49 / 168.03 | 37.44 / 52.71 |
 | Repeated wait | 1 | 3,142 | 2,025 | 1.72 / 1.88 | 1.54 / 1.83 |

@@ -37,7 +37,7 @@ The report at `../NumaData/local/playtests/2026-12-13/increment/verified.json` c
 
 | Route | Turns | Full bytes | Append bytes | Stored bytes | Append p95 ms | Read p95 ms |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Gold Rush | 152 | 502,617 | 14,662 | 265,092 | 3.842 | 8.463 |
+| Nika | 152 | 502,617 | 14,662 | 265,092 | 3.842 | 8.463 |
 | Tom Sawyer | 36 | 522,269 | 3,608 | 273,894 | 3.826 | 8.943 |
 | War and Peace | 365 | 4,279,084 | 7,697 | 2,230,229 | 3.006 | 46.697 |
 | Repeated wait | 1 | 3,142 | 3,173 | 2,025 | 2.123 | 1.793 |

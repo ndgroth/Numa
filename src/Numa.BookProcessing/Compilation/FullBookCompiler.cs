@@ -14,7 +14,8 @@ public static partial class FullBookCompiler
     internal const string UnspecifiedLocation = "The narrator’s account";
     private const string Speech = SpeechAttribution.SpeechVerb;
     private const string AgencyAct = CapabilityPreparation.SensoryAct + "|" + CapabilityPreparation.Opportunity;
-    private const string DecisionAct = SourcePhrases.Handling + @"|wrote|handed|gave|heard|decided|chose|accepted|declined|refused|sent|received|recognized|recognised|showed|montra|interrogea|questionna";
+    private const string DecisionAct = SourcePhrases.Handling + "|" + SourceHandling.Verbs +
+        @"|wrote|handed|gave|heard|decided|chose|accepted|declined|refused|sent|received|recognized|recognised|showed|montra|interrogea|questionna";
     private const string Act = Speech + "|" + CastEvidence.ResponseVerb + "|" + AgencyAct + "|" + DecisionAct + "|addressed" +
         @"|walked|smiled|turned|stood|sat|entered|approached|rose|went|looked|held|listened|leaned|felt|thought|remembered|laughed|nodded|stepped|watched|drew|ran|met|came|followed|returned|frowned|started|passed|burst|arrived|picked|waited|considered|wanted|remained|began";
     // Markdown cells are separated by pipes in source and middle dots after import.
@@ -227,6 +228,7 @@ public static partial class FullBookCompiler
                 .Concat((c.SituationChanges ?? []).Select(change => change.SituationId))))).ToHashSet(StringComparer.Ordinal);
         var result = new StudioDraft(setting, cast, scenes) { IncludesCompleteSource = true, Voice=request.Voice ?? localVoice!.Voice, VoiceAnalysis=localVoice?.Analysis,
             Situations=reference?.Situations.Where(d => referenced.Contains(d.Id)).ToList() ?? [], Threads=request.Threads ?? [] };
+        BindSourcePlacements(result, sections, reviewedScenes, reference, token);
         return request.DeferParticipation ? result : ParticipationImport.Prepare(result, source, token, reviewedScenes);
     }
 
@@ -268,6 +270,9 @@ public static partial class FullBookCompiler
         {
             var group = match.Groups["name"];
             var s = group.Value;
+            var verb = match.Groups["verb"].Value;
+            if (SourcePhrases.PlacementVerb().IsMatch(verb) && (playable || verb != "stood") &&
+                SourcePhrases.Placement(text)?.Actor != s) continue;
             if ((!playable || EncounterAction.IsMatch(match.Groups["verb"].Value)) &&
                 s.Length is >= 2 and <= 80 && !s.Split(' ').Where(w => !Honorifics.Contains(Fold(w))).Any(NotNames.Contains) &&
                 !NotNames.Contains(s) && !s.Contains('’') && !s.Contains('\'') && s.Any(char.IsLower))
@@ -312,6 +317,13 @@ public static partial class FullBookCompiler
             if (Regex.IsMatch(before, @"\b(?:as if|as though|dreamt|dreamed|imagined|supposed|remembered (?:how|that|when)|used to|in a dream|heard that|recalled how|(?:said|says|claimed|reported|wrote) (?:that|he|she|they|i|we))\b", RegexOptions.CultureInvariant))
                 return 0;
             if (!action.Groups["verb"].Success) return 1;
+            var verb = action.Groups["verb"].Value;
+            if (SourcePhrases.PlacementVerb().IsMatch(verb))
+            {
+                if (action.Index == 0 && SourcePhrases.Placement(line.Sentence, line.Paragraph.Text) != null) return 8;
+                // Standing at a location was already evidence for a requested viewpoint.
+                if (verb != "stood") return 0;
+            }
             var perception = action.Groups["verb"].Value is "felt" or "thought" or "noticed" or "decided" or "remembered" or "heard" or "saw";
             var dialogue = action.Groups["verb"].Value is "said" or "asked" or "answered" or "replied";
             if (Regex.IsMatch(action.Groups["verb"].Value,"^(?:" + CapabilityPreparation.Opportunity + ")$")) return 9;

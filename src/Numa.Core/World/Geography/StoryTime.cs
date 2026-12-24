@@ -93,6 +93,7 @@ public static class StoryTime
             if (group?.Scenes is not { Count: >= 2 and <= 12 } || !group.Scenes.All(grouped.Add)) throw Invalid();
             var scenes = group.Scenes.Select(At).ToArray();
             if (scenes[0].PlaceId == null || scenes.Any(s => s.PlaceId != scenes[0].PlaceId ||
+                s.HistoryScope != scenes[0].HistoryScope ||
                 s.Chapter != scenes[0].Chapter || !Text(s.ViewpointName,100)) ||
                 scenes.DistinctBy(s => s.ViewpointId).Count() != scenes.Length) throw Invalid();
         }

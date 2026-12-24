@@ -1,8 +1,8 @@
-"""Offline compatibility regression for the authored gate route in Gold Rush 2.5.9.
+"""Offline compatibility regression for the authored gate route in Nika 2.5.9.
 
 Use a disposable library seeded with that edition and War and Peace.
 Run python tests/browser/reader_experience.py http://127.0.0.1:16697
-For current Gold Rush editions use library_openings.py and viewpoint_portrait.py.
+For current Nika editions use library_openings.py and viewpoint_portrait.py.
 Set NUMA_TEST_PROMOTION_CODE for an edition requiring redemption.
 """
 import os
@@ -41,7 +41,7 @@ def run(base):
             button(tab).click()
             expect(page.locator(".reading-room")).to_have_attribute("data-panel", tab)
 
-        def start(person, title="Gold Rush"):
+        def start(person, title="Nika"):
             page.goto(base + "/bookshelf")
             button(f"Start a new reading of {title}").click()
             show_cast(page)
@@ -346,4 +346,4 @@ if __name__ == "__main__":
     if not origin or origin.scheme not in {"http", "https"} or origin.hostname not in {"127.0.0.1", "localhost", "::1"}:
         raise SystemExit("Pass the origin of a disposable loopback Numa reader.")
     run(sys.argv[1].rstrip("/"))
-    print("Gold Rush reader controls, perspectives, bookmark and independent path passed.")
+    print("Nika reader controls, perspectives, bookmark and independent path passed.")

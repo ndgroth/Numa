@@ -15,7 +15,7 @@ public static partial class WorldPreparation
         foreach (var issue in issues.Distinct().OrderByDescending(i => i.Index))
         {
             JsonNode? part;
-            if (issue.Field is "elements" or "situations" or "itemUses" or "phrasings" &&
+            if (issue.Field is "elements" or "situations" or "itemUses" or "methods" or "phrasings" &&
                 retained[issue.Field] is JsonArray array && issue.Index is int index && index >= 0 && index < array.Count)
             {
                 part = array[index];
@@ -126,6 +126,7 @@ public static partial class WorldPreparation
         }
         else if (raw["world"] is not null) failures.Add(new("world", null, "Supply a world object."));
         AddList("phrasings", 8);
+        AddList("methods", MaximumMethods);
         if (current is null && failures.Count == 0 && whole && raw["reason"] != null)
             TryPart("reason", raw["reason"]);
         if (current is null && failures.Count == 0)

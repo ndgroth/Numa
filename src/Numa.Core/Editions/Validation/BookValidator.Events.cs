@@ -66,6 +66,7 @@ internal static partial class BookValidator
                 throw new BookValidationException($"Invalid event trigger, actor or timing in '{rule.Id}'.");
             References(rule.OnEntry,scenes.Keys.ToHashSet(StringComparer.Ordinal),rule.Id);
             EventConsequences.Validate(book,rule,site);
+            rule.Routine?.Validate(book,rule,site);
             rule.Initiative?.Validate(book, rule, site, scenes);
             PlanForecast.Validate(book, rule);
             rule.Expectation?.Validate(book, site, rule, facts);

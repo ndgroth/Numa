@@ -1,5 +1,17 @@
 # Agreements, social decisions and recurring changes
 
+## Discovered conversations
+
+In **Free** mode a character can get a suggested question or signal in an ordinary scene with an identifiable contact. You can choose the suggestion, type its label or continue without speaking. Other actions keep their places on a crowded menu. Only the chosen exchange enters the journal. **Faithful** and **Guided** modes leave these extra suggestions out.
+
+The [local decision](../src/Numa.Core/Dialogue/SocialInteractions.Reactions.cs) considers each direction of a relationship separately. A person who trusts you might still hesitate in company or decline to answer. A previous conversation can become a reason to pick up the thread. A reported habit needs an observable source. The importer recognizes some explicit English and French statements about recurring conduct, such as a pause before answering. It keeps the original words with their citation. The reader can also recognize these cues in a current passage from an older edition.
+
+**Listen** can appear when two other speakers and the viewpoint share a current situation and the viewpoint can understand both speakers. They may take the initiative, answer briefly, signal or leave the pause unfilled. Numa records speech for each listener according to hearing, attention and language. A signal conveys only what was observed. An exchange by itself grants no trust, property, agreement or new ability.
+
+**AI → Fully dynamic → Discover extra actions automatically** lets the writer suggest a specific question for a qualifying arrival. The writer must cite the visible passage and pass a separate review. A selected question can request a separately checked reply. Each pair of requests uses that turn’s existing spending authorization. The addressee receives shared evidence, audible style and the outward manner of the response. Private scores, motives and the viewpoint’s internal narration stay out of the reply request. An authored response takes precedence. A local refusal or silence cannot be rewritten into cooperation.
+
+Run `dotnet run --project tests/Numa.Checks -- --social-encounters` to check the conversation paths, speaker attribution, imports, reading permissions and current-edition relationship playtest without a live provider.
+
 ## Spoken offers
 
 In a character scene, use **Speak to** or enter ordinary addressed dialogue. The two people must share the spoken language. A bystander can remember a line they understood. Only the two parties acquire an agreement. A gesture cannot stand for acceptance.

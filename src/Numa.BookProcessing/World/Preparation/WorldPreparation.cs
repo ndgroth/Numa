@@ -20,11 +20,13 @@ public static partial class WorldPreparation
         [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] List<CitedSituation>? Situations = null,
         [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] CitedCapabilities? Capabilities = null,
         [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] List<CitedItemUse>? ItemUses = null,
+        [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] List<ProposedMethod>? Methods = null,
         [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] CitedSceneWorld? World = null,
         [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] List<ReaderPhrase>? Phrasings = null);
     private sealed record Report(List<Plan> Scenes);
     private sealed record Review(bool Accepted, string Reason,decimal[]? Readings = null,
         [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] bool[]? PhraseVerdicts = null,
+        [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] bool[]? MethodVerdicts = null,
         [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] List<ProblemPart>? Issues = null);
     private sealed record Identity(string Id, string Kind, string Name, string? Holder, string Evidence)
     {
@@ -73,6 +75,7 @@ public static partial class WorldPreparation
             : s).ToArray();
         var names = draft.Cast.ToDictionary(c => c.Id, c => c.Name);
         var chapters = source.Chapters.ToDictionary(c => c.Number);
+        var excerpts = new LiteraryExcerpts(source, draft.Literary);
         var previous = new Dictionary<string, Identity>(StringComparer.Ordinal);
         CapabilityPreparation.Context? context = null;
         SceneWorldPreparation.Routes? routes = null;
@@ -117,6 +120,8 @@ public static partial class WorldPreparation
         {
             token.ThrowIfCancellationRequested();
             var chapter = chapters[group.Key];
+            var anchors = excerpts.In(chapter).Where(a => a.WorldFocus != null).ToArray();
+            var localAnchors = anchors.ToLookup(a => a.Paragraph.Id, StringComparer.Ordinal);
             var calls = checkpoints.ForRevision(source.RevisionReviewKeys?.GetValueOrDefault(chapter.Number));
             var indices = chapter.Paragraphs.Select((p,i) => (p.Id,i)).ToDictionary(x => x.Id, x => x.i);
             foreach (var batch in group.Chunk(3))
@@ -149,7 +154,7 @@ public static partial class WorldPreparation
                         existing = w.Scene.Details.Select(d => new { d.Kind, d.Name, d.Basis }).Take(20),
                         held = w.Scene.Possessions, w.Scene.PlaceId, w.Scene.Surfaces, w.Scene.Containers
                     };
-                    var reviewFocus = ProjectEvidence(source, w.Scene.Chapter, w.Source);
+                    var reviewFocus = ProjectEvidence(source, w.Scene.Chapter, w.Source, localAnchors);
                     return reviewFocus.Length == 0 ? scene : new
                     {
                         scene.scene, scene.Chapter, scene.viewpoint, scene.location, scene.people, scene.focus, scene.source,
@@ -163,17 +168,18 @@ public static partial class WorldPreparation
                     identities, scenes = work.Select(SceneFor)
                 };
                 var samples = work.Any(w => w.Scene.Viewpoint == FullBookCompiler.BaselineId)
-                    ? SituationExcerpts(chapter) : [];
+                    ? SituationExcerpts(chapter, anchors) : [];
                 object SituationFor(Work w, bool legacy) => new
                 {
                     scene = w.Index, situationsOnly,
                     section = w.Scene.Viewpoint == FullBookCompiler.BaselineId ? samples : [],
                     choices = w.Scene.Viewpoint == FullBookCompiler.BaselineId ? [] :
                         w.Scene.Choices.Take(8).Select((c,i) => new { choice=i, c.Label, outcome=Clip(c.Outcome,600) }),
-                    previous = known.Concat(legacy ? batchMeasures : []).DistinctBy(pair => pair.Key)
-                        .Where(pair => pair.Key.Owner == w.Scene.Viewpoint).TakeLast(16).Select(pair =>
-                        new { pair.Value.Key,pair.Value.Label,pair.Value.Kind,pair.Value.Unit,pair.Value.CounterpartyId,
-                            pair.Value.Minimum,pair.Value.Maximum })
+                    previous = excerpts.PriorSituations(known.Concat(legacy ? batchMeasures : []).DistinctBy(pair => pair.Key)
+                        .Where(pair => pair.Key.Owner == w.Scene.Viewpoint).Select(pair => pair.Value),
+                        anchors, w.Source, w.Scene.Viewpoint == FullBookCompiler.BaselineId ? samples : [])
+                        .Select(entry => new { entry.Key,entry.Label,entry.Kind,entry.Unit,entry.CounterpartyId,
+                            entry.Minimum,entry.Maximum })
                 };
                 var situationContext = work.Where(w => w.Scene.SituationEvidence is null).Select(w => SituationFor(w, true)).ToArray();
                 // Preserve both the exact prompt and the input shape used by
@@ -230,6 +236,15 @@ public static partial class WorldPreparation
                     instructions+=ReaderPhrase.Instructions;
                 if (offeredRoutes!=null && !calls.HasCheckpoint("world preparation",StoryTask.Reasoning,instructions,input))
                     instructions+=RuleCoverage.Instructions;
+                var offerMethods = agency && !calls.HasCheckpoint("world preparation", StoryTask.Reasoning, instructions, input);
+                if (offerMethods)
+                {
+                    instructions += MethodInstructions;
+                    input = MethodContext(input, work);
+                }
+                if (draft.Literary != null && includeSituations && work.Any(w => OfferRoutine(w.Scene)) &&
+                    !calls.HasCheckpoint("world preparation",StoryTask.Reasoning,instructions,input))
+                    instructions += SituationPreparation.RoutineInstructions;
                 var fallback = fallbackToSource ? await calls.ReadRejectionAsync("world preparation",StoryTask.Reasoning,instructions,input,token) : null;
                 // Resume existing batch checkpoints with their original payload and identities.
                 // New imports isolate the source, retries and approvals of each viewpoint.
@@ -248,7 +263,7 @@ public static partial class WorldPreparation
                         var register = LocalIdentities(local, previous.Values);
                         var character = local.Scene.Viewpoint != FullBookCompiler.BaselineId;
                         var allowRules = character && !situationsOnly && local.Scene.World is null;
-                        var request = new
+                        object request = new
                         {
                             world.period, world.constraints, world.excluded,
                             identities = register.Select(i => new { i.Id, i.Kind, i.Name, i.Holder, i.Place, i.Surface }),
@@ -258,11 +273,33 @@ public static partial class WorldPreparation
                             worldContext = allowRules ? new[] { offeredRoutes!.Offer(local.Index, local.Scene) } : [],
                             developmentContext = allowRules ? new[] { DevelopmentFor(local) } : []
                         };
-                        void CheckPlan(Plan plan) => Validate(new([plan]), [local], register,
-                            draft.Setting.ExcludedTerms, false, known, chapter, indices, samples, offeredRoutes, development);
                         var prompt = SceneInstructions(local.Scene, situationsOnly, deferStudyDetails);
-                        if (ProjectEvidence(source, local.Scene.Chapter, local.Source).Length > 0)
+                        var focus = ProjectEvidence(source, local.Scene.Chapter, local.Source, localAnchors);
+                        if (focus.Length > 0)
                             prompt += "\nUse reviewFocus to inspect the cited local source spans for the named issues.";
+                        if (allowRules && focus.Length > 0 && local.Source.Paragraphs.Any(p =>
+                            localAnchors[p.Id].Any(a => a.Reference(p) != null)))
+                            prompt += """
+
+                                Check what local rules, institutions and routines permit here. Connect them to a cited
+                                place, time, person or object, and look for another way to pursue an existing goal.
+                                Where an actual condition governs a supplied choice, flag a study of the relevant rule.
+                                Use lore for background customs and a situation for a changing limit. A remembered
+                                rule or attributed claim does not by itself establish access or current custody.
+                                """;
+                        var localMethods = character && !situationsOnly &&
+                            !calls.HasCheckpoint(SceneStage, StoryTask.Reasoning, prompt, request);
+                        if (localMethods)
+                        {
+                            prompt += MethodInstructions;
+                            request = MethodContext(request, [local]);
+                        }
+                        if (draft.Literary != null && OfferRoutine(local.Scene) &&
+                            !calls.HasCheckpoint(SceneStage,StoryTask.Reasoning,prompt,request))
+                            prompt += SituationPreparation.RoutineInstructions;
+                        void CheckPlan(Plan plan) => Validate(new([plan]), [local], register,
+                            draft.Setting.ExcludedTerms, false, known, chapter, indices, samples, offeredRoutes, development,
+                            localMethods ? names : null);
                         if (situationsOnly && !provider.Enabled &&
                             !calls.HasCheckpoint(SceneStage, StoryTask.Reasoning, prompt, request) &&
                             !calls.HasCheckpoint(SceneStage + " source fallback", StoryTask.Reasoning, prompt, request))
@@ -300,12 +337,14 @@ public static partial class WorldPreparation
                     {
                         var plans = await calls.ReadAsync<Report>("world preparation", StoryTask.Reasoning, instructions, request,
                             report => Validate(report,work,identities,draft.Setting.ExcludedTerms,instructions==LegacyInstructions,
-                                known,chapter,indices,samples,offeredRoutes,development), token,
+                                known,chapter,indices,samples,offeredRoutes,development,
+                                offerMethods ? names : null), token,
                             maxTokens:Math.Min(4096,((includeSituations ? 1250 : 900)+(agency ? 400 : 0)+(offeredRoutes == null ? 0 : 600))*work.Length));
                         var review = await ReviewAsync(calls, input, plans, false, token);
                         var phraseCount = plans.Scenes.Sum(s => s.Phrasings?.Count ?? 0);
                         if (review.Accepted)
                         {
+                            plans = ApprovedMethods(plans, review);
                             // Missing or incomplete verdicts discard the optional synonyms only.
                             // Consume verdicts in report order, before reordering by scene ID.
                             var approved=new Dictionary<int,List<ReaderPhrase>>();
@@ -364,16 +403,29 @@ public static partial class WorldPreparation
         return draft with { Scenes = scenes.ToList() };
     }
 
+    private static bool OfferRoutine(AdaptedScene scene) =>
+        scene.Viewpoint != FullBookCompiler.BaselineId && scene.SituationEvidence == null &&
+        scene.Present.Any(p => p != scene.Viewpoint) && scene.Passage.Any(char.IsDigit);
+
     internal sealed record ProjectReviewFocus(string Focus, string Evidence);
 
-    internal static ProjectReviewFocus[] ProjectEvidence(ImportedBook source, int chapter, StudioCitations local)
+    internal static ProjectReviewFocus[] ProjectEvidence(ImportedBook source, int chapter, StudioCitations local,
+        ILookup<string, LiteraryExcerpts.Anchor>? anchors = null)
     {
-        if (source.WorldHints?.GetValueOrDefault(chapter) is not { Count: > 0 } hints) return [];
-        return (from paragraph in local.Paragraphs
-                from span in paragraph.Spans
-                from hint in hints
-                where BookProjectImporter.ContainsPhrase(span.Text, hint.Quote)
-                select new ProjectReviewFocus(hint.Focus, span.Ref)).Distinct().Take(8).ToArray();
+        var hints = source.WorldHints?.GetValueOrDefault(chapter) ?? [];
+        var supplied = from paragraph in local.Paragraphs
+                       from span in paragraph.Spans
+                       from hint in hints
+                       where BookProjectImporter.ContainsPhrase(span.Text, hint.Quote)
+                       select new ProjectReviewFocus(hint.Focus, span.Ref);
+        // A later reference, even in the same paragraph, must not influence the earlier scene.
+        var observed = from paragraph in local.Paragraphs
+                       from anchor in anchors?[paragraph.Id] ?? []
+                       where anchor.WorldFocus != null
+                       let reference = anchor.Reference(paragraph)
+                       where reference != null
+                       select new ProjectReviewFocus(anchor.WorldFocus!, reference!);
+        return supplied.Concat(observed).Distinct().Take(8).ToArray();
     }
 
     private static async Task<Review> ReviewAsync(StudioModelCalls calls, object input, Report plans,
@@ -387,7 +439,10 @@ public static partial class WorldPreparation
         var reviewPrompt = plans.Scenes.Any(s => s.Elements.Any(e => e.WhenAbsent != null))
             ? ReviewInstructions + "\n" + ReviewPlacement : ReviewInstructions;
         if (plans.Scenes.Any(s => s.Situations is { Count: > 0 })) reviewPrompt += "\n" + SituationPreparation.Review;
+        if (plans.Scenes.Any(s => s.Situations?.Any(entry => entry.Routine != null) == true))
+            reviewPrompt += SituationPreparation.RoutineReview;
         if (plans.Scenes.Any(s => s.Capabilities != null || s.ItemUses is { Count: > 0 })) reviewPrompt += CapabilityPreparation.Review;
+        if (plans.Scenes.Any(s => s.Methods is { Count: > 0 })) reviewPrompt += MethodReview;
         if (plans.Scenes.Any(s => s.World != null)) reviewPrompt += SceneWorldPreparation.Review;
         if (plans.Scenes.Any(s => s.World?.HasDevelopment == true)) reviewPrompt += CitedSceneWorld.DevelopmentReview;
         if (plans.Scenes.Any(s=>s.World?.Laws!=null)) reviewPrompt += CitedSceneWorld.LawReview;
@@ -456,7 +511,7 @@ public static partial class WorldPreparation
     // Include all of a short section, so a change halfway through cannot fall
     // between sample points. Bound the encoded request for longer sections and
     // languages whose script is escaped in provider JSON.
-    private static SourceSlice[] SituationExcerpts(ImportedChapter chapter)
+    private static SourceSlice[] SituationExcerpts(ImportedChapter chapter, LiteraryExcerpts.Anchor[] anchors)
     {
         const int budget = 16 * 1024;
         if (chapter.Paragraphs.Sum(p => (long)p.Text.Length) <= budget)
@@ -464,7 +519,20 @@ public static partial class WorldPreparation
             var all = chapter.Paragraphs.Select(p => new SourceSlice(p.Id,p.Text)).ToArray();
             if (JsonSerializer.SerializeToUtf8Bytes(all,JsonSerializerOptions.Web).Length <= budget) return all;
         }
-        return StudioStoryThreads.Samples(chapter).ToArray();
+        var samples = StudioStoryThreads.Samples(chapter).ToArray();
+        if (anchors.Length == 0) return samples;
+        var candidates = LiteraryExcerpts.World(anchors, 12).Select(a => a.Excerpt(480)).Concat(samples);
+        var selected = new List<SourceSlice>();
+        var remaining = budget - 2;
+        foreach (var slice in candidates.Distinct())
+        {
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(slice, JsonSerializerOptions.Web).Length + 1;
+            if (bytes > remaining) continue;
+            selected.Add(slice);
+            remaining -= bytes;
+        }
+        var order = chapter.Paragraphs.Index().ToDictionary(p => p.Item.Id, p => p.Index);
+        return selected.OrderBy(s => order[s.Id]).ToArray();
     }
 
     // Use preceding source context and the focal paragraph. Never include a later
@@ -496,7 +564,8 @@ public static partial class WorldPreparation
     private static void Validate(Report report, Work[] work, Identity[] prior, IReadOnlyList<string> excluded, bool legacy,
         IReadOnlyDictionary<(string Owner,string Key),CitedSituation> known, ImportedChapter chapter,
         IReadOnlyDictionary<string,int> indices, SourceSlice[] samples, SceneWorldPreparation.Routes? routes,
-        IReadOnlyDictionary<(string Owner,string Key),DevelopmentTrack> development)
+        IReadOnlyDictionary<(string Owner,string Key),DevelopmentTrack> development,
+        IReadOnlyDictionary<string,string>? methodActors)
     {
         Require(report.Scenes is not null && report.Scenes.Count == work.Length &&
             report.Scenes.All(p => p != null) && report.Scenes.Select(p => p.Scene).Distinct().Count() == work.Length,
@@ -534,6 +603,7 @@ public static partial class WorldPreparation
                     var key = (w.Scene.Viewpoint,entry.Key);
                     if (known.TryGetValue(key,out var priorEntry) || current.TryGetValue(key,out priorEntry))
                     {
+                        Require(entry.Routine == null,"A service clock starts only at the first public observation.");
                         Require(SituationPreparation.Compatible(priorEntry,entry),"Reuse a situation key only for the same measure.");
                         if (removedWording && SituationPreparation.StatesValue(w.Scene.Passage,entry))
                         {
@@ -550,7 +620,7 @@ public static partial class WorldPreparation
                     "Use each situation only once here and keep an unguarded choice that moves forward.");
             }
             Require(plan.Elements is {Count: <= 8} && (plan.Elements.Count != 0 || plan.Situations is { Count: > 0 } ||
-                plan.Capabilities != null || plan.ItemUses is { Count: > 0 } || plan.World != null ||
+                plan.Capabilities != null || plan.ItemUses is { Count: > 0 } || plan.Methods is { Count: > 0 } || plan.World != null ||
                 plan.Phrasings is { Count: > 0 } || !string.IsNullOrWhiteSpace(plan.Reason)) &&
                 plan.Reason is not {Length: > 350}, "Use up to eight elements, or give a short reason when no addition fits.");
             var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -636,6 +706,7 @@ public static partial class WorldPreparation
                     tracks[key] = track;
                 }
             }
+            if (plan.Methods is { Count: > 0 }) ValidateMethods(w, plan, methodActors, Text);
             CheckMethodBindings(w.Scene, plan);
         }
     }
@@ -658,7 +729,7 @@ public static partial class WorldPreparation
         // An unconditional item command would bypass any condition or tool
         // required by the law, even while the operation itself is unavailable.
         if ((scene.World ?? plan.World)?.Laws is not { Count: > 0 } laws ||
-            proposed.Count == 0 && (plan.World == null || existing.Count == 0)) return;
+            proposed.Count == 0 && plan.Methods is not { Count: > 0 } && (plan.World == null || existing.Count == 0)) return;
         var local = new Scene
         {
             World = new() { Laws = laws.Select(c => c.Rule).ToArray() },
@@ -670,12 +741,14 @@ public static partial class WorldPreparation
                 ..plan.Elements.Where(e => e.Kind == "held").Select(e => new ScenePossession(e.Identity!, e.Name, e.Holder!))]
         };
         Require(!proposed.Concat(existing).SelectMany(c => c.Use.Aliases.Prepend(c.Use.Label))
+            .Concat((plan.Methods ?? []).Select(m => m.Label))
             .Any(name => WorldLaws.NamesOperation(local, name)), "An item command cannot bypass a cited world rule.");
     }
 
     private static AdaptedScene Apply(Work w, Plan plan, IDictionary<string,Identity> registry, Dictionary<string,string> localIds)
     {
         var scene = w.Scene;
+        if (plan.Methods is { Count: > 0 }) plan = BindMethods(w, plan);
         var details = scene.Details.ToList();
         var surfaces = scene.Surfaces.ToList();
         var containers = scene.Containers.ToList();
@@ -721,10 +794,15 @@ public static partial class WorldPreparation
                     details[index] = detail with { WhenAbsent = new(evidence,alternative) };
             }
         }
-        var uses = (plan.ItemUses ?? []).Select(c => c with
+        var bound = (plan.ItemUses ?? []).Select(c => c with
         {
             Use = c.Use with { ItemId = localIds.GetValueOrDefault(c.Use.ItemId, c.Use.ItemId) }
-        }).Concat(scene.ItemUses ?? []).DistinctBy(c => (c.Use.ItemId,StoryEngine.MatchText(c.Use.Label))).Take(16).ToArray();
+        });
+        // New methods append to the established order so the existing action
+        // identifiers still refer to the same items.
+        var original = scene.ItemUses ?? [];
+        var uses = (plan.Methods is { Count: > 0 } ? original.Concat(bound) : bound.Concat(original))
+            .DistinctBy(c => (c.Use.ItemId,StoryEngine.MatchText(c.Use.Label))).Take(16).ToArray();
         return scene with { Details=details, Surfaces=surfaces, Containers=containers, PlaceId=place,
             Capabilities=plan.Capabilities ?? scene.Capabilities,
             World=scene.World ?? plan.World?.BindItems(localIds),

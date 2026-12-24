@@ -95,7 +95,7 @@ internal static class GoldRushMemoryCases
         Reading? beforeDisclosure = null;
         for (var chapter = 4; chapter <= 74; chapter++)
         {
-            Check.That(run.Chapter == chapter, $"memory benchmark reaches Gold Rush chapter {chapter}");
+            Check.That(run.Chapter == chapter, $"memory benchmark reaches Nika chapter {chapter}");
             var suffix = chapter.ToString("00");
             await Choose("act-" + suffix);
             if (chapter == 33)

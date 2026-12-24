@@ -57,4 +57,4 @@ dotnet build Numa.slnx --no-restore -warnaserror
 dotnet run --project tests/Numa.Checks --no-build -- --reader-interactions
 ```
 
-With the development books installed, run the same check command with `--current-edition` for Gold Rush, `--reader-history` for long histories, `--reader-intentions` for bilingual requests and interruptions, or `--request-clarity` for menu and confirmation behaviour.
+With the development books installed, run the same check command with `--current-edition` for Nika, `--reader-history` for long histories, `--reader-intentions` for bilingual requests and interruptions, or `--request-clarity` for menu and confirmation behaviour.

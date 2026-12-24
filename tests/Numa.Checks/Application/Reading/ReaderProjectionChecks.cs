@@ -148,7 +148,7 @@ internal static class ReaderProjectionChecks
         await CheckInterventionAsync(reader, book);
         await CheckLibraryOutcomeAsync(reader, book, store, owner);
         Check.That(provider.Calls == 0, "Character navigation, discovery and source interventions work offline.");
-        Console.WriteLine("Passed Gold Rush prose links, visible art, viewpoints, relationships and source interventions.");
+        Console.WriteLine("Passed Nika prose links, visible art, viewpoints, relationships and source interventions.");
 
         static void CheckRelationship(ReadingView view, string own, string alternative)
         {

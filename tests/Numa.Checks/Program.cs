@@ -21,7 +21,7 @@ internal static class Program
         using var document = JsonDocument.Parse(source);
         if (document.RootElement.GetProperty("id").GetString() != "gold-rush" ||
             document.RootElement.GetProperty("edition").GetString() != GoldRushEdition)
-            throw new InvalidDataException($"{GateSetting} must point to a Gold Rush {GoldRushEdition} package.");
+            throw new InvalidDataException($"{GateSetting} must point to a Nika {GoldRushEdition} package.");
         return folder;
     });
 
@@ -327,6 +327,10 @@ internal static class Program
             if (args is ["--current-edition"])
             {
                 var current = new BookCatalog(LatestBookPath("gold-rush"));
+                await NoticeEditionChecks.RunAsync(current.Current("gold-rush"), "Karla", "she wrote to Max");
+                await NoticeEditionChecks.RunAsync(current.Current("gold-rush"), "Karla", "Karla wrote", linked: true);
+                var tolstoy = new BookCatalog(LatestBookPath("war-and-peace"));
+                await NoticeEditionChecks.RunAsync(tolstoy.Current("war-and-peace"), "Pierre Bezukhov", "the drawing room");
                 await Reasoning20Checks.RunAsync();
                 await Claim21Checks.RunAsync();
                 await Cross22Checks.RunAsync();
@@ -339,6 +343,7 @@ internal static class Program
                 StudioPickerChecks.GoldRush(current);
                 await EncounterMemoryChecks.GoldRushAsync(current);
                 EditionEncounterChecks.QuietRoutes(current.Current("gold-rush"));
+                await ActionDiscoveryChecks.GoldRushAsync(current.Current("gold-rush"));
                 StudioRouteChecks.Coverage(current.Current("gold-rush"));
                 await StudioComparisonChecks.GoldRushAsync(current);
                 await SharedSetupChecks.GoldRushAsync(current);
@@ -510,10 +515,35 @@ internal static class Program
             {
                 await CapabilityImportChecks.RunAsync();
                 await InferredItemChecks.RunAsync();
+                await MissingRuleChecks.RunAsync();
+                await EvolvingWorldChecks.RunAsync();
+                return 0;
+            }
+            if (args is ["--action-discovery"])
+            {
+                ActionDiscoveryChecks.Run();
+                HandledObjectImportChecks.Run();
+                await AutomaticDiscoveryChecks.RunAsync();
+                await ActionDiscoveryChecks.GoldRushAsync(new BookCatalog(LatestBookPath("gold-rush")).Current("gold-rush"));
+                return 0;
+            }
+            if (args is ["--social-encounters"])
+            {
+                SocialHabitImportChecks.Run();
+                await SocialInteractionChecks.RunAsync();
+                await SocialDiscoveryChecks.RunAsync();
+                SocialEncounterGoldChecks.Run(new BookCatalog(LatestBookPath("gold-rush")).Current("gold-rush"));
+                Console.WriteLine("Passed social encounters and current edition relationship playtest.");
                 return 0;
             }
             if (args is ["--book-context"])
             {
+                SocialHabitImportChecks.Run();
+                await SocialInteractionChecks.RunAsync();
+                await SocialDiscoveryChecks.RunAsync();
+                ActionDiscoveryChecks.Run();
+                HandledObjectImportChecks.Run();
+                await AutomaticDiscoveryChecks.RunAsync();
                 PassageReasoningChecks.Run();
                 AnswerMeaningChecks.Run();
                 EditionEncounterChecks.Run();
@@ -595,6 +625,93 @@ internal static class Program
                 await OpportunityChecks.DecisionAwarenessAsync();
                 await SocialDynamicsChecks.RunAsync();
                 await MatchedHistoryChecks.RunAsync();
+                return 0;
+            }
+            if (args is ["--literary-coverage", var manuscriptPath, ..var scope] && scope.Length <= 1)
+            {
+                await LiteraryAudit.RunAsync(manuscriptPath,scope.FirstOrDefault());
+                return 0;
+            }
+            if (args is ["--literary-local", var manuscriptFile, var selection, var localModel, ..var extra] &&
+                extra is [] or ["--comparisons-only"] or ["--answer-key",_] or ["--comparisons-only","--answer-key",_])
+            {
+                await LiteraryAudit.RunAsync(manuscriptFile,selection,localModel,extra.FirstOrDefault()=="--comparisons-only",
+                    extra.Length >= 2 ? extra[^1] : null);
+                return 0;
+            }
+            if (args is ["--simulation-benchmark",var benchmarkEdition])
+            {
+                await SimulationReviewChecks.BenchmarkAsync(Path.GetFullPath(benchmarkEdition));
+                return 0;
+            }
+            if (args is ["--import-feedback-postgres"])
+            {
+                await ExperienceFeedbackChecks.PostgresAsync();
+                return 0;
+            }
+            if (args is ["--reconstruction-local",var reconstructionModel])
+            {
+                await ContinuationChecks.LongAsync(reconstructionModel);
+                return 0;
+            }
+            if (args is ["--behavior-nika-local",var behaviorSourceModel,var behaviorSource])
+            {
+                await BehaviorTrial.ImportAsync(behaviorSourceModel,behaviorSource);
+                return 0;
+            }
+            if (args is ["--behavior-local",var behaviorModel])
+            {
+                await BehaviorTrial.LocalAsync(behaviorModel);
+                return 0;
+            }
+            if (args is ["--automatic-memory"])
+            {
+                await ConnectionEditionChecks.LocalAsync(null,automatic:true);
+                return 0;
+            }
+            if (args is ["--automatic-memory-local",var memoryModel])
+            {
+                await ConnectionEditionChecks.LocalAsync(memoryModel,automatic:true);
+                return 0;
+            }
+            if (args is ["--connection-editions-local",var editionsModel])
+            {
+                await ConnectionEditionChecks.LocalAsync(editionsModel);
+                return 0;
+            }
+            if (args is ["--connection-local",var connectionModel])
+            {
+                await MemoryConnectionChecks.LocalAsync(connectionModel);
+                return 0;
+            }
+            if (args is ["--intention-local",var intentionModel])
+            {
+                await PersonalIntentionChecks.RunAsync(intentionModel);
+                return 0;
+            }
+            if (args is ["--perspective-review",var reviewFile,var adaptationFile,var keyFile])
+            {
+                await PerspectiveEvaluation.ReportAsync(reviewFile,adaptationFile,keyFile);
+                return 0;
+            }
+            if (args is ["--perspective-review-local",var studyFile,var sectionsForStudy,var studyModel,var studyKey])
+            {
+                await PerspectiveEvaluation.LocalAsync(studyFile,sectionsForStudy,studyModel,studyKey);
+                return 0;
+            }
+            if (args is ["--perspective-local",var perspectiveModel])
+            {
+                await PerspectiveChecks.LocalAsync(perspectiveModel);
+                return 0;
+            }
+            if (args is ["--simulation"])
+            {
+                await SimulationChecksAsync();
+                return 0;
+            }
+            if (args is ["--literary-import"])
+            {
+                await LiteraryImportAsync();
                 return 0;
             }
             if (args is ["--story-threads"])
@@ -1170,6 +1287,7 @@ internal static class Program
             await PassageVoiceChecks.RunAsync(catalog);
             await ReadingSpeechChecks.RunAsync();
             await OpenRouterSpeechChecks.RunAsync();
+            await LiteraryImportAsync();
             await StudioRecoveryChecks.RunAsync();
             PdfImportChecks.Run();
             await ApprovedArtworkChecks.RunAsync();
@@ -1234,9 +1352,48 @@ internal static class Program
         finally
         {
             if (SkippedGateCases.Count > 0)
-                Console.WriteLine($"SKIPPED Gold Rush {GoldRushEdition} snapshot cases ({GateSetting} unset): " +
+                Console.WriteLine($"SKIPPED Nika {GoldRushEdition} snapshot cases ({GateSetting} unset): " +
                     string.Join(", ", SkippedGateCases));
         }
+    }
+
+    private static async Task LiteraryImportAsync()
+    {
+        await SimulationChecksAsync();
+        await LiteraryImportChecks.RunAsync();
+        await SourceObserverChecks.RunAsync();
+        await CharacterStudyChecks.RunAsync();
+        await LiteraryWorldChecks.RunAsync();
+        await ThreadPlaytestChecks.RunAsync();
+        Console.WriteLine("Passed literary import and playtest checks.");
+    }
+
+    private static async Task SimulationChecksAsync()
+    {
+        ExperienceFeedbackChecks.Run();
+        await SimulationReviewChecks.RunAsync();
+        await AlternativeHistoryChecks.RunAsync();
+        await CausalEventChecks.RunAsync();
+        await ChapterPlanChecks.RunAsync();
+        await HistoryScopeChecks.RunAsync();
+        await ContinuationChecks.RunAsync();
+        await ContinuationChecks.LongAsync();
+        await PersonalIntentionChecks.RunAsync();
+        OfflineConnectionChecks.Run();
+        await MemoryReviewChecks.RunAsync();
+        await MemoryConnectionChecks.RunAsync();
+        await AutomaticLiteraryChecks.RunAsync();
+        await BehaviorReadingChecks.RunAsync();
+        await UnmarkedMemoryChecks.RunAsync();
+        await PerspectiveChecks.RunAsync();
+        await FocusedStudyChecks.RunAsync();
+        await PerspectiveEvaluation.RunAsync();
+        await PerspectiveRewriteChecks.RunAsync();
+        await PerspectiveDisplayChecks.RunAsync();
+        await PassageConnectionDisplayChecks.RunAsync();
+        await LiteraryRecoveryChecks.RunAsync();
+        await WorldRoutineChecks.RunAsync();
+        await CharacterIntelligenceChecks.RunAsync();
     }
 
     internal static string FindBooks() => TestDataPath("NUMA_TEST_BOOKS", "books");
@@ -1260,7 +1417,7 @@ internal static class Program
         var relative = Path.Combine(parts);
         if (relative == Path.Combine("gold-rush", GoldRushEdition))
             return GateFolder.Value ?? throw new InvalidOperationException(
-                $"This check requires the historical Gold Rush {GoldRushEdition} route. Set {GateSetting} to its package folder.");
+                $"This check requires the historical Nika {GoldRushEdition} route. Set {GateSetting} to its package folder.");
         var active = Path.Combine(books, relative);
         return File.Exists(Path.Combine(active, "book.json")) ? active : Fixture("editions", relative);
     }

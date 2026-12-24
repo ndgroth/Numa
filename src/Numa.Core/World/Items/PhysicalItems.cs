@@ -56,7 +56,12 @@ public static partial class PhysicalItems
     {
         if (scene.ItemUses is { Count: > 0 })
             foreach (var action in LocalUses(scene,state))
+            {
+                // A prepared operation owns its command even when its tool,
+                // skill or starting condition currently makes it unavailable.
+                if (action.SourceUse?.InferenceEvidence != null && WorldLaws.NamesOperation(scene, action.Label)) continue;
                 if (ReadingConcepts.CurrentUse(book, scene, state, action) is { } current) yield return current;
+            }
         // A constrained viewpoint gets only the operations evidenced for it.
         // Keep the edition-wide use verb for older, unrestricted viewpoints.
         if (scene.Capabilities is not null || book.ItemTypes.Count == 0) yield break;
@@ -88,6 +93,8 @@ public static partial class PhysicalItems
                 if (Names(scene,index,uses[index]).Contains(desired) ||
                     uses[index].Aliases.Prepend(uses[index].Label).Any(label=>ReaderIntentions.EquivalentCommands(request,label)))
                     return true;
+        if (scene.DiscoveredUses.Any(use => use.Aliases.Prepend(use.Label)
+            .Any(name => ReaderIntentions.EquivalentCommands(request, name)))) return true;
         return NamesUse(book,request) || desired != request && NamesUse(book,desired);
     }
 

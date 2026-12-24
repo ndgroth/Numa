@@ -38,13 +38,26 @@
                     <text>AI can write replies and side scenes for your own requests. Prepared choices keep their original wording.</text>
                     break;
                 case GenerationMode.FullyDynamic:
-                    <text>AI can write replies, side scenes and fresh prose for suggested choices. The manuscript, fixed dialogue and story outcomes stay intact.</text>
+                    <text>AI can write replies and side scenes. In Free mode it can also infer and check the effects of unfamiliar methods you select. Both checks use your spending limits. Authored outcomes stay intact.</text>
                     break;
             }
         </p>
         @if (mode != GenerationMode.Authored)
         {
             var proposed = Proposed;
+            @if (mode == GenerationMode.FullyDynamic)
+            {
+                <label class="generation-once">
+                    <input type="checkbox" @bind="discoverActions" disabled="@Busy" />
+                    Discover extra actions automatically
+                </label>
+                <p>In Free mode, entering a new scene can use credits to check a connection to a saved phrase, suggest an action or propose a question. Choosing a conversation can use credits to write and check the reply. Both steps count toward your limits.</p>
+                <label class="generation-once">
+                    <input type="checkbox" @bind="reviewMemories" disabled="@Busy" />
+                    Review earlier details automatically
+                </label>
+                <p>In Free mode, Live AI can compare a new passage with earlier details this character saw, even if you marked nothing. Selection and review can both use credits. Connections prepared during import are free to read.</p>
+            }
             <div class="generation-limits">
                 <label>Per turn (€)
                     <input type="number" inputmode="decimal" min="0.01" max="@Amount(AiCreditAccess.PromptLimitCents)" step="0.01"
@@ -123,6 +136,8 @@
     private GenerationSettings Current => View.Generation;
     private bool Automatic => Current.Mode != GenerationMode.Authored;
     private GenerationMode mode;
+    private bool discoverActions;
+    private bool reviewMemories;
     private string turnLimit = "", readingLimit = "";
     private long? spend;
     private bool checking;
@@ -138,11 +153,17 @@
     private GenerationSettings? Proposed =>
         Cents(turnLimit, AiCreditAccess.PromptLimitCents) is int turn &&
         Cents(readingLimit, GenerationSettings.MaximumReadingLimitCents) is int reading
-            ? new GenerationSettings(mode, turn, reading) : null;
+            ? new GenerationSettings(mode, turn, reading)
+                {
+                    DiscoverActions = mode == GenerationMode.FullyDynamic && discoverActions,
+                    ReviewMemories = mode == GenerationMode.FullyDynamic && reviewMemories
+                } : null;
 
     private Task Open()
     {
         mode = Current.Mode;
+        discoverActions = Current.DiscoverActions;
+        reviewMemories = Current.ReviewMemories;
         turnLimit = Amount(Current.TurnLimitCents);
         readingLimit = Amount(Current.ReadingLimitCents);
         spend = null;
@@ -165,5 +186,5 @@
         ? Save.InvokeAsync(settings) : Task.CompletedTask;
 
     private Task Disable() => !Busy && Automatic
-        ? Save.InvokeAsync(Current with { Mode = GenerationMode.Authored }) : Task.CompletedTask;
+        ? Save.InvokeAsync(Current with { Mode = GenerationMode.Authored, DiscoverActions = false, ReviewMemories = false }) : Task.CompletedTask;
 }

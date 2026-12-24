@@ -287,6 +287,10 @@ else
                         <ReaderIcon Name="@ReaderIconName.Restart" /> <span>Reread</span>
                     </button>
                 </nav>
+                @if (panel == ReaderTab.Read && view.Connections.Count > 0)
+                {
+                    <PassageConnections View="view" Segment="CurrentSegment" />
+                }
                 @if (actionsOpen)
                 {
                     <div class="decision-backdrop" aria-hidden="true" @onclick="CloseActions"></div>

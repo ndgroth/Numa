@@ -51,6 +51,8 @@ public static partial class FullBookCompiler
             evidence.Select(Locate).OfType<(int Section,StudioEvidence Evidence)>().Select(p=>p.Evidence).Distinct();
         public CastProfile Relocate(CastProfile person) => person with
         {
+            // A new reading must re-establish interpretation, direction and timing together.
+            Study = null,
             Phases = person.Phases.Select(phase=>Locate(phase.Evidence) is { } foundPhase
                 ? phase with { Chapter=foundPhase.Section,Evidence=foundPhase.Evidence } : null).OfType<ProfilePhase>().ToList(),
             ReadingVoice = person.ReadingVoice is { } voice && Locate(voice.Evidence) is { } anchor

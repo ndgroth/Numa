@@ -30,7 +30,8 @@ internal static class ReaderStudies
         var same=last.Source=="study" ? state.Studies.FindLast(s => s.Source=="passage" && s.ActorId==scene.ViewpointId &&
             s.SceneId==scene.Id && Matches(s.Target) && last.Text.Contains(s.Evidence,StringComparison.Ordinal)) : null;
         var visible=last.Source == "study" ? same?.Evidence ?? save.Moments.TakeLast(48).LastOrDefault(m =>
-            m.Source != "study" && m.SceneId == scene.Id && m.ViewpointId == scene.ViewpointId)?.JournalText ?? "" :
+            m.Source is not ("study" or Moment.ReflectionSource or Moment.ComparisonSource) &&
+            m.SceneId == scene.Id && m.ViewpointId == scene.ViewpointId)?.JournalText ?? "" :
             PassageLayout.VisibleText(book,save);
         var guide=book.VisibleWorld(scene,state).Where(e => Matches(e.Name) || Matches(e.InspectAs) ||
             e.InspectAliases.Any(Matches)).Take(2).ToArray();
@@ -46,9 +47,9 @@ internal static class ReaderStudies
             .Concat(sight ? SceneContinuity.VisibleConditions(book.Book,scene,state) : [])
             .Concat(IncidentalActions.VisiblePlacements(scene,state)).Take(20).Where(text =>
                 text.Length <= 480 && PassageSafety.Allows(book.Book,scene,state,text,visiblePassage:visible)).ToArray();
-        var observed=observations.FirstOrDefault(line => Excerpt(line,target) != null);
+        var observed=observations.FirstOrDefault(line => WorldStudy.Excerpt(line,target) != null);
         var source=existing != null ? "edition" : observed != null ? "observation" : "passage";
-        string? evidence=existing?.Description ?? observed ?? (sight ? Excerpt(visible,target) : null);
+        string? evidence=existing?.Description ?? observed ?? (sight ? WorldStudy.Excerpt(visible,target) : null);
         if (evidence == null || evidence.Length > 1200 || !PassageSafety.Allows(book.Book,scene,state,evidence,visiblePassage:visible))
             throw Unavailable();
 
@@ -82,29 +83,6 @@ internal static class ReaderStudies
     private static InvalidOperationException Unavailable() =>
         new("That detail is not available to the current viewpoint here.");
 
-    // Keep an exact, bounded excerpt around the whole target. A matching
-    // fragment inside another word is insufficient to identify an object.
-    private static string? Excerpt(string passage,string target)
-    {
-        int at=0;
-        while ((at=passage.IndexOf(target,at,StringComparison.OrdinalIgnoreCase)) >= 0)
-        {
-            int end=at+target.Length;
-            if (at>0 && char.IsLetterOrDigit(passage[at-1]) || end<passage.Length && char.IsLetterOrDigit(passage[end]))
-            {
-                at=end;
-                continue;
-            }
-            int start=at;
-            while (start>0 && at-start<180 && passage[start-1] is not ('\n' or '.' or '?' or '!')) start--;
-            while (end<passage.Length && end-at<260 && passage[end] is not ('\n' or '.' or '?' or '!')) end++;
-            if (end<passage.Length && passage[end] is '.' or '?' or '!') end++;
-            if (char.IsLowSurrogate(passage[start])) start++;
-            if (char.IsHighSurrogate(passage[end-1])) end--;
-            return passage[start..end].Trim();
-        }
-        return null;
-    }
 }
 
 public sealed partial class StoryWriter

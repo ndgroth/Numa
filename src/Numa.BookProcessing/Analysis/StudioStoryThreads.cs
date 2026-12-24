@@ -122,6 +122,12 @@ public static class StudioStoryThreads
         source.Chapters.SelectMany(c=>c.Paragraphs.Select(p=>(c.Number,p))).Select((v,i)=>
             new SourceMoment(v.Number,i,v.p.Id,v.p.Text)).ToDictionary(s=>s.Id,StringComparer.Ordinal);
 
+    internal static Func<ManuscriptThread, string?> ValidateAgainst(ImportedBook source)
+    {
+        var index = Index(source);
+        return thread => Problem(thread, index, new(StringComparer.Ordinal), minimum: 2);
+    }
+
     private static IEnumerable<SourceMoment> Excerpts(ImportedChapter chapter,IReadOnlyDictionary<string,SourceMoment> all) =>
         Samples(chapter).Select(s => all[s.Id] with { Text=s.Text });
 

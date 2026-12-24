@@ -100,7 +100,7 @@ else if (!list.Allowed && !list.RetryPending && error is null)
                 <label>Author <input type="text" name="author" maxlength="160" placeholder="Use the PDF author" /></label>
                 <ImportSpendingLimit />
                 <div class="manuscript-submit">
-                    <p class="desk-note" id="pdf-guidance">PDFs up to 512 MiB. Numa prepares choices, scene sound, a cover, portraits and illustrations. AI work counts toward your spending limit, and you can resume if credits run low. <a href="/credits">AI credits</a></p>
+                    <p class="desk-note" id="pdf-guidance">PDFs up to 512 MiB. Numa analyses the full text for character relationships, settings and consequences, then prepares choices, scene sound, a cover, portraits and illustrations. AI work counts toward your spending limit, and you can resume if credits run low. <a href="/credits">AI credits</a></p>
                     <button class="button button-primary" type="submit"><ReaderIcon Name="@ReaderIconName.Upload" /> <span>Upload PDF</span></button>
                 </div>
             </div>
@@ -162,9 +162,63 @@ else if (!list.Allowed && !list.RetryPending && error is null)
                         {
                             @if (playtest is {} t)
                             {
+                                @if (t.Literary is { Version: 1 } coverage)
+                                {
+                                    <p><strong>Manuscript analysis</strong> · @coverage.ReviewedWindows of @coverage.Windows passages checked.
+                                        @coverage.CitedObservations cited observations · @coverage.CharacterStudies character studies · @coverage.Developments developments · @coverage.ReviewedChoices reviewed follow-ups.</p>
+                                    @if (coverage.RejectedObservations > 0 || coverage.EmptyWindows > 0)
+                                    {
+                                        <p>@coverage.EmptyWindows passages yielded no observations. @coverage.RejectedObservations observations were excluded during evidence checks.</p>
+                                    }
+                                    @if (coverage.UnverifiedGroups > 0)
+                                    {
+                                        <p>@coverage.UnverifiedGroups groups of comparisons need further review. Unverified choices were withheld.</p>
+                                    }
+                                }
                                 @if (t.VirtualReaders is { } readers)
                                 {
                                     <p><strong>Virtual readers</strong> · @Numa.BookStudio.VirtualReaderPresentation.Summary(readers)</p>
+                                }
+                                @if (t.ThreadDecisions is { Version: 1 } threads)
+                                {
+                                    <p><strong>Story threads</strong> · @threads.Trials.Count(check => check.Result == "verified") of @threads.Trials.Count sampled paths passed the skip and reload checks.
+                                        @threads.CompiledPaths paths compiled. @threads.UnboundConnections of @threads.ProposedConnections proposed connections had no matching route.</p>
+                                }
+                                @if (t.Histories is { Version: 1 } histories)
+                                {
+                                    <p>@histories.Verified of @histories.Proposed alternative histories verified · @histories.DistinctEndings distinct endings reached.</p>
+                                    @if (histories.Continued>0)
+                                    {
+                                        <p>@histories.Continued extended histories · @histories.Preserved encounters retained · @histories.Replaced rewritten · @histories.EarnedRecalls extra endings verified.</p>
+                                    }
+                                    @if (histories.PlannedSections>0)
+                                    {
+                                        <p>@histories.PlannedSections sections considered across the plans · @histories.UnresolvedSections omitted · @histories.TestedLinks delayed choices verified.</p>
+                                        @if (histories.UnverifiedBatches>0)
+                                        {
+                                            <p>@histories.UnverifiedBatches groups could not be verified and were withheld.</p>
+                                        }
+                                    }
+                                }
+                                @if (t.Intelligence is { Version: 1 } intelligence)
+                                {
+                                    <details>
+                                        <summary>Story intelligence</summary>
+                                        <p>These counts describe coverage and tested paths. A missing sample has no score.</p>
+                                        @if (intelligence.UnverifiedReadings+intelligence.UnverifiedHistories+intelligence.InvalidContinuations>0)
+                                        {
+                                            <p>@intelligence.UnverifiedReadings editorial passes, @intelligence.UnverifiedHistories alternative histories and @intelligence.InvalidContinuations continuations could not be verified.</p>
+                                        }
+                                        @if (intelligence.PartialPasses+intelligence.PartialGroups>0)
+                                        {
+                                            <p>Partial results kept from @intelligence.PartialPasses readings and @intelligence.PartialGroups comparison groups.
+                                                @intelligence.RejectedFindings findings and @intelligence.RejectedLinks comparisons failed individual checks.</p>
+                                        }
+                                        @foreach (var metric in intelligence.Measures)
+                                        {
+                                            <p><strong>@metric.Dimension</strong> · @(metric.Total==0 ? "Unmeasured" : $"{metric.Passed:N0} of {metric.Total:N0}")<br />@metric.Evidence</p>
+                                        }
+                                    </details>
                                 }
                                 <p>@t.RoutesCompleted routes reached an ending. @t.ScenesWithPortableProps of @t.CharacterScenes character scenes have portable props.</p>
                                 @if (t.Artwork is { } artwork)

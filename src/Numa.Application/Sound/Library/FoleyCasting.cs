@@ -74,7 +74,7 @@ public sealed class FoleyCasting(string modelDirectory,LocalReadingSpeech speech
                 var e=additions[i];
                 if (!indexed.TryGetValue((e.SceneId,e.Key),out var need) || need.Performer is not { } role ||
                     e.Parts is not [var part]) continue;
-                var profile=ReadingCast.For(edition.Book).Profile(role,edition.Scene(e.SceneId).Chapter);
+                var profile=ReadingCast.For(edition.Book).Profile(role,edition.Scene(e.SceneId).PresentationChapter);
                 if (profile.Age is "child" or "teen") continue;
                 var key=(profile,part.RecordingId);
                 if (!matched.TryGetValue(key,out var recording))

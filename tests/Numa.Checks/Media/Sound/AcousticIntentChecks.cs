@@ -7,6 +7,8 @@ internal static class AcousticIntentChecks
 {
     internal static void Run()
     {
+        CheckLocalDetails();
+        CheckPhotographs();
         static Scene Anchor(string id, string text, string cue = "paper") =>
             new() { Id = id, Passage = text, PassageSounds = [new(0, text.Length, cue)] };
         var book = new BookEdition
@@ -55,5 +57,55 @@ internal static class AcousticIntentChecks
             new[] { "sign", "post", "trace", "fold", "wood" }.All(id => library.Choose(needs[id]) is null),
             "a turn cannot stand in for writing, handling, a fold or a tear and explicit material must match");
         Console.WriteLine("Passed local acoustic intent, evidence suppression and action compatibility checks.");
+    }
+
+    private static void CheckPhotographs()
+    {
+        const string image = "They passed the photographs around the table.\n\n" +
+            "He was laughing at someone behind the camera. The picture hung in the gallery.";
+        var book = new BookEdition { Scenes = [
+            new() { Id = "album", Passage = image },
+            new() { Id = "live", Passage = "The photographer adjusted the tripod. He was laughing at someone behind the camera." },
+            new() { Id = "later", Passage = image + "\n\nHe was laughing again by the time the train arrived." }
+        ] };
+        var laughs = SoundDirector.ImportNeeds(book, default).Where(n => n.Source == "laugh").ToArray();
+        Check.That(laughs.Select(n => n.SceneId).SequenceEqual(["live", "later"]) &&
+            laughs[1].Key == $"custom:{image.Length + 2}:15",
+            "a photographed reaction stays quiet, while a live photographer and a later reaction remain audible");
+    }
+
+    private static void CheckLocalDetails()
+    {
+        const string crossing = "Slow footsteps rang on the wooden boards, then her heel tapped twice quickly on polished marble.";
+        const string storm = "A rumble sounded in the distance.";
+        var book = new BookEdition
+        {
+            Scenes = [
+                new() { Id = "crossing", Passage = crossing },
+                new() { Id = "entry", Passage = "A distant soft double knock at the door. The door slammed." },
+                new() { Id = "steps", Passage = "Rapid footsteps rang across the carpet." },
+                new() { Id = "shoe", Passage = "A stiletto clicked." },
+                new() { Id = "outside", Passage = storm, PassageSounds = [
+                    new(0,storm.Length,"thunderroll"),
+                    new(0,storm.Length,"rain") { Design = new("brief patter of rain","once") }
+                ] }
+            ]
+        };
+        var needs = SoundDirector.ImportNeeds(book, default).ToLookup(n => n.SceneId);
+        Check.That(needs["crossing"].ToArray() is
+            [{ Source: "footsteps", Material: "wood", Style: "slow", Seconds: > 4 },
+             { Source: "heels", Material: "marble", Seconds: 1, Contacts: 2 }],
+            "adjacent steps retain their own surface, pace and contact count");
+        Check.That(needs["steps"].Single() is { Material: "carpet", Style: "brisk", Seconds: < 4 },
+            "brisk footsteps need a shorter walking take");
+        Check.That(needs["shoe"].Single() is { Source: "heels", Material: null, Seconds: 1 },
+            "a surface name embedded in a footwear word does not establish a floor");
+        Check.That(needs["entry"].ToArray() is
+            [{ Source: "door", Style: "knock", Seconds: 1, Contacts: 2 } knock, { Source: "door" } slam] &&
+            knock.Description.Contains("soft",StringComparison.Ordinal) && slam.Description.Contains("slam",StringComparison.Ordinal),
+            "a quiet pair of knocks and a subsequent slam remain distinct");
+        Check.That(needs["outside"].Single(n=>n.Source=="rain") is { Loop: false, Seconds: 3, Style: "light" } &&
+            needs["outside"].Single(n=>n.Source=="thunder").Style=="distant",
+            "a brief authored shower sharing the words of a distant rumble keeps its own duration");
     }
 }

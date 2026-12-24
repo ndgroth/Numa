@@ -16,15 +16,15 @@ internal static class GoldRushIntelligenceChecks
     {
         await using var file = File.OpenRead(Path.Combine(folder, "authoring", "intelligence.json"));
         var manifest = await JsonSerializer.DeserializeAsync<Manifest>(file, JsonSerializerOptions.Web);
-        var pairs = manifest?.Pairs ?? throw new InvalidDataException("Missing Gold Rush comparison routes.");
+        var pairs = manifest?.Pairs ?? throw new InvalidDataException("Missing Nika comparison routes.");
         Check.That(pairs.Length >= 5 && pairs.Select(p => p.Role).Distinct().Count() >= 5,
             "The edition includes comparisons for at least five distinct viewpoints");
         var decisions = pairs.DistinctBy(p => (p.Role, p.Scene, p.LaterScene)).ToArray();
         if (edition.Book.Edition == "3.2.0")
-            Check.That(pairs.Length == 42, "Gold Rush 3.2.0 retains all 42 comparisons");
+            Check.That(pairs.Length == 42, "Nika 3.2.0 retains all 42 comparisons");
         if (edition.Book.Edition == "3.3.0")
         {
-            Check.That(pairs.Length == 62 && decisions.Length == 34, "Gold Rush 3.3.0 covers 34 decisions in 62 comparisons");
+            Check.That(pairs.Length == 62 && decisions.Length == 34, "Nika 3.3.0 covers 34 decisions in 62 comparisons");
             await VerifyEnglishCommandsAsync(edition);
             var contact = edition.Book.Scenarios.Select(s => (Scenario: s, Scene: edition.Scene(s.Scene)))
                 .First(s => s.Scene.Interventions.Count == 0 && CharacterDialogue.Partners(s.Scene).Any());
@@ -32,7 +32,7 @@ internal static class GoldRushIntelligenceChecks
                 CharacterDialogue.Partners(contact.Scene).First().Id);
         }
         Check.That(pairs.Select(p => p.LaterAction).Distinct().Count() == pairs.Length,
-            "Each Gold Rush comparison exercises a distinct later action");
+            "Each Nika comparison exercises a distinct later action");
         foreach (var decision in decisions.Where(d => d.ControlAction != null))
         {
             var opening = await MatchedHistory.ReplayAsync(edition, "as-" + decision.Role, decision.Before);
@@ -50,7 +50,7 @@ internal static class GoldRushIntelligenceChecks
                     $"{pair.Role} tests both sides of the same decision");
             await CheckPairAsync(edition, pair);
         }
-        Console.WriteLine($"Passed {pairs.Length} Gold Rush comparisons with exclusive choices and saved outcomes.");
+        Console.WriteLine($"Passed {pairs.Length} Nika comparisons with exclusive choices and saved outcomes.");
     }
 
     private static async Task CheckPairAsync(PublishedBook edition, Pair pair)
@@ -133,7 +133,7 @@ internal static class GoldRushIntelligenceChecks
         var prints = Reach(glasses, 90);
         await CheckWordsAsync(StoryEngine.Apply(book, prints, "thread-sheet-in-the-case.source-narrator.notice"), prints,
             "thread-sheet-in-the-case.source-narrator.recall", "Look under the stairway prints", "Look underneath the stairway prints");
-        Console.WriteLine("Passed 11 English requests in five Gold Rush scenes, including nine eligibility checks.");
+        Console.WriteLine("Passed 11 English requests in five Nika scenes, including nine eligibility checks.");
 
         Reading Reach(Reading state, int chapter)
         {

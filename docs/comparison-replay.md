@@ -17,7 +17,7 @@ The CLI exits with 0 for a reproduced comparison and 1 for a mismatch or invalid
 2. Verify that quoted and unquoted questions make no physical claim.
 3. Check that the narrator falls back to the authored passage when a silent turn acquires an unsupported spoken question.
 4. Verify that a valid restatement of a transfer passes custody validation and that the actual transfer keeps its exact authored receipt without a provider request.
-5. Add a focused custody check and pin historical Gold Rush fixtures that refer to the wording or opening routes of 2.5.9.
+5. Add a focused custody check and pin historical Nika fixtures that refer to the wording or opening routes of 2.5.9.
 
 ## Batch 2 · Read and replay the comparison
 
@@ -41,7 +41,7 @@ The CLI exits with 0 for a reproduced comparison and 1 for a mismatch or invalid
 17. Replay an uploaded file against the open draft or published edition without writing to a playtest.
 18. Show the replay result and input errors on the Character routes page.
 19. Reject downloads for a changed edition before searching its routes again.
-20. Exercise replay with the independent railway and detour fixtures and the current Gold Rush edition. The Gold Rush checks include Max's late decision and Karla's chapter 30 callback.
+20. Exercise replay with the independent railway and detour fixtures and the current Nika edition. The Nika checks include Max's late decision and Karla's chapter 30 callback.
 
 ```powershell
 dotnet build Numa.slnx --no-restore -warnaserror

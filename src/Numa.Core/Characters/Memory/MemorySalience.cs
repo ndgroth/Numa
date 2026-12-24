@@ -30,9 +30,12 @@ internal sealed class MemorySalience
         foreach (var memory in state.CharacterMemories)
             if (memory.CharacterId == observer && memory.Revision <= state.Revision &&
                 (beforeRevision == null || memory.Revision < beforeRevision) &&
-                (memory.Emotion != null || memory.Kind == "emotional-encounter") && ReadingConcepts.Remembered(state,memory))
+                IsEmotional(memory) && ReadingConcepts.Remembered(state,memory))
                 emotional.Add(memory.Revision);
     }
+
+    internal static bool IsEmotional(CharacterMemory memory) =>
+        memory.Emotion != null || memory.Kind == "emotional-encounter";
 
     // Story days, not commands, age a memory. These are narrative weights.
     // Rehearsal gains are bounded and repeating the same query cannot farm them.

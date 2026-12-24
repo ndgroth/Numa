@@ -117,13 +117,9 @@ public static partial class CharacterDialogue
         if (response is not null) passage += "\n\n" + SignalText(person.Name,response);
         var action = new StoryAction { Id="speak-to-character", Label=label, Passage=passage, Speech=speech };
         var next = StoryEngine.ApplyResolved(book,state,action);
-        var memories = new List<CharacterMemory>(next.CharacterMemories);
-        Remember(scene,person,next.Revision,memories,words,channel.Language,channel.Signal,answer:false,state,channel.Delivery);
-        next=next with {CharacterMemories=memories};
-        if(!channel.Signal)next=Negotiations.Hear(book,scene,next,scene.ViewpointId,target,words);
-        next = SocialDynamics.Advance(book,scene,next,action.Id,
-            channel.Signal ? null : target, words, channel.Signal ? target : null);
-        next = ReaderIntentions.AfterSpeech(book,scene,state,next);
+        next = Deliver(book,scene,state,next,action.Id,person,words,channel);
+        if (exchange && book.FormatVersion >= BookEdition.SimulationFormat)
+            next = SocialInteractions.DecideSpeech(book,scene,state,next,person,words) ?? next;
         if (response != null && SocialDynamics.Transcript(next) is { } exchangeResult &&
             exchangeResult.ActorId == person.Id)
         {
@@ -138,7 +134,19 @@ public static partial class CharacterDialogue
         return reply is null || !exchange || SocialDynamics.Transcript(next)!=null ? spoken : WithReply(book,spoken,target,reply);
     }
 
-    private static string SignalText(string name, string gesture) =>
+    internal static Reading Deliver(BookEdition book, Scene scene, Reading before, Reading next, string actionId,
+        ScenePerson person, string words, DialogueMode channel)
+    {
+        var memories = new List<CharacterMemory>(next.CharacterMemories);
+        Remember(scene,person,next.Revision,memories,words,channel.Language,channel.Signal,answer:false,before,channel.Delivery);
+        next = next with { CharacterMemories=memories };
+        if (!channel.Signal) next = Negotiations.Hear(book,scene,next,scene.ViewpointId,person.Id,words);
+        next = SocialDynamics.Advance(book,scene,next,actionId,
+            channel.Signal ? null : person.Id, words, channel.Signal ? person.Id : null);
+        return ReaderIntentions.AfterSpeech(book,scene,before,next);
+    }
+
+    internal static string SignalText(string name, string gesture) =>
         $"{name} {gesture}" + (char.IsPunctuation(gesture[^1]) ? "" : ".");
 
     internal static void Remember(Scene scene, ScenePerson partner, int revision, List<CharacterMemory> memories,
@@ -177,7 +185,7 @@ public static partial class CharacterDialogue
         var (action,state) = spoken;
         var scene = book.Scenes.Single(s => s.Id == state.SceneId).At(state);
         var partner = Addressee(scene,target,reply);
-        if (action.HasGeneratedReply || action.Id != "speak-to-character" ||
+        if (action.HasGeneratedReply || action.Id != "speak-to-character" || SocialInteractions.Resolved(state,target) ||
             state.Turns.LastOrDefault() is not { ActionId: "speak-to-character" } turn ||
             turn.Passage != action.Passage || turn.Revision != state.Revision ||
             !CanReply(scene,state,target,out var language))

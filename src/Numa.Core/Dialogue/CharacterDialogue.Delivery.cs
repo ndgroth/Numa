@@ -9,7 +9,7 @@ public static partial class CharacterDialogue
 
     internal static bool IsAudibleSignal(string expression) => AudibleSignal().IsMatch(expression);
 
-    private static bool SignalReaches(Scene scene, Reading state, string speaker, string listener, string expression) =>
+    internal static bool SignalReaches(Scene scene, Reading state, string speaker, string listener, string expression) =>
         IsAudibleSignal(expression) ? Attention.SoundReaches(scene, state, speaker, listener) : SeesSignal(scene, speaker, listener);
 
     private static string? VisibleResponse(Scene scene, Reading state, string target, string? expression) =>

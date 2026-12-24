@@ -18,7 +18,7 @@ internal sealed class ViewpointImpact
 
     internal ViewpointImpact(BookEdition book)
     {
-        var playable = book.Scenes.Where(s => !s.Ending && s.Id != "choose-viewpoint").ToArray();
+        var playable = book.Scenes.Where(s => !s.Ending && s.HistoryScope == null && s.Id != "choose-viewpoint").ToArray();
         var checks = FactChecks(playable);
         foreach (var group in playable.Where(s => s.ViewpointId != "source-narrator" && s.ReplyReturn is null)
                      .GroupBy(s => s.ViewpointId, StringComparer.Ordinal))

@@ -1,0 +1,80 @@
+@namespace Numa.Web.Components.Pages
+@if (Notes.Count > 0)
+{
+    var french = Notes[0].French;
+    var role = View.ViewpointName ?? View.Notes?.Value.Viewpoint;
+    <details class="discovery-options perspective-timeline" lang="@(french ? "fr" : "en")">
+        <summary>
+            @(french ? "Ce que je sais et ce que je crois" : "What I know and believe")
+            @if (role != null) { <text> · <bdi>@role</bdi></text> }
+        </summary>
+        @if (Notes.Any(n => n.Kind is "estimates" or "heard" or "tells"))
+        {
+            <p class="desk-note">@(french
+                ? "Les propos rapportés peuvent être faux. Ce que je crois que les autres savent reste une hypothèse."
+                : "Reports can be mistaken. What I think others know is only a guess.")</p>
+        }
+        @if (Notes.Count > PageSize)
+        {
+            <div class="mail-filters">
+                <label class="note-search">@(french ? "Sujet, personne ou mots" : "Topic, person or words")
+                    <input type="search" maxlength="100" @bind="query" @bind:event="oninput" @bind:after="Filter" />
+                </label>
+                <label class="note-search">@(french ? "Période" : "When")
+                    <select @bind="period" @bind:after="Filter">
+                        <option value="">@(french ? "Toutes les périodes" : "Current and earlier")</option>
+                        <option value="current">@(french ? "Maintenant" : "Current")</option>
+                        <option value="earlier">@(french ? "Auparavant" : "Earlier")</option>
+                    </select>
+                </label>
+            </div>
+            <div class="mail-pages">
+                <button type="button" class="text-link" disabled="@(page == 0)" @onclick="() => Page(page - 1)">@(french ? "Plus récents" : "Newer")</button>
+                <span role="status">@(matches.Count == 0 ? (french ? "Aucun résultat" : "No matches")
+                    : $"Page {page + 1} / {PageCount}")</span>
+                <button type="button" class="text-link" disabled="@(page + 1 >= PageCount)" @onclick="() => Page(page + 1)">@(french ? "Plus anciens" : "Older")</button>
+            </div>
+        }
+        @if (matches.Count > 0)
+        {
+            <ol start="@(page * PageSize + 1)">
+                @foreach (var note in matches.Skip(page * PageSize).Take(PageSize))
+                {
+                    <li class="note-row">
+                        <strong><bdi>@note.Topic</bdi></strong> · @note.Label
+                        @if (note.Other != null) { <text> · <bdi>@note.Other</bdi></text> }
+                        <small>
+                            @(note.Current ? (french ? "Maintenant" : "Current") : (french ? "Auparavant" : "Earlier"))
+                            @if (note.Chapter > 0) { <text> · @(french ? "Chapitre" : "Chapter") @View.ChapterLabel(note.Chapter)</text> }
+                            · @(french ? "Tour" : "Turn") @note.Revision
+                        </small>
+                        <blockquote dir="auto">@note.Text</blockquote>
+                    </li>
+                }
+            </ol>
+        }
+    </details>
+}
+
+@code {
+    [Parameter, EditorRequired] public ReadingView View { get; set; } = null!;
+    [Parameter, EditorRequired] public IReadOnlyList<PerspectiveNote> Notes { get; set; } = [];
+
+    private const int PageSize = 6;
+    private IReadOnlyList<PerspectiveNote> matches = [];
+    private string query = "", period = "";
+    private int page;
+    private int PageCount => (matches.Count + PageSize - 1) / PageSize;
+    private void Page(int number) => page = Math.Clamp(number, 0, Math.Max(0, PageCount - 1));
+
+    protected override void OnInitialized() => matches = Notes;
+
+    private void Filter()
+    {
+        page = 0;
+        var term = query.Trim();
+        bool Match(string? text) => text?.Contains(term, StringComparison.OrdinalIgnoreCase) == true;
+        matches = Notes.Where(n => (period.Length == 0 || n.Current == (period == "current")) &&
+            (Match(n.Topic) || Match(n.Label) || Match(n.Other) || Match(n.Text))).ToArray();
+    }
+}

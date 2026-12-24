@@ -100,8 +100,9 @@ public static class SoundPlayback
             if (Committed(anchor.Cue)) continue;
             var design = anchor.Design!;
             if (SoundDirector.ContradictsObject(design.Description,anchor.Evidence)) continue;
+            var level = design.Description == "door knock" ? SoundDirector.ContactLevel(anchor.Evidence) : "even";
             var treatment = new SoundTreatment(anchor.Cue,anchor.Evidence,design.Description,design.Mode,
-                design.Mode=="continuous" ? "layered" : "natural","even","varied","subtle",design.Seconds,design.Search);
+                design.Mode=="continuous" ? "layered" : "natural",level,"varied","subtle",design.Seconds,design.Search);
             var index = layers.FindIndex(item=>item.Layer.Key==anchor.Key || item.Layer.Key==anchor.Cue);
             if (index>=0) layers[index]=(layers[index].Layer,treatment);
             else if (layers.Count<MaximumLayers && anchor.Cue==StorySound.Custom)
@@ -145,6 +146,8 @@ public static class SoundPlayback
             cue = treatment?.Cue ?? cue;
             if (treatment is null && layer.Kind=="effect" && StorySound.Effects.Contains(cue) && !Committed(cue)) continue;
             var adjusted = treatment is null ? layer : ApplyTreatment(layer,treatment);
+            var anchor = frame.Anchors.FirstOrDefault(a=>a.Key==layer.Key);
+            if (anchor is not null) adjusted = SoundDirector.PositionContact(frame,adjusted,anchor);
             if (treatment is null || recording?.Invoke(cue) is not null)
             {
                 waiting.Add((adjusted,null));
@@ -157,7 +160,7 @@ public static class SoundPlayback
                 waiting.Add((adjusted,null));
                 continue;
             }
-            if (frame.Anchors.FirstOrDefault(a=>a.Key==layer.Key) is { } anchor)
+            if (anchor is not null)
                 adjusted = SoundDirector.FootworkRecording(adjusted,cue,anchor.Evidence);
             if (cue==StorySound.Custom && SoundDirector.ObjectRecording(treatment) is { } recorded &&
                 BundledClips(recorded) is { Length:>0 } takes)

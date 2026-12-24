@@ -2,7 +2,7 @@
 
 Open **Explore → People**, choose someone, then open **Relationship history**. Select **Compare first and last matches** or use **Select to compare** on one entry and **Compare with selection** on another. You can change the search or load earlier dialogue between selections.
 
-For an example in the source reading of *Gold Rush* 3.0.7, reach chapter 10, choose **Lexi StClaire** and select **Repeated on different visits**. If chapter 8 is outside the loaded dialogue, select **Include earlier visits** first. **Compare repeats** opens the two occurrences from chapters 8 and 10 without advancing the story.
+For an example in the source reading of *Nika* 3.0.7, reach chapter 10, choose **Lexi StClaire** and select **Repeated on different visits**. If chapter 8 is outside the loaded dialogue, select **Include earlier visits** first. **Compare repeats** opens the two occurrences from chapters 8 and 10 without advancing the story.
 
 The first three batches use rules supplied by an edition. The fourth works with existing reading histories, including books that have only attributed speech. It leaves the interpretation of a character's feelings to the reader.
 
@@ -50,7 +50,7 @@ The [comparison checks](../tests/Numa.Checks/Web/Reader/RelationshipReviewChecks
 
 | Source reading | Speakers with at least two lines | Speakers on multiple visits | Speakers repeating a full line on different visits |
 |---|---:|---:|---:|
-| Gold Rush 3.0.7, first 12 chapters | 16 | 4 | 1 |
+| Nika 3.0.7, first 12 chapters | 16 | 4 | 1 |
 | War and Peace 1.3.1, first 35 chapters | 25 | 17 | 0 |
 
 Run the focused checks from the repository root with restored dependencies. The last two commands also use the local development editions.

@@ -36,6 +36,17 @@
                         <option value="5">5 stars</option>
                     </select>
                 </label>
+                <label>Help improve future book imports (optional)
+                    <select name="importTopic">
+                        <option value="">Do not contribute</option>
+                        <option value="choices">Offer more meaningful choices</option>
+                        <option value="continuity">Follow earlier decisions more closely</option>
+                        <option value="characters">Improve character behaviour</option>
+                        <option value="world">Keep places and objects consistent</option>
+                        <option value="voice">Stay closer to the author's voice</option>
+                    </select>
+                    <small>Choosing a topic adds one anonymous vote. Only combined counts guide future analyses. Your message and reading history stay out of that process.</small>
+                </label>
                 <label>Message
                     <textarea name="message" maxlength="4000" rows="5" required="@NeedsMessage"></textarea>
                 </label>

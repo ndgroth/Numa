@@ -127,6 +127,16 @@ public sealed record CharacterTrait(string CharacterId, string SubjectId, string
 
 public sealed record Turn
 {
+    // The full canonical passage at FromSceneId was displayed to this
+    // viewpoint before the turn. A visit alone cannot establish that.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ObservedPassage { get; init; }
+    // Bits refer to the bounded perspective list in this edition's origin
+    // scene. A later identity change cannot rewrite who was present then.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public ushort ObservedPerspectives { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ConversationStarter? Starter { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ResponseTrace? Response { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

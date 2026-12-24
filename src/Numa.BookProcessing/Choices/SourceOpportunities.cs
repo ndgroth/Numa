@@ -15,15 +15,50 @@ public sealed record ChapterOpportunity(int Chapter,string Anchor,string Label,s
     public PreparedExploration? Exploration { get; init; }
     public string? InterventionQuote { get; init; }
     public bool? OfferIntervention { get; init; }
+    // Keep an independent review on the selected passage when a PDF paragraph spans several pages.
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal int? ReviewThrough { get; init; }
 }
 
 public sealed partial class SourceOpportunities(IStoryProvider provider)
 {
     private static readonly string[] BroadSettings = ["interior", "outdoors", "unspecified"];
-    private sealed record Excerpt(string Id,string Text);
+    private sealed record Excerpt(string Id,string Text, [property: JsonIgnore] int? End = null);
     private sealed record ChapterInput(int Chapter,string Heading,List<Excerpt> Samples,
         [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string[]? Threads=null,
-        [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? OpeningLocation=null);
+        [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? OpeningLocation=null,
+        [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string[]? Priority=null);
+
+    private static ChapterInput SelectPassages(ImportedChapter chapter, IReadOnlyList<ManuscriptThread>? threads,
+        LiteraryExcerpts? reading)
+    {
+        var paragraphs = chapter.Paragraphs.Where(p => p.Text.Length >= 35).ToArray();
+        if (paragraphs.Length == 0) paragraphs = chapter.Paragraphs.ToArray();
+        var samples = Enumerable.Range(0, 5).Select(i => paragraphs[(paragraphs.Length - 1) * i / 4])
+            .DistinctBy(p => p.Id).Select(p => new Excerpt(p.Id, p.Text[..Math.Min(620, p.Text.Length)])).ToList();
+        var priority = reading?.In(chapter)
+            .OrderByDescending(a => a.Importance)
+            .ThenByDescending(a => a.Kind is "choice" or "promise" or "clue" or "constraint")
+            .DistinctBy(a => a.Paragraph.Id).Take(5).ToArray() ?? [];
+        if (priority.Length > 0)
+        {
+            var selected = priority.Select(a =>
+            {
+                var slice = a.Excerpt(620);
+                var end = a.Paragraph.Text.IndexOf(slice.Text, StringComparison.Ordinal) + slice.Text.Length;
+                return new Excerpt(slice.Id, slice.Text, end == a.Paragraph.Text.Length ? null : end);
+            }).Concat(samples).DistinctBy(p => p.Id).Take(8).ToDictionary(p => p.Id);
+            samples = chapter.Paragraphs.Where(p => selected.ContainsKey(p.Id)).Select(p => selected[p.Id]).ToList();
+        }
+        var cues = StudioStoryThreads.At(threads, chapter.Number, samples.Select(p => new StudioEvidence(p.Id, p.Text)));
+        // A location at chapter entry needs visible opening evidence, even when the chapter has only one paragraph.
+        var first = chapter.Paragraphs[0];
+        var opening = samples[0].Id == first.Id && first.Text.StartsWith(samples[0].Text, StringComparison.Ordinal) &&
+            FullBookCompiler.OpeningLocation(first.Text) is { } location &&
+            samples[0].Text.Contains(location, StringComparison.OrdinalIgnoreCase) ? location : null;
+        return new(chapter.Number, chapter.Title, samples, cues.Length > 0 ? cues : null, opening,
+            priority.Length == 0 ? null : priority.Select(a => a.Paragraph.Id).ToArray());
+    }
 
     // This label can be visible at chapter entry, before an intervention or a later move.
     // Retain a useful observation even if an old checkpoint or model supplies an unsupported setting.
@@ -34,27 +69,26 @@ public sealed partial class SourceOpportunities(IStoryProvider provider)
     // Every section keeps its full manuscript in the compiled book. Only the local discovery needs a small evidence window.
     public async Task<List<ChapterOpportunity>> PrepareAsync(ImportedBook source,string title,string period,string cache,
         IProgress<StudioProgress> progress,CancellationToken token, ManuscriptVoice? voice = null,
-        IReadOnlyList<ManuscriptThread>? threads=null, int concurrency=6, string? baselineSourceHash = null)
+        IReadOnlyList<ManuscriptThread>? threads=null, int concurrency=6, string? baselineSourceHash = null,
+        LiteraryReading? literary = null)
     {
         Directory.CreateDirectory(cache);
         var all = new System.Collections.Concurrent.ConcurrentDictionary<int,ChapterOpportunity>();
         var missing = new List<(ChapterInput Input,string Path)>();
+        var reading = new LiteraryExcerpts(source, literary);
         foreach(var c in source.Chapters)
         {
-            var paragraphs = c.Paragraphs.Where(p=>p.Text.Length>=35).ToArray();
-            if(paragraphs.Length==0) paragraphs=c.Paragraphs.ToArray();
-            var sample=Enumerable.Range(0,5).Select(i=>paragraphs[(paragraphs.Length-1)*i/4]).DistinctBy(p=>p.Id)
-                .Select(p=>new Excerpt(p.Id,p.Text[..Math.Min(620,p.Text.Length)])).ToList();
-            var cues=StudioStoryThreads.At(threads,c.Number,sample.Select(p=>new StudioEvidence(p.Id,p.Text)));
-            // Never send an extra location from a paragraph omitted or clipped by the evidence budget.
-            var first = c.Paragraphs[0];
-            var opening = sample[0].Id == first.Id && FullBookCompiler.OpeningLocation(first.Text) is { } location &&
-                sample[0].Text.Contains(location, StringComparison.OrdinalIgnoreCase) ? location : null;
-            var input=new ChapterInput(c.Number,c.Title,sample,cues.Length>0 ? cues : null,opening);
+            token.ThrowIfCancellationRequested();
+            var input = SelectPassages(c, threads, reading);
             var revision = source.RevisionReviewKeys?.GetValueOrDefault(c.Number);
             var text = ManuscriptCast.Hash(c.Paragraphs.Select(p => p.Text).ToArray());
-            var path = Checkpoint(new { version = 5, title, period, voice, input, revision, text });
+            var path = Checkpoint(new { version = input.Priority == null ? 5 : 6, title, period, voice, input, revision, text });
             var saved = path;
+            if (!provider.Enabled && input.Priority != null && !File.Exists(saved))
+            {
+                input = SelectPassages(c, threads, null);
+                saved = Checkpoint(new { version = 5, title, period, voice, input, revision, text });
+            }
             if (!provider.Enabled && !File.Exists(saved))
             {
                 // Offline rebuilds can reuse earlier authoring work. Fresh generation uses the new contract.
@@ -73,15 +107,36 @@ public sealed partial class SourceOpportunities(IStoryProvider provider)
                 {
                     var existing=JsonSerializer.Deserialize<ChapterOpportunity>(await File.ReadAllBytesAsync(saved,token));
                     if(existing is { Generated:true } && IsValid(input,existing) && (voice is null || existing.Exploration is { IsValid:true }))
-                    {all[input.Chapter]=existing with { Ambience = Setting(existing.Ambience, opening) };continue;}
+                    {all[input.Chapter]=existing with { Ambience = Setting(existing.Ambience, input.OpeningLocation) };continue;}
                 }
                 catch(JsonException) { }
             }
             missing.Add((input,path));
         }
         string Checkpoint(object key) => Path.Combine(cache, ManuscriptCast.Hash(key) + ".json");
+        // Keep the existing batch sizes where possible. Escaped text and several
+        // local thread cues can otherwise put a batch past the provider limit.
+        IEnumerable<List<(ChapterInput Input,string Path)>> Batches()
+        {
+            var header = JsonSerializer.SerializeToUtf8Bytes(new { title, period, voice, environments = BroadSettings }).Length;
+            var pending = new List<(ChapterInput Input,string Path)>();
+            var bytes = header;
+            foreach (var row in missing)
+            {
+                var size = JsonSerializer.SerializeToUtf8Bytes(row.Input, JsonSerializerOptions.Web).Length;
+                if (pending.Count == (voice is null ? 6 : 2) || pending.Count > 0 && bytes + size > 92 * 1024)
+                {
+                    yield return pending;
+                    pending = [];
+                    bytes = header;
+                }
+                pending.Add(row);
+                bytes += size;
+            }
+            if (pending.Count > 0) yield return pending;
+        }
         progress.Report(new("Adapting source sections",all.Count,source.Chapters.Count,"Preparing optional choices and memories from the original passages."));
-        await Parallel.ForEachAsync(missing.Chunk(voice is null ? 6 : 2),new ParallelOptions{MaxDegreeOfParallelism=Math.Clamp(concurrency,1,8),CancellationToken=token},async(batch,ct)=>
+        await Parallel.ForEachAsync(Batches(),new ParallelOptions{MaxDegreeOfParallelism=Math.Clamp(concurrency,1,8),CancellationToken=token},async(batch,ct)=>
         {
             var pending=batch.ToDictionary(r=>r.Input.Chapter);
             for(var attempt=0;attempt<2 && pending.Count>0 && provider.Enabled;attempt++)
@@ -116,6 +171,7 @@ public sealed partial class SourceOpportunities(IStoryProvider provider)
                     """;
                 var response=await provider.AskAsync(voice is null ? StoryTask.ActionSelection : StoryTask.Prose,
                     (voice is null ? prompt : prompt + "\nFor each section: " + PreparedExploration.Instructions) +
+                    (pending.Values.Any(row => row.Input.Priority != null) ? ChoiceFocus : "") +
                     (attempt==0 ? "" : "\nThe previous response was incomplete. Use the supplied chapter and paragraph IDs, all required fields and distinct prompt aliases."),
                     new{title,period,voice,environments=BroadSettings,sections=pending.Values.Select(r=>r.Input).OrderBy(r=>r.Chapter)},4096,ct);
                 if(response is not {ValueKind:JsonValueKind.Object} obj || !obj.TryGetProperty("sections",out var array) || array.ValueKind!=JsonValueKind.Array) continue;
@@ -136,6 +192,8 @@ public sealed partial class SourceOpportunities(IStoryProvider provider)
                     { Subject = Get("subject") is { Length: >0 and <=80 } subject ? subject : null, Exploration=branch,
                         InterventionQuote = Get("interventionQuote") is {Length:>0 and <=350} stop ? stop : null,
                         OfferIntervention=element.TryGetProperty("offerIntervention",out var offer) && offer.ValueKind==JsonValueKind.True };
+                    if (row.Input.Priority != null)
+                        opportunity = opportunity with { ReviewThrough = row.Input.Samples.Find(p => p.Id == opportunity.Anchor)?.End };
                     if(!IsValid(row.Input,opportunity)) continue;
                     opportunity = opportunity with { Ambience = Setting(opportunity.Ambience, row.Input.OpeningLocation) };
                     var tmp=row.Path+"."+Guid.NewGuid().ToString("N")+".tmp";
@@ -161,11 +219,23 @@ public sealed partial class SourceOpportunities(IStoryProvider provider)
         return all.Values.OrderBy(r=>r.Chapter).ToList();
     }
 
-    private static bool IsValid(ChapterInput c,ChapterOpportunity o) => o.Chapter==c.Chapter && c.Samples.Any(p=>p.Id==o.Anchor)
+    private const string ChoiceFocus = """
+
+        For sections with priority, consider those paragraph IDs first. Look for an opportunity to question,
+        investigate, resist, negotiate or observe another course just before a commitment or discovery.
+        Use the strongest opportunity warranted by the passage. Keep any exploration reversible.
+        If the opportunity occurs inside a sample, give an exact interventionQuote ending at the pause.
+        Never turn a later consequence, another person's beliefs or hidden motives into the reader's knowledge.
+        """;
+
+    private static bool IsValid(ChapterInput c,ChapterOpportunity o) => o.Chapter==c.Chapter &&
+        c.Samples.Any(p=>p.Id==o.Anchor && p.End==o.ReviewThrough &&
+            (c.Priority == null || o.InterventionQuote == null || p.Text.Contains(o.InterventionQuote,StringComparison.Ordinal)))
         && o.Label is { Length:>0 and <=160 } && o.Outcome is { Length:>0 and <=900 } && o.Memory is { Length:>0 and <=400 }
         && o.Recall is { Length:>0 and <=600 } && StudioSource.Short(o.Ambience, 60);
 
-    public static void Bind(string directory, ImportedBook source, IReadOnlyList<ChapterOpportunity> opportunities)
+    public static void Bind(string directory, ImportedBook source, IReadOnlyList<ChapterOpportunity> opportunities,
+        StudioDraft? draft = null)
     {
         var matches = SourceRecurrences.Find(source, opportunities.Where(o=>o.ObservationAvailable && o.RecallAvailable).ToList());
         var path=Path.Combine(directory,"book.json");
@@ -177,6 +247,7 @@ public sealed partial class SourceOpportunities(IStoryProvider provider)
             throw new InvalidDataException("Section discoveries and their later passages must use the source compiled into this edition.");
         var facts=new List<FactDefinition>();
         var rules=new List<ActionRule>();
+        var explorations = new List<(string Scene, StoryAction Action)>();
         // A rebind replaces the earlier optional turns. Local actions avoid scanning
         // every other chapter's explorations when the reader enters a custom prompt.
         foreach (var scene in scenes.Values)
@@ -211,7 +282,10 @@ public sealed partial class SourceOpportunities(IStoryProvider provider)
             {
                 if (!branch.IsValid) throw new InvalidDataException($"Incomplete exploration in section {o.Chapter}.");
                 foreach (var action in branch.Bind(scene["id"]!.GetValue<string>(),"source-narrator",facts))
+                {
+                    explorations.Add((sceneId, action));
                     scene["actions"]!.AsArray().Add(JsonSerializer.SerializeToNode(action,JsonSerializerOptions.Web));
+                }
             }
             var id=$"source-discovery-{o.Chapter}";
             if(o.ObservationAvailable)
@@ -236,10 +310,42 @@ public sealed partial class SourceOpportunities(IStoryProvider provider)
             scene["ambience"]??=o.Sound is not null && StorySound.Ambiences.Contains(o.Sound)
                 ? o.Sound : SoundDirector.SourceAmbience(passage, scene["location"]?.GetValue<string>() ?? "");
         }
+        if (draft?.Literary != null)
+            CheckThreadCommands(draft, scenes.Values, explorations.Concat(rules.Select(r => (r.Scenes[0], r.Action))));
         var modules=Directory.CreateDirectory(Path.Combine(directory,"world"));
         File.WriteAllBytes(Path.Combine(modules.FullName,"source-discoveries.json"),JsonSerializer.SerializeToUtf8Bytes(new WorldGuide{Entries=[],Facts=facts,Rules=rules},JsonSerializerOptions.Web));
         File.WriteAllText(path,json.ToJsonString(JsonSerializerOptions.Web));
         var anchored = opportunities.Select(o => o with { LaterAppearance = matches.GetValueOrDefault(o.Chapter) });
         File.WriteAllBytes(Path.Combine(directory,"authoring","section-opportunities.json"),JsonSerializer.SerializeToUtf8Bytes(anchored,JsonSerializerOptions.Web));
+    }
+
+    // Chapter discoveries bind after the original compilation. Only actions in the
+    // final segment compete with thread commands. A pause has its own typing scope.
+    private static void CheckThreadCommands(StudioDraft draft, IEnumerable<JsonObject> scenes,
+        IEnumerable<(string Scene, StoryAction Action)> additions)
+    {
+        var topics = draft.Threads.Where(t => EditionCompiler.ReviewedConnection(draft, t))
+            .Select(EditionCompiler.ThreadTopic).ToHashSet(StringComparer.Ordinal);
+        if (topics.Count == 0) return;
+        var added = additions.ToLookup(a => a.Scene, a => a.Action, StringComparer.Ordinal);
+        foreach (var scene in scenes)
+        {
+            var id = scene["id"]!.GetValue<string>();
+            if (!added.Contains(id)) continue;
+            var pauses = scene["interventions"]?.AsArray().Select(p => p!["actionId"]!.GetValue<string>())
+                .ToHashSet(StringComparer.Ordinal);
+            var available = added[id].Where(a => pauses?.Contains(a.Id) != true).ToArray();
+            if (available.Length == 0) continue;
+            foreach (var entry in scene["actions"]!.AsArray().OfType<JsonObject>())
+            {
+                if (entry["topic"]?.GetValue<string>() is not { } topic || !topics.Contains(topic)) continue;
+                var existing = new PreparedTurn(entry["label"]!.GetValue<string>(),
+                    entry["aliases"]?.Deserialize<List<string>>() ?? [], entry["passage"]!.GetValue<string>());
+                var result = EditionCompiler.ResolveCommands(existing, available);
+                if (result == existing) continue;
+                entry["label"] = result.Label;
+                entry["aliases"] = JsonSerializer.SerializeToNode(result.Aliases);
+            }
+        }
     }
 }

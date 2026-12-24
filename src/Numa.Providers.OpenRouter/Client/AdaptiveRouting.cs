@@ -97,7 +97,30 @@ internal static class AdaptiveRouting
         var complex=sensitive || inputBytes>=12*1024 || Size("choices")>12 || Size("situations")>5;
         var simple=!complex && inputBytes<=4096 && outputTokens<=1200 && Size("choices")<=6;
         if (!complex && !simple) return standard;
-        var tier=complex ? "Deep" : "Fast";
+        return Tier(root, task, preferred, complex ? "Deep" : "Fast", inputBytes, outputTokens, timeoutSeconds);
+    }
+
+    // The server selects the stage. A long passage still belongs on the extraction
+    // route and a short disputed disclosure still deserves the configured review.
+    internal static (Route Route, Prices Prices)? Literary(IConfiguration config, ModelTaskSettings preferred,
+        bool critique, int inputBytes, int outputTokens, int timeoutSeconds)
+    {
+        var root = config.GetSection("Numa:Ai:Adaptive");
+        if (!root.GetValue("Enabled",false) || !root.GetValue("LiteraryAnalysis",false) ||
+            root.GetValue<decimal?>("TargetUsd") is not > 0) return null;
+        var route = Tier(root,StoryTask.Reasoning,preferred,critique ? "Deep" : "Fast",inputBytes,outputTokens,timeoutSeconds);
+        if (route.Tier == "preferred") return null;
+        var rates = root.GetSection($"Reasoning:{route.Tier}");
+        var prices = new Prices(rates.GetValue<decimal>("InputPerMillion"),rates.GetValue<decimal>("OutputPerMillion"));
+        var normal = Prices.For(StoryTask.Reasoning);
+        if (prices.Input > normal.Input || prices.Output > normal.Output) return null;
+        return (route,prices);
+    }
+
+    private static Route Tier(IConfigurationSection root, StoryTask task, ModelTaskSettings preferred, string tier,
+        int inputBytes,int outputTokens,int timeoutSeconds)
+    {
+        var standard = new Route(preferred,"preferred");
         var section=root.GetSection($"{task}:{tier}");
         if (!section.Exists()) return standard;
         var model=section["Model"]?.Trim();

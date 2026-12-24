@@ -4,7 +4,7 @@ Milestone 234 in the [development plan](next-development-plan.md) requires five 
 
 ## Set up the session
 
-Use the latest authorized *Gold Rush* edition in a disposable library. Prepare five separate accounts with access, no reading history and live generation off. Use the same build and edition for all five. Record the build, edition digest, device, viewport, input method and assistive technology. Use participant IDs A through E and keep identifying information and private text out of the report.
+Use the latest authorized *Nika* edition in a disposable library. Prepare five separate accounts with access, no reading history and live generation off. Use the same build and edition for all five. Record the build, edition digest, device, viewport, input method and assistive technology. Use participant IDs A through E and keep identifying information and private text out of the report.
 
 Recruit two touch readers at 390 × 844, two keyboard readers at 1366 × 855 and one reader at 2560 × 1600. Include an experienced screen-reader user on their usual browser and assistive technology. They should be new to Numa. Ask them to describe what they hear when the page changes, what choices are available and where focus returns after a dialog closes. Record the actual software versions.
 
@@ -16,7 +16,7 @@ Only read the middle column aloud. Use the final column to verify each outcome.
 
 | Task | Prompt for the reader | Observer check |
 | --- | --- | --- |
-| Start | “Open Gold Rush and experience the opening as Max.” | The opening scene is shown from Max’s viewpoint. |
+| Start | “Open Nika and experience the opening as Max.” | The opening scene is shown from Max’s viewpoint. |
 | Recall | “Save a passage that interests you. Move on a page, then find those words again.” | The same passage returns. Story time and turn count stay unchanged. |
 | Locate | “Show me where you are in the story and which places are nearby. Stay where you are.” | The current place and nearby places are identified. No travel or story action occurs. |
 | Switch | “See this scene from another character’s point of view.” | One available character is selected. No draft or private detail from Max carries over. |
@@ -47,7 +47,7 @@ Run the [offline fixture](../tests/browser/first_reader.py) with Python and Play
 python tests/browser/first_reader.py
 ```
 
-Run the integration suites only on a disposable loopback Numa server seeded with the current *Gold Rush* and *Tom Sawyer* editions. The commands create fixture accounts and readings. The bookshelf suite also deletes its own temporary readings. Supply a test redemption code through `NUMA_TEST_PROMOTION_CODE` when needed. The shared chapter test needs two separate readers with book access.
+Run the integration suites only on a disposable loopback Numa server seeded with the current *Nika* and *Tom Sawyer* editions. The commands create fixture accounts and readings. The bookshelf suite also deletes its own temporary readings. Supply a test redemption code through `NUMA_TEST_PROMOTION_CODE` when needed. The shared chapter test needs two separate readers with book access.
 
 ```powershell
 $origin = 'http://127.0.0.1:16684'

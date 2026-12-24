@@ -70,7 +70,7 @@ public static partial class GoalPlanning
                     c.KnownTo.Contains(viewer))==true))).Select(f=>f.Id).ToHashSet(StringComparer.Ordinal);
         bool Known(StoryAction action)=>action.Requires.Concat(action.Forbids).All(publicFacts.Contains) &&
             action.SituationRequires.All(r=>state.SituationHistory.Any(s=>s.SituationId==r.SituationId && s.KnownTo.Contains(viewer))) &&
-            action.BeliefRequires==null && action.Pursuit==null && action.ArcRequires.Count==0;
+            action.BeliefRequires==null && action.PerspectiveRequires==null && action.Pursuit==null && action.ArcRequires.Count==0;
         if(target!=null && !Known(target))return null;
 
         // Work backwards from the goal to candidate producers. A direction

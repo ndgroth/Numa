@@ -4,7 +4,18 @@ namespace Numa.Foley;
 
 public sealed record FoleyNeed(string SceneId,string Key,string Source,string Description,int Seconds,bool Loop,
     string? Voice=null,string? Style=null,string? Material=null,bool CanGenerate=false,double Gain=.65,int Contacts=1,
-    string? Performer=null);
+    string? Performer=null)
+{
+    public double? Distance { get; init; }
+    private const int DefaultIntervalMs = 640;
+    public int ContactIntervalMs { get; init; } = DefaultIntervalMs;
+
+    // Timing and listener position belong to the placement, not the take.
+    internal FoleyNeed RecordingRequest() => this with
+    {
+        SceneId = "", Key = "", Gain = 1, Distance = null, ContactIntervalMs = DefaultIntervalMs
+    };
+}
 
 public sealed record FoleyInventory(IReadOnlyList<SoundClip> Clips,IReadOnlyList<SoundPerformance> Existing,
     IReadOnlySet<(string SceneId,string Key)> Pending,bool Truncated);
@@ -71,7 +82,7 @@ public sealed class FoleyPreparation(IFoleyPreparationStore store,SoundCatalogue
         foreach (var need in eligible)
         {
             token.ThrowIfCancellationRequested();
-            var signature=need with { SceneId="",Key="",Gain=1 };
+            var signature=need.RecordingRequest();
             matches.TryGetValue(signature,out var prior);
             var vary=FoleyLibraryIndex.Rotate(need.Source);
             var (take, ranked) = (prior.Clip, prior.Semantic);
@@ -126,10 +137,10 @@ public sealed class FoleyPreparation(IFoleyPreparationStore store,SoundCatalogue
     {
         var floor=need.Material is "wood" or "carpet" or "marble" or "stone" or "concrete" or "tile" or "gravel"
             ? need.Material : "neutral";
-        var distance=need.Style=="distant" ? 6 : 1.3;
-        var pan=need.Source is "footsteps" or "heels" ? .16 : 0;
+        var distance=need.Distance ?? (need.Style=="distant" ? 6 : 1.3);
+        var pan=need.Source is "footsteps" or "heels" && need.Seconds > 1 ? .16 : 0;
         var first=new SoundPart(0,0,clip.Id,need.Gain,1,-pan,pan,distance,distance,floor);
         return new(need.SceneId,need.Key,Enumerable.Range(0,Math.Clamp(need.Contacts,1,4))
-            .Select(i=>first with { AtMs=i*640,Rate=i%2==0 ? 1 : .96 }).ToArray());
+            .Select(i=>first with { AtMs=i*need.ContactIntervalMs,Rate=i%2==0 ? 1 : .96 }).ToArray());
     }
 }

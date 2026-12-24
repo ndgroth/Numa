@@ -13,7 +13,7 @@ internal static partial class BookValidator
                 p.Value is not { Length: > 0 and <= 36 } || !char.IsLetter(p.Value[0]) ||
                 !char.IsLetter(p.Value[^1]) || p.Value.Any(c => !char.IsLetter(c) && c != '-'))))
             throw new BookValidationException("Pronunciations require format 5 and up to 512 single words with short, hyphenated respellings.");
-        if (book.FormatVersion is < 1 or > SceneItemUse.InferenceFormat) throw new BookValidationException("Unsupported book format version.");
+        if (book.FormatVersion is < 1 or > BookEdition.PerspectiveFormat) throw new BookValidationException("Unsupported book format version.");
         if (book.SoundFiles is { } files)
         {
             if (book.FormatVersion < StoryRecording.FormatVersion || files.Count is 0 or > StoryRecording.MaximumFiles)
@@ -309,6 +309,9 @@ internal static partial class BookValidator
         DeductionDialogue.Validate(book,scenes);
         Carriers.Validate(book, scenes);
         Inspection.Validate(book, scenes);
+        ValidateHistoryScopes(book,scenes);
+        ValidateLiteraryLinks(book,scenes);
+        ValidatePerspectives(book,scenes);
         Cooperation.Validate(book, scenes);
         KnowledgeHistory.Validate(book);
         ObservableChanges.Validate(book, facts);
@@ -325,6 +328,7 @@ internal static partial class BookValidator
         GoalPlanning.ValidateMethods(book);
         book.Chapters = book.Scenes.ToLookup(s=>s.Chapter);
         book.CastById = characters;
+        foreach (var scene in book.Scenes) ActionDiscovery.Index(book, scene);
         book.ResponseIndex = ResponseIndex.Bind(book);
         book.Encounters = EncounterIndex.Bind(book);
         book.DisclosureIndex = PassageSafety.Index(book.Facts);

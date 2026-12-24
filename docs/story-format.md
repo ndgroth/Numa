@@ -7,6 +7,50 @@ not need a new implementation for each genre.
 Publishing imports the edition into PostgreSQL. At startup the reader loads
 the published edition. Each saved reading records the edition and its digest.
 
+## Format 33
+
+A playable character scene can contain up to 12 `perspectives`. The scene determines the observer. Each entry has a `kind`, an exact 8–240 character `quote` unique in that passage and a `topic` of 3–80 characters taken from complete words in the quote.
+
+| What the character experienced | Kinds | Direction |
+|---|---|---|
+| Their own conviction or its withdrawal | `knows`, `suspects`, `believes`, `retracts` | None |
+| A plan | `intends` | None |
+| What they showed, withheld or said | `pretends`, `withholds`, `tells` | `towardId` identifies the other person |
+| A report they heard | `heard` | `towardId` identifies the speaker |
+| Their estimate of another person's knowledge | `estimates` | `towardId` identifies that person |
+
+Directed entries require an identified participant in the scene. The reader keeps separate histories for each row above, topic and other person. A disclosure can end concealment toward one listener while leaving the speaker’s private knowledge intact. The listener needs separate evidence. Overlapping quotes cannot assert competing states within the same row for the same topic and person.
+
+When the words for a subject change, supply both `earlierSceneId` and zero-based `earlierIndex` for the same viewpoint and history in an earlier chapter. The link applies only when the reading has witnessed both entries. A skipped passage leaves no evidence behind. Earlier saves without `observedPerspectives` acquire confirmations as play continues.
+
+An optional local action requirement such as `"perspectiveRequires":{"sceneId":"pier","index":0}` requires the specified earlier observation to remain current. Provide a way forward when it is unavailable. The engine considers the last 4,096 turns for these passage confirmations. In free narration, a character who already concealed a subject can defer a question from the relevant person without revealing the reason.
+
+## Format 32
+
+Studio uses version 32 when a retained literary link carries a separately approved [reading of a character’s behavior](semantic-world.md#why-a-character-acted-differently). This optional `behavior` field belongs to the later scene. It contains a category, the basis for the reading, two exact phrases and a short explanation. Only inferred readings have an alternative explanation.
+
+Each `earlierAnchor` and `laterAnchor` must identify a unique 5–120 character phrase within its respective citation. The `explanation` is 12–240 characters. A reading with `basis` set to `inferred` must supply a distinct `alternative` of 8–180 characters. The reader rejects an invalid package and withholds stale commentary in an older save if the anchors no longer fit.
+
+An unapproved explanation cannot replace an accepted comparison. When no explanation is bound, the compiler uses the previous applicable version. No migration of older packages or readings is required.
+
+## Format 31
+
+Studio uses version 31 when it can bind [literary evidence](semantic-world.md#automatic-literary-memory) to the playable text. A scene can hold up to eight `literaryCues`. Each has a verbatim, unambiguous `quote` of 8–240 characters, a `kind` and an `importance` from 1 to 3. Level 1 is reserved for endpoints of retained connections. The compiler omits personal interpretations, summaries and review explanations.
+
+A later scene can have up to eight `literaryLinks`, with at most 512 across an edition. A link contains `earlierSceneId`, the zero-based `earlierCue` and `currentCue` positions and one relation. Supported relations are `confirmation`, `reinterpretation`, `disclosure`, `contradiction`, `consequence` and `change`. Both ends must belong to the same viewpoint and history. The earlier chapter must precede the current chapter. An opening contains no reference to a later scene.
+
+The reader still accepts earlier package formats. Old saves have no observation receipts for their earlier visits. They can accrue receipts as the reader proceeds.
+
+## Format 30
+
+Newly compiled alternative histories use an opaque [history scope](history-scope.md) to keep their encounters, presentation and available rules isolated from the original route. One commitment enters a history. Subsequent choices stay within the same viewpoint and history. Earlier packages remain readable. The private [reconstruction plan](reconstruction-evidence.md) records the source support separately from the reader's actions.
+
+## Format 29
+
+Complete literary imports without bound citations or a scoped history use version 29. It adds [local response policies](character-intelligence.md) and [recurring site services](living-world.md#routines-and-travel-in-format-29). The compiler can also express [alternative histories](alternative-histories.md) through ordinary guarded choices, scenes, objectives and facts. The source route stays available. Older packages and existing saves retain their versioned behaviour.
+
+The [intelligence assessment](story-intelligence.md) and playtest are private editorial records. They do not grant story knowledge. Opening the dashboard does not contact a model.
+
 ## Published edition
 
 An edition directory has:
@@ -20,7 +64,7 @@ An edition directory has:
 | assets/ | The cover and any approved scene images. |
 | Authoring files | Source references, arc, unreviewed research and proposals. These are not reader data. |
 
-Studio uses format 25 for [spoken requests and interrupting discoveries](autonomous-world.md#authoring-in-format-25), 24 for [reviewed character responses](character-responses.md#what-becomes-playable), 23 for [decisions under uncertainty](#decisions-under-uncertainty-in-format-23), 22 for [reasoning across chapters](#reasoning-across-chapters-in-format-22), 21 for [connected reasoning](#connected-reasoning-in-format-21), 20 for [inspections, resumable activities, purpose-specific replies, accountability and chained deductions](#practical-reasoning-in-format-20), 19 for [decision-dependent inquiries and named activities](#conversational-reasoning-and-conditional-waits-in-format-19), 18 for [answers, initiatives, carriers and shared work](#answers-initiatives-carriers-and-shared-work-in-format-18), 17 for [perception, schedules, correspondence and motives](#reasoning-and-communication-in-format-17), 16 for [episodes, learning, strategies, claims, documents and opportunities](#character-experience-in-format-16), 15 for the [decision and interaction rules](#decisions-conversations-and-physical-actions-in-format-15), 14 for described sounds, 12 for physical profiles, character perspectives, calendar data, event links, hints or music, 11 for world laws, social rules or adaptive media, 10 for development, plans or volume links, 9 for passage sound cues, 8 for scene world evidence, 7 for viewpoint capabilities or contextual item uses, 6 for character observations or communication, 5 for voice casting alone and 4 otherwise. The narrative style supplies perspective,
+Studio uses [format 32](#format-32) for reviewed behavior explanations, [format 31](#format-31) for bound literary citations, [format 30](#format-30) for scoped histories, [format 29](#format-29) for other complete literary imports and recurring site services, 28 for [unresolved item methods](#consequences-for-unfamiliar-methods-in-format-28), 27 for [reply consequences](independent-conversations.md), 26 for reviewed source replies, 25 for [spoken requests and interrupting discoveries](autonomous-world.md#authoring-in-format-25), 24 for [reviewed character responses](character-responses.md#what-becomes-playable), 23 for [decisions under uncertainty](#decisions-under-uncertainty-in-format-23), 22 for [reasoning across chapters](#reasoning-across-chapters-in-format-22), 21 for [connected reasoning](#connected-reasoning-in-format-21), 20 for [inspections, resumable activities, purpose-specific replies, accountability and chained deductions](#practical-reasoning-in-format-20), 19 for [decision-dependent inquiries and named activities](#conversational-reasoning-and-conditional-waits-in-format-19), 18 for [answers, initiatives, carriers and shared work](#answers-initiatives-carriers-and-shared-work-in-format-18), 17 for [perception, schedules, correspondence and motives](#reasoning-and-communication-in-format-17), 16 for [episodes, learning, strategies, claims, documents and opportunities](#character-experience-in-format-16), 15 for the [decision and interaction rules](#decisions-conversations-and-physical-actions-in-format-15), 14 for described sounds, 12 for physical profiles, character perspectives, calendar data, event links, hints or music, 11 for world laws, social rules or adaptive media, 10 for development, plans or volume links, 9 for passage sound cues, 8 for scene world evidence, 7 for viewpoint capabilities or contextual item uses, 6 for character observations or communication, 5 for voice casting alone and 4 otherwise. The narrative style supplies perspective,
 tense, tone and short guidelines. The incidental policy supplies protected terms,
 common movable objects and named environments with objects that plausibly
 belong there. A scene opts into an environment by its ID; an ordinary object
@@ -36,6 +80,36 @@ Protected terms identify story-critical objects whose existing actions and
 rules must govern them. A phrase may resolve to an authored action before
 incidental handling is considered. Version 1 books retain their original
 compatibility defaults.
+
+### Automatic action discovery
+
+The reader looks for grounded actions when it validates a book. It can derive a local check from an actor handling a specific object, including testing how an object rests on its supports. Existing commands take priority. Changes in custody, reach, perception or visible evidence can remove a candidate before selection. An observation can become a memory in the current reading. The engine never assigns an inventory object just because a sentence mentions one. These checks also work in older editions without rewriting their packages.
+
+During world preparation, Book Studio may propose up to two item methods for a character scene. The method must identify an accessible target and quote its local evidence. An independent, per-method verdict is required. Only approved proposals become format 28 uses. The provider cannot set the inference marker directly.
+
+In Fully dynamic mode the separate discovery preference is off by default. When enabled with Free narrative freedom, a qualifying transition into a new character scene can propose one method, then verify its local state and consequences. The menu must have a free slot. The two requests share the current operation's authorization. A rejected proposal leaves the normal choices intact. This path can also propose a technique that uses only the character's own demonstrated abilities. No proposal is performed on arrival. The choice, its initial state and its evidence belong to the reading, and a fork before that turn drops them.
+
+Run `dotnet run --project tests/Numa.Checks -- --action-discovery` to check the unconfigured Nika passage, independent uploads, simulated Live AI, access changes, replay and consent. The wider `--book-context` checks also exercise world preparation.
+
+### Consequences for unfamiliar methods in format 28
+
+An item use can carry an optional `inferenceEvidence` string. Its six to 240 characters must occur exactly once in the current scene and include the actual item name. The action label must name the same item and appear in that viewpoint’s abilities. `consumedOnUse` must be false. The action keeps a complete fallback passage. Existing editions and ordinary uses keep their fixed outcomes.
+
+```json
+{
+  "itemId": "wheel",
+  "label": "Turn the signal wheel",
+  "passage": "Ren tries to turn the signal wheel.",
+  "consumedOnUse": false,
+  "inferenceEvidence": "Ren can turn the signal wheel."
+}
+```
+
+A statement of ability alone supplies no outcome. The current text, visible world entries, acquired knowledge and present conditions can support a specific consequence. Studio preserves directly cited changes as world laws with explicit target IDs, starting conditions and resulting conditions. Those transitions work offline. Inferred methods require a unique accessible object and cannot override an existing operation.
+
+An approved Live AI turn can request a local rule and a second assessment. Both run under the same spending authorization. The rule must bind the exact first method, target, time cost and a local citation. Up to four states and four transitions are allowed for that item. Each additional step must name the same item. The rule cannot grant custody, transfer a memory, change edition facts or suppress unrelated actions. Failures leave the local attempt intact.
+
+The engine stores an accepted rule and its state changes in the reading’s existing concept history. Only the actor sees the current outcome. A repeat or follow-up must satisfy the current state, tool requirements, reach, visible evidence and circumstances. A reversal can make the original method available again without another model call. Forks keep only changes through the selected turn. Run `dotnet run --project tests/Numa.Checks -- --item-consequences` for offline import, simulated review, authorization, replay and fork checks.
 
 ### Lighting in a scene
 
@@ -123,7 +197,7 @@ starts at offset 11.
 
 ### Decisions under uncertainty in format 23
 
-The [Gold Rush proposal](../../NumaData/books/gold-rush/adaptations/2.5.4-format23.json) covers the weekly budget, the library copy and a gardener working against a deadline. The [Last Beacon proposal](../../NumaData/books/the-last-beacon/adaptations/1.2.1-format23.json) covers the ferry time, the space beneath the tin and an agreement to withhold a source’s name.
+The [Nika proposal](../../NumaData/books/gold-rush/adaptations/2.5.4-format23.json) covers the weekly budget, the library copy and a gardener working against a deadline. The [Last Beacon proposal](../../NumaData/books/the-last-beacon/adaptations/1.2.1-format23.json) covers the ferry time, the space beneath the tin and an agreement to withhold a source’s name.
 
 **Estimates.** Set `range` to true on a calculation operand to read a bounded interval or an approximate amount. Arithmetic propagates the bounds. A comparison is settled only when every possible value gives the same answer. A rough “about” estimate alone cannot settle a threshold. A later exact clue can use `supersedesKey` to replace the earlier estimate. An exact observation made first also takes precedence. An estimated finding has no exact `Number` and cannot satisfy an action requiring confirmation. Division across zero and open-ended intervals are unsupported.
 
@@ -141,7 +215,7 @@ The [Gold Rush proposal](../../NumaData/books/gold-rush/adaptations/2.5.4-format
 
 ### Reasoning across chapters in format 22
 
-The [Gold Rush proposal](../../NumaData/books/gold-rush/adaptations/2.5.4-format22.json) follows a letter from the library to a failed attempt with a key. The [Last Beacon proposal](../../NumaData/books/the-last-beacon/adaptations/1.2.1-format22.json) lets the reader show the clerk one piece of evidence at a time and check how she understood a faint carbon copy. [Automatic chapter review](reanalysis.md#automatic-chapter-review-in-format-22) supplies additional questions for either book.
+The [Nika proposal](../../NumaData/books/gold-rush/adaptations/2.5.4-format22.json) follows a letter from the library to a failed attempt with a key. The [Last Beacon proposal](../../NumaData/books/the-last-beacon/adaptations/1.2.1-format22.json) lets the reader show the clerk one piece of evidence at a time and check how she understood a faint carbon copy. [Automatic chapter review](reanalysis.md#automatic-chapter-review-in-format-22) supplies additional questions for either book.
 
 **Evidence.** Put a stable `originId` on an original `clue` impression. Reuse it for transcriptions and reports from the same observation. Independent observers can have different origins even when the words match. Use `originLabel` for the public attribution. If a separate observation is required to identify the source, set `originKey` to that clue. The internal ID stays private.
 
@@ -159,7 +233,7 @@ In another scene, add an impression with the same `observerId`, `key`, `kind` an
 
 ### Connected reasoning in format 21
 
-The [Last Beacon proposal](../../NumaData/books/the-last-beacon/adaptations/1.2.1-format21.json) lets the reader check a ferry time, challenge a log entry and correct a letter. The [Gold Rush proposal](../../NumaData/books/gold-rush/adaptations/2.5.4-format21.json) connects observations, work and commitments. Both run with generation disabled.
+The [Last Beacon proposal](../../NumaData/books/the-last-beacon/adaptations/1.2.1-format21.json) lets the reader check a ferry time, challenge a log entry and correct a letter. The [Nika proposal](../../NumaData/books/gold-rush/adaptations/2.5.4-format21.json) connects observations, work and commitments. Both run with generation disabled.
 
 **Calculations.** A scene's `world.reality.calculations` accepts up to 12 entries. Each operand names an observed `clue` impression or an earlier calculation by the same actor. Add an exact `quote` to isolate one value in a clue. Optional `requires` lists up to eight further observations or confirmed deductions. In this example the stamp reads 08:12 and the clock runs six minutes fast. Only after checking when fares are stamped can the reader establish 08:06.
 
@@ -202,7 +276,7 @@ For a character's planned action or event, `forecast.schedule` requires positive
 
 ### Practical reasoning in format 20
 
-The [Gold Rush proposal](../../NumaData/books/gold-rush/adaptations/1.17.17-format20.json) extends the gate and kitchen steps. The [Last Beacon proposal](../../NumaData/books/the-last-beacon/adaptations/1.2.1-format20.json) separates the journey, the ticket inside the tin and the envelope underneath it. Both work with generation disabled.
+The [Nika proposal](../../NumaData/books/gold-rush/adaptations/1.17.17-format20.json) extends the gate and kitchen steps. The [Last Beacon proposal](../../NumaData/books/the-last-beacon/adaptations/1.2.1-format20.json) separates the journey, the ticket inside the tin and the envelope underneath it. Both work with generation disabled.
 
 **Inspection.** An action's `inspection` names a hidden `fact`, a `found` passage and an `absent` passage. Keep the action label and introductory passage neutral. Use `itemId` for a physical item, `sense` for the required perception, `topic` for a dated observation and `foundTo` for a destination on success. A private outcome fact cannot also guard the action. The reader can attempt the check when the object and required sense are available. The first turn of a return journey cannot disclose the answer. [Inspection and fork checks](../tests/Numa.Checks/Core/World/Inspection20Checks.cs)
 
@@ -220,7 +294,7 @@ The [Gold Rush proposal](../../NumaData/books/gold-rush/adaptations/1.17.17-form
 
 ### Conversational reasoning and conditional waits in format 19
 
-The [Gold Rush proposal](../../NumaData/books/gold-rush/adaptations/1.17.15-format19.json) links the gate conversation, the gardener's assessment and work on the kitchen steps. The [Last Beacon proposal](../../NumaData/books/the-last-beacon/adaptations/1.2.1-format19.json) supports returning to a familiar counter and checking a carrier. Earlier packages continue to load. The reader can use the new language and planning features on supported earlier data.
+The [Nika proposal](../../NumaData/books/gold-rush/adaptations/1.17.15-format19.json) links the gate conversation, the gardener's assessment and work on the kitchen steps. The [Last Beacon proposal](../../NumaData/books/the-last-beacon/adaptations/1.2.1-format19.json) supports returning to a familiar counter and checking a carrier. Earlier packages continue to load. The reader can use the new language and planning features on supported earlier data.
 
 **Dialogue.** Give an authored binary question two distinct spoken answers and explanations. The listener can use the order in the question, synonyms, negation, corrections and qualifications. An uncertain reply carries less weight. A short ambiguous reply prompts clarification when the alternatives are recognisable. A sentence can also open a second question. Use an addressed conversation with a matching topic and reply form for its answer. Unanswered parts persist across saves. [Dialogue tests](../tests/Numa.Checks/Core/Dialogue/Dialogue19Checks.cs)
 
@@ -236,7 +310,7 @@ The [Gold Rush proposal](../../NumaData/books/gold-rush/adaptations/1.17.15-form
 
 ### Answers, initiatives, carriers and shared work in format 18
 
-The [Gold Rush proposal](../../NumaData/books/gold-rush/adaptations/1.17.15-interactions.json) gives a complete example at the gate. The [Last Beacon proposal](../../NumaData/books/the-last-beacon/adaptations/1.2.1-interactions.json) follows one object through two viewpoints. Both work with generation disabled.
+The [Nika proposal](../../NumaData/books/gold-rush/adaptations/1.17.15-interactions.json) gives a complete example at the gate. The [Last Beacon proposal](../../NumaData/books/the-last-beacon/adaptations/1.2.1-interactions.json) follows one object through two viewpoints. Both work with generation disabled.
 
 **Answers.** A conversation can specify up to 16 `answers` to an audible question. Each entry supplies `phrases` and an `outcome` of `answered`, `partial`, `refused`, `evaded` or `misleading`. A `signal` requires sight. An optional `explanation` identifies an existing competing motive. A `reply` names a local exchange on the same topic. Only that exchange runs. The reader retains control over the physical action that would ordinarily prompt it. A bare answer needs a unique live question and addressee. A later witnessed action can contradict an earlier answer. Older motive probes support conservative matches against the question and its explanations. [Answer checks](../tests/Numa.Checks/Core/Reasoning/AnswerEvidenceChecks.cs)
 
@@ -590,7 +664,7 @@ The [starter book](../../NumaData/templates/starter-book/book.json) illustrates 
 in a contemporary setting. [Station at Dawn](../../NumaData/tests/Numa.Checks/Fixtures/station/book.json)
 is a small science-fiction fixture with a first-person voice, a flight-deck
 environment, a tool belt and its own character reaction. The shipped
-[Gold Rush](../../NumaData/books/gold-rush/2.5.6/AUTHORING.md) offers the complete 93-chapter manuscript and a separate interactive route.
+[Nika](../../NumaData/books/gold-rush/2.5.6/AUTHORING.md) offers the complete 93-chapter manuscript and a separate interactive route.
 [The Last Beacon](../../NumaData/books/the-last-beacon/1.1.0/book.json) uses the same relationship and knowledge rules in a first-person mystery. Examining the old fare board opens a route to the waiting room. How Kit approaches Bea changes what the reader can do from Bea�s viewpoint.
 ## Geographic maps for an edition
 

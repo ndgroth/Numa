@@ -2,11 +2,11 @@
 
 ## What readers can feel
 
-The strongest part of Numa is the ability to preserve a decision, leave a scene and experience its consequence later. In five paired *Gold Rush* histories, changing one earlier choice unlocked a later opportunity for Karla, Eddie, Graham, Adriana or Nina. Reloads preserved the difference.
+The strongest part of Numa is the ability to preserve a decision, leave a scene and experience its consequence later. In five paired *Nika* histories, changing one earlier choice unlocked a later opportunity for Karla, Eddie, Graham, Adriana or Nina. Reloads preserved the difference.
 
-The biggest opportunity is giving more viewpoints that depth. In the local *Gold Rush* 3.0.7 package, 152 of 227 character routes have just one non-ending scene. Ninety-four have no scene-specific decision once navigation and memory controls are excluded. A cameo may need only one scene, and shared rules and custom actions can still add choices. Review the routes advertised as substantial reading experiences first.
+The biggest opportunity is giving more viewpoints that depth. In the local *Nika* 3.0.7 package, 152 of 227 character routes have just one non-ending scene. Ninety-four have no scene-specific decision once navigation and memory controls are excluded. A cameo may need only one scene, and shared rules and custom actions can still add choices. Review the routes advertised as substantial reading experiences first.
 
-| What the local packages contain | Gold Rush 3.0.7 | War and Peace 1.3.1 |
+| What the local packages contain | Nika 3.0.7 | War and Peace 1.3.1 |
 |---|---:|---:|
 | Story scenes, excluding endings and the opening selector | 860 | 1,190 |
 | Character viewpoints | 227 | 121 |
@@ -16,7 +16,7 @@ The biggest opportunity is giving more viewpoints that depth. In the local *Gold
 | Rules for autonomous initiatives | 0 | 0 |
 | Characters with daily schedules | 0 | 0 |
 
-These are measurements of the assembled development editions. They exclude private profiles, unpublished trials and engine test fixtures. Multiple routes can represent one person. In *Gold Rush*, 17 names appear twice in the opening selector. The existing book uses earlier forms of memory and consequences. Its two event rules and zero autonomous initiatives leave room for more independent action.
+These are measurements of the assembled development editions. They exclude private profiles, unpublished trials and engine test fixtures. Multiple routes can represent one person. In *Nika*, 17 names appear twice in the opening selector. The existing book uses earlier forms of memory and consequences. Its two event rules and zero autonomous initiatives leave room for more independent action.
 
 **Where to start next.** Use Karla's chapter 30 decision as the benchmark. In the departure lounge, send a joke about the house in one reading and ask for a picture in the other. Only the first reading offers “Read the message from the airport again” in chapter 30. Then pick one of the 94 routes without a scene-specific choice. Give the character a reason to act, a decision the reader can affect and an action the character can take while the reader is away. Play both histories through the same later encounter. The author should decide which additions fit the novel.
 
@@ -78,8 +78,8 @@ All 20 blocked requests left the story unchanged. Eighteen received a refusal. I
 
 All four batches were implemented in Numa. These changes do not add story decisions or make changes to a published book.
 
-- **Current development edition.** The 228 opening options in *Gold Rush* 3.0.7 now have distinct labels, including the complete book and 227 character routes. The two Celia Marlow options still reach their original scenes. Five pairs of histories reached different later opportunities. For older editions, journal links require evidence of the earlier decision within 32 turns. The reader omits a link if it cannot establish one.
-- **Fresh conversion.** The 93-chapter *Gold Rush* source produced 121 playable openings in a separate offline import. All 121 reached an ending. The clean, resumed and profile-revision runs matched. They placed 469 distinct files at 477 positions, including eight shared uses. The importer followed the artwork manifest's scene assignments and additional `alsoShow` placements. The 121 openings belong to this conversion and the 228 options above belong to the existing edition.
+- **Current development edition.** The 228 opening options in *Nika* 3.0.7 now have distinct labels, including the complete book and 227 character routes. The two Celia Marlow options still reach their original scenes. Five pairs of histories reached different later opportunities. For older editions, journal links require evidence of the earlier decision within 32 turns. The reader omits a link if it cannot establish one.
+- **Fresh conversion.** The 93-chapter *Nika* source produced 121 playable openings in a separate offline import. All 121 reached an ending. The clean, resumed and profile-revision runs matched. They placed 469 distinct files at 477 positions, including eight shared uses. The importer followed the artwork manifest's scene assignments and additional `alsoShow` placements. The 121 openings belong to this conversion and the 228 options above belong to the existing edition.
 - **Studio review.** Re-import kept the edited choice, later response and ending when both passages still supported them. Replacing the later passage retired the old wording. Adding and removing audio preserved unresolved illustrations. The publication action refused changes to the report, story, world, catalogue and cover in a temporary project, before any database connection.
 - **Editorial judgment.** Priority findings and unmatched artwork remain visible for an administrator to assess. An older build without a matching review can still be played. Rebuild the saved draft in Studio before approving it for publication. The separate strict readiness check requires zero priority findings and zero unresolved placements.
 
@@ -87,7 +87,7 @@ The two outstanding human evaluations in the [development plan](next-development
 
 ## How to repeat the assessment
 
-Build the x64 solution with warnings treated as errors. Run the existing checks in the normal Debug output. The book paths below refer to the external development catalogue. The gate lesson used by the legacy generation test is specific to *Gold Rush* 2.5.9. The current character histories and walkthrough use 3.0.7.
+Build the x64 solution with warnings treated as errors. Run the existing checks in the normal Debug output. The book paths below refer to the external development catalogue. The gate lesson used by the legacy generation test is specific to *Nika* 2.5.9. The current character histories and walkthrough use 3.0.7.
 
 ```powershell
 dotnet build Numa.slnx -warnaserror
@@ -107,7 +107,7 @@ node --test tests/browser/reader_pages.mjs
 dotnet $checks --reading-architecture $gold
 dotnet $checks --editorial-review
 dotnet $checks --import-media
-dotnet $checks --project-import '../../Prv/Gold Rush' $gold
+dotnet $checks --project-import '../../Prv/Nika' $gold
 dotnet $checks --import-rehearsal
 ```
 

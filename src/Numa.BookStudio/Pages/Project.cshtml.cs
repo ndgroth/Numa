@@ -13,6 +13,7 @@ public sealed class ProjectModel(StudioWorkspace workspace, PostgresReadingStore
     public StudioStatus Status { get; private set; } = null!;
     public StudioDraft? Draft { get; private set; }
     public EditionPlaytestReport? Playtest { get; private set; }
+    internal ImprovementPlan? Improvements => StudioWorkspace.ImprovementFor(Book,Draft,Playtest);
     internal PublicationReadiness.Summary? Publication => PublicationReadiness.Summarize(Book, Playtest);
     internal ShelfComparison? Shelf { get; private set; }
     public string? ResumeToken { get; private set; }
@@ -173,6 +174,16 @@ public sealed class ProjectModel(StudioWorkspace workspace, PostgresReadingStore
                 TempData["ShelfReceipt"] += $" Foley has {sounds.Active:N0} active placements and {sounds.Pending:N0} awaiting review.";
         });
     }
+    public Task<IActionResult> OnPostImproveAsync(Guid id,string expected,int maximum,CancellationToken token) =>
+        Change(id,async () =>
+        {
+            try { await workspace.ImproveAnalysisAsync(id,expected,maximum,token); }
+            catch (Exception ex) when (ex is HttpRequestException or TimeoutException or ModelPaymentRequiredException or
+                ModelReservationException or AiCreditsException)
+            {
+                throw new InvalidOperationException("The review could not finish. The current build is unchanged. "+ex.Message,ex);
+            }
+        });
     public Task<IActionResult> OnPostReviseAsync(Guid id, IFormFile? file, string? expected, CancellationToken token) =>
         Change(id, () => file is null ? throw new InvalidDataException("Choose a draft JSON file.") : workspace.UpdateDraftAsync(id, file, expected, token));
     public Task<IActionResult> OnPostSoundFilesAsync(Guid id, List<IFormFile> soundFiles, List<string> removeSoundFiles,

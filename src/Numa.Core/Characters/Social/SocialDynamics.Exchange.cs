@@ -4,6 +4,10 @@ namespace Numa.Core;
 
 public static partial class SocialDynamics
 {
+    internal static Reading Overhear(BookEdition book, Scene scene, Reading state, string topic,
+        IReadOnlyList<ConversationBeat> beats) =>
+        TryExchange(book,scene,state,new("interaction/" + state.Turns[^1].ActionId,topic,beats)) ?? state;
+
     // Resolve into local buffers. A later impossible speech turn invalidates the
     // exchange without leaving behind a belief, an attributed line or a reaction.
     private static Reading? TryExchange(BookEdition book,Scene scene,Reading state,ConversationRule rule,

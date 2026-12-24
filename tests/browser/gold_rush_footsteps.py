@@ -1,4 +1,4 @@
-"""Offline Chromium check for the hall and the paired crossing in Gold Rush.
+"""Offline Chromium check for the hall and the paired crossing in Nika.
 
 Pass the edition directory. All audio requests use local recordings.
 """
@@ -200,7 +200,7 @@ def main():
         page.wait_for_function("!sound.mix.voices.size && !sound.layers.size && !sound.movementQueue")
         assert not errors, errors
         browser.close()
-    print("Gold Rush paired footfalls, timing, interruption and fallback passed.")
+    print("Nika paired footfalls, timing, interruption and fallback passed.")
 
 
 if __name__ == "__main__":

@@ -234,6 +234,97 @@
 @if(Model.Segment>0){
     <a asp-page="/Preview" asp-route-id="@Model.Id" asp-route-part="@(Model.Segment-1)" asp-route-turn="@Model.Run.Revision">Earlier passage</a>
 }
+@if (Model.VisibleSegment?.AfterParagraph is null && !Model.PickingRole && Model.Last.Detour is null &&
+    Model.Last.Connections is { Count: > 0 } links)
+{
+    var french = links[0].French;
+    string? Caption(int number) => number > 0 ? $" · {(french ? "Chapitre" : "Chapter")} {Model.ChapterLabel(number)}" : null;
+    <details class="passage-connections" lang="@(french ? "fr" : null)">
+        <summary>
+            @(french ? "Échos de passages précédents" : "Connections to earlier passages")
+            @if (links.Count > 1) { <span> · @Math.Min(3, links.Count)</span> }
+        </summary>
+        @foreach (var link in links.Take(3))
+        {
+            var behavior = link.Behavior is { } reading && reading.SupportedBy(link.Earlier, link.Current) ? reading : null;
+            <section>
+                <h2>@link.Heading</h2>
+                @foreach (var (label, chapter, quote, anchor) in new[]
+                {
+                    (french ? "Passage antérieur" : "Earlier passage", link.EarlierChapter, link.Earlier, behavior?.EarlierAnchor),
+                    (french ? "Passage actuel" : "Current passage", Model.Last.Chapter, link.Current, behavior?.LaterAnchor)
+                })
+                {
+                    <blockquote>
+                        <small>@(label)@Caption(chapter)</small>
+                        @if (anchor != null)
+                        {
+                            var start = quote.IndexOf(anchor, StringComparison.Ordinal);
+                            <div dir="auto">@(quote[..start])<mark>@anchor</mark>@(quote[(start + anchor.Length)..])</div>
+                        }
+                        else
+                        {
+                            <div dir="auto">@quote</div>
+                        }
+                    </blockquote>
+                }
+                @if (behavior != null)
+                {
+                    var stated = behavior.Basis == "stated";
+                    var qualifier = stated ? (french ? "Explication donnée plus tard" : "Explanation given later")
+                        : (french ? "Interprétation possible" : "Possible reading");
+                    <dl class="behavior-reading">
+                        <dt>@qualifier · @behavior.Heading(french)</dt>
+                        <dd dir="auto">@behavior.Explanation</dd>
+                        @if (!stated && behavior.Alternative is { } alternative)
+                        {
+                            <dt>@(french ? "Autre interprétation" : "Alternative reading")</dt>
+                            <dd dir="auto">@alternative</dd>
+                        }
+                    </dl>
+                }
+            </section>
+        }
+    </details>
+}
+@if (Model.VisibleSegment?.AfterParagraph is null && !Model.PickingRole && Model.Last.Detour is null &&
+    Model.Perspectives is { Count: > 0 } perspectives)
+{
+    var french = perspectives[0].French;
+    <details class="perspective-timeline" lang="@(french ? "fr" : "en")">
+        <summary>
+            @(french ? "Ce que je sais et ce que je crois" : "What I know and believe")
+            @if (scene.ViewpointName != null) { <text> · <bdi>@scene.ViewpointName</bdi></text> }
+        </summary>
+        @if (perspectives.Any(n => n.Kind is "estimates" or "heard" or "tells"))
+        {
+            <small>@(french
+                ? "Les propos rapportés peuvent être faux. Ce que je crois que les autres savent reste une hypothèse."
+                : "Reports can be mistaken. What I think others know is only a guess.")</small>
+        }
+        @foreach (var topic in perspectives.GroupBy(n => n.Topic, StringComparer.OrdinalIgnoreCase))
+        {
+            <details>
+                <summary><bdi>@topic.Key</bdi> · @topic.Count()</summary>
+                <ol>
+                    @foreach (var note in topic)
+                    {
+                        <li>
+                            <strong>@note.Label</strong>
+                            @if (note.Other != null) { <text> · <bdi>@note.Other</bdi></text> }
+                            <small>
+                                @(note.Current ? (french ? "Maintenant" : "Current") : (french ? "Auparavant" : "Earlier"))
+                                @if (note.Chapter > 0) { <text> · @(french ? "Chapitre" : "Chapter") @Model.ChapterLabel(note.Chapter)</text> }
+                                · @(french ? "Tour" : "Turn") @note.Revision
+                            </small>
+                            <blockquote dir="auto">@note.Text</blockquote>
+                        </li>
+                    }
+                </ol>
+            </details>
+        }
+    </details>
+}
 @if(Model.VisibleSegment is {AfterParagraph:int cut} moment){
     <div class="source-intervention">
         @if (moment.Reply is { } answer)
@@ -406,7 +497,10 @@ else {
             }
             @foreach(var order in plans.Intentions){
                 <p>@order.Label
-                    @if(order.ReadyAction!=null){<button class="secondary" name="request" value="carry out @order.Id">Carry out</button>}
+                    @if(order.ReadyAction!=null){<button class="secondary" name="request" value="carry out @order.Id">@(order.Cue == null ? "Carry out" : "Compare")</button>}
+                    else if(order.Cue != null && plans.ReviewableIntentions.Contains(order.Id)){
+                        <small>To check for the same meaning in different words, use <code>connect: @order.Cue</code> with live review.</small>
+                    }
                     @if(plans.Routes.TryGetValue(order.Id,out var route)){
                         <small>@route.Reason</small>
                         <button class="secondary" name="request" value="@route.NextStep">@route.NextStep</button>
@@ -415,6 +509,9 @@ else {
                 </p>
             }
             <p>Save a personal intention in the action field with “goal: …”, “always: …” or “when: condition then action”. Use the exact action label to carry it out.</p>
+            @if(plans.CanNotice){
+                <p>Type <code>notice: </code> followed by a phrase from this character’s passage. If the exact words appear again on this route, you can compare the passages offline.</p>
+            }
             <p>Use “study: …” to examine a visible detail. Studio reuses a matching edition detail or saved finding. When live review is available it can check a local interpretation against the passage.</p>
             <p>Narrative freedom</p>
             @foreach(var level in Enum.GetValues<Numa.Core.NarrativeFreedom>()){

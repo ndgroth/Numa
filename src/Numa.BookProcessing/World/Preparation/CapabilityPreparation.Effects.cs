@@ -24,7 +24,7 @@ internal static partial class CapabilityPreparation
 
         var firstRule = Rule(first, source.Quote[..(condition.Index + condition.Length)] + ".", condition.Value);
         if (next.Length == 0) return [firstRule];
-        if (Command(next) == Command(first) || !CanOffer(scene, next, item) || Consumes(next) ||
+        if (!CanOffer(scene, next, item) || Consumes(next) ||
             !LocalCondition(result) || Command(result) == Command(condition.Value)) return null;
 
         // The second method belongs to the same identity and only becomes
@@ -34,7 +34,7 @@ internal static partial class CapabilityPreparation
         return [firstRule, Rule(next, second, result, condition.Value)];
 
         CitedWorldRule<WorldLaw> Rule(string verb, string principle, string value, string? from = null) =>
-            new(new WorldLaw(verb, principle)
+            new(new WorldLaw(from == null ? verb : $"{verb}.{from}", principle)
             {
                 Operation = new([itemId], value, $"The {{item}} {(past ? "became" : "becomes")} {value}.")
                 {

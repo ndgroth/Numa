@@ -72,8 +72,10 @@ public sealed partial class SoundDirector
         private static readonly Regex RainContact = Clue(@"\b(?:rain(?:ed|ing|fall|drops)?|drizzl\w*|drops|patter\w*|beating|drumming|hammer\w*|rattl\w*|downpour)\b");
         private static readonly Regex Distant = Clue(@"\b(?:distant|far away|distance|far off|out in the bay|offshore)\b");
         private static readonly Regex OpeningWord = Clue(@"^\S+");
-        private static readonly Regex Depiction = Clue(@"\b(?:photographs?|pictures?|portraits?|snapshots?)\b");
-        private static readonly Regex CloseDoor = Clue(@"\b(?:shut|shuts|shutting|closed|closes|closing|latched|clicked)\b");
+        private static readonly Regex Depiction = Clue(@"\b(?:photos?|photographs?|pictures?|portraits?|snapshots?)\b");
+        private static readonly Regex Camera = Clue(@"\b(?:photographer|camera|lens)\b");
+        private static readonly Regex OngoingReaction = Clue(@"\b(?:was|were) \p{L}+ing\b");
+        private static readonly Regex CloseDoor = Clue(@"\b(?:shut|shuts|shutting|closed|closes|closing|latched|clicked|slammed|slams)\b");
         private static readonly Regex LooseKeys = Clue(@"\b(?:jingle\w*|clink\w*|rattl\w*|keyring|keys on|bunch|keys out)\b");
         private static readonly Regex PourDrink = Clue(@"\b(?:coffee|tea|wine|drink|cups?|mugs?|glass(?:es)?|teapot)\b");
         private static readonly Regex Listener = Clue(@"\b(?:hear|heard|hearing) (?:a |the )?(?<actor>[\p{L}’'-]+) (?:laughing|giggling|chuckling|laugh|giggle|chuckle)\b");
@@ -96,14 +98,22 @@ public sealed partial class SoundDirector
                 var span = audible.Substring(sound.Start,sound.Length);
                 if (string.IsNullOrWhiteSpace(span) || Unrealized.IsMatch(span) || QuietSetting().IsMatch(span)) return;
                 var context = Clause(audible,sound.Start,sound.Length,out _);
-                if (voice!=null && Depiction.IsMatch(context)) return;
+                var contact = IsContact(sound.Cue, sound.Design?.Description);
+                var evidence = contact ? ContactEvidence(sound.Cue, sound.Design?.Description, audible,
+                    sound.Start, sound.Start + sound.Length, 0, audible.Length) : span;
+                if (voice != null && DepictedReaction(audible, sound.Start, span, context)) return;
                 if (IsWeatherCue(sound.Cue) && (ManuscriptWeather.IsNonCurrent(context) ||
                     ManuscriptWeather.IsRecollection(context) || sound.Cue=="rain" &&
                     (SilentRain.IsMatch(context) || ManuscriptWeather.Change(context)==ManuscriptWeather.RainStopped))) return;
                 var key = authored ? $"{sound.Cue}:{sound.Start}" : $"{sound.Cue}:{sound.Start}:{sound.Length}";
-                var need = Gesture(scene,key,sound,span,context,audible) ??
+                var need = rules.Describe(scene.Id,key,sound.Design?.Description) ??
+                    Gesture(scene,key,sound,span,context,audible) ??
                     rules.Refine(scene.Id,key,sound,span,context,audible) ??
-                    Describe(scene,key,sound,span,context,voice);
+                    Describe(scene,key,sound,span,contact ? evidence : context,voice);
+                if (need is not null && sound.Design is { } design)
+                    need = need with { Loop = design.Mode == "continuous", Seconds = design.Seconds ?? need.Seconds };
+                if (need is not null && contact)
+                    need = DirectContact(need, evidence);
                 if (need?.Voice is "male" or "female")
                 {
                     var actor=Listener.Match(span).Groups["actor"].Value;
@@ -156,6 +166,20 @@ public sealed partial class SoundDirector
                     Add(new(0,first.Length,bed),false);
             }
             return results.OrderBy(pair => pair.Sound.Start).Select(pair => pair.Need);
+        }
+
+        private static bool DepictedReaction(string text, int start, string span, string clause)
+        {
+            if (Depiction.IsMatch(clause)) return true;
+            // A camera alone can be present at a live event. For a description
+            // spanning sentences, require the still image on both sides of the
+            // reaction and keep the confirming reference in this paragraph.
+            if (!OngoingReaction.IsMatch(span) || !Camera.IsMatch(clause) ||
+                !Depiction.IsMatch(text.AsSpan(Math.Max(0, start - 480)..start))) return false;
+            var end = start + span.Length;
+            var after = text.AsSpan(end, Math.Min(320, text.Length - end));
+            var boundary = after.IndexOfAny('\r','\n');
+            return Depiction.IsMatch(boundary < 0 ? after : after[..boundary]);
         }
 
         private static string Clause(string text,int start,int length,out int offset)
@@ -225,8 +249,8 @@ public sealed partial class SoundDirector
                 return Vocal(id,key,cue,span,context,voice);
             if (cue=="stepstop") return null;
             if (SoundPerformance.IsMovement(cue))
-                return Steps(id,key,cue,span,context);
-            if (cue == StorySound.Custom) return rules.Describe(id, key, design);
+                return Steps(id,key,cue,context);
+            if (cue == StorySound.Custom) return null;
             if (cue is "room" or "ventilation")
             {
                 // Later time cuts in a chapter can be in a different building.
@@ -273,7 +297,7 @@ public sealed partial class SoundDirector
                 "icebin" => Effect("icebin","ice cubes dropping into a bin"),
                 "keys" when LooseKeys.IsMatch(span) => Effect("keys","metal keys jingling briefly"),
                 "door" when CloseDoor.IsMatch(span) =>
-                    Effect("door",StrongContact.IsMatch(context) ? "door slamming shut" : "soft door latch click"),
+                    Effect("door",StrongContact.IsMatch(context) ? "door slamming shut" : "door latch click"),
                 "drawer" when span.Contains("shut",StringComparison.OrdinalIgnoreCase) ||
                     span.Contains("clos",StringComparison.OrdinalIgnoreCase) => Effect("drawer","drawer sliding closed"),
                 "fabric" => Effect("fabric","brief soft fabric rustle"),
@@ -335,22 +359,17 @@ public sealed partial class SoundDirector
                 voice,style,CanGenerate:style!="inhale" && (voice is "female" or "male" || voice=="group" && source=="laugh"),Gain:.48);
         }
 
-        private static FoleyNeed Steps(string id,string key,string cue,string span,string context)
+        private static FoleyNeed Steps(string id,string key,string cue,string context)
         {
-            bool Has(string value) => context.Contains(value,StringComparison.OrdinalIgnoreCase);
-            var material = Has("gravel") ? "gravel" : Has("marble") ? "marble" :
-                Has("concrete") ? "concrete" : Has("tile") ? "tile" : SoftFloor.IsMatch(context) ? "carpet" :
-                WoodFloor.IsMatch(context) ? "wood" : StoneFloor.IsMatch(context) ? "stone" : null;
-            var style = cue=="shuffle" || ShoeScrape.IsMatch(span) ? "scuff" : SlowSound.IsMatch(context) ? "slow" :
-                FastSound.IsMatch(context) ? "brisk" : null;
-            var heels = cue is "heels" or "heeltap" || span.Contains("heel",StringComparison.OrdinalIgnoreCase);
-            var single = cue=="heeltap" || SingleContact.IsMatch(span);
-            var sound = style=="scuff" ? "one shoe scuff" : single ? "one heel tap" :
-                heels ? "high heels walking" : "footsteps";
+            var step = FootworkDetails(cue, context);
+            var style = step.Scuff ? "scuff" : step.Tap ? null : step.Pace;
+            var sound = step.Scuff ? "one shoe scuff" : step.Tap ? "one heel tap" :
+                step.Source == "heels" ? "high heels walking" : "walking footsteps";
             var description = (style is "slow" or "brisk" ? style+" " : "") + sound +
-                (material==null ? "" : " on "+material);
-            return new(id,key,heels ? "heels" : "footsteps",description,
-                single || style=="scuff" ? 1 : 4,false,Style:style,Material:material,CanGenerate:material!=null);
+                (step.Material == null ? "" : " on "+step.Material);
+            var seconds = step.Tap || step.Scuff ? 1 : step.Pace switch { "slow" => 6, "brisk" => 3, _ => 4 };
+            return new(id, key, step.Source, description, seconds, false, Style:style, Material:step.Material,
+                CanGenerate:step.Material != null, Contacts:step.Contacts);
         }
     }
 }

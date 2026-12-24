@@ -87,6 +87,8 @@ public static partial class FullBookCompiler
                 if(score==0)continue;
                 var verb = hit.Groups["verb"].Value;
                 if (!spoken && !EncounterAction.IsMatch(verb)) continue;
+                if (!spoken && SourcePhrases.PlacementVerb().IsMatch(verb) &&
+                    SourcePhrases.Placement(line.Sentence, line.Paragraph.Text)?.Actor != hit.Groups["name"].Value) continue;
                 Record(actor, new(chapter, line, score));
                 if (!spoken && verb is ("asked" or "told" or "addressed"))
                 {

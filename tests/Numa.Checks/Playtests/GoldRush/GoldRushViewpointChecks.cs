@@ -18,7 +18,7 @@ internal static class GoldRushViewpointChecks
     {
         using var file = File.OpenRead(Path.Combine(folder, "authoring", "intelligence.json"));
         var review = JsonSerializer.Deserialize<Manifest>(file, JsonSerializerOptions.Web)?.Viewpoints ??
-            throw new InvalidDataException("Missing Gold Rush viewpoint review.");
+            throw new InvalidDataException("Missing Nika viewpoint review.");
         var book = edition.Book;
         var profiles = RouteReview.Profiles(book).ToArray();
         var brief = profiles.Where(p => p.DistinctChoices == 0).Select(p => p.Id).ToHashSet();

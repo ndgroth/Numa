@@ -112,9 +112,7 @@ internal sealed partial class EditionReanalysis(BookEdition source,WorldGuide gu
         var local=scene.Actions.Where(a=>a.To==null || a.To==scene.Id).ToArray();
         // Keep one route without any dynamic prerequisites. Prefer a real
         // onward choice that would not gain a physical requirement anyway.
-        var fallback=scene.Actions.Where(a=>a.Requires.Count==0 && a.Forbids.Count==0 && a.Held==null &&
-                a.Object==null && a.Exchange==null && a.Handoff==null && a.Pursuit==null &&
-                a.BeliefRequires==null && a.ArcRequires.Count==0 && a.SituationRequires.Count==0 && a.SituationChanges.Count==0)
+        var fallback=scene.Actions.Where(RouteFallback)
             .OrderByDescending(a=>a.To!=null && a.To!=scene.Id).ThenByDescending(a=>Sense(a.Label)==null)
             .ThenByDescending(a=>!Posture().IsMatch(a.Passage)).FirstOrDefault();
         var stable=scene.Arrivals.Count==0 && scene.LocationClaims.Count==0 && scene.SituationClaims.Count==0 &&

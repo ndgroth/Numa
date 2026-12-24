@@ -99,17 +99,17 @@ internal static class StudioPickerChecks
         var picker = StudioPicker.Browse(edition, roles, order: "coverage");
         Check.That(picker.Total == roles.Length && picker.Pages > 1 &&
             edition.Coverage(picker.Choices.First().Person.Id).Count == roles.Max(r => edition.Coverage(r.Person.Id).Count),
-            "Gold Rush opens the most extensively covered viewpoints first on request");
+            "Nika opens the most extensively covered viewpoints first on request");
         foreach (var group in roles.GroupBy(r => r.Person.Name, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
             Check.That(group.Select(r => picker.Names[r.Person.Id]).Distinct().Count() == group.Count(),
-                "Gold Rush same-name routes have distinct public presentation");
+                "Nika same-name routes have distinct public presentation");
         foreach (var name in new[] { "Max", "Karla" })
         {
             var role = roles.First(r => r.Person.Name == name);
             var chapter = edition.Coverage(role.Person.Id).Runs.Last().Last;
             Check.That(StudioPicker.Browse(edition, roles, name, chapter).Choices.Any(r => r.Action.Id == role.Action.Id),
-                "the last covered chapter still selects the correct Gold Rush opening for " + name);
+                "the last covered chapter still selects the correct Nika opening for " + name);
         }
-        Console.WriteLine($"Passed Studio search and labels across {picker.Total} Gold Rush routes.");
+        Console.WriteLine($"Passed Studio search and labels across {picker.Total} Nika routes.");
     }
 }

@@ -201,6 +201,7 @@ public static partial class WorldPreparation
                 var review = await ReviewAsync(calls, input, new([plan]), true, token);
                 if (review.Accepted)
                 {
+                    plan = ApprovedMethods(new([plan]), review).Scenes[0];
                     var phrases = plan.Phrasings;
                     if (phrases != null)
                         phrases = review.PhraseVerdicts is { } verdicts && verdicts.Length == phrases.Count
@@ -227,7 +228,7 @@ public static partial class WorldPreparation
                         // Only the independently reviewed remainder may survive a rejection.
                         if (plan is null) return await RejectAsync(reason);
                         var final = await ReviewAsync(calls, input, new([plan]), true, token);
-                        return final.Accepted ? new(plan with { Phrasings = null }, PartialReview + reason)
+                        return final.Accepted ? new(ApprovedMethods(new([plan]), final).Scenes[0] with { Phrasings = null }, PartialReview + reason)
                             : await RejectAsync(final.Reason);
                     }
                 }
@@ -258,7 +259,7 @@ public static partial class WorldPreparation
                 throw new InvalidDataException($"Return exactly one plan for scene {index}.");
             scene = JsonNode.Parse(scenes[0].GetRawText())!.AsObject();
             if (scene["elements"] is not JsonArray || scene.Any(p => p.Key is not
-                ("scene" or "elements" or "reason" or "situations" or "world" or "capabilities" or "itemUses" or "phrasings" or "studies")))
+                ("scene" or "elements" or "reason" or "situations" or "world" or "capabilities" or "itemUses" or "methods" or "phrasings" or "studies")))
                 throw new InvalidDataException("Use only supported plan fields and an elements array.");
         }, token, maxTokens:repair ? 1250 : 2250, singleAttempt:repair);
         return scene!;

@@ -335,6 +335,7 @@ public sealed partial class CastPackage
         foreach (var scene in book["scenes"]!.AsArray().OfType<JsonObject>())
         {
             token.ThrowIfCancellationRequested();
+            if (scene["historyScope"] != null) continue;
             var chapter = scene["chapter"]!.GetValue<int>();
             var id = scene["viewpointId"]?.ToString() ?? "";
             if (roles.TryGetValue(id, out var viewpoint) ||

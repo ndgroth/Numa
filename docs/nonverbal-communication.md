@@ -32,7 +32,7 @@ On **Read**, open **Find someone** below the passage to see how each person can 
 17. Filter proposed and applied roles by **Nonverbal response** and show the source citation in the review.
 18. Keep an explicit hearing barrier separate from a visible response in the same scene.
 19. Check imported nonverbal encounters, reader submissions, reply filtering and the normal Studio review with independent fixtures.
-20. Play the current Gold Rush edition again, including its opening, alternate viewpoints and saved consequences.
+20. Play the current Nika edition again, including its opening, alternate viewpoints and saved consequences.
 
 ```powershell
 dotnet build Numa.slnx --no-restore -warnaserror

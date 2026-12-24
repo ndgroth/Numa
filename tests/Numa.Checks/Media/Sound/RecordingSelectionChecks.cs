@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Numa.BookStudio;
+using Numa.Core;
 using Numa.Web.Services;
 
 namespace Numa.Checks;
@@ -127,6 +128,13 @@ internal static class RecordingSelectionChecks
             var mix = await SoundPlayback.BaselineAsync(frame,director,library,default);
             Check.That(mix.Layers.Any(l=>l.Word==last-1 && l.Pulses==pulses && l.Files[0].EndsWith($"/{clip}-1.mp3")),
                 $"Chapter {scene.Chapter} needs {clip} at word {last-1}, got {string.Join(',',mix.Layers.Select(l=>l.Files[0]+"@"+l.Word))}");
+            if (clip.EndsWith("heeltap",StringComparison.Ordinal))
+            {
+                var anchor = frame.Anchors.Single(a => a.Word == last - 1 && a.Cue is "heels" or "heeltap");
+                var needs = SoundDirector.ImportNeeds(new BookEdition { Scenes = [scene] }, default);
+                Check.That(needs.Any(n => n.Key == anchor.Key && n is { Source: "heels", Seconds: 1 } &&
+                    n.Contacts == Math.Max(1, pulses)), "prepared and local heel contacts agree on the source span and count");
+            }
             Console.WriteLine($"Passed chapter {scene.Chapter} cue using {clip}.");
         }
     }

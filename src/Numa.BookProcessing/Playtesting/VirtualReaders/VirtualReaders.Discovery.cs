@@ -73,7 +73,8 @@ public static partial class VirtualReaders
                     if (action.Inspection != null) return 2;
                 }
                 if (action.Message != null || action.Carrier != null || action.Team != null ||
-                    action.KnowledgeRequires != null || action.Account?.ValidForMinutes != null) return 0;
+                    action.KnowledgeRequires != null || action.PerspectiveRequires != null ||
+                    action.Account?.ValidForMinutes != null) return 0;
                 if (action.Motives != null || action.Document != null || action.Add.Any(missing.Contains)) return 3;
                 if (action.To is { } next && next != run.Scene.Id)
                 {
@@ -156,6 +157,8 @@ public static partial class VirtualReaders
                 changes = state.SocialHistory.AsEnumerable().Reverse().DistinctBy(c => (c.ActorId,c.Key,c.Kind)),
                 state.Events, state.Progress, directives=state.Directives.Select(d => new { d.Kind,d.ActorId,d.Text,d.Job,d.Watch }),
                 options = Options.Select(a => a.Id),
+                perspectives = edition.Book.FormatVersion >= BookEdition.PerspectiveFormat ?
+                    BranchTimeline.ObservedPerspectives(state) : null,
                 memories = state.CharacterMemories.Select(m => new {m.CharacterId,m.Kind,m.Topic,m.EvidenceSource,m.ValidUntil,m.Item})
             });
         }

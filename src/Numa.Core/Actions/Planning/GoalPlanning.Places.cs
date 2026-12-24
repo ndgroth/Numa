@@ -80,7 +80,7 @@ public static partial class GoalPlanning
         bool Familiar(StoryAction action) =>
             action.Requires.Concat(action.Forbids).All(disclosed.Contains) &&
             action.Message == null && action.MessageRequires == null && action.DisclosureRequires == null &&
-            action.BeliefRequires == null && action.KnowledgeRequires == null && action.TeamRequires == null &&
+            action.BeliefRequires == null && action.KnowledgeRequires == null && action.PerspectiveRequires == null && action.TeamRequires == null &&
             action.ArcRequires.Count == 0 && action.SituationRequires.Count == 0 && action.Pursuit == null;
 
         var routes = new Dictionary<string,StoryAction[]> { [here.Id] = current.ToArray() };

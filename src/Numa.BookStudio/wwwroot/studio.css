@@ -1,5 +1,36 @@
 :root{color-scheme:light;--ink:#172e40;--muted:#526171;--line:#cbd1d3;--paper:#fffefa;--navy:#18334d;--red:#a71922}
 dialog::backdrop { background: color-mix(in srgb, var(--ink) 60%, transparent); }
+.intelligence .assessment-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr)); gap:1.2rem 1.6rem; margin-block:1.35rem; }
+.intelligence article { border-top:1px solid var(--line); padding-top:.7rem; }
+.intelligence .metric-heading { display:flex; justify-content:space-between; gap:.5rem; }
+.intelligence .metric-heading span { font-variant-numeric:tabular-nums; color:var(--navy); font-weight:650; }
+.intelligence meter { display:block; width:100%; margin-top:.3rem; height:.85rem; }
+.intelligence meter::-webkit-meter-optimum-value { background:var(--navy); }
+.intelligence meter::-moz-meter-bar { background:var(--navy); }
+.intelligence small { color:var(--muted); line-height:1.4; }
+.intelligence article p { margin:.25rem 0; font-size:.94rem; }
+.intelligence .actions { margin-block:1rem; align-items:center; }
+.intelligence select { max-width:100%; }
+.history-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1.25rem; align-items:start; }
+.history-pair > * { min-width:0; overflow-wrap:anywhere; }
+.history-brief blockquote { margin:.75rem 0; border-left:.2rem solid var(--line); padding:.15rem 1rem; }
+.history-brief blockquote p { margin:.4rem 0 0; }
+.history-workbench { margin-block:2rem 1.25rem; }
+.history-workbench h3 { margin:.5rem 0; font:normal 1.35rem/1.2 Georgia,serif; }
+.history-workbench #next-move { scroll-margin-block:2rem; }
+.history-steps { padding-left:1.25rem; max-height:18rem; overflow-y:auto; }
+.history-steps li { padding:.35rem 0; }
+.history-steps p { margin:.15rem 0 .4rem; }
+.history-workbench .history-alternative { border-top:.2rem solid var(--navy); }
+.history-actions { display:grid; gap:.5rem; }
+.history-actions .button { display:block; text-align:left; height:auto; white-space:normal; overflow-wrap:anywhere; }
+.history-outline details { border-top:1px solid var(--line); padding-block:.65rem; margin-block:0; }
+.history-outline details:last-of-type { border-bottom:1px solid var(--line); }
+.history-outline summary { overflow-wrap:anywhere; }
+.history-outline .review-filters { margin:1rem 0 1.4rem; }
+.history-workbench .review-pager { flex-wrap:wrap; }
+.history-workbench :is(#moves,#original), .history-outline { scroll-margin-block:2rem; }
+@media(max-width:750px){ .history-pair { grid-template-columns:minmax(0,1fr); gap:.5rem; } }
 dialog { box-shadow: 0 1rem 4rem color-mix(in srgb, var(--ink) 27%, transparent); }
 *{box-sizing:border-box}body{margin:0;background:#f5f4ef;color:var(--ink);font:16px/1.53 system-ui,sans-serif}
 header{background:var(--navy);color:#fff}nav,main{max-width:1180px;margin:auto;padding:0 clamp(20px,4vw,60px)}nav{min-height:54px;display:flex;align-items:center;justify-content:space-between}nav a{color:white;text-decoration:none}
@@ -141,6 +172,16 @@ main nav.actions a[aria-current="page"] { font-weight: 700; }
 .source-reading p { scroll-margin-block: 2rem; }
 .source-reading p:target { background: #edf2f2; outline: .45rem solid #edf2f2; }
 :is(.source-result, .source-reading) mark { background: #ffe294; color: var(--ink); }
+.passage-connections mark { background: #ffedb9; color: inherit; font-weight: 600; }
+.passage-connections .behavior-reading { overflow-wrap: anywhere; }
+.passage-connections .behavior-reading dt { margin-block: .8rem .25rem; font-size: .9rem; font-weight: 650; color: var(--navy); }
+.passage-connections .behavior-reading dd { margin: 0; line-height: 1.55; }
+.perspective-timeline {overflow-wrap:anywhere; border-block:1px solid var(--line); margin-block:1rem;}
+.perspective-timeline summary {padding-block:.65rem; color:var(--navy);}
+.perspective-timeline details {margin:0; border-top:1px solid var(--line);}
+.perspective-timeline ol {padding-inline-start:1.55rem; margin-block:.3rem;}
+.perspective-timeline small {display:block; margin-block:.25rem .6rem;}
+.perspective-timeline blockquote {margin:.3rem 0 1rem;}
 .source-nav span { font-size: .9rem; color: var(--muted); }
 
 .preview-weather { display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; }

@@ -22,9 +22,15 @@ internal sealed partial class CastEvidence
             {
                 if (!names.TryGetValue(match.Groups["actor"].Value, out var id)) continue;
                 quotes ??= SpeechAttribution.QuotationRanges(paragraph.Text).ToArray();
-                if (quotes.Any(q => match.Index >= q.Start.Value && match.Index < q.End.Value)) continue;
+                if (quotes.Any(q => match.Index < q.End.Value && match.Index + match.Length > q.Start.Value)) continue;
                 if (!found.TryGetValue(id, out var evidence)) found.Add(id, evidence = new());
                 evidence.Observe(match, new(paragraph.Id, match.Value.Trim()), names);
+            }
+            foreach (var (actor, behavior, quote) in SpeechAttribution.HabitualConduct(paragraph.Text))
+            {
+                if (!names.TryGetValue(actor, out var id)) continue;
+                if (!found.TryGetValue(id, out var evidence)) found.Add(id, evidence = new());
+                evidence.Add(new CitedCharacterDetail("Social habit", behavior, new(paragraph.Id, quote)));
             }
         }
         for (var i = 0; i < cast.Count; i++)

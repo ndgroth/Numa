@@ -26,6 +26,7 @@ public static partial class SocialDynamics
     public static bool Expects(Reading state, string observer, MentalEstimate estimate)
     {
         var prior = state.SocialHistory.FindLast(change => change.ActorId == observer && change.Revision <= state.Revision &&
+            change.Minute <= state.Minute &&
             change.Estimate is { } known && known.SubjectId == estimate.SubjectId &&
             known.AboutId == estimate.AboutId && known.Topic == estimate.Topic && known.Aspect == estimate.Aspect);
         // A report gives its listener evidence of a claim. Its speaker may
@@ -33,13 +34,13 @@ public static partial class SocialDynamics
         if (estimate.AboutId == null && estimate.Aspect is "heard" or "claim")
         {
             var receipt = state.CharacterMemories.FindLast(m => m.CharacterId == observer && m.Revision <= state.Revision &&
-                m.Topic == estimate.Topic && ReadingConcepts.Remembered(state,m) &&
+                m.Topic == estimate.Topic && KnowledgeHistory.LearnedMinute(state,m) <= state.Minute && ReadingConcepts.Remembered(state,m) &&
                 (estimate.Aspect == "claim" ? m.ReportedBy == estimate.SubjectId :
                     m.AddressedTo?.Contains(estimate.SubjectId) == true));
             if (receipt != null && (prior == null || receipt.Revision > prior.Revision))
                 return StatementMeaning.Equivalent(receipt.Item, estimate.Text, receipt.PaidDaysPerWeek);
         }
-        return prior?.Estimate is { } held && (estimate.Aspect is "heard" or "claim"
+        return prior?.Estimate is { } held && CharacterDeliberation.CurrentEstimate(state,prior) && (estimate.Aspect is "heard" or "claim"
             ? StatementMeaning.Equivalent(held.Text, estimate.Text, prior.Claim?.PaidDaysPerWeek)
             : held.Text == estimate.Text);
     }

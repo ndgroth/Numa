@@ -34,7 +34,7 @@ internal sealed partial class EditionReanalysis
                 a.Method!=null || a.Team!=null || a.Inspection!=null || a.Discretion!=null) ? 0 : 1;
             if (last!=null && edition.Scene(last.FromSceneId).Actions.FirstOrDefault(a=>a.Id==last.ActionId) is { } move &&
                 (move.Message?.Confidence!=null || move.Discretion!=null ||
-                 move.Message?.Kind is "understand" or "read" || move.KnowledgeRequires!=null))
+                 move.Message?.Kind is "understand" or "read" || move.KnowledgeRequires!=null || move.PerspectiveRequires!=null))
                 priority=-1;
             queue.Enqueue(node,(priority,serial++));
         }
@@ -85,6 +85,9 @@ internal sealed partial class EditionReanalysis
             if (book.Responses != null)
                 parts["witnessed choices"] = Hash(state.Turns.Where(t => t.Response != null)
                     .Select(t => JsonSerializer.Serialize(new { t.Revision, t.FromSceneId, t.ActionId, t.Response })));
+            if (book.FormatVersion >= BookEdition.PerspectiveFormat)
+                parts["viewpoint evidence"] = Hash(PerspectiveTimeline.For(edition,node.Save)
+                    .Select(n => JsonSerializer.Serialize(new { n.Chapter,n.Topic,n.Kind,n.Text,n.Other,n.Current })));
             return new(node.Path,state.Turns.Select(t=>t.ActionId).ToArray(),parts,
                 options.Select(a=>a.Id).ToHashSet(StringComparer.Ordinal));
         }
@@ -214,10 +217,11 @@ internal sealed partial class EditionReanalysis
                 }
                 var gained=options.Where(a=>!ReadingControls.Utility(a) && !control.Available.Contains(a.Id)).ToArray();
                 foreach (var action in gained.OrderByDescending(a=>a.KnowledgeRequires!=null || a.BeliefRequires!=null ||
+                    a.PerspectiveRequires!=null ||
                     a.Team!=null || a.Discretion!=null || a.Id.StartsWith("evidence:",StringComparison.Ordinal) ||
                     a.Message?.Confidence!=null).Take(12))
                 {
-                    bool guarded=action.KnowledgeRequires!=null || action.BeliefRequires!=null ||
+                    bool guarded=action.KnowledgeRequires!=null || action.BeliefRequires!=null || action.PerspectiveRequires!=null ||
                         action.Requires.Any(id=>book.Facts.Any(f=>f.Id==id && f.Kind is "knowledge" or "clue")) ||
                         scene.World?.Reality?.Gates.Any(g=>g.ActionId==action.Id)==true;
                     bool reaction=action.Account!=null || action.Team!=null || action.Discretion!=null ||
@@ -271,7 +275,7 @@ internal sealed partial class EditionReanalysis
                 .OrderByDescending(a=>a.Discretion!=null || a.Message?.Confidence!=null ||
                     a.Message?.Kind is "read" or "understand")
                 .ThenByDescending(a=>a.Team!=null ||
-                    a.KnowledgeRequires!=null)
+                    a.KnowledgeRequires!=null || a.PerspectiveRequires!=null)
                 .ThenByDescending(a=>a.Add.Count>0 || a.SituationChanges.Count>0 || a.Message!=null ||
                     a.Inspection?.Search!=null || a.Team!=null || a.Discretion!=null ||
                     scene.World?.Reality?.Impressions.Any(c=>c.ActionId==a.Id)==true)

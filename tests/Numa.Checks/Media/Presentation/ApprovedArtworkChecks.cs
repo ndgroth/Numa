@@ -23,12 +23,13 @@ internal static class ApprovedArtworkChecks
     {
         Directory.CreateDirectory(Path.Combine(target, "assets"));
         await File.WriteAllTextAsync(Path.Combine(target, "book.json"), """
-            {"formatVersion": 18, "cover": "original.png", "characters": [{"id":"mara","name":"Mara Vale"}],
+            {"formatVersion": 30, "cover": "original.png", "characters": [{"id":"mara","name":"Mara Vale"}],
              "scenes": [
                 {"id":"source-one","chapter":1,"viewpointId":"source-narrator","passage":"The gate\n\nwas ajar. The house\u00adsitter carried a note."},
                 {"id":"mara-one","chapter":1,"viewpointId":"mara","passage":"The gate was ajar. The bell rang. The bell rang."},
                 {"id":"mara-two","chapter":2,"viewpointId":"mara","passage":"The gate was ajar."},
-                {"id":"mara-end","chapter":2,"viewpointId":"mara","ending":true,"passage":"She tucked the key away."}]}
+                {"id":"mara-end","chapter":2,"viewpointId":"mara","ending":true,"passage":"She tucked the key away."},
+                {"id":"garden","chapter":1,"viewpointId":"mara","historyScope":"walk","passage":"The gate was ajar."}]}
             """);
         await using var zipBytes = new MemoryStream();
         using (var zip = new ZipArchive(zipBytes, ZipArchiveMode.Create, leaveOpen: true))
@@ -43,6 +44,7 @@ internal static class ApprovedArtworkChecks
                     new { file = "bell.png", chapter = 1, viewpoint = "mara", afterText = "The bell rang.", alt = "A bell" },
                     new { file = "note.png", chapter = 1, afterText = "The house-sitter carried a note.", alt = "A note" },
                     new { file = "key.png", chapter = 2, viewpoint = "mara", afterText = "She tucked the key away.", alt = "A key" },
+                    new { file = "gate.png", chapter = 1, viewpoint = "mara", sceneIds = new[]{"garden"}, afterText = "The gate was ajar.", alt = "The gate from the garden" },
                 }});
             using var png = new MemoryStream();
             new StbImageWriteSharp.ImageWriter().WritePng(new byte[3], 1, 1, StbImageWriteSharp.ColorComponents.RedGreenBlue, png);
@@ -56,8 +58,8 @@ internal static class ApprovedArtworkChecks
         var upload = new FormFile(zipBytes, 0, zipBytes.Length, "artwork", "artwork.zip");
         await ApprovedArtwork.StageAsync(upload, target, default);
         var results = await ApprovedArtwork.ApplyAsync(Path.Combine(target, ApprovedArtwork.InputName), target, default);
-        Check.That(results.Select(row => row.Scene).SequenceEqual(new string?[] {"source-one", "source-one", "mara-one", null, null, "source-one", "mara-end"}),
-            "approved artwork requires a unique anchor in the specified chapter and viewpoint");
+        Check.That(results.Select(row => row.Scene).SequenceEqual(new string?[] {"source-one", "source-one", "mara-one", null, null, "source-one", "mara-end", "garden"}),
+            "approved artwork requires a unique anchor and explicitly targets an alternate history");
         using var book = JsonDocument.Parse(await File.ReadAllBytesAsync(Path.Combine(target, "book.json")));
         var narrator = book.RootElement.GetProperty("scenes")[0];
         Check.That(narrator.GetProperty("image").GetString() == "approved-opening.png" &&
@@ -112,6 +114,7 @@ internal static class ApprovedArtworkChecks
         var scenes = book.RootElement.GetProperty("scenes");
         Check.That(!raw.Contains("hid the key") && !book.RootElement.GetProperty("characters")[0].TryGetProperty("portrait",out _) &&
             scenes[1].GetProperty("viewpointPortrait").GetString() != scenes[2].GetProperty("viewpointPortrait").GetString() &&
+            !scenes[4].TryGetProperty("viewpointPortrait",out _) &&
             Directory.GetFiles(Path.Combine(target,"assets"), "cast-*.png").Length == 2 &&
             Directory.GetFiles(Path.Combine(target,"authoring","cast"),"*.png").Length == 3,
             "only approved appearances reach the reader, and the author archive retains every reference");

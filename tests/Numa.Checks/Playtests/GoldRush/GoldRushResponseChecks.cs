@@ -22,14 +22,14 @@ internal static class GoldRushResponseChecks
                 .Deserialize<CharacterResponse[]>(JsonSerializerOptions.Web);
         }
         var rules = responses?.ToDictionary(r => r.Id) ??
-            throw new InvalidDataException("This Gold Rush edition has no authored responses.");
+            throw new InvalidDataException("This Nika edition has no authored responses.");
         var seen = new HashSet<string>();
         var used = new HashSet<string>();
         Play(false);
         Play(true);
         Check.That(seen.Count == 15 && used.Count == 4,
             "The two completed readings exercise fifteen distinct responses and four earned choices.");
-        Console.WriteLine($"Passed Gold Rush {book.Edition} with {seen.Count} responses and {used.Count} earned choices.");
+        Console.WriteLine($"Passed Nika {book.Edition} with {seen.Count} responses and {used.Count} earned choices.");
 
         void Play(bool alternative)
         {

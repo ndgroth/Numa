@@ -1,4 +1,4 @@
-# Gold Rush 3.3.0 and Numa
+# Nika 3.3.0 and Numa
 
 The English edition builds on the 3.2.0 package read from the local Numa database. All the new alternatives are interactive interpretations. The master manuscript and approved artwork remain unchanged.
 
@@ -55,7 +55,7 @@ The new story material adds 40 facts specific to the viewpoint and marks 43 line
 
 ## Publication
 
-Numa's local database returned Gold Rush **3.3.0** on 18 December 2026. All 93 chapter texts, titles and opening photographs matched the master. All 555 public asset hashes matched 3.2.0, including 376 inset images at 377 placements. All 90 private profiles matched the cast sources.
+Numa's local database returned Nika **3.3.0** on 18 December 2026. All 93 chapter texts, titles and opening photographs matched the master. All 555 public asset hashes matched 3.2.0, including 376 inset images at 377 placements. All 90 private profiles matched the cast sources.
 
 The running format 23 reader supports the story changes and eleven specific English requests through aliases. All eleven resolved to the correct eligible actions. Nine attempts outside the eligible state were refused. The general English matching rules and Book Studio comparisons are in the updated application build. The running applications were left in place.
 

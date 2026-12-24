@@ -19,7 +19,8 @@ internal static class FeedbackEndpoints
             await antiforgery.ValidateRequestAsync(context);
             var form = await context.Request.ReadFormAsync(token);
             var feedback = ExperienceFeedback.Parse(form["id"].ToString(), form["category"].ToString(),
-                form["rating"].ToString(), form["message"].ToString(), form["replyEmail"].ToString());
+                form["rating"].ToString(), form["message"].ToString(), form["replyEmail"].ToString(),
+                form["importTopic"].ToString());
             if (feedback is null) return Results.BadRequest();
             await store.SaveExperienceFeedbackAsync(feedback, token);
             return Results.NoContent();

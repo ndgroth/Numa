@@ -85,7 +85,7 @@ internal static class StudioComparisonChecks
             var replay = await ReplayAsync(edition, route);
             Check.That(replay.Passed && replay.Checkpoints == route.Result.Steps.Count &&
                 replay.VerifiedChoices == route.Result.VerifiedChoices.Count,
-                $"Gold Rush evidence reproduces each checkpoint and exclusive choice: {replay.Failure}");
+                $"Nika evidence reproduces each checkpoint and exclusive choice: {replay.Failure}");
         }
         Console.WriteLine($"Passed Studio comparisons of Max's chapter {targetChapter} decision and Karla's chapter 30 callback.");
     }

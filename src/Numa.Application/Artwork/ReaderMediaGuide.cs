@@ -76,7 +76,7 @@ public sealed record ReaderMediaGuide(int Version, string BookId, string Edition
             approved.TryAdd(portrait.File,portrait.Sha256);
         }
 
-        foreach (var chapter in book.Scenes.GroupBy(s=>s.Chapter))
+        foreach (var chapter in book.Scenes.Where(s=>s.HistoryScope==null).GroupBy(s=>s.Chapter))
         {
             var cast = new Dictionary<string,(string File,bool Replace)>(StringComparer.Ordinal);
             foreach (var portrait in Portraits.Where(p=>chapter.Key >= p.FromChapter && chapter.Key <= p.ToChapter))

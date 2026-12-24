@@ -67,7 +67,7 @@ public static class WorldRules
         return result.Count == 0 ? null : result;
     }
 
-    private static bool Exposed(Scene scene,Reading state,string id)
+    internal static bool AtInitialSurface(Scene scene,Reading state,string id)
     {
         if (scene.InitialPlacements.FirstOrDefault(p=>p.Id==id) is not { } initial) return false;
         var item = state.PersonalItems.Find(i=>i.SourceId==id);
@@ -77,11 +77,12 @@ public static class WorldRules
     }
 
     internal static bool UnderExposure(Scene scene, Reading state, string id) =>
-        state.Environment!=null && Exposed(scene,state,id) &&
+        state.Environment!=null && AtInitialSurface(scene,state,id) &&
         scene.World?.Exposures.Any(e=>e.ItemId==id && Active(state,e.Environment))==true;
 
     internal static bool Eligible(BookEdition book,Scene scene,Reading state,StoryAction action)
     {
+        if (!SiteRoutine.CanFinish(book,scene,state,action)) return false;
         if (scene.World is not { } world) return true;
         if (!OpportunityWindows.Eligible(scene, state, action.Id) ||
             !ContextualReasoning.Eligible(book, scene, state, action.Id)) return false;
@@ -126,7 +127,7 @@ public static class WorldRules
             {
                 if (!Active(state,exposure.Environment) ||
                     exposure.Environment != current.Kind && world.Exposures.Any(r=>r.ItemId==exposure.ItemId && r.Environment==current.Kind) ||
-                    !Exposed(destination,state,exposure.ItemId)) continue;
+                    !AtInitialSurface(destination,state,exposure.ItemId)) continue;
                 if (ItemCondition(state,exposure.ItemId)==exposure.Condition)
                 {
                     changes?.Remove(exposure.ItemId);
@@ -164,7 +165,7 @@ public static class WorldRules
         {
             if (ItemCondition(state,id) is not { } condition || !IncidentalActions.VisibleInScene(scene,state,id)) continue;
             var exposure=scene.World?.Exposures.FirstOrDefault(e=>e.ItemId==id && e.Condition==condition);
-            yield return exposure != null && Exposed(scene,state,id) ? exposure.Observation : $"{name} — {condition}";
+            yield return exposure != null && AtInitialSurface(scene,state,id) ? exposure.Observation : $"{name} — {condition}";
         }
     }
 }

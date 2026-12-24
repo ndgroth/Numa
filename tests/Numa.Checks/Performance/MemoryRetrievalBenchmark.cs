@@ -24,7 +24,7 @@ internal static class MemoryRetrievalBenchmark
         var results = new List<Result>();
         await OllamaStoryEmbeddings.EmbedAsync(http, local.Name, ["Warm up the local embedding model."]);
         var indexTime = TimeSpan.Zero;
-        Console.WriteLine($"Gold Rush {book.Book.Edition}, {local.Name} ({local.Digest}), {cases.Count} queries");
+        Console.WriteLine($"Nika {book.Book.Edition}, {local.Name} ({local.Digest}), {cases.Count} queries");
         Console.WriteLine("Case                                Eligible  Current  Dense  Hybrid   Current ms  Hybrid ms");
 
         foreach (var test in cases)

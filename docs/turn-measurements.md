@@ -15,8 +15,8 @@ The [benchmark](../tests/Numa.Checks/Performance/TurnBudgetChecks.cs) prints med
 
 | Edition | Input | Median before | Median after | 95th before | 95th after | Bytes |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Gold Rush 1.10.0 | Prepared | 0.100 | 0.084 | 0.162 | 0.118 | 8,545 |
-| Gold Rush 1.10.0 | Typed | 0.157 | 0.102 | 0.204 | 0.138 | 8,580 |
+| Nika 1.10.0 | Prepared | 0.100 | 0.084 | 0.162 | 0.118 | 8,545 |
+| Nika 1.10.0 | Typed | 0.157 | 0.102 | 0.204 | 0.138 | 8,580 |
 | Tom Sawyer 1.3.0 | Prepared | 0.720 | 0.606 | 1.211 | 0.808 | 76,291 |
 | Tom Sawyer 1.3.0 | Typed | 0.901 | 0.655 | 1.399 | 0.859 | 76,378 |
 | War and Peace 1.3.0 | Prepared | 0.830 | 0.609 | 1.362 | 0.800 | 56,182 |

@@ -91,7 +91,7 @@ public static partial class GoalPlanning
             .Take(64).ToArray();
         if (implicitGoal)
         {
-            var instruction=ReaderIntentions.Visible(book,scene,state,current).FirstOrDefault(c=>!c.Order);
+            var instruction=ReaderIntentions.Visible(book,scene,state,current).FirstOrDefault(c=>!c.Order && c.Cue == null);
             var prior=state.Turns.TakeLast(16).Reverse().Where(t=>t.FromSceneId==scene.Id)
                 .Select(t=>candidates.FirstOrDefault(a=>a.Id==t.ActionId)).OfType<StoryAction>().FirstOrDefault();
             var common=candidates.GroupBy(a=>a.Method!.Outcome).Where(group=>group.Count()>1 &&
@@ -136,7 +136,7 @@ public static partial class GoalPlanning
                     !step.Forbids.All(f=>Public(f) || step.Add.Contains(f) &&
                         !state.Turns.Any(t=>t.FromSceneId==scene.Id && t.ActionId==step.Id)) ||
                     !step.Requires.Any(f=>node.Steps.Any(a=>a.Add.Contains(f))) ||
-                    step.BeliefRequires!=null || step.KnowledgeRequires!=null || step.MessageRequires!=null ||
+                    step.BeliefRequires!=null || step.KnowledgeRequires!=null || step.PerspectiveRequires!=null || step.MessageRequires!=null ||
                     step.TeamRequires!=null || step.DisclosureRequires!=null || step.Pursuit!=null)) continue;
                 if (++expanded>MaxNodes) break;
                 StoryAction[] path=[..node.Steps,step];

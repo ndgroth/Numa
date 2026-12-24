@@ -171,7 +171,7 @@ internal static class EncounterMemoryChecks
         var saved = (await store.GetAsync("reader-a", recalled.Id)).Save.State;
         Check.That(saved.Facts.SequenceEqual(preview.State.Facts) && saved.Turns[^1].Passage == preview.State.Turns[^1].Passage &&
             !recalled.Choices.Any(c => c.Id == recall.Id), "Richard's callback agrees across reader, reload and Studio");
-        Console.WriteLine("Passed Gold Rush reflection in chapter 1, skip, fork, chapter 30 recall, reload and Studio parity.");
+        Console.WriteLine("Passed Nika reflection in chapter 1, skip, fork, chapter 30 recall, reload and Studio parity.");
         CheckCoverage(book);
     }
 
@@ -213,7 +213,7 @@ internal static class EncounterMemoryChecks
             }
         }
         Check.That(questions > 0 && statements > 0 && details > 0 && roles.Count > 1, "varied cast encounters");
-        Console.WriteLine($"Gold Rush reflection checks across {roles.Count} viewpoints and {questions + statements + details} scenes " +
+        Console.WriteLine($"Nika reflection checks across {roles.Count} viewpoints and {questions + statements + details} scenes " +
             $"({questions} questions, {statements} other quotations, {details} details).");
     }
 }

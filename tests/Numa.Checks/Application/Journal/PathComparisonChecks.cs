@@ -23,7 +23,7 @@ internal static class PathComparisonChecks
             comparison.Passage(true, 0, 0, cause: true).Count > 0 &&
             comparison.Passage(false, 0, int.MaxValue, cause: true).Count == 0,
             "only Karla's recalled message can reopen the originating departure choice after reload");
-        Console.WriteLine("Passed Gold Rush split, earlier decision and callback isolation across saved paths.");
+        Console.WriteLine("Passed Nika split, earlier decision and callback isolation across saved paths.");
     }
 
     internal static async Task RunAsync()

@@ -60,9 +60,12 @@ public sealed partial class SourceOpportunities
         string VisibleSource(ChapterOpportunity o)
         {
             var text=paragraphs[o.Anchor];
-            var end=o.InterventionQuote is {Length:>0} quote && text.IndexOf(quote,StringComparison.Ordinal) is var at && at>=0
-                ? at+quote.Length : text.Length;
-            return text[Math.Max(0,end-1400)..end];
+            var end=o.ReviewThrough is int through && through > 0 && through < text.Length ? through : text.Length;
+            if (o.InterventionQuote is {Length:>0} quote && text.IndexOf(quote,StringComparison.Ordinal) is var at && at>=0)
+                end = Math.Min(end,at+quote.Length);
+            var start = Math.Max(0,end-1400);
+            if (start > 0 && char.IsLowSurrogate(text[start])) start++;
+            return text[start..end];
         }
     }
 

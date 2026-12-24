@@ -13,8 +13,14 @@ public static class WritingContract
     private static readonly JsonElement Narrative = Draft(false);
     private static readonly JsonElement WithSpeech = Draft(true);
     private static readonly JsonElement Verdict = Review();
+    private static readonly JsonElement Connection = ConnectionSelection();
+    private static readonly JsonElement Interpretation = JsonSerializer.SerializeToElement(Shape(new()
+    {
+        ["evidence"] = new { type = "string" }, ["approved"] = new { type = "boolean" },
+        ["kind"] = new { type = "string" }, ["basis"] = new { type = "string" }
+    }));
 
-    // A provider can constrain these two responses without changing the JSON
+    // A provider can constrain these responses without changing the JSON
     // expected for other uses of the same prose or reasoning models.
     public static JsonElement? Schema(StoryTask task,JsonElement input)
     {
@@ -25,7 +31,26 @@ public static class WritingContract
         if (task == StoryTask.Reasoning && input.TryGetProperty("candidatePassage",out _) &&
             input.TryGetProperty("resolution",out _) && input.TryGetProperty("literaryRequired",out _))
             return Verdict;
+        if (task == StoryTask.Reasoning && input.TryGetProperty("passage",out _))
+        {
+            if (input.TryGetProperty("considerBehavior",out var flag) && flag.ValueKind == JsonValueKind.True &&
+                input.TryGetProperty("candidates",out _)) return Connection;
+            if (input.TryGetProperty("earlierAnchor",out _) && input.TryGetProperty("laterAnchor",out _) &&
+                input.TryGetProperty("explanation",out _)) return Interpretation;
+        }
         return null;
+    }
+
+    private static JsonElement ConnectionSelection()
+    {
+        object text = new { type="string" }, number = new { type="integer" };
+        return JsonSerializer.SerializeToElement(Shape(new()
+        {
+            ["relation"] = new { type="string", @enum = BehaviorReading.Kinds.Concat(MemoryMatch.Relations).Append("unrelated") },
+            ["candidate"] = number, ["excerpt"] = number,
+            ["basis"] = new { type="string", @enum = new[] { "stated", "inferred", "none" } },
+            ["earlierAnchor"] = text, ["laterAnchor"] = text, ["explanation"] = text, ["alternative"] = text
+        }));
     }
 
     internal static bool HasSpeech(string text) => SpeechAttribution.QuotationRanges(text).Any();

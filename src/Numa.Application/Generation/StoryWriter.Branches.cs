@@ -108,14 +108,25 @@ public sealed partial class StoryWriter
         return details;
     }
 
-    private static List<DetourChoice>? ReadChoices(JsonElement array, SpeakerCandidate[] cast, bool independent, int depth)
+    private static PersonalIntention? ReadIntention(JsonElement field)
+    {
+        // A malformed optional intention must never invalidate a safe local choice.
+        try { return field.Deserialize<PersonalIntention>(WorldJson) is { Reflection:not null } value ? value : null; }
+        catch (JsonException) { return null; }
+    }
+
+    private static List<DetourChoice>? ReadChoices(JsonElement array, SpeakerCandidate[] cast, bool independent, int depth,
+        bool permitIntention = false)
     {
         if (depth > 4 || array.ValueKind != JsonValueKind.Array || array.GetArrayLength() is < 1 or > 2) return null;
+        // A single verdict can authorize only one proposal. Descendants are on independent routes.
+        permitIntention = permitIntention && array.EnumerateArray().Sum(c => c.ValueKind == JsonValueKind.Object
+            ? c.EnumerateObject().Count(p => p.NameEquals("intention")) : 0) == 1;
         var actions = new List<DetourChoice>();
         foreach (var choice in array.EnumerateArray())
         {
             if (!Field(choice,"label",120,out var label) || !Field(choice,"outcome",900,out var outcome) ||
-                choice.EnumerateObject().Any(p => p.Name is not ("label" or "outcome" or "speech" or "commitment" or "location" or "next" or "objective")) ||
+                choice.EnumerateObject().Any(p => p.Name is not ("label" or "outcome" or "speech" or "commitment" or "location" or "next" or "objective" or "intention")) ||
                 !TrySpokenLines(choice,outcome,cast,out var speech) || label.Any(char.IsControl) ||
                 label.ToLowerInvariant() is "return" or "return to the story" or "go back" ||
                 actions.Any(c => c.Label.Equals(label,StringComparison.OrdinalIgnoreCase))) return null;
@@ -134,7 +145,10 @@ public sealed partial class StoryWriter
             string? objective = null;
             if (choice.TryGetProperty("objective",out _) && (commitment == null || !Field(choice,"objective",240,out objective) ||
                 !outcome.Contains(objective,StringComparison.Ordinal) || !objective.Any(char.IsLetterOrDigit))) return null;
-            actions.Add(new(label,outcome) { Speech = speech, Commitment = commitment, Location = location, Next = next, Objective = objective });
+            var intention = permitIntention && !onBranch && choice.TryGetProperty("intention",out var field)
+                ? ReadIntention(field) : null;
+            actions.Add(new(label,outcome) { Speech = speech, Commitment = commitment, Location = location,
+                Next = next, Objective = objective, Intention = intention });
         }
         return actions;
     }

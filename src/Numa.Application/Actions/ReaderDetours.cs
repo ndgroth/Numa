@@ -7,6 +7,10 @@ public static partial class ReaderDetours
     public const string FollowDetour = "studio-follow-consequence";
     private const string ReturnFromDetour = "studio-return-to-story";
 
+    internal static bool CanProposeIntention(PublishedBook book, SavedRun save, string? request, string current)
+        => ReaderActions.IsStoryPrompt(request) && save.Moments[^1] is { Narration:null, SourceOffset:null } &&
+            ReaderPlans.CanMarkPhrase(book,save,current);
+
     public static async Task<SavedRun> OfferConsequenceAsync(StoryWriter writer, PublishedBook book, SavedRun save, bool afterSideScene = false)
     {
         if (!ReaderActions.IsStoryPrompt(save.Moments[^1].Request) ||
@@ -59,7 +63,9 @@ public static partial class ReaderDetours
         if (last.Detour is null && actionId == FollowDetour && last.OfferedDetour is { } offered)
             return await RecordAsync(save, book, menuForScene, offered, offered.Title, offered.Passage, null, false);
         var detour = last.Detour ?? throw new InvalidOperationException("That side scene is unavailable.");
-        if (request?.StartsWith("study:",StringComparison.OrdinalIgnoreCase) == true)
+        if (request != null && ReaderConnections.Request(request) ||
+            request?.StartsWith("study:",StringComparison.OrdinalIgnoreCase) == true ||
+            request?.StartsWith("notice:",StringComparison.OrdinalIgnoreCase) == true)
             throw new InvalidOperationException("Study a detail from a playable character passage.");
         if (detour.Ending || detour.Independent != (save.State.Branch is not null))
             throw new InvalidOperationException("Fork before this decision to follow another route.");
@@ -122,6 +128,7 @@ public static partial class ReaderDetours
 
     internal static string? Warning(ReaderDetour detour, DetourChoice choice) =>
         choice.Commitment is not null ? "New branch" :
+        choice.Intention is not null ? "Saves an intention" :
         detour.Independent && choice.Next is null ? "Ending" : null;
 
     private static string MenuLabel(ReaderDetour detour, DetourChoice choice) =>
@@ -138,6 +145,7 @@ public static partial class ReaderDetours
     {
         // A return can display an entire imported chapter, while the journal turn is just the navigation action.
         var scene = book.Scene(save.State.SceneId);
+        PersonalIntention? intention = null;
         if ((detour?.Independent == true) != (save.State.Branch is not null || commitment is not null))
             throw new InvalidOperationException("This choice belongs to a different route.");
         if (detour is not null)
@@ -147,16 +155,30 @@ public static partial class ReaderDetours
             var baseline = visible ?? SceneContinuity.Passage(scene,save.State);
             var physical = ItemContinuity.For(scene,save.State,baseline[..Math.Min(1000,baseline.Length)],
                 inScene:scene.Interventions.Count == 0,style:book.Book.NarrativeStyle);
+            var current = !remember && (detour.Additions != null || detour.Choices.Any(c => c.Intention != null))
+                ? PassageLayout.VisibleText(book,save) : null;
+            if (current != null && detour.Choices.Any(c => c.Intention != null) &&
+                !CanProposeIntention(book,save,request,current))
+                detour = detour with { Choices = detour.Choices.Select(c => c with { Intention = null }).ToList() };
             var permitted = Permitted(book.Book,scene,save.State,detour,visible,physical,out _,
                 selected:remember ? new(label,passage) : null,
-                evidence:detour.Additions is null ? null : Evidence(PassageLayout.VisibleText(book,save)));
+                evidence:current == null ? null : Evidence(current));
             if (permitted is null || !remember && (permitted.Choices.Count == 0 && !permitted.Recollection ||
                 permitted.Title != label || permitted.Passage != passage))
                 throw new InvalidOperationException("That side scene no longer fits the current situation.");
             detour = permitted;
+            // Read only the choice which was actually offered on the previous
+            // page. Recheck it against any changes since opening the encounter.
+            if (remember && !detour.Independent && !detour.Visiting &&
+                save.Moments[^1].Detour is { Independent:false, Visiting:false } priorScene &&
+                priorScene.Choices.FirstOrDefault(c => c.Label == label && c.Outcome == passage) is
+                    { Commitment:null, Intention:{ } selected } &&
+                ReaderIntentions.CanRemember(book.Book,scene,save.State,selected,passage,physical))
+                intention = selected;
         }
         var state = StoryEngine.RecordDetour(book.Book,save.State,label,detour is null ? label : passage,remember,
             detour is { Independent:true } ? new(commitment,detour.Ending) : null);
+        if (intention != null) state = ReaderIntentions.RememberDecision(scene,state,intention);
         if (detour?.Chapter is { } chapter)
         {
             state = ReadingWorld.StartChapter(state,scene,detour.Title,detour.Location,chapter.Objective,chapter.Progress);
@@ -242,7 +264,13 @@ public static partial class ReaderDetours
         {
             if (choice.Commitment != null && freedom != NarrativeFreedom.Free) continue;
             var issue = CheckChoice(choice);
-            if (issue is null) choices.Add(choice);
+            if (issue is null)
+            {
+                var keep = choice.Intention is not { } proposal || !candidate.Independent && !candidate.Visiting &&
+                    choice.Commitment == null && (selected != null || evidence?.Contains(proposal.Evidence,StringComparison.Ordinal) == true) &&
+                    ReaderIntentions.CanRemember(book,scene,state,proposal,choice.Outcome,items);
+                choices.Add(keep ? choice : choice with { Intention = null });
+            }
             else if (candidate.Independent || issue == PassageIssue.Custody && selected is null)
             {
                 // A new proposal declares one object ledger for the entire scene.

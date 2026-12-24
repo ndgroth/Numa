@@ -52,7 +52,7 @@ public static partial class SocialDynamics
             _ => words.EndsWith('?') ? "whether" : "request"
         };
 
-    private static int Mention(string words, string topic)
+    internal static int Mention(string words, string topic)
     {
         var name = StoryEngine.NormalizeWords(topic);
         var space = name.IndexOf(' ');
@@ -172,6 +172,11 @@ public static partial class SocialDynamics
         // A guarded or exhausted authored answer always takes precedence over
         // an automatic report. Its private prerequisites stay private.
         bool guarded = rules.Any(r=>r.WhenAddressed && r.ActorId == partner.Id && r.Topic == question.Key);
+        if (!guarded && book.FormatVersion >= BookEdition.SimulationFormat &&
+            state.CharacterMemories.AsEnumerable().Reverse().TakeWhile(m => m.Revision == state.Revision)
+                .FirstOrDefault(m => m.CharacterId == partner.Id && m.SubjectId == viewer && m.Kind == "heard-from") is { } heard &&
+            SocialInteractions.Deliberate(book,scene,state,partner,heard.Item,question.Key) is { } response)
+            return Answered(response,question,Transcript(response)?.Response is "refused" or "silent" ? "refused" : "deferred");
         var source = guarded ? null : KnowledgeHistory.Preferred(state, partner.Id, question.Key);
         if (source != null && !CharacterAccounts.Reportable(book,state,source)) source = null;
         if (!guarded && book.FormatVersion >= 16)

@@ -73,8 +73,17 @@ public sealed class BranchTimeline(BookEdition book)
             ["development"]=Digest(state.DevelopmentHistory),
             ["object custody"]=Digest(state.PersonalItems.Select(i=>new{i.SourceId,i.Name,i.HolderId,i.Container,i.Consumed,i.Placement,i.LentBy}))
         };
+        if (book.FormatVersion >= BookEdition.PerspectiveFormat)
+            facts["viewpoint evidence"]=Digest(ObservedPerspectives(state));
         frames[count]=new(count,scene.Id,scene.ViewpointId,visits[scene.Id],shown,facts);
     }
+
+    // Two paths can have the same menu here but allow different decisions
+    // later. Include what each observer actually saw in the private fingerprint.
+    internal readonly record struct Observation(string SceneId,ushort Mask);
+    internal static IEnumerable<Observation> ObservedPerspectives(Reading state) =>
+        state.Turns.Where(t => t.ObservedPassage && t.ObservedPerspectives != 0)
+            .Select(t => new Observation(t.FromSceneId,t.ObservedPerspectives)).Distinct();
 
     internal static IEnumerable<(string Id,decimal? Amount)> SituationsAt(Reading state) =>
         state.SituationHistory.AsEnumerable().Reverse().Where(s=>!s.Observation)

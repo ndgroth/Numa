@@ -113,6 +113,8 @@ internal static class StudioRecoveryChecks
                 var ready = studio.Project(projectId);
                 Check.That(model.VoiceCalls==voiceCalls && ready.PreparedFor!=null && ready.Build==null && model.SectionCalls>0,
                     "the retry uses the original routes and commits a prepared draft before section generation");
+                Check.That(studio.Draft(ready).Literary is { Version: 1, ReviewedWindows: 1, EmptyWindows: 1 },
+                    "the complete import records coverage even when no development is grounded");
                 var sections = model.SectionCalls;
                 var token = studio.ResumeToken(ready,studio.Source(projectId),studio.Draft(ready),studio.Status(projectId));
                 Check.That(token!=null,"Studio offers a resume action for an incomplete import");
@@ -226,7 +228,7 @@ internal static class StudioRecoveryChecks
         await Check.ThrowsAsync<IOException>(() => uploads.GenerateAsync(project.Id,"Crossing","Author",bookId,project.Edition,
             "","",completeBook:true,automaticUpload:true),"a stale queue entry cannot restart a deleted upload");
         Check.That(!Directory.Exists(uploads.Folder(project.Id)) && Directory.Exists(editorialPath) &&
-            !uploads.Status(project.Id).Busy && processing.Calls == 1,
+            !uploads.Status(project.Id).Busy && processing.Calls == 1 && processing.ReadLiterature,
             "account deletion waits for active generation and removes only that private workspace, even on a repeated cleanup");
     }
 
@@ -364,10 +366,12 @@ internal static class StudioRecoveryChecks
     {
         public bool Enabled { get; set; } = enabled;
         public int Calls {get;private set;}
+        public bool ReadLiterature {get;private set;}
         public TaskCompletionSource Started {get;}=new(TaskCreationOptions.RunContinuationsAsynchronously);
         public async Task<JsonElement?> AskAsync(StoryTask task,string instruction,object input,int maxTokens,CancellationToken cancellationToken=default)
         {
             Calls++;
+            ReadLiterature = instruction.Contains("NUMA_LITERARY_READING_V1",StringComparison.Ordinal);
             Started.TrySetResult();
             await Task.Delay(Timeout.InfiniteTimeSpan,cancellationToken);
             return null;
@@ -384,6 +388,7 @@ internal static class StudioRecoveryChecks
         {
             string? reply = null;
             if (task==StoryTask.VoiceAnalysis) Interlocked.Increment(ref VoiceCalls);
+            else if (prompt.Contains("NUMA_LITERARY_READING_V1",StringComparison.Ordinal)) reply = """{"people":[],"observations":[]}""";
             else if (prompt.Contains("STUDIO_STORY_THREADS",StringComparison.Ordinal)) reply = """{"threads":[]}""";
             else if (prompt.Contains("NUMA_WORLD_PREPARATION",StringComparison.Ordinal))
             {

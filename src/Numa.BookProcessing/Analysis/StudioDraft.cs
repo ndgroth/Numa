@@ -22,6 +22,8 @@ public sealed record CastProfile(string Id, string Name, List<string> Aliases, s
     // Source descriptions stay in the editorial dossier. Only currently established
     // means of communication are needed for running a particular encounter.
     public List<CitedCharacterDetail> CharacterDetails { get; init; } = [];
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public CharacterStudy? Study { get; init; }
     public List<CitedCommunication> Communication { get; init; } = [];
 }
 public sealed record CitedReadingVoice(ReadingVoice Profile, StudioEvidence Evidence);
@@ -159,6 +161,8 @@ public sealed record AdaptedScene(int Order, int Chapter, string Viewpoint, stri
     public string? InterventionQuote { get; init; }
     public List<SpokenQuote> Speech { get; init; } = [];
     public PreparedExploration? Exploration { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public PreparedExploration? AdditionalExploration { get; init; }
     public List<SceneParticipant> Participants { get; init; } = [];
     public string? Ambience { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -195,6 +199,11 @@ public sealed record AdaptedScene(int Order, int Chapter, string Viewpoint, stri
 
 public sealed record StudioDraft(SettingProfile Setting, List<CastProfile> Cast, List<AdaptedScene> Scenes)
 {
+    // Editorial evidence belongs to the source draft. It grants no facts to a reading.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public LiteraryReading? Literary { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public HistoryPreparation? Histories { get; init; }
     [System.Text.Json.Serialization.JsonInclude]
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     internal CastIdentityReview? CastIdentities { get; init; }

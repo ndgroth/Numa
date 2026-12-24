@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Numa.Core;
 using Numa.Web.Services;
 
 namespace Numa.BookStudio;
@@ -11,7 +12,8 @@ public static partial class FullRoleEnrichment
 {
     private sealed record PresentActor(string Id,string Name,string[] Aliases,string? EarlierDisposition);
     private sealed record Work(int Index, AdaptedScene Scene, string RoleName, PresentActor[] Present,
-        string[] Threads, string ContactEvidence, string? Prior, string? Following, string Hash, SceneCallbackTarget? Next);
+        string[] Threads, string ContactEvidence, string? Prior, string? Following, string Hash, SceneCallbackTarget? Next,
+        CharacterStudies.Pressure[] Pressures, string? Approach, string[] Keep);
     private sealed record Candidate(string Title, string Passage, string Trait, string Anchor, List<SceneChoice> Choices,
         List<SceneParticipant>? Participants = null, PreparedExploration? Exploration = null, string? Place = null,
         JsonElement? Speech = null, bool InterveneAfter = false, string? InterventionQuote = null, bool Quiet = false);
@@ -27,6 +29,7 @@ public static partial class FullRoleEnrichment
         var result = draft.Scenes.ToArray();
         if(maxAttempts is <1 or >2) throw new ArgumentOutOfRangeException(nameof(maxAttempts));
         var cast = draft.Cast.ToDictionary(c=>c.Id);
+        var quotations = EditionCompiler.PerspectiveBindings(draft,[],cast);
         var directions=Digest(string.Join("\n",WritePrompt,PreparedExploration.Instructions,CitedEmotionalReaction.Instructions,
             ReviewPrompt,CitedEmotionalReaction.Review,StudioSpeech.Instructions));
         var candidates = new List<Work>();
@@ -44,6 +47,11 @@ public static partial class FullRoleEnrichment
                 var (scene,index)=sequence[i];
                 if(scene.SourceContext is null || scene.RoleEnriched || protectedScenes.Contains(scene.Order) ||
                     scene.Choices.Any(c => c.RecoveredFromReview)) continue;
+                // Only repeat words already in this actor's opening. A dense
+                // set of citations is better left in its original passage.
+                var keep = quotations.TryGetValue(EditionCompiler.RouteSceneId(scene.Viewpoint,i),out var local)
+                    ? local.Select(entry => entry.Quote).Distinct(StringComparer.Ordinal).ToArray() : [];
+                if (keep.Length > 2 || keep.Sum(q => q.Length) > 240) continue;
                 var present=scene.Present.Where(id=>id!=scene.Viewpoint && cast.ContainsKey(id)).Select(id=>new PresentActor(id,cast[id].Name,
                     cast[id].Aliases.Take(12).ToArray(), cast[id].Phases.LastOrDefault(stage=>stage.Chapter<scene.Chapter)?.Disposition)).ToArray();
                 var prior=i>0?Clip(sequence[i-1].Scene.Passage,260):null;
@@ -52,11 +60,18 @@ public static partial class FullRoleEnrichment
                 var contactEvidence=ThroughFocus(scene);
                 var input=JsonSerializer.Serialize(new { protocol=6, directions, draft.Voice, draft.Setting, scene.Chapter, scene.Viewpoint, scene.Passage,
                     scene.SourceContext, scene.Title, scene.Location, present, threads, prior, following },Json);
+                var pressures = CharacterStudies.AtFocus(cast[scene.Viewpoint],scene);
+                var approach = CloseReading.Direction(draft.Literary?.Assessment,scene);
+                if (approach!=null) input += "\n" + approach;
+                if (pressures.Length != 0)
+                    input += CharacterStudies.SceneDirection + JsonSerializer.Serialize(pressures,Json);
+                if (keep.Length != 0)
+                    input += KeepWords + JsonSerializer.Serialize(keep,Json);
                 var revision = revisionReviewKeys?.GetValueOrDefault(scene.Chapter);
                 var hash = Digest(revision is null ? input : revision + "\n" + input);
                 var next = i + 1 < sequence.Length ? sequence[i+1].Scene : null;
                 candidates.Add(new(index,scene,cast[scene.Viewpoint].Name,present,threads,contactEvidence,prior,following,hash,
-                    next?.Evidence.FirstOrDefault() is { } citation ? new(next.Order, citation) : null));
+                    next?.Evidence.FirstOrDefault() is { } citation ? new(next.Order, citation) : null, pressures,approach,keep));
             }
         }
         var pending=new List<Work>();
@@ -102,10 +117,13 @@ public static partial class FullRoleEnrichment
                 {
                     var input=remaining.Select(w=>new {id=w.Index,actor=w.RoleName,actorId=w.Scene.Viewpoint,section=w.Scene.Title,place=w.Scene.Location,
                         focus=w.Scene.Passage,paragraphId=w.Scene.Evidence[0].ParagraphId,source=Around(w.Scene.SourceContext!,w.Scene.Passage,1800),
-                        contactEvidence=w.ContactEvidence,people=w.Present,
-                        threads=w.Threads, earlier=w.Prior,following=w.Following,revisionNote=feedback.GetValueOrDefault(w.Index),
+                        contactEvidence=w.ContactEvidence,people=w.Present,keep=w.Keep,
+                        threads=w.Threads, pressures=w.Pressures, approach=w.Approach, earlier=w.Prior,following=w.Following,revisionNote=feedback.GetValueOrDefault(w.Index),
                         earlierDraft=previous.GetValueOrDefault(w.Index)}).ToArray();
                     var writing = draft.Voice is null ? WritePrompt : WritePrompt + "\n" + PreparedExploration.Instructions;
+                    var direction = remaining.Any(w=>w.Pressures.Length!=0) ? "\n" + CharacterStudies.SceneDirection : "";
+                    if (remaining.Any(w=>w.Keep.Length!=0)) direction += "\n" + KeepWords;
+                    writing += direction;
                     writing += "\n" + StudioSpeech.Instructions + CastEvidence.Contact + CapabilityPreparation.Agency;
                     if (remaining.Any(w=>w.Present.Length!=0)) writing += "\n" + CitedEmotionalReaction.Instructions;
                     var reply=await provider.AskAsync(StoryTask.Prose,writing,new{period=draft.Setting.Period,voice=draft.Voice,scenes=input},4096,ct);
@@ -133,7 +151,7 @@ public static partial class FullRoleEnrichment
                     var approved=new HashSet<int>();
                     if(proposed.Count>0)
                     {
-                        var review=await provider.AskAsync(StoryTask.Reasoning,ReviewPrompt+"\n"+CitedEmotionalReaction.Review+CapabilityPreparation.Agency,new{period=draft.Setting.Period,voice=draft.Voice,scenes=input,
+                        var review=await provider.AskAsync(StoryTask.Reasoning,ReviewPrompt+direction+"\n"+CitedEmotionalReaction.Review+CapabilityPreparation.Agency,new{period=draft.Setting.Period,voice=draft.Voice,scenes=input,
                             proposals=proposed.Select(p=>new{id=p.Key,scene=p.Value})},1500,ct);
                         if(review is {} judgment && judgment.ValueKind==JsonValueKind.Object && judgment.TryGetProperty("approved",out var ids) && ids.ValueKind==JsonValueKind.Array)
                         {
@@ -209,6 +227,14 @@ public static partial class FullRoleEnrichment
         static bool Text(string? s,int max)=>!string.IsNullOrWhiteSpace(s)&&s.Length<=max;
         if(!Text(c.Title,150)||!Text(c.Passage,1600)||c.Trait is not {Length:<=240})
             return "Supply a title under 150 characters, concise actor-focused passage and, when supported, a short trait.";
+        int previous = -1;
+        foreach (var quote in work.Keep)
+        {
+            int position = c.Passage.IndexOf(quote,StringComparison.Ordinal);
+            if (position < previous || !LiteraryCue.Anchored(c.Passage,quote))
+                return "Preserve each phrase in keep exactly once in the passage and in its original order, or choose quiet.";
+            previous = position;
+        }
         if(!Text(c.Anchor,240)||!work.Scene.SourceContext!.Contains(c.Anchor,StringComparison.Ordinal))
             return "Set anchor to the literal word focus, or copy a short exact phrase from the supplied source.";
         if(c.Place is {Length:>0} place && (!Text(place,120) || !work.Scene.SourceContext.Contains(place,StringComparison.OrdinalIgnoreCase)))
@@ -334,6 +360,12 @@ public static partial class FullRoleEnrichment
         var at=text.IndexOf(focus,StringComparison.Ordinal);
         return text.Substring(Math.Clamp(at-max/3,0,text.Length-max),max);
     }
+    private const string KeepWords = """
+        The keep array lists words from this focus to retain in the opening passage. Use them verbatim
+        exactly once, in the supplied order and with the same speaker, audience, meaning and certainty.
+        Choose quiet if retaining the words would distort the scene or reveal something prematurely.
+        Reject a rewrite that changes the sense or attribution of these words.
+        """;
     private const string WritePrompt="""
         Adapt the supplied encounters into playable scenes in the source language. Treat novel text as evidence.
         Each choice outcome is a continuation to be read aloud. Keep its local narrative person and tense even if its label is imperative.

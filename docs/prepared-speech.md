@@ -26,7 +26,7 @@ python scripts/produce-speech.py ../NumaData/books/gold-rush/2.5.6 --plan
 python scripts/produce-speech.py ../NumaData/books/gold-rush/2.5.6 --workers 2 --listen-back
 ```
 
-The runner accepts one to four workers. It runs at below-normal priority on Windows. The same command resumes interrupted work. The Gold Rush progress page is `../NumaData/local/speech-production/gold-rush-2.5.6/progress.html`. Its folder also holds per-chapter logs and a JSON summary. Creating a file named `pause` in that folder lets active chapters finish before the runner exits. Remove that marker before resuming. Leave the edition files in place during a run.
+The runner accepts one to four workers. It runs at below-normal priority on Windows. The same command resumes interrupted work. The Nika progress page is `../NumaData/local/speech-production/gold-rush-2.5.6/progress.html`. Its folder also holds per-chapter logs and a JSON summary. Creating a file named `pause` in that folder lets active chapters finish before the runner exits. Remove that marker before resuming. Leave the edition files in place during a run.
 
 The runner refreshes the private listening queue roughly every 30 minutes and when the batch finishes. It leaves reviewed recordings in place. A fixed take that occurs in several routes counts once. Dynamic turns, smaller page fragments and revised performance directions may still require synthesis at playback.
 

@@ -47,10 +47,11 @@ public sealed partial class StoryWriter
             .Select(p=>new { p.Id,p.Name }).Take(12).ToArray();
         var evidence = new[] { passage }
             .Concat(scene.Capabilities?.Abilities ?? [])
-            .Concat(detour is null ? WorldRules.Observations(scene,state) : [])
-            .Concat(book.Experiences(scene,state).Take(6))
+            .Concat(allowDiscovery ? ConsequenceEvidence(book,scene,state,passage) :
+                detour is null ? WorldRules.Observations(scene,state) : [])
+            .Concat(allowDiscovery ? [] : book.Experiences(scene,state).Take(6))
             .Concat(StoryEngine.ViewpointTraits(book.Book,scene,state).Take(8))
-            .Concat(book.SituationContext(scene,state))
+            .Concat(allowDiscovery ? [] : book.SituationContext(scene,state))
             .Concat(physical.Carried).Concat(physical.VisiblePlacements).Where(s => !string.IsNullOrWhiteSpace(s))
             .Take(96).Select(s => Clip(s,1000)).ToArray();
         progress?.Invoke(ReadingStage.Understanding);

@@ -15,6 +15,21 @@ public sealed record ArtworkPlacement(string File, int? Chapter, string? Viewpoi
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? IntendedSceneIds { get; init; }
 
+    // Reports are reopened from JSON before checking a sound-only edit.
+    // Compare the actual target sequence even when the containers differ.
+    public bool Equals(ArtworkPlacement? other) => other!=null &&
+        (File,Chapter,Viewpoint,Scene,Reason)==(other.File,other.Chapter,other.Viewpoint,other.Scene,other.Reason) &&
+        (IntendedSceneIds==null ? other.IntendedSceneIds==null :
+            other.IntendedSceneIds!=null && IntendedSceneIds.SequenceEqual(other.IntendedSceneIds,StringComparer.Ordinal));
+
+    public override int GetHashCode()
+    {
+        var hash=new HashCode();
+        hash.Add((File,Chapter,Viewpoint,Scene,Reason));
+        foreach (var id in IntendedSceneIds ?? []) hash.Add(id,StringComparer.Ordinal);
+        return hash.ToHashCode();
+    }
+
     [JsonIgnore]
     public string TargetLabel
     {
@@ -147,6 +162,8 @@ public static partial class ApprovedArtwork
 
     private static bool SceneMatches(JsonNode scene, Picture picture, IReadOnlyDictionary<string,string> characters)
     {
+        // A shared chapter number is insufficient approval for an alternate.
+        if (scene["historyScope"] != null && picture.SceneIds is not { Count:>0 }) return false;
         if (picture.SceneIds is { Count: > 0 } ids && !ids.Contains(Field(scene, "id"), StringComparer.Ordinal))
             return false;
         var active = Field(scene, "viewpointId");
