@@ -100,15 +100,37 @@ public sealed partial class SoundDirector
 
     private static bool OutsideSetting(string? id) => id is "shoreline" or "garden" or "residential" or "nightcity";
 
+    private static bool AllowsAtmosphere(SoundFrame frame, IReadOnlyList<SoundLayer> layers)
+    {
+        if (frame.Baseline=="silence" || frame.EnvironmentKind is not null ||
+            frame.Changes.Any(c=>c.Hush==true) || frame.Earlier?.Hushed==true ||
+            layers.Any(l=>l.Kind=="background") || !SoundPlayback.CanEnrich(frame)) return false;
+        var words=CurrentSoundText(frame);
+        return !QuietSetting().IsMatch(words) && !Hush.IsMatch(words) && !Stops.Any(s=>s.Pattern.IsMatch(words));
+    }
+
+    // A listener can request a continuous background between isolated effects.
+    // Use only neutral air here. A missing cue never implies traffic, voices or weather.
+    internal static SoundPlaylist WithRoomTone(SoundFrame frame, SoundPlaylist plan)
+    {
+        if (plan.Ambient.Length != 0 || plan.StoppedCues.Length != 0 ||
+            plan.Layers.Count >= SoundPlayback.MaximumLayers || !AllowsAtmosphere(frame, plan.Layers))
+            return plan;
+
+        var files = SoundPlayback.BundledClips("atmoindoorair");
+        if (files.Length == 0) return plan;
+        var tone = new SoundLayer("room:continuous", files, "background", "loop", 1, true)
+        {
+            Atmosphere = true, FallbackFiles = SoundPlayback.BundledClips("room")
+        };
+        return plan with { Ambient = files, Layers = [.. plan.Layers, tone] };
+    }
+
     // Optional place-only background. Never infer weather, start a suppressed
     // appliance or fill an explicitly quiet scene. An existing layer wins.
     internal static SoundLayer? PlaceLayer(SoundFrame frame,IReadOnlyList<SoundLayer> layers)
     {
-        if (frame.Baseline=="silence" || frame.EnvironmentKind is not null ||
-            frame.Changes.Any(c=>c.Hush==true) || frame.Earlier?.Hushed==true ||
-            layers.Any(l=>l.Kind=="background") || !SoundPlayback.CanEnrich(frame)) return null;
-        var words=CurrentSoundText(frame);
-        if (QuietSetting().IsMatch(words) || Hush.IsMatch(words) || Stops.Any(s=>s.Pattern.IsMatch(words))) return null;
+        if (!AllowsAtmosphere(frame, layers)) return null;
         var setting=Place(frame,frame.Changes.LastOrDefault(c=>c.Room is not null && c.Word<0));
         // A room label alone cannot override the director's decision to
         // leave an interior silent. A moving car or open setting has its own bed.

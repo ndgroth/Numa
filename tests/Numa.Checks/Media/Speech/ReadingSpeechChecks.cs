@@ -1,15 +1,53 @@
+extern alias reader;
+
 using System.Buffers.Binary;
+using System.Net;
 using System.Runtime.InteropServices;
+using System.Security.Claims;
 using System.Text.Json;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
 using Numa.Web.Services;
+using ReaderEndpoints = reader::Numa.Web.Services.SoundAssetEndpoints;
 
 namespace Numa.Checks;
 
 internal static class ReadingSpeechChecks
 {
+    private static void CheckPlaybackAccess()
+    {
+        var context = new DefaultHttpContext();
+        context.Connection.RemoteIpAddress = IPAddress.Parse("192.168.10.24");
+        context.Request.Scheme = "https";
+        context.Request.Host = new HostString("192.168.10.2", 5552);
+        context.Request.Headers.Origin = "https://192.168.10.2:5552";
+        context.User = new ClaimsPrincipal(new ClaimsIdentity("reader"));
+        Check.That(!ReaderEndpoints.CanReadAloud(context, studio: false),
+            "a remote signed reader without device pairing cannot request local speech");
+        ReaderEndpoints.AllowPairedPlayback(context);
+        Check.That(ReaderEndpoints.CanReadAloud(context, studio: false) &&
+            !ReaderEndpoints.CanReadAloud(context, studio: true) && !ReaderEndpoints.IsLocalSpeechRequest(context),
+            "a paired reader gains local narration only, without Studio or loopback voice privileges");
+        context.Request.Headers.Origin = "https://other.invalid";
+        Check.That(!ReaderEndpoints.CanReadAloud(context, studio: false),
+            "pairing does not allow cross-origin voice requests");
+        context.Request.Headers.Origin = "https://192.168.10.2:5552";
+        context.User = new ClaimsPrincipal();
+        Check.That(!ReaderEndpoints.CanReadAloud(context, studio: false),
+            "pairing alone never replaces the signed reading profile");
+        var local = new DefaultHttpContext();
+        local.Connection.RemoteIpAddress = IPAddress.Loopback;
+        local.Request.Host = new HostString("localhost");
+        Check.That(ReaderEndpoints.CanReadAloud(local, studio: true) && ReaderEndpoints.CanReadAloud(local, studio: false),
+            "ordinary loopback playback is preserved");
+        ReaderEndpoints.AllowPairedPlayback(local);
+        Check.That(!ReaderEndpoints.IsLocalSpeechRequest(local) && !ReaderEndpoints.CanReadAloud(local, studio: true),
+            "opening the paired host on loopback does not grant microphone or Studio privileges");
+    }
+
     internal static async Task RunAsync()
     {
+        CheckPlaybackAccess();
         Check.That(SpeechComparison.Compare("“Can’t you see?”", "cant you see").Differences.Count == 0 &&
             SpeechComparison.Compare("I saw the boat", "I saw boat").Differences.Single().Kind == "Possible omission" &&
             SpeechComparison.Compare("Please turn back", "please turn turn back").Differences.Single().Kind == "Possible repetition" &&

@@ -14,7 +14,14 @@ internal static class ReaderHosting
     {
         var config = builder.Configuration;
         var production = builder.Environment.IsProduction();
-        if (production)
+        var home = builder.Environment.IsEnvironment(HomeReader.EnvironmentName);
+        if (home)
+        {
+            // The home launcher runs from the standard reader build, with its asset manifest.
+            builder.WebHost.UseStaticWebAssets();
+            builder.Services.AddSingleton<HomeReader>();
+        }
+        if (production || home)
         {
             // Request URLs can contain media tickets and checkout references.
             builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
@@ -23,6 +30,7 @@ internal static class ReaderHosting
 
         var protection = builder.Services.AddDataProtection();
         if (!string.IsNullOrWhiteSpace(config[ApplicationName])) protection.SetApplicationName(config[ApplicationName]!);
+        else if (home) protection.SetApplicationName("Numa.Home");
         if (!string.IsNullOrWhiteSpace(config[KeyDirectory]))
         {
             var folder = KeyFolder(config[KeyDirectory]!, builder.Environment.ContentRootPath);
@@ -69,9 +77,10 @@ internal static class ReaderHosting
 
     internal static void UseReaderHost(this WebApplication app)
     {
-        if (ProxyOptions(app.Configuration) is { } forwarding) app.UseForwardedHeaders(forwarding);
-        if (!app.Environment.IsProduction()) return;
-        app.UseHsts();
+        var home = app.Environment.IsEnvironment(HomeReader.EnvironmentName);
+        if (!home && ProxyOptions(app.Configuration) is { } forwarding) app.UseForwardedHeaders(forwarding);
+        if (!home && !app.Environment.IsProduction()) return;
+        if (!home) app.UseHsts();
         app.Use(async (context, next) =>
         {
             context.Response.Headers.XContentTypeOptions = "nosniff";
@@ -84,17 +93,29 @@ internal static class ReaderHosting
             }
             await next(context);
         });
+        if (home)
+        {
+            var reader = app.Services.GetRequiredService<HomeReader>();
+            app.Use(reader.ServeAsync);
+            // Static file endpoints short-circuit during routing. Always pair before reaching them.
+            app.UseRouting();
+        }
     }
 
     internal static bool IsProbe(PathString path) => path == "/health/live" || path == "/health/ready";
+
+    internal static bool TryAllowedHosts(IConfiguration config, out string[] hosts)
+    {
+        hosts = (config["AllowedHosts"] ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return hosts.Length > 0 && hosts.All(host => Uri.CheckHostName(host) != UriHostNameType.Unknown);
+    }
 
     // Validate settings before connecting to the database or accepting traffic.
     internal static IReadOnlyList<string> Problems(IConfiguration config, IWebHostEnvironment environment, bool replicas, bool sales)
     {
         var findings = new List<string>();
         if (!environment.IsProduction()) findings.Add("Select the Production environment.");
-        var hosts = (config["AllowedHosts"] ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (hosts.Length == 0 || hosts.Any(host => Uri.CheckHostName(host) == UriHostNameType.Unknown))
+        if (!TryAllowedHosts(config, out var hosts))
             findings.Add("Set AllowedHosts to the reader host names.");
         if (Enabled("ForwardedHeaders_Enabled"))
             findings.Add("Use Numa:Hosting:KnownProxies for the trusted proxy addresses and disable automatic header forwarding.");

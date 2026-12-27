@@ -6,8 +6,12 @@
     const step = 10;
     let size = 100;
 
+    // Apply the TV bookmark before layout, even if this browser blocks storage.
+    const tvEntry = new URLSearchParams(location.search).get("tv") === "1";
+    if (tvEntry) root.setAttribute("data-tv", "");
     try {
-        root.toggleAttribute("data-tv", localStorage.getItem("numa.tv") === "on");
+        if (tvEntry) localStorage.setItem("numa.tv", "on");
+        else root.toggleAttribute("data-tv", localStorage.getItem("numa.tv") === "on");
         const saved = Number(localStorage.getItem(storageKey));
         if (saved >= minimum && saved <= maximum && saved % step === 0) size = saved;
     } catch { }

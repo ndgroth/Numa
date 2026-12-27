@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Text;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Components.Endpoints;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.StaticFiles;
@@ -15,9 +16,11 @@ public static class ReaderSetup
 
     public static IServiceCollection AddNumaReader(this IServiceCollection services, IConfiguration config, IWebHostEnvironment env)
     {
+        if (config.GetValue<bool>(DeviceProfiles.Setting))
+            services.AddSingleton<DeviceProfiles>();
         services.AddAuthentication(Scheme).AddCookie(Scheme, opts =>
         {
-            opts.Cookie.Name = "numa.reader";
+            opts.Cookie.Name = env.IsEnvironment(HomeReader.EnvironmentName) ? "__Host-numa.reader" : "numa.reader";
             opts.Cookie.HttpOnly = true;
             opts.Cookie.SameSite = SameSiteMode.Lax;
             opts.Cookie.IsEssential = true;
@@ -67,18 +70,31 @@ public static class ReaderSetup
 
     public static void UseNumaReader(this WebApplication app)
     {
+        var profiles = app.Services.GetService<DeviceProfiles>();
         app.UseAuthentication();
         app.Use(async (context, next) =>
         {
             // The first document request establishes an anonymous, signed reader profile for Blazor circuits.
             if (context.User.Identity?.IsAuthenticated != true && HttpMethods.IsGet(context.Request.Method) &&
-                (context.Request.Path.Value is "/" or "/bookshelf" or "/_numa/session" or "/catalogue" or "/settings" or "/uploads" or "/administration" or "/credits" ||
+                (context.Request.Path.Value is "/" or "/profiles" or "/bookshelf" or "/_numa/session" or "/catalogue" or "/settings" or "/uploads" or "/administration" or "/credits" ||
                  context.Request.Path.StartsWithSegments("/read") || context.Request.Path.StartsWithSegments("/together")))
             {
-                var claim = new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString("N"));
-                var user = new ClaimsPrincipal(new ClaimsIdentity([claim], Scheme));
-                await context.SignInAsync(Scheme, user, new AuthenticationProperties { IsPersistent = true });
-                context.User = user;
+                await DeviceProfiles.SetGuestAsync(context, profiles?.Read(context).Guest);
+            }
+            if (profiles is not null)
+            {
+                var registered = context.User.HasClaim("numa.account", "true");
+                if (DeviceProfiles.IsEntry(context.Request) || !registered && HttpMethods.IsGet(context.Request.Method) &&
+                    context.GetEndpoint()?.Metadata.GetMetadata<ComponentTypeMetadata>() is not null)
+                {
+                    await AccountEndpoints.Profiles(context, profiles).ExecuteAsync(context);
+                    return;
+                }
+                if (!registered && context.Request.Path.StartsWithSegments("/_blazor"))
+                {
+                    context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                    return;
+                }
             }
             // Only the local interactive connection gets this capability.
             // It is never issued to an account or stored in the reader cookie.
@@ -134,7 +150,8 @@ public static class ReaderSetup
                 ctx.Response.Headers.CacheControl = "no-store";
                 return Results.Ok(await sound.PlanAsync(ctx.Request.Headers["X-Numa-Sound-Stage"].ToString(),frame,edition.Digest,
                     ctx.Request.Headers["X-Numa-Local"]=="1",() => ctx.RequestServices.GetRequiredService<IStoryProvider>(),
-                    cue => edition.Book.SoundFile(cue,frame.Chapter),file => $"/readings/{id:D}/audio/{file}",token));
+                    cue => edition.Book.SoundFile(cue,frame.Chapter),file => $"/readings/{id:D}/audio/{file}",token,
+                    continuousAmbience: ctx.Request.Headers["X-Numa-Ambience"] == "continuous"));
             }
             catch (KeyNotFoundException) { return Results.NotFound(); }
         });

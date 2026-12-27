@@ -31,6 +31,14 @@
     for (const button of document.querySelectorAll(".splash [data-reload]"))
         button.addEventListener("click", () => location.reload());
 
+    function needsPairing(response, panel) {
+        if (response.status !== 401) return false;
+        // A revoked or expired home device cookie needs a new page, not another poll.
+        // Wait for explicit confirmation in case a writing draft is still open.
+        update(panel, 1, "Connect this device again", "Reload to enter a new pairing code. Unsaved text may be lost.", true);
+        return true;
+    }
+
     function pause(milliseconds, signal) {
         return new Promise(resolve => {
             if (signal.aborted) return resolve();
@@ -54,6 +62,7 @@
                 const response = await fetch("/_numa/startup", {
                     cache: "no-store", signal: AbortSignal.any([signal, AbortSignal.timeout(4000)])
                 });
+                if (signal.aborted || needsPairing(response, panel)) return;
                 if (!response.ok) throw new Error("Reader unavailable");
                 status = await response.json();
                 failures = 0;
@@ -83,7 +92,7 @@
                     const session = await fetch("/_numa/session", {
                         cache: "no-store", signal: AbortSignal.any([signal, AbortSignal.timeout(15000)])
                     });
-                    if (signal.aborted) return;
+                    if (signal.aborted || needsPairing(session, panel)) return;
                     if (session.status === 503) {
                         const seconds = Number(session.headers.get("Retry-After"));
                         const delay = Number.isInteger(seconds) && seconds > 0 ? Math.min(seconds, 30) : 2;
@@ -142,6 +151,12 @@
         }
     }
 
+    function finishStartup() {
+        splash.remove();
+        const theme = document.getElementById("reader-theme-color");
+        if (theme?.dataset?.readyColor) theme.content = theme.dataset.readyColor;
+    }
+
     window.numaStartup = {
         showDialog(dialog) {
             if (!dialog.open) dialog.showModal();
@@ -155,9 +170,9 @@
             revealing = true;
             clearTimeout(timeout);
             clearInterval(clock);
-            if (!splash.animate) { splash.remove(); return; }
+            if (!splash.animate) { finishStartup(); return; }
             splash.querySelector("progress").value = 12;
-            void reveal().then(() => splash.remove(), () => splash.remove());
+            void reveal().then(finishStartup, finishStartup);
         }
     };
 
@@ -174,7 +189,7 @@
                     "Loading your bookshelf" : "Loading your page");
 
             // Sound endpoints require the ready host. Audio is optional.
-            void import("/sound-library/reading-sound.js?v=42").catch(console.warn);
+            void import("/sound-library/reading-sound.js?v=44").catch(console.warn);
             void import("/sound-library/read-aloud.js?v=27").catch(console.warn);
             const blazor = document.createElement("script");
             blazor.src = script.dataset.blazor;

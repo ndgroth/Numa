@@ -225,7 +225,7 @@ html:not([data-clock=false]) .reading-room:has(.scene-grid:not([hidden]) .scene-
     }
     html[data-tv] .scene-decisions .decision-toggle { font-size: 1.06rem; }
     html[data-tv] .scene-decisions .choice-list .choice {
-        min-height: 2.9rem;
+        min-height: max(44px, 2.9rem);
         padding-block: .55rem;
         font-size: calc(1.18rem * var(--reading-text-scale, 1));
     }

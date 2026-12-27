@@ -13,6 +13,7 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
 
 function reader(cold, respond = path => ok(path === "/_numa/startup" ? ready : {})) {
     const events = [], timers = new Map();
+    const theme = {content: "#000000", dataset: {readyColor: "#F7F9FC"}};
     const fields = { progress: { value: cold ? 1 : 9 }, "[data-message]": {}, "[data-detail]": {}, "[data-reload]": {} };
     const splash = {
         isConnected: true,
@@ -24,7 +25,7 @@ function reader(cold, respond = path => ok(path === "/_numa/startup" ? ready : {
         documentElement: { dataset: {} },
         body: { append: script => events.push(script.src) },
         createElement: () => ({}),
-        getElementById: id => id === "startup-splash" ? splash : {},
+        getElementById: id => id === "startup-splash" ? splash : id === "reader-theme-color" ? theme : {},
         querySelectorAll: () => []
     });
     const window = new EventTarget();
@@ -51,12 +52,12 @@ function reader(cold, respond = path => ok(path === "/_numa/startup" ? ready : {
         callback();
         await settle();
     }
-    return { events, fields, splash, window, document, timers, advance };
+    return { events, fields, splash, theme, window, document, timers, advance };
 }
 
 for (const cold of [true, false]) {
     test((cold ? "cold" : "warm") + " startup boots once in the original document", async () => {
-        const { events, fields, splash, window } = reader(cold);
+        const { events, fields, splash, theme, window } = reader(cold);
         await settle();
         assert.deepEqual(events, cold
             ? ["/_numa/startup", "/_numa/session", "start", "blazor.web.js"]
@@ -65,13 +66,15 @@ for (const cold of [true, false]) {
         window.numaStartup.stage(12, "Applying your reading preferences");
         assert.equal(fields.progress.value, 12);
         assert.equal(splash.isConnected, true);
+        assert.equal(theme.content, "#000000");
         window.numaStartup.ready();
         assert.equal(splash.isConnected, false);
+        assert.equal(theme.content, "#F7F9FC");
     });
 }
 
 test("startup dissolves once over prepared artwork before removing the splash", async () => {
-    const { document, window, splash, advance } = reader(false);
+    const { document, window, splash, theme, advance } = reader(false);
     let loaded = false, finish;
     const backdrop = { querySelector: () => ({ getClientRects: () => [1] }), readyForPage: () => loaded };
     document.querySelector = selector => selector === "numa-backdrop" ? backdrop : null;
@@ -90,9 +93,11 @@ test("startup dissolves once over prepared artwork before removing the splash", 
     await advance(32);
     assert.equal(count, 1);
     assert.equal(splash.isConnected, true);
+    assert.equal(theme.content, "#000000");
     finish();
     await settle();
     assert.equal(splash.isConnected, false);
+    assert.equal(theme.content, "#F7F9FC");
 });
 
 test("the library can recover without a new document", async () => {
@@ -103,6 +108,17 @@ test("the library can recover without a new document", async () => {
     assert.equal(fields["[data-message]"].textContent, waiting.message);
     await advance(500);
     assert.deepEqual(events, ["/_numa/startup", "/_numa/startup", "/_numa/session", "start", "blazor.web.js"]);
+});
+
+test("expired TV pairing stops retrying and offers an explicit reload", async () => {
+    for (const endpoint of ["/_numa/startup", "/_numa/session"]) {
+        const { events, fields, timers } = reader(true, path => path === endpoint ? { ok: false, status: 401 } : ok(ready));
+        await settle();
+        assert.equal(events.at(-1), endpoint);
+        assert.equal(fields["[data-reload]"].hidden, false);
+        assert.match(fields["[data-detail]"].textContent, /pairing code/);
+        assert.equal(timers.size, 0);
+    }
 });
 
 test("a session race waits for Retry-After and polls again before starting once", async () => {

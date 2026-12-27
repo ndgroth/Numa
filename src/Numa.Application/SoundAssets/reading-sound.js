@@ -1,30 +1,71 @@
-import { ReadingMix, maximumParts, underSpeech } from "./reading-mix.js?v=17";
+import { ReadingMix, maximumParts, underSpeech } from "./reading-mix.js?v=18";
 import { InstrumentalScore } from "./reading-music.js?v=3";
 
 const prefKey = "numa.reading-audio.v1";
 const maximumLayers = 24;
 const defaultLevels = { volume:.25, lastVolume:.25, musicLevel:.35, ambientLevel:1, effectLevel:1,
     lastAmbientLevel:1, lastEffectLevel:1 };
-const defaults = { enabled:true, headphones:false, mode:"effects", speechPriority:false, ...defaultLevels };
+const tvMode = () => document.documentElement.hasAttribute("data-tv");
+function planHeaders(local) {
+    const headers = { "X-Numa-Sound": "1", "X-Numa-Sound-Stage": "baseline" };
+    if (local) headers["X-Numa-Local"] = "1";
+    if (tvMode()) headers["X-Numa-Ambience"] = "continuous";
+    return headers;
+}
+const initialLevels = () => tvMode() ? { ...defaultLevels, volume:.65, lastVolume:.65 } : defaultLevels;
 const previousLevel = { ambientLevel:"lastAmbientLevel", effectLevel:"lastEffectLevel" };
 const level = (value, fallback) => Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : fallback;
 function preferences() {
-    try {
-        const value = JSON.parse(localStorage.getItem(prefKey)) || defaults;
-        const volume = level(value.volume, defaults.volume);
-        const lastVolume = level(value.lastVolume, defaults.volume) || defaults.volume;
-        const mode = ["effects", "music", "both"].includes(value.mode) ? value.mode : defaults.mode;
-        const pref = { enabled: value.enabled === true && (mode !== "effects" || volume > 0), volume, lastVolume,
-            headphones:value.headphones === true, mode, speechPriority:value.speechPriority === true,
-            musicLevel:level(value.musicLevel, defaults.musicLevel) };
-        for (const [channel, last] of Object.entries(previousLevel)) {
-            pref[channel] = level(value[channel], defaults[channel]);
-            pref[last] = pref[channel] || level(value[last], defaults[last]) || defaults[last];
-        }
-        return pref;
-    } catch { return { ...defaults }; }
+    const initial = initialLevels();
+    let value = {};
+    try { value = JSON.parse(localStorage.getItem(prefKey)) || {}; } catch { /* private browser */ }
+    const volume = level(value.volume, initial.volume);
+    const lastVolume = level(value.lastVolume, initial.volume) || initial.volume;
+    const mode = ["effects", "music", "both"].includes(value.mode) ? value.mode : "effects";
+    const pref = { enabled: value.enabled !== false && (mode !== "effects" || volume > 0), volume, lastVolume,
+        headphones:value.headphones === true, mode, speechPriority:value.speechPriority === true,
+        musicLevel:level(value.musicLevel, initial.musicLevel) };
+    for (const [channel, last] of Object.entries(previousLevel)) {
+        pref[channel] = level(value[channel], initial[channel]);
+        pref[last] = pref[channel] || level(value[last], initial[last]) || initial[last];
+    }
+    return pref;
 }
 function persist(value) { try { localStorage.setItem(prefKey, JSON.stringify(value)); } catch { /* private browser */ } }
+
+// A TV WebView can require the audio context to be opened *during* the OK
+// press, before the server has rendered the reading. Reserve only the clock.
+// No plan, recording or narration is requested until the reader owns it.
+let reserved, expiry;
+function takeContext() {
+    clearTimeout(expiry);
+    const context = reserved;
+    reserved = null;
+    return context?.state === "closed" ? null : context;
+}
+function reserveContext(context) {
+    const prior = takeContext();
+    if (prior && prior !== context) prior.close().catch(() => {});
+    reserved = context;
+    expiry = setTimeout(discardReservation, 10000);
+}
+function discardReservation() { takeContext()?.close().catch(() => {}); }
+function openContext() { return new (window.AudioContext ?? window.webkitAudioContext)(); }
+function prepareTvSound(event) {
+    if (!tvMode() || document.hidden || !event.isTrusted ||
+        event.type === "keydown" && (event.repeat || !["Enter","Select"," "].includes(event.key)) ||
+        !event.target.closest?.(".feature-action,.home-cover,.book-cover,.new-reading,.library-run,a[href^='/read/'],.reading-confirmation button,[data-scene-request]") ||
+        document.querySelector("numa-sound") || !preferences().enabled) return;
+    try {
+        const context = takeContext() ?? openContext();
+        reserveContext(context);
+        if (context.state !== "running") context.resume().catch(() => {});
+    } catch { /* The visible speaker can retry after the book opens. */ }
+}
+for (const type of ["keydown","pointerup","click"])
+    document.addEventListener(type, prepareTvSound, true);
+window.addEventListener("pagehide", discardReservation);
+const gestures = ["pointerdown","pointerup","click","keydown","keyup"];
 const bundledClip = /^\/sound-library\/(?:[a-z]+-\d+|generated-[\da-f]{64})\.mp3$/;
 const editionClip = /^(?:chapter-[1-9]\d*-)?[a-z]+\.(?:mp3|wav)$/;
 const externalClip = file => /^\/sound-library\/(?:freesound|commons|generated)-/.test(file);
@@ -203,6 +244,7 @@ class ReadingSound extends HTMLElement {
         <img class="on" src="/images/controls/speaker-on.svg" alt="" width="22" height="22" hidden>
         </button><span class="preparing" role="status" aria-label="Preparing scene sounds"></span>
         <div class="panel" id="sound-levels" hidden><div class="settings">
+            <p data-resume hidden>Press OK on the speaker to start sound.</p>
             <label for="level"><span>Volume</span><strong aria-hidden="true"></strong></label>
             <input id="level" type="range" min="0" max="100" step="1">
             <button type="button" data-channel="ambientLevel" aria-describedby="ambience">Ambience<span id="ambience" aria-hidden="true"></span></button>
@@ -211,6 +253,7 @@ class ReadingSound extends HTMLElement {
                 <a href="/sound-library/credits.html" target="_blank" rel="noopener">Sound credits</a></div>
         </div></div></div>`;
         this.button = shadow.querySelector(".speaker");
+        this.resumeHint = shadow.querySelector("[data-resume]");
         this.slider = shadow.querySelector("input");
         const dock = shadow.querySelector(".dock");
         const panel = shadow.querySelector(".panel");
@@ -239,7 +282,7 @@ class ReadingSound extends HTMLElement {
             button.onclick = () => this.setMixLevel(name, this.pref[name] ? 0 : this.pref[previousLevel[name]]);
         }
         shadow.querySelector(".reset").onclick = () => {
-            Object.assign(this.pref, defaultLevels);
+            Object.assign(this.pref, initialLevels());
             this.mix?.setVolume(this.pref.volume);
             this.mix?.setBalance(this.pref);
             this.score?.volume(this.musicLevel);
@@ -251,7 +294,7 @@ class ReadingSound extends HTMLElement {
             open(true);
             const mute = this.backgroundSelected;
             if (!mute && this.audioMode === "music" && !this.musicLevel)
-                this.setMixLevel("musicLevel", defaults.musicLevel);
+                this.setMixLevel("musicLevel", defaultLevels.musicLevel);
             if (!mute && (this.audioMode === "effects" || this.audioMode === "both" && !this.musicLevel)) {
                 if (!this.pref.volume) this.pref.volume = this.pref.lastVolume;
                 if (!this.pref.ambientLevel && !this.pref.effectLevel) {
@@ -280,14 +323,17 @@ class ReadingSound extends HTMLElement {
             this.refresh();
         };
         this.onGesture = e => {
+            if ((e.type === "keyup" || e.type === "pointerup") && !tvMode()) return;
             if (!this.hold && this.dataset.active === "yes" && (this.music || this.effectsEnabled) &&
                 this.ctx?.state !== "running" && !e.composedPath().includes(this.button)) this.unlock();
         };
-        this.onVisibility = () => this.refresh();
+        this.onVisibility = () => {
+            if (tvMode() && !this.hiddenTab && !this.hold && this.dataset.active === "yes" &&
+                (this.music || this.effectsEnabled) && this.ctx?.state !== "running") return this.unlock();
+            return this.refresh();
+        };
         this.onPageHide = () => this.stop("leave");
-        document.addEventListener("pointerdown", this.onGesture);
-        document.addEventListener("click", this.onGesture);
-        document.addEventListener("keydown", this.onGesture);
+        for (const type of gestures) document.addEventListener(type, this.onGesture, true);
         document.addEventListener("visibilitychange", this.onVisibility);
         document.addEventListener("numa-reader-page", this.onVisibility);
         window.addEventListener("pagehide", this.onPageHide);
@@ -303,28 +349,35 @@ class ReadingSound extends HTMLElement {
             return;
         }
         if (this.host && this.host !== this) this.host.dataset.active = this.dataset.active;
-        if (this.isConnected && this.button) queueMicrotask(() => this.refresh());
+        if (this.isConnected && this.button) queueMicrotask(this.onVisibility);
     }
     disconnectedCallback() {
         if (this.host !== this) this.host.remove();
         document.removeEventListener("pointerdown", this.closeWhenOutside);
-        document.removeEventListener("pointerdown", this.onGesture);
-        document.removeEventListener("click", this.onGesture);
-        document.removeEventListener("keydown", this.onGesture);
+        for (const type of gestures) document.removeEventListener(type, this.onGesture, true);
         document.removeEventListener("visibilitychange", this.onVisibility);
         document.removeEventListener("numa-reader-page", this.onVisibility);
         window.removeEventListener("pagehide", this.onPageHide);
         window.removeEventListener("pageshow", this.onVisibility);
         const tail = this.stop("leave");
         this.score?.dispose();
-        const ctx = this.ctx;
+        const ctx = this.ctx, mix = this.mix, score = this.score;
         this.ctx = null;
         this.mix = null;
         this.score = null;
         if (ctx) {
             ctx.onstatechange = null;
-            // Let the last audible buffer complete its short release before disposing the graph.
-            setTimeout(() => ctx.close().catch(() => {}), ctx.state === "running" ? 1000 * tail + 20 : 0);
+            // A replacement reading may mount after the previous graph starts
+            // fading. Disconnect only that graph, leaving its unlocked clock.
+            const reuse = tvMode() && !document.hidden && this.audioEnabled && ctx.state === "running";
+            if (reuse) reserveContext(ctx);
+            setTimeout(() => {
+                if (!reuse) ctx.close().catch(() => {});
+                else {
+                    mix?.master.disconnect();
+                    score?.out.disconnect();
+                }
+            }, ctx.state === "running" ? 1000 * tail + 20 : 0);
         }
     }
     get playing() {
@@ -345,7 +398,7 @@ class ReadingSound extends HTMLElement {
         return this.audioEnabled && this.audioMode !== "music" && this.pref.volume > 0 &&
             (this.pref.ambientLevel > 0 || this.pref.effectLevel > 0);
     }
-    get audioMode() { return this.pref?.mode ?? defaults.mode; }
+    get audioMode() { return this.pref?.mode ?? "effects"; }
     get musicLevel() { return this.pref.musicLevel; }
     syncSlider() {
         const music = this.audioMode === "music";
@@ -371,7 +424,7 @@ class ReadingSound extends HTMLElement {
         this.pref ??= preferences();
         this.pref.mode = mode;
         this.pref.enabled = true;
-        if (!this.pref.volume) this.pref.volume = this.pref.lastVolume || defaults.volume;
+        if (!this.pref.volume) this.pref.volume = this.pref.lastVolume || initialLevels().volume;
         if (this.slider) this.syncSlider();
         this.mix?.setVolume(this.pref.volume);
         this.cinemaMuted = false;
@@ -499,6 +552,7 @@ class ReadingSound extends HTMLElement {
     }
     render() {
         const running = this.backgroundSelected;
+        this.resumeHint.hidden = !tvMode() || running || this.hold || !(this.music || this.effectsEnabled);
         this.button.querySelector(".on").hidden = !running;
         this.button.querySelector(".off").hidden = running;
         this.button.setAttribute("aria-pressed", String(running));
@@ -508,7 +562,7 @@ class ReadingSound extends HTMLElement {
         if (!this.isConnected || this.hiddenTab) return;
         try {
             if (!this.ctx) {
-                this.ctx = new AudioContext();
+                this.ctx = (tvMode() ? takeContext() : null) ?? openContext();
                 this.mix = new ReadingMix(this.ctx, this.pref.volume, this.pref);
                 this.mix.setHeadphones(this.headphones);
                 this.score = new InstrumentalScore(this.ctx);
@@ -604,9 +658,8 @@ class ReadingSound extends HTMLElement {
         const signal = controller.signal;
         this.controller = controller;
         try {
-            const headers = { "X-Numa-Sound": "1", "X-Numa-Sound-Stage": "baseline" };
             const local = this.cinema || !this.effectsEnabled;
-            if (local) headers["X-Numa-Local"] = "1";
+            const headers = planHeaders(local);
             const token = document.querySelector('input[name="__RequestVerificationToken"]')?.value;
             if (token) headers.RequestVerificationToken = token;
             if (page?.dataset.soundEnd) {
@@ -689,7 +742,9 @@ class ReadingSound extends HTMLElement {
         if (music?.leadMood && urgent===false)
             music = {...music,mood:music.leadMood,tension:music.leadTension};
         if (this.music && music && !hush) {
-            this.score.prepare();
+            // Older WebViews can play the local score without preloading the
+            // optional instrument bank, which requires abortable downloads.
+            if (AbortSignal.any && AbortSignal.timeout) this.score.prepare();
             this.score.follow(music);
         } else this.score.stop(!this.music ? .12 : hush ? .35 : 2.2);
     }
@@ -753,7 +808,7 @@ class ReadingSound extends HTMLElement {
             // Only already-authorized in-segment art and a local cue plan.
             // Background work cannot activate model selection or sound search.
             if (range.portrait?.complete) range.portrait.decode().catch(()=>{});
-            const response = await fetch(url,{method:"POST",headers:{"X-Numa-Sound":"1","X-Numa-Local":"1","X-Numa-Sound-Stage":"baseline"},
+            const response = await fetch(url,{method:"POST",headers:planHeaders(true),
                 credentials:"same-origin",cache:"no-store",signal});
             if (!response.ok || signal.aborted) return;
             const plan = await response.json();

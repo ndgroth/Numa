@@ -63,15 +63,13 @@ def check(base, package):
         enlarged.evaluate("style => style.remove()")
         page.set_viewport_size(LAPTOP)
         expect(page.locator("numa-spotlight [data-under]")).to_have_count(0)
-        swipe_preview(page)
         slide = page.locator(".feature-frame:not([inert]) .feature-picture:not([data-under]) img")
-        banner = page.locator("numa-spotlight").element_handle()
         photo = page.locator(".backdrop-art > img.showing, .backdrop-art > .showing img")
-        before = (slide.get_attribute("src"), photo.get_attribute("src"))
+        opening = slide.get_attribute("src")
+        swipe_preview(page)
         first.click()
-        page.wait_for_timeout(300)
-        assert banner.evaluate("el => el.isConnected")
-        assert before == (slide.get_attribute("src"), photo.get_attribute("src"))
+        expect(slide).to_have_attribute("src", opening)
+        expect(page.locator("numa-spotlight [data-under]")).to_have_count(0)
         page.goto(base + "/catalogue")
         expect(page.locator("#startup-splash")).to_have_count(0)
         page.locator(".catalogue-discovery").get_by_label("Access").select_option("Preview")
@@ -120,7 +118,9 @@ def check(base, package):
             expect(credit).to_have_text(book["title"])
             check_title(credit)
             expect(credit).to_have_attribute("href", "/catalogue?title=" + book["id"])
-            expect(photo).to_have_attribute("src", re.compile("^/shop-art/" + re.escape(book["id"]) + "/[1-8]$"))
+            opening = f'/shop-art/{book["id"]}/1'
+            expect(photo).to_have_attribute("src", opening)
+            expect(slide).to_have_attribute("src", opening)
             expect(active.locator(".feature-context")).to_contain_text(book["language"])
             expect(active.locator(".feature-context")).to_contain_text(f'{book["sections"]} sections')
             expect(active.get_by_role("img", name="Locked")).to_be_visible()
@@ -148,27 +148,29 @@ def check(base, package):
                 expect(photo).to_have_attribute("src", backdrop_url)
                 assert start.evaluate(relative_position) == button_position
                 credit.blur()
+                expect(slide).to_have_attribute("src", f'/shop-art/{book["id"]}/2')
+                card.click()
+                expect(slide).to_have_attribute("src", opening)
             frames = book.get("teaser") or [{"image": 0, "text": book["tagline"]},
                 *({"image": i, "text": text} for i, text in enumerate(book["captions"], 1))]
             if listing["version"] == 3:
                 assert sorted(f["image"] for f in frames) == list(range(1, 9))
-            remaining = {f'/shop-art/{book["id"]}/{frame["image"]}': frame for frame in frames}
+            ordered = sorted(frames, key=lambda frame: (frame["image"] == 0, frame["image"]))
             expect(page.locator("numa-spotlight [data-frame]")).to_have_count(len(frames))
             expect(page.locator("numa-spotlight [data-under]")).to_have_count(0)
-            for position in range(len(frames)):
+            for position, frame in enumerate(ordered):
                 if position:
                     swipe_preview(page)
                 image = active.locator(".feature-picture:not([data-under]) img")
                 path = image.get_attribute("src")
-                assert path in remaining, f"Repeated or unknown banner photo: {path}"
-                frame = remaining.pop(path)
                 number = frame["image"]
+                assert path == f'/shop-art/{book["id"]}/{number}', f"Out of order teaser: {path}"
                 name = f"scene-{number}.jpg" if number else "cover.jpg"
                 expect(active.locator(".feature-description")).to_have_text(frame["text"])
                 image.evaluate("img => img.decode()")
                 assert page.request.get(base + path).body() == (package / book["id"] / name).read_bytes()
                 fits(page)
-            assert not remaining
+            banner = page.locator("numa-spotlight").element_handle()
             page.locator("numa-spotlight").get_by_role("button", name="Details", exact=True).click()
             info = page.get_by_role("dialog", name=book["title"], exact=True)
             expect(info).to_contain_text(book["description"])
@@ -176,6 +178,9 @@ def check(base, package):
             expect(info.locator("blockquote")).to_have_text(book["sample"])
             info.get_by_role("button", name="Close details").click()
             expect(info).to_have_count(0)
+            assert banner.evaluate("el => el.isConnected"), "A dialog reset the selected teaser"
+            swipe_preview(page)
+            expect(slide).to_have_attribute("src", opening)
             expect(active.locator("h1")).to_have_text(book["title"])
             for action in (start, page.get_by_role("button", name="Start reading " + book["title"], exact=True)):
                 action.click()
@@ -191,9 +196,12 @@ def check(base, package):
         page.goto(base + "/catalogue?title=" + listing["books"][0]["id"])
         expect(shelf).to_be_visible()
         expect(credit).to_have_text(listing["books"][0]["title"])
+        expect(slide).to_have_attribute("src", f'/shop-art/{listing["books"][0]["id"]}/1')
+        expect(photo).to_have_attribute("src", f'/shop-art/{listing["books"][0]["id"]}/1')
         previous = photo.get_attribute("src")
         page.mouse.move(0, 0)
         expect(photo).not_to_have_attribute("src", previous, timeout=rotation_timeout(photo, 32000))
+        expect(photo).to_have_attribute("src", f'/shop-art/{listing["books"][0]["id"]}/2')
         expect(credit).to_have_text(listing["books"][0]["title"])
         expect(shelf.locator('.home-cover:has(img[src^="/shop-art/"]):not(:has(.book-lock))')).to_have_count(0)
         expect(page.locator(".book-extras-page")).to_have_count(0)

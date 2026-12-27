@@ -38,14 +38,14 @@ else
         books.Where(book => book.Id == TitleId).ToArray();
     @if ((detailsBook ?? selected ?? reviewBook ?? featured ?? (Targeted ? results.FirstOrDefault() : null)) is { } focusBook)
     {
-        <numa-backdrop-source @key="focusBook.Id" hidden book="@focusBook.Id"></numa-backdrop-source>
+        <numa-backdrop-source @key="(focusBook.Id, selectionNumber)" hidden book="@focusBook.Id"></numa-backdrop-source>
     }
     @if (featured != null || results.Count > 0 && (Targeted || !discovery.Active))
     {
         IReadOnlyList<BookCard> highlights = featured != null ? [featured] :
             Targeted ? results : results.OrderByDescending(b => b.HasEditionTeaser).ThenByDescending(b => b.CatalogueOnly)
             .ThenByDescending(b => b.Teasers.Count).Take(5).ToArray();
-        <Spotlight FocusOnShow="@(selectionNumber > 0)" Books="highlights" Label="@(featured == null ? "Featured books" : "Book teaser")" Rating="@(b => b.MinimumAge is null ? null : BadgeLabel(b))">
+        <Spotlight SelectionNumber="selectionNumber" Books="highlights" Label="@(featured == null ? "Featured books" : "Book teaser")" Rating="@(b => b.MinimumAge is null ? null : BadgeLabel(b))">
             <Actions Context="item">
                 <button class="feature-action" type="button" disabled="@(starting || redeeming)" @onclick="() => Open(item)">
                     <ReaderIcon Name="ReaderIconName.BookOpen" /><span>@ActionLabel(item)</span>
@@ -349,7 +349,6 @@ else
 
     private void Feature(BookCard book)
     {
-        if (featured?.Id == book.Id) return;
         featured = book;
         selectionNumber++;
     }

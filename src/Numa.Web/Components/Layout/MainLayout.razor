@@ -4,6 +4,7 @@
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
 @inject UploadService Uploads
+@inject IConfiguration Configuration
 <MudThemeProvider ObserveSystemDarkModeChange="false" />
 <MudPopoverProvider />
 <a class="skip-link" href="@(new Uri(Navigation.Uri).GetLeftPart(UriPartial.Query) + "#main-content")">Skip to content</a>
@@ -80,6 +81,10 @@
                     <Authorized Context="auth">
                         @if (auth.User.HasClaim("numa.account", "true"))
                         {
+                            @if (Configuration.GetValue<bool>(DeviceProfiles.Setting))
+                            {
+                                <a href="/profiles" data-enhance-nav="false"><ReaderIcon Name="ReaderIconName.Account" /><span class="icon-label">Switch profile</span></a>
+                            }
                             <button type="button" popovertarget="numa-account" popovertargetaction="hide" @onclick="() => accountOpen = true">
                                 <ReaderIcon Name="@ReaderIconName.Account" /><span class="icon-label">Account details</span>
                             </button>

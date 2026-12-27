@@ -16,7 +16,7 @@ public sealed class SoundEnrichment(SoundDirector director, OpenSoundLibrary lib
 {
     public async Task<SoundPlaylist> PlanAsync(string stage, SoundFrame frame, string edition, bool local,
         Func<IStoryProvider> provider, Func<string, string?> recording, Func<string, string> recordingUrl,
-        CancellationToken token, ISoundPerformanceStore? preview = null)
+        CancellationToken token, ISoundPerformanceStore? preview = null, bool continuousAmbience = false)
     {
         var staging=preview ?? performances;
         if (staging is not null && frame.SourceSceneId is { } scene && !frame.AtRest)
@@ -33,6 +33,8 @@ public sealed class SoundEnrichment(SoundDirector director, OpenSoundLibrary lib
         }
         var plan = await ResolvePlanAsync(stage,frame,edition,local,provider,recording,recordingUrl,token);
         var directed=SoundPerformances.Apply(plan,frame,recording);
+        // Keep device preferences out of the stored score and respect the edition's approved clips.
+        if (continuousAmbience) directed = SoundDirector.WithRoomTone(frame, directed);
         return palette!=null && frame.SoundBookId is { } bookId
             ? await palette.ApplyAsync(bookId,directed,token) : directed;
     }

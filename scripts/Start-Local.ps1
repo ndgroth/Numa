@@ -337,7 +337,7 @@ SELECT CASE WHEN
 
 . (Join-Path $PSScriptRoot 'Numa-Reader.ps1')
 
-function Get-NumaWebProcess {
+function Get-NumaWebProcess([string]$HomeAddress) {
     $rows = @(Get-NumaListeners $numaWebPort)
     $record = Get-NumaWebRecord
     if (!$record) {
@@ -357,7 +357,8 @@ function Get-NumaWebProcess {
         $live.CommandLine -notmatch $command -or
         (Invoke-CimMethod -InputObject $live -MethodName GetOwnerSid).Sid -ne $numaSid.Value) { throw 'Reader PID does not match the Numa application.' }
     foreach ($row in $rows) {
-        if ($row.LocalAddress -ne '127.0.0.1' -or $row.OwningProcess -ne $webPid) { throw "A foreign process is using reader port $numaWebPort." }
+        if ($row.OwningProcess -ne $webPid -or ($row.LocalAddress -ne '127.0.0.1' -and
+            (!$HomeAddress -or $row.LocalAddress -ne $HomeAddress))) { throw "A foreign process is using reader port $numaWebPort." }
     }
     return $proc
 }
@@ -389,6 +390,7 @@ function Start-NumaWeb([string]$Password) {
         'Numa__Database__ConnectionString' = "Host=127.0.0.1;Port=$numaPort;Database=$numaDb;Username=$numaApp;Password=$Password;SSL Mode=Disable"
         'ASPNETCORE_ENVIRONMENT' = 'Development'
         'Numa__StopAfterLastTab' = 'true'
+        'Numa__DeviceProfiles' = 'true'
         'Numa__Data__Path' = $numaExternal
         'Numa__Diagnostics__Directory' = $numaDiagnostics
     }

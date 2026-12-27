@@ -134,10 +134,21 @@ internal static class ReaderStartupExtensions
     {
         var startup = app.Services.GetRequiredService<ReaderStartup>();
         var local = app.Services.GetService<LocalReaderLifetime>();
-        app.Use((HttpContext context, RequestDelegate next) =>
+        var profiles = app.Services.GetService<DeviceProfiles>();
+        app.Use(async (HttpContext context, RequestDelegate next) =>
         {
-            local?.ObserveBrowser(context);
-            return ServeAsync(context, next, startup.Current, startup.CanServe, app.Lifetime.ApplicationStopping.IsCancellationRequested);
+            // Profile selection and credentials precede Blazor. Typing with a
+            // remote must not arm the local reader's last-tab shutdown timer.
+            if (profiles is not null && (DeviceProfiles.IsEntry(context.Request) || context.Request.Path.StartsWithSegments("/account")))
+            {
+                if (!startup.Current.Ready && !startup.Current.Failed)
+                {
+                    try { await startup.Ready.WaitAsync(TimeSpan.FromSeconds(30), context.RequestAborted); }
+                    catch (TimeoutException) { /* Fall back to the normal recovery screen. */ }
+                }
+            }
+            else local?.ObserveBrowser(context);
+            await ServeAsync(context, next, startup.Current, startup.CanServe, app.Lifetime.ApplicationStopping.IsCancellationRequested);
         });
     }
 

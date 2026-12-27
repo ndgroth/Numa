@@ -432,7 +432,8 @@ internal static class BookProjectImportChecks
         var original = BookCatalog.LoadEditionFolder(edition).Edition;
         await TeaserSequence.CopyAsync(studio.Folder(revised.Id), edition, revised.BookId, default);
         var published = BookCatalog.LoadEditionFolder(edition).Edition;
-        Check.That(published.TeaserSlides is [{ Text: "Departure", VideoUrl: not null }, { Text: "Arrival", VideoUrl: null }] &&
+        Check.That(published.Teaser?.Frames is [{ Image: 7 }, { Image: 2 }] &&
+            published.TeaserSlides is [{ Text: "Arrival", VideoUrl: null }, { Text: "Departure", VideoUrl: not null }] &&
             published.Digest == original.Digest && published.PublicationFingerprint() != original.PublicationFingerprint() &&
             !File.ReadAllText(Path.Combine(edition, TeaserSequence.DirectoryName, TeaserSequence.Manifest)).Contains("private"),
             "manuscript revisions retain reviewed teaser files and bind them to the new edition only at build time");

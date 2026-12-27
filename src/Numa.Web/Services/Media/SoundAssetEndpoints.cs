@@ -137,7 +137,7 @@ public static class SoundAssetEndpoints
         });
         app.MapSpeech("/sound-library/read-aloud", async (speech, ctx) =>
         {
-            if (!IsLocalSpeechRequest(ctx))
+            if (!CanReadAloud(ctx, studio))
                 return Results.StatusCode(StatusCodes.Status403Forbidden);
             var engine = ctx.RequestServices.GetRequiredService<LocalReadingSpeech>();
             var result = await engine.SpeakAsync(speech, ctx.RequestAborted);
@@ -189,7 +189,18 @@ public static class SoundAssetEndpoints
         });
     }
 
+    // The home reader marks only requests with a validated device ticket. A paired
+    // device may play local narration, never obtain loopback speech capabilities.
+    private static readonly object PairedPlayback = new();
+    internal static void AllowPairedPlayback(HttpContext ctx) => ctx.Items[PairedPlayback] = true;
+
+    internal static bool CanReadAloud(HttpContext ctx, bool studio) =>
+        IsLocalSpeechRequest(ctx) || (!studio && ctx.Items.ContainsKey(PairedPlayback) &&
+            ctx.User.Identity?.IsAuthenticated == true && ctx.Request.IsHttps &&
+            ctx.Request.Headers.Origin == $"https://{ctx.Request.Host}");
+
     public static bool IsLocalSpeechRequest(HttpContext ctx) =>
+        !ctx.Items.ContainsKey(PairedPlayback) &&
         ctx.Connection.RemoteIpAddress is { } address && IPAddress.IsLoopback(address) &&
         ctx.Request.Host.Host is "127.0.0.1" or "localhost" or "[::1]";
 

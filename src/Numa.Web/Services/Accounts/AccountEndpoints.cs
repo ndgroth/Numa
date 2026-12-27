@@ -9,7 +9,7 @@ using Numa.BookStudio;
 
 namespace Numa.Web.Services;
 
-public static class AccountEndpoints
+public static partial class AccountEndpoints
 {
     private static readonly HtmlEncoder Encoder = HtmlEncoder.Default;
     private static string E(string value) => Encoder.Encode(value);
@@ -25,15 +25,18 @@ public static class AccountEndpoints
     private static async Task<IResult> HandleAsync(string action, HttpContext ctx, IAntiforgery anti,
         PostgresReadingStore store, IPasswordHasher<string> hasher, ReaderLibrary library, IWebHostEnvironment environment)
     {
-        if (action is not ("sign-in" or "register" or "sign-out" or "delete")) return Results.NotFound();
+        if (action is not ("sign-in" or "register" or "sign-out" or "delete" or "pick" or "forget")) return Results.NotFound();
         try { await anti.ValidateRequestAsync(ctx); }
         catch (AntiforgeryValidationException) { return Results.BadRequest("The form expired. Reload the page and try again."); }
         var form = await ctx.Request.ReadFormAsync(ctx.RequestAborted);
         var destination = Destination(ctx);
+        var profiles = ctx.RequestServices.GetService<DeviceProfiles>();
+        if (action is "pick" or "forget")
+            return profiles is null ? Results.NotFound() :
+                await ChooseAsync(ctx, profiles, store, environment, form, action == "forget");
         if (action == "sign-out")
         {
-            await ctx.SignOutAsync(ReaderSetup.Scheme);
-            return Results.LocalRedirect("/bookshelf");
+            return await SignOutAsync(ctx, profiles);
         }
         if (action == "delete")
         {
@@ -61,26 +64,33 @@ public static class AccountEndpoints
                         .LogWarning(ex, "Unable to remove private workspace for {UploadId}.",upload.Id);
                 }
             }
-            await ctx.SignOutAsync(ReaderSetup.Scheme);
-            return Results.LocalRedirect("/bookshelf");
+            return await SignOutAsync(ctx, profiles);
         }
         var email = form["email"].ToString().Trim().ToLowerInvariant();
         var password = form["password"].ToString();
-        if (email.Length is 0 or > 254 || !ValidEmail(email) || password.Length is < 12 or > 128)
+        var profileForm = profiles is not null && ProfileForm(ctx);
+        var username = profileForm && !email.Contains('@');
+        if (email.Length is 0 or > 254 || !(username ? ValidUsername(email) : ValidEmail(email)) || password.Length is < 12 or > 128)
+        {
+            if (profileForm) return Page(ctx, anti, action, "Use a username of 2 to 32 letters, digits, dots, underscores or hyphens, or an email address. Passwords must have 12 to 128 characters.");
             return Page(ctx, anti, action, action == "register" ? "Enter a valid email and a password of 12 to 128 characters." : "Email or password is incorrect, or the account is temporarily locked.");
+        }
         if (action == "register")
         {
-            if (ctx.User.HasClaim("numa.account", "true")) return Results.LocalRedirect("/bookshelf");
-            var name = form["name"].ToString().Trim();
+            var signedIn = ctx.User.HasClaim("numa.account", "true");
+            if (signedIn && !profileForm) return Results.LocalRedirect("/bookshelf");
+            var name = profileForm ? form["email"].ToString().Trim().Split('@')[0] : form["name"].ToString().Trim();
             var country = form["country"].ToString();
-            if (name.Length is < 3 or > 80 || !name.Contains(' ') || !ReaderCountries.All.Any(c => c.Code == country))
+            if (!ReaderCountries.All.Any(c => c.Code == country) || name.Length is 0 or > 80 ||
+                !profileForm && (name.Length < 3 || !name.Contains(' ')))
                 return Page(ctx, anti, action, "Enter your first and last name and select your country.");
             if (password != form["confirmPassword"].ToString()) return Page(ctx, anti, action, "The passwords do not match.");
-            var guestId = ctx.User.FindFirstValue(ClaimTypes.NameIdentifier);
+            var guestId = signedIn ? null : ctx.User.FindFirstValue(ClaimTypes.NameIdentifier);
             var id = Guid.NewGuid().ToString("N");
             try { await store.CreateAccountAsync(id, name, email, country, hasher.HashPassword(id, password), guestId, library.Books().Select(b => b.Id).ToArray()); }
             catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UniqueViolation)
             { return Page(ctx, anti, action, "An account with these details already exists. Please sign in."); }
+            profiles?.Remember(ctx, id, name, registered: guestId is not null);
             await SignIn(ctx, id, name, country);
             return Results.LocalRedirect(form["seller"] == "on" && ctx.RequestServices.GetRequiredService<StripeMarketplace>().Enabled
                 ? "/uploads?payout=setup" : destination);
@@ -91,6 +101,8 @@ public static class AccountEndpoints
         if (found is null || !AllowsAccount(found.Id, environment) ||
             !await store.RecordAccountLoginAsync(found.Id, correct) || !correct)
             return Page(ctx, anti, action, "Email or password is incorrect, or the account is temporarily locked.");
+        if (profiles is not null && !await store.IsAdministratorAsync(found.Id, ctx.RequestAborted))
+            profiles.Remember(ctx, found.Id, found.Name, registered: false);
         await SignIn(ctx, found.Id, found.Name, found.Country);
         return Results.LocalRedirect(destination);
     }
@@ -100,7 +112,7 @@ public static class AccountEndpoints
 
     private static string Destination(HttpContext context) => context.Request.Query["next"].ToString() switch
     {
-        "catalogue" => "/catalogue", "uploads" => "/uploads", _ => "/bookshelf"
+        "catalogue" => "/catalogue", "uploads" => "/uploads", "home" => "/?open=1", "tv" => "/?tv=1&open=1", _ => "/bookshelf"
     };
 
     private static bool ValidEmail(string email)
@@ -133,14 +145,17 @@ public static class AccountEndpoints
         var countries = action == "register" ? "<label>Country<select name=\"country\" required><option value=\"\">Choose your country</option>" +
             string.Concat(ReaderCountries.All.Select(c => $"<option value=\"{E(c.Code)}\"{(c.Code == "FR" ? " selected" : "")}>{E(c.Name)}</option>")) + "</select></label>" : "";
         var warning = action == "delete" ? "<p>Deleting your account permanently removes your readings, favourites, ratings, reviews and private uploads. Approved books stay in the catalogue with their published author credit.</p><label>Type DELETE to confirm<input name=\"confirm\" required autocomplete=\"off\"></label>" : "";
-        var destination = Destination(ctx);
-        var next = destination == "/bookshelf" ? "" : $"?next={destination[1..]}";
+        var target = ctx.Request.Query["next"].ToString();
+        var next = target is "catalogue" or "uploads" or "home" or "tv" or "library" ? $"?next={target}" : "";
         var links = action switch { "sign-in" => $"<a href=\"/account/register{next}\">Create an account</a>", "register" => $"<a href=\"/account/sign-in{next}\">Already registered? Sign in</a>", _ => "" };
+        if (action is "sign-in" or "register" && ProfileForm(ctx) && ctx.RequestServices.GetService<DeviceProfiles>() is not null)
+            return ProfileFormPage(action, next, tokenField, password, confirm, countries, errorHtml, links);
         return Results.Content($"""
             <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#F7F9FC"><title>{E(title)} · Numa</title>
             <script src="/reader-text-size.js"></script><link rel="stylesheet" href="/app.css">
+            <link rel="stylesheet" href="/navigation.css"><script type="module" src="/navigation.js"></script>
             <link rel="stylesheet" href="/backdrop.css"><script defer src="/teaser-video.js"></script><script type="module" src="/backdrop.js"></script></head>
-            <body><main class="account-page"><a href="/bookshelf">← Back to Numa</a><h1>{E(title)}</h1>{errorHtml}
+            <body><main class="account-page"><a href="/bookshelf" data-remote-back>← Back to Numa</a><h1>{E(title)}</h1>{errorHtml}
             <form method="post" action="/account/{E(action)}{next}" class="account-form">{tokenField}{name}{email}{countries}{password}{confirm}{seller}{warning}
             <button type="submit" class="button button-primary">{E(title)}</button></form>{links}</main><numa-backdrop></numa-backdrop></body></html>
             """, "text/html; charset=utf-8");

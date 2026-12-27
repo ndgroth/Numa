@@ -8,6 +8,12 @@ try {
     if (!$ReaderOnly) {
         Select-NumaPort -StopOnly
         if (Test-Path -LiteralPath $numaMarker) { $serverPid = Get-NumaPostmaster }
+        if ($serverPid) {
+            . (Join-Path $PSScriptRoot 'Numa-Home.ps1')
+            if (Get-NumaHomeProcess) {
+                throw 'Numa TV is using PostgreSQL. Use -ReaderOnly, or first stop the home reader with scripts\Start-TV.ps1 -Stop.'
+            }
+        }
     }
     $readerProcess = Get-NumaWebProcess
     if ($readerProcess) { Stop-NumaWeb $readerProcess }

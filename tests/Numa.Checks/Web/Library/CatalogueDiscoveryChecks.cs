@@ -65,9 +65,11 @@ internal static class CatalogueDiscoveryChecks
         var sequence = preview with { Captions = null, Teaser = [new(3, "Opening"), new(1, "Next"), new(2, "Last")] };
         ShopPreviewPackage Read(ShopPreviewPackage input) => ShopPreviewPackage.Parse(
             System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(input, System.Text.Json.JsonSerializerOptions.Web));
+        var legacy = sequence with { Teaser = [new(0, "Cover"), .. sequence.Teaser!] };
         Check.That(Read(new(1, [preview])).Books.Single().Card().Teasers.Count == 2 &&
-            Read(new(2, [sequence])).Books.Single().Card().Teasers.First() == new BookTeaser("Opening", "/shop-art/preview-bay/3"),
-            "legacy previews remain readable and the banner respects the stored image order");
+            Read(new(2, [legacy])).Books.Single().Card().Teasers.Select(t => t.Text)
+                .SequenceEqual(["Next", "Last", "Opening", "Cover"]),
+            "legacy previews play numbered scenes in order before an optional cover");
         try
         {
             Read(new(2, [sequence with { Teaser = [new(4, "Unknown"), new(1, "Next"), new(2, "Last")] }]));
@@ -83,8 +85,9 @@ internal static class CatalogueDiscoveryChecks
         var backdrop = BookBackdrop.From([card, card with { Personal = true },
             owned with { Teasers = [new("Cover", owned.CoverUrl)] }], [eight]).Single();
         Check.That(backdrop.Id == card.Id && backdrop.LibraryId == owned.Id && backdrop.Photos.Length == 8 &&
-            backdrop.Photos[0] == "/shop-art/preview-bay/8" && !backdrop.Photos.Contains(card.CoverUrl),
-            "backgrounds use only public scene photos, never covers or private books");
+            backdrop.Photos.SequenceEqual(Enumerable.Range(1, 8).Select(i => $"/shop-art/preview-bay/{i}")) &&
+            !backdrop.Photos.Contains(card.CoverUrl),
+            "backgrounds use public scene photos in number order, never covers or private books");
         foreach (var invalid in new[] { 0, 1, 9 })
         {
             var frames = eight.Teaser!.ToArray();
@@ -102,8 +105,9 @@ internal static class CatalogueDiscoveryChecks
         var movieCard = Read(new(3, [eight with { Teaser = movieFrames }])).Books.Single().Card();
         var movieBackdrop = BookBackdrop.From([movieCard]).Single();
         Check.That(movieBackdrop.Videos?.Count == 1 &&
-            movieBackdrop.Videos[movieCard.Teasers[0].ImageUrl] == movieCard.Teasers[0].VideoUrl &&
-            movieCard.Teasers[1].VideoUrl == null, "only matching public photos advertise a clip");
+            movieBackdrop.Videos[movieCard.Teasers[^1].ImageUrl] == movieCard.Teasers[^1].VideoUrl &&
+            movieCard.Teasers[^1].Text == "Scene 8" && movieCard.Teasers[0].VideoUrl == null,
+            "sorting keeps clips and captions attached to their own public photos");
         movieFrames[0] = movieFrames[0] with { VideoSha256 = "unverified" };
         try
         {
@@ -116,10 +120,13 @@ internal static class CatalogueDiscoveryChecks
         attachment.Frames[0] = attachment.Frames[0] with { VideoSha256 = digest };
         var reviewed = EditionTeaser.Parse(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(attachment,
             System.Text.Json.JsonSerializerOptions.Web));
-        Check.That(reviewed.For(owned.Id, owned.Edition, digest).First().VideoUrl?.EndsWith("/8/" + digest + ".mp4",
-            StringComparison.Ordinal) == true, "edition video is bound to the reviewed frame and digest");
-        Check.That(reviewed.For(owned.Id, owned.Edition, digest).First().ImageUrl.EndsWith("/8/" + digest, StringComparison.Ordinal),
-            "an edition teaser preserves the approved sequence and image hashes");
+        var playback = reviewed.For(owned.Id, owned.Edition, digest);
+        Check.That(playback[^1].VideoUrl?.EndsWith("/8/" + digest + ".mp4", StringComparison.Ordinal) == true &&
+            playback[^1].ImageUrl.EndsWith("/8/" + digest, StringComparison.Ordinal) && playback[0].VideoUrl == null,
+            "edition video is bound to the reviewed frame and digest");
+        Check.That(playback.Select(t => t.Text).SequenceEqual(Enumerable.Range(1,8).Select(i => $"Scene {i}")) &&
+            reviewed.Frames.Select(t => t.Image).SequenceEqual(Enumerable.Range(1,8).Reverse()),
+            "an edition teaser plays in scene number order without changing its reviewed register");
         try
         {
             reviewed.For(owned.Id, owned.Edition, new string('B', 64));

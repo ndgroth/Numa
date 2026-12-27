@@ -169,22 +169,24 @@ body:has(.shared-screen) .masthead { display:none; }
     .destinations .destination { min-width:0; font-size:.55rem; }
 }
 @media (min-width:900px) {
-    html[data-tv] { font-size:clamp(17px,1.25vw,32px); }
+    html[data-tv] { font-size:clamp(14.5px,1.05vw,29px); }
+    html[data-tv] .account-page { max-width:min(32rem,90vw); font-size:1.05rem; }
+    html[data-tv] .account-form .button { font-size:1rem; }
     html[data-tv] :is(.masthead-inner,main.page-width) { width:91%; }
     html[data-tv] .masthead .masthead-inner { gap:1.4rem; }
-    html[data-tv] .destination { padding-inline:.55rem; min-height:2.5rem; }
+    html[data-tv] .destination { padding-inline:.55rem; min-height:max(40px,2.5rem); font-size:max(14px,.94rem); }
     html[data-tv] .destinations { gap:.35rem; }
     html[data-tv] .masthead .navigation { --tool-width:2.6rem; }
     html[data-tv] .reading-room:not(.choosing-character) {
-        --story-size:calc(1.43rem * var(--reading-text-scale,1)); --story-measure:48rem;
+        --story-size:calc(1.43rem * var(--reading-text-scale,1)); --story-measure:55rem;
         --leading:1.5; max-width:100%;
     }
     html[data-tv] .reading-room:not(.choosing-character) .reader-heading { padding-block:.45rem; }
     html[data-tv] .reading-room:not(.choosing-character) .reader-heading h1 { font-size:1.65rem; }
     html[data-tv] .reading-room .scene-grid { padding-block:.55rem; gap:2.5vw; }
-    html[data-tv] .reading-room .scene-plate img { max-height:57dvh; }
+    html[data-tv] .reading-room .scene-plate img { max-height:50dvh; }
     html[data-tv] .reading-room .scene-rail { max-height:calc(100dvh - 11rem); }
-    html[data-tv] .reading-room .page-button { font-size:1rem; min-height:2rem; }
+    html[data-tv] .reading-room .page-button { font-size:1rem; min-height:max(34px,2rem); }
     html[data-tv] .reading-room .scene-column { padding-bottom:0; }
     html[data-tv] .reading-room [data-page-text] { scroll-margin-block-start:var(--bar-height); }
 }

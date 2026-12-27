@@ -245,6 +245,7 @@ internal static class ReaderStartupChecks
     {
         await LocalTabsAsync();
         await HostingAsync();
+        await HomeReaderChecks.RunAsync();
         await ReplicatedKeysAsync();
         // Production mode prevents the test from starting a local cluster.
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Production });

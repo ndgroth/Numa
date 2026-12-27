@@ -12,7 +12,10 @@ IMAGE_LOADER = ASSETS.parents[1] / "Numa.Web/wwwroot/reader-image.js"
 PAGE = b"""<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
 <main style="width:100%;height:130vh"><button id="outside">Other action</button></main>
 <numa-sound data-plan="/plan" data-reading="probe" data-turn="2" data-active="yes"></numa-sound>
-<script type="module" src="/sound-library/reading-sound.js?v=42"></script>"""
+<script type="module" src="/sound-library/reading-sound.js?v=44"></script>"""
+OPENING = b"""<!doctype html><html data-tv><main>
+<button class="feature-action">Open book</button></main>
+<script type="module" src="/sound-library/reading-sound.js?v=44"></script></html>"""
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -28,6 +31,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/":
             return self.respond(PAGE, "text/html")
+        if self.path == "/open":
+            return self.respond(OPENING, "text/html")
         if self.path == "/reader-image.js":
             return self.respond(IMAGE_LOADER.read_bytes(), "text/javascript")
         if self.path in ("/images/controls/speaker-on.svg", "/images/controls/speaker-off.svg"):
@@ -73,7 +78,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 MEASURE = r"""async () => {
-    const {ReadingMix, maximumVoices} = await import('/sound-library/reading-mix.js?v=17');
+    const {ReadingMix, maximumVoices} = await import('/sound-library/reading-mix.js?v=18');
     const rate = 32000;
     const random = Math.random;
     Math.random = () => .5;
@@ -207,6 +212,14 @@ MEASURE = r"""async () => {
         const external=ext.start(loud,'effect',0,true);
         const externalRender=await q.startRendering();
         close(sample(externalRender,.3,0),.35*.075,.002);
+        const tv=ctx(4), tvMix=new ReadingMix(tv,.65);
+        const air=tv.createBuffer(1,3*rate,rate);
+        const data=air.getChannelData(0);
+        for(let i=0;i<data.length;i++) data[i]=.011*Math.sin(i*2*Math.PI*320/rate);
+        tvMix.start(air,"background",0,true,"room:continuous",.4467,null,{loop:true});
+        const signal=(await tv.startRendering()).getChannelData(0).subarray(2*rate,3*rate);
+        const energy=Math.sqrt(signal.reduce((s,v)=>s+v*v,0)/signal.length);
+        if(energy<.002 || energy>.006) throw Error("TV room tone out of range: "+energy);
         async function spatial(from, to, frequency) {
             const c=ctx(3), mix=new ReadingMix(c,1);
             const buffer=c.createBuffer(1,3*rate,rate);
@@ -236,12 +249,89 @@ MEASURE = r"""async () => {
 }"""
 
 
+def check_tv_sound(browser, origin):
+    """Model a TV WebView which accepts a context only inside the actual OK gesture."""
+    page = browser.new_page(viewport={"width": 1280, "height": 720})
+    errors = []
+    ambience = []
+    page.on("request", lambda r: ambience.append(r.headers.get("x-numa-ambience")) if r.method == "POST" else None)
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.add_init_script("""
+        let accepted = false;
+        window.created = 0;
+        for (const type of ["keydown", "pointerup", "click"]) {
+            window.addEventListener(type, e => {
+                accepted = e.isTrusted;
+                setTimeout(() => accepted = false, 0);
+            }, true);
+        }
+        window.AudioContext = class extends window.AudioContext {
+            constructor() {
+                if (!accepted) throw Error("No activation");
+                super();
+                ++created;
+                window.clock = this;
+            }
+        }
+        window.mount = () => {
+            const player = document.createElement('numa-sound');
+            Object.assign(player.dataset, {active:"yes",reading:"tv",plan:"/garden",turn:"1"});
+            document.body.append(player);
+            window.player = player;
+        };
+    """)
+    page.goto(origin + "/open")
+    button = page.get_by_role("button", name="Open book")
+    button.focus()
+    page.keyboard.press("Enter")
+    assert page.evaluate("created === 1 && !document.querySelector('numa-sound')")
+    page.evaluate("() => new Promise(resolve => setTimeout(() => { mount(); resolve() }, 40))")
+    playing = "player.playing && [...player.mix.voices].some(v=>v.key==='wind' && !v.interrupted)"
+    page.wait_for_function(playing, timeout=8000)
+    assert ambience and all(value == "continuous" for value in ambience), ambience
+    assert page.evaluate("player.ctx===clock && player.pref.volume===.65 && player.audioMode==='effects' && !player.music")
+    page.evaluate("""() => {
+        window.meter = player.ctx.createAnalyser();
+        player.mix.master.connect(meter);
+        window.signal = new Float32Array(meter.fftSize);
+    }""")
+    audible = "() => {meter.getFloatTimeDomainData(signal);return signal.some(v=>Math.abs(v)>.0001)}"
+    page.wait_for_function(audible, timeout=8000)
+    page.evaluate("player.remove(); mount()")
+    page.wait_for_function(playing, timeout=8000)
+    assert page.evaluate("player.ctx===clock && created===1")
+    page.evaluate("player.ctx.suspend()")
+    page.wait_for_function("!player.playing")
+    page.keyboard.press("ArrowRight")
+    page.wait_for_function(playing, timeout=8000)
+    speaker = page.get_by_role("button", name="Reading sounds", exact=True)
+    speaker.focus()
+    page.keyboard.press("ArrowUp")
+    page.get_by_role("slider").fill("41")
+    speaker.click()
+    assert page.evaluate("!player.pref.enabled && player.pref.volume===.41")
+    page.reload()
+    page.get_by_role("button", name="Open book").click()
+    page.evaluate("mount()")
+    page.keyboard.press("ArrowDown")
+    assert page.evaluate("!created && !player.pref.enabled && player.pref.volume===.41")
+    page.get_by_role("button", name="Reading sounds", exact=True).click()
+    page.wait_for_function(playing, timeout=8000)
+    assert page.evaluate("player.pref.volume===.41")
+    page.get_by_role("button", name="Reset levels", exact=True).click()
+    assert page.evaluate("player.pref.volume===.65")
+    assert not errors, errors
+    page.close()
+    print("TV gesture handoff, audible scene output, resume, saved levels and explicit mute passed.")
+
+
 def main():
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     Thread(target=server.serve_forever, daemon=True).start()
     try:
         with sync_playwright() as pw:
             browser = pw.chromium.launch(headless=True)
+            check_tv_sound(browser, f"http://127.0.0.1:{server.server_port}")
             ctx = browser.new_context(viewport={"width": 1366, "height": 768})
             page = ctx.new_page()
             # This scenario begins with effects off, independently of first-run defaults.

@@ -1,7 +1,7 @@
 @namespace Numa.Web.Components.Pages
 
 <div class="spotlight-slot">
-<numa-spotlight class="home-feature" tabindex="-1" data-focus="@(FocusOnShow ? "" : null)" role="region" aria-label="@Label" @key="slides">
+<numa-spotlight class="home-feature" tabindex="-1" data-focus="@(SelectionNumber > 0 ? "" : null)" role="region" aria-label="@Label" @key="slides">
     @for (int i = 0; i < slides.Length; i++)
     {
         var (book, teaser) = slides[i];
@@ -45,7 +45,7 @@
     [Parameter, EditorRequired] public IReadOnlyList<BookCard> Books { get; set; } = [];
     [Parameter, EditorRequired] public RenderFragment<BookCard> Actions { get; set; } = null!;
     [Parameter, EditorRequired] public Func<BookCard, string?> Rating { get; set; } = null!;
-    [Parameter] public bool FocusOnShow { get; set; }
+    [Parameter] public int SelectionNumber { get; set; }
     [Parameter] public string? Context { get; set; }
     [Parameter] public string Label { get; set; } = "From your library";
     [Parameter] public IReadOnlyList<BookTeaser> Reading { get; set; } = [];
@@ -53,16 +53,17 @@
     private (BookCard Book, BookTeaser Teaser)[] slides = [];
     private BookCard[] displayedBooks = [];
     private BookTeaser[] displayedReading = [];
+    private int displayedSelection;
 
     protected override void OnParametersSet()
     {
-        // Keep the banner's own shuffled deck through parent rerenders. The
-        // backdrop independently draws from its public photos in the browser.
-        if (Books.SequenceEqual(displayedBooks) && Reading.SequenceEqual(displayedReading)) return;
+        // A deliberate cover selection restarts the sequence. Ordinary parent
+        // renders (ratings, dialogs, etc.) leave the current film playing.
+        if (SelectionNumber == displayedSelection && Books.SequenceEqual(displayedBooks) && Reading.SequenceEqual(displayedReading)) return;
+        displayedSelection = SelectionNumber;
         displayedBooks = Books.ToArray();
         displayedReading = Reading.ToArray();
         slides = Slides().Take(Books.Count == 1 && Books[0].HasEditionTeaser ? 12 : 8).ToArray();
-        if (Books.Count == 1) Random.Shared.Shuffle(slides);
     }
 
     private IEnumerable<(BookCard Book, BookTeaser Teaser)> Slides()
@@ -73,23 +74,22 @@
             var cover = new BookTeaser(intro, book.BannerUrl ?? book.CoverUrl);
             if (Books.Count > 1)
             {
-                var options = book.Teasers;
-                yield return (book, options.Count == 0 ? cover : options[Random.Shared.Next(options.Count)]);
+                yield return (book, book.Teasers.FirstOrDefault() ?? cover);
                 continue;
             }
             if (book.HasEditionTeaser)
             {
-                foreach (var frame in Reading.Take(4).Concat(book.Teasers)) yield return (book, frame);
+                foreach (var frame in book.Teasers.Concat(Reading.Take(4))) yield return (book, frame);
                 continue;
             }
-            if (book.PreviewOnly && book.Teasers.Count >= 3)
+            if (book.PreviewOnly)
             {
                 foreach (var frame in book.Teasers) yield return (book, frame);
+                if (book.Teasers.Count < 3) yield return (book, cover);
                 continue;
             }
-            yield return (book, cover);
-            foreach (var slide in Reading.Concat(book.Teasers).Distinct())
-                if (slide != cover) yield return (book, slide);
+            foreach (var slide in book.Teasers.Append(cover).Concat(Reading).Distinct())
+                yield return (book, slide);
             if (!string.IsNullOrWhiteSpace(book.SampleText))
             {
                 var extract = book.SampleText.Length <= 180 ? book.SampleText : book.SampleText[..179].TrimEnd() + "\u2026";

@@ -11,7 +11,7 @@
         else if (account is null) { <p class="feedback" role="alert">Your account could not be loaded. Please reload.</p> }
         else
         {
-            <dl class="account-details"><dt>Name</dt><dd>@account.Name</dd><dt>Email</dt><dd>@account.Email</dd><dt>Country</dt><dd>@account.Country</dd><dt>Member since</dt><dd>@account.Created.ToLocalTime().ToString("d")</dd><dt>@(account.TestPurchases ? "Test spending" : "Spending")</dt><dd>@Spending(account.Purchases)</dd></dl>
+            <dl class="account-details"><dt>Name</dt><dd>@account.Name</dd><dt>@(account.Email.Contains('@') ? "Email" : "Username")</dt><dd>@account.Email</dd><dt>Country</dt><dd>@account.Country</dd><dt>Member since</dt><dd>@account.Created.ToLocalTime().ToString("d")</dd><dt>@(account.TestPurchases ? "Test spending" : "Spending")</dt><dd>@Spending(account.Purchases)</dd></dl>
             <h3>Owned books</h3>
             @if (account.AvailableBooks.Count == 0) { <p>No books available yet.</p> }
             else { <ul>@foreach (var book in account.AvailableBooks) { <li>@book.Title</li> }</ul> }

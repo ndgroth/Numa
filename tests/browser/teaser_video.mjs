@@ -4,13 +4,14 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 
 const script = readFileSync(new URL("../../src/Numa.Web/wwwroot/teaser-video.js", import.meta.url), "utf8");
+const spotlight = readFileSync(new URL("../../src/Numa.Web/wwwroot/spotlight.js", import.meta.url), "utf8");
 
-function player({banner = false, storage = new Map(), blockAudio = false} = {}) {
+function player({banner = false, storage = new Map(), blockAudio = false, blockPlayback = false, players = null} = {}) {
     const created = [];
     const timers = new Map();
     const gestures = new Map(), frames = new Set(), attempts = [];
     const button = banner && Object.assign(new EventTarget(), {
-        setAttribute(name, value) { this[name] = value; }, contains(target) { return target === this; }
+        dataset: {}, setAttribute(name, value) { this[name] = value; }, contains(target) { return target === this; }
     });
     const document = {
         addEventListener(name, callback, {signal}) {
@@ -20,14 +21,14 @@ function player({banner = false, storage = new Map(), blockAudio = false} = {}) 
         createElement(tag) {
             assert.equal(tag, "video");
             const video = Object.assign(new EventTarget(), {
-                classList: {contains() { return false; }, add() {}},
+                classList: {contains() { return false; }, add() {}, remove() {}},
                 paused: true, currentTime: 0, ended: false,
                 setAttribute(name, value) { this[name] = value; },
                 getAttribute(name) { return this[name]; },
                 removeAttribute(name) { delete this[name]; },
                 play() {
                     attempts.push({muted: this.muted, volume: this.volume});
-                    if (blockAudio && !this.muted) return Promise.reject({name: "NotAllowedError"});
+                    if (blockPlayback || blockAudio && !this.muted) return Promise.reject({name: "NotAllowedError"});
                     this.paused = false;
                     return Promise.resolve();
                 },
@@ -60,8 +61,8 @@ function player({banner = false, storage = new Map(), blockAudio = false} = {}) 
             callback();
         }
     };
-    return {videos: new Videos(controller.signal, button), created, controller, tick, timers,
-        attempts, button, gestures, paint, frames};
+    return {videos: new Videos(controller.signal, button, players), created, controller, tick, timers,
+        attempts, button, gestures, paint, frames, allowPlayback() { blockPlayback = blockAudio = false; }};
 }
 
 function layer(video) {
@@ -171,11 +172,13 @@ test("audible autoplay retries muted until a trusted gesture and never overrides
     assert.deepEqual(attempts.map(a => a.muted), [false, true]);
     assert.ok(!movie.clip.paused && movie.clip.muted && !movie.clip.loop && !button.hidden);
     assert.equal(button["aria-pressed"], "false");
+    assert.equal(button.dataset.audioPrompt, "Select for sound");
     gestures.get("click")({isTrusted: false});
     gestures.get("pointerup")({target: button, isTrusted: true});
     assert.ok(movie.clip.muted);
     gestures.get("keydown")({isTrusted: true});
     assert.ok(!movie.clip.muted);
+    assert.equal(button.dataset.audioPrompt, undefined);
     assert.equal(button["aria-pressed"], "true");
     assert.equal(storage.size, 0);
     button.dispatchEvent(new Event("click"));
@@ -190,6 +193,118 @@ test("audible autoplay retries muted until a trusted gesture and never overrides
     replacement.button.dispatchEvent(new Event("click"));
     assert.ok(!next.clip.muted);
     replacement.controller.abort();
+});
+
+test("a TV rejecting even muted autoplay holds the photo and recovers on a remote gesture", async () => {
+    for (const muted of [false, true]) {
+        const storage = new Map(muted ? [["numa.teaser.sound", "off"]] : []);
+        const {videos, button, gestures, attempts, allowPlayback, controller} =
+            player({banner:true, storage, blockPlayback:true});
+        const movie = layer("chapter.mp4");
+        await videos.ready(movie);
+        assert.deepEqual(attempts.map(a => a.muted), muted ? [true] : [false, true]);
+        assert.ok(movie.clip.paused && !movie.clip.removed && !button.hidden);
+        assert.equal(button.dataset.audioPrompt, muted ? undefined : "Select for sound");
+        const retries = attempts.length;
+        videos.update(movie, null, true, false);
+        gestures.get("keydown")({isTrusted:false});
+        assert.equal(attempts.length, retries);
+        allowPlayback();
+        gestures.get("keydown")({isTrusted:true, key:"ArrowDown"});
+        assert.equal(attempts.length, retries + 1);
+        assert.ok(!movie.clip.paused && !movie.clip.removed);
+        assert.equal(movie.clip.muted, muted);
+        assert.equal(button.dataset.audioPrompt, undefined);
+        assert.equal(storage.get("numa.teaser.sound"), muted ? "off" : undefined);
+        controller.abort();
+    }
+});
+
+test("TV starts every new teaser with sound and leaves the outgoing muted clip silent", () => {
+    const storage = new Map([["numa.teaser.sound", "off"],
+        ["numa.reading-audio.v1", JSON.stringify({enabled:false, volume:0, lastVolume:.55})]]);
+    const {videos, button, attempts, controller} = player({banner:true, players:[], storage});
+    const a=layer("first.mp4"), b=layer("second.mp4"), c=layer("third.mp4");
+    videos.update(a, b.dataset.video, true, false);
+    assert.ok(!a.clip.muted && a.clip.volume === .55);
+    button.dispatchEvent(new Event("click"));
+    videos.update(a, b.dataset.video, true, false);
+    assert.ok(a.clip.muted);
+    videos.update(b, c.dataset.video, true, false);
+    assert.ok(!b.clip.muted && a.clip.muted);
+    assert.equal(button["aria-pressed"], "true");
+    videos.discard(a);
+    videos.update(c, null, true, false);
+    assert.equal(c.clip, a.clip);
+    assert.ok(!c.clip.muted);
+    assert.ok(attempts.every(a => !a.muted));
+    assert.equal(storage.get("numa.teaser.sound"), "off");
+    controller.abort();
+});
+
+test("TV keeps its activated pair during fades, skips and keyed replacements", async () => {
+    const players = [];
+    const first = player({banner:true, players, blockAudio:true});
+    const a = layer("a.mp4"), b = layer("b.mp4"), c = layer("c.mp4");
+    first.videos.update(a, b.dataset.video, true, false);
+    await Promise.resolve();
+    const [front, queued] = first.created;
+    first.allowPlayback();
+    first.button.dispatchEvent(new Event("click"));
+    assert.ok(!front.muted && !front.paused && queued.muted && queued.paused);
+    assert.deepEqual(first.attempts.slice(-2).map(a => a.muted), [false, true]);
+    first.videos.update(b, c.dataset.video, true, false);
+    assert.equal(b.clip, queued);
+    assert.equal(first.created.length, 2);
+    assert.equal(front.src, "a.mp4");
+    first.videos.discard(a);
+    assert.equal(front.src, "c.mp4");
+    assert.ok(front.muted && front.paused);
+    const skipped = layer("different.mp4");
+    first.videos.update(skipped, null, true, false);
+    assert.equal(skipped.clip, front);
+    assert.equal(front.src, "different.mp4");
+    first.videos.discard(b);
+    first.videos.retain(skipped);
+    first.controller.abort();
+    const second = player({banner:true, players});
+    second.videos.adopt(skipped);
+    second.videos.update(c, null, true, false);
+    assert.equal(c.clip, queued);
+    assert.equal(second.created.length, 0);
+    second.controller.abort();
+    assert.equal(players.length, 2);
+    assert.ok(players.every(v => v.paused && v.muted && !v.src));
+});
+
+test("moving focus to a shop action holds the slide without silencing the clip", () => {
+    let Banner, observe, focused = false;
+    const updates = [];
+    const frames = [layer("featured.mp4"), layer("next.mp4")];
+    for (const frame of frames)
+        frame.querySelector = selector => selector === ".feature-buttons:focus-within" ? focused : frame;
+    const document = Object.assign(new EventTarget(), {querySelectorAll: () => []});
+    runInNewContext(spotlight, {
+        HTMLElement: EventTarget, AbortController, document, queueMicrotask,
+        customElements: {define(name, type) { Banner = type; }},
+        requestAnimationFrame: callback => callback(),
+        matchMedia: () => new EventTarget(),
+        IntersectionObserver: class { constructor(callback) { observe = callback; } observe() {} },
+        TeaserVideos: class { update(frame, next, playing, reduced, rotation) { updates.push({playing, rotation}); } }
+    });
+    const banner = Object.assign(new Banner(), {
+        parentElement: {}, hasAttribute: () => false, querySelectorAll: () => frames, querySelector: () => null
+    });
+    banner.connectedCallback();
+    observe([{isIntersecting:true}]);
+    assert.ok(updates.at(-1).playing && updates.at(-1).rotation);
+    focused = true;
+    banner.dispatchEvent(new Event("focusin"));
+    assert.deepEqual(updates.at(-1), {playing:true, rotation:null});
+    document.hidden = true;
+    document.dispatchEvent(new Event("visibilitychange"));
+    assert.equal(updates.at(-1).playing, false);
+    banner.events.abort();
 });
 
 test("silent reader settings, volume and hidden or reduced-motion banners are respected", () => {

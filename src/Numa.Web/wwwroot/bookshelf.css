@@ -6,9 +6,16 @@
     padding-block: clamp(1rem, 2.4vw, 2.5rem) 4rem;
     overflow-wrap: anywhere;
 }
+.tv-address {
+    display:flex; flex-wrap:wrap; align-items:center; gap:.7rem 1rem;
+    margin:1rem auto 0; padding:.75rem 1rem; border-radius:.65rem;
+    color:#17324f; background:#f7f9fc; font-size:1rem;
+}
+.tv-address .button:focus { outline:3px solid #2273bb; outline-offset:3px; }
 .spotlight-slot { display: contents; }
 .home-feature {
-    --shade: #101822;
+    --shade: #0b0e12;
+    --copy-shade: color-mix(in srgb, var(--shade) 64%, transparent);
     isolation: isolate;
     position: relative;
     display: grid;
@@ -21,8 +28,10 @@
     color: var(--cover-credit);
     background: var(--shade);
 }
-.feature-frame > .feature-picture, .feature-frame::after { position: absolute; inset: 0; z-index: -1; }
 .feature-frame > .feature-picture {
+    position: absolute;
+    inset: 0;
+    z-index: -2;
     width: 70%;
     height: 100%;
     margin-inline-start: auto;
@@ -37,16 +46,21 @@
     object-fit: cover;
     object-position: inherit;
 }
-.feature-frame::after {
+/* Fade each picture from its own edge so the shading follows the image
+   through a crossfade, even when the next book uses a different crop. */
+.feature-frame > .feature-picture::after {
     content: "";
-    background: linear-gradient(90deg, var(--shade) 35%, color-mix(in srgb, var(--shade) 88%, transparent) 48%, transparent 79%);
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(90deg, var(--shade), var(--copy-shade) 24%, transparent 48%);
 }
 .feature-frame { grid-area: 1 / 1; min-width: 0; }
 /* Leave the left subject of a two-person still clear of the title gradient. */
 @media (min-width: 64rem) {
     .feature-frame > .feature-picture[data-edition-teaser] { width: 60%; }
-    .feature-frame:has(> .feature-picture[data-edition-teaser])::after {
-        background: linear-gradient(90deg, var(--shade) 40%, color-mix(in srgb, var(--shade) 82%, transparent) 46%, transparent 62%);
+    .feature-frame > .feature-picture[data-edition-teaser]::after {
+        background: linear-gradient(90deg, var(--shade), var(--copy-shade) 10%, transparent 29%);
     }
 }
 .home-feature .feature-frame[data-teaser] .feature-description { display: block; overflow: visible; text-wrap: pretty; }
@@ -62,10 +76,9 @@
 }
 .home-cover[aria-pressed=true] .home-art { outline: 3px solid var(--navy); outline-offset: 3px; }
 .feature-frame[inert] { visibility: hidden; pointer-events: none; }
-.feature-frame > .feature-picture { z-index: -2; }
 /* Keep only the previous photograph visible under the incoming image. */
 .feature-frame > .feature-picture[data-under] { visibility: visible; z-index: -3; }
-.feature-copy { width: min(53%, 40rem); }
+.feature-copy { width: min(46%, 40rem); }
 .feature-buttons {
     position: relative; margin-top: 1.4rem;
     display: flex; flex-wrap: wrap; align-items: center; gap: .75rem;
@@ -91,6 +104,18 @@ body.with-backdrop .shop-details .book-extras-page { margin: 1rem 0 0; padding: 
 .feature-sound[aria-pressed=false] .sound-waves, .feature-sound[aria-pressed=true] .sound-cross { display: none; }
 .feature-sound:hover { background: #101822; }
 .feature-sound:focus-visible { outline: 3px solid white; outline-offset: 3px; }
+html[data-tv] .feature-sound[data-audio-prompt]::before {
+    content: attr(data-audio-prompt);
+    position: absolute;
+    inset-inline-end: calc(100% + .55rem);
+    width: max-content;
+    max-width: min(60vw, 22rem);
+    padding: .5em .8em;
+    border-radius: .45rem;
+    background: rgb(9 17 26 / 88%);
+    font: 600 1rem/1.35 var(--sans);
+    pointer-events: none;
+}
 .feature-more {
     display: inline-flex; align-items: center; padding: .8em 1.15em;
     color: inherit; background: rgb(10 18 26 / 56%); border: 1px solid rgb(255 255 255 / 54%);
@@ -281,7 +306,9 @@ body.with-backdrop .shop-details .book-extras-page { margin: 1rem 0 0; padding: 
 @media (max-width: 46rem) {
     .home-feature { align-items: end; min-height: 0; padding: clamp(9rem, 25dvh, 15rem) 1.3rem 1.6rem; }
     .feature-frame > .feature-picture { width: 100%; height: 70%; }
-    .feature-frame::after { background: linear-gradient(transparent, color-mix(in srgb, var(--shade) 88%, transparent) 38%, var(--shade) 70%); }
+    .feature-frame > .feature-picture::after {
+        background: linear-gradient(transparent, color-mix(in srgb, var(--shade) 80%, transparent) 54%, var(--shade));
+    }
     .feature-copy { width: 100%; }
     .home-feature h1 { font-size: clamp(2rem, 8vw, 3.25rem); }
     .feature-buttons { gap: .55rem; margin-top: 1rem; }
@@ -293,8 +320,8 @@ body.with-backdrop .shop-details .book-extras-page { margin: 1rem 0 0; padding: 
         align-items: start;
     }
     .feature-frame[data-teaser] > .feature-picture { height: var(--photo-height); object-position: 66% 32%; }
-    .feature-frame[data-teaser]::after {
-        background: linear-gradient(transparent calc(var(--photo-height) * .55), var(--shade) var(--photo-height));
+    .feature-frame[data-teaser] > .feature-picture::after {
+        background: linear-gradient(transparent 66%, var(--shade));
     }
     .feature-description { -webkit-line-clamp: 3; }
     .library-page .catalog-search { order: 2; width: 100%; }
@@ -309,14 +336,14 @@ body.with-backdrop .shop-details .book-extras-page { margin: 1rem 0 0; padding: 
 
 @media (min-width: 900px) {
     html[data-tv] .home-shelf, html[data-tv] .library-page { max-width: none; }
-    html[data-tv] .home-feature { min-height: 47dvh; padding: 3.4vw; }
-    html[data-tv] .feature-copy { width: 51%; }
-    html[data-tv] .home-feature h1 { font-size: 4.5vw; }
+    html[data-tv] .home-feature { min-height: 41dvh; padding: 2.8vw; }
+    html[data-tv] .feature-copy { width: 47%; }
+    html[data-tv] .home-feature h1 { font-size: 3.75vw; }
     html[data-tv] .feature-context { font-size: 1rem; }
     html[data-tv] .feature-author, html[data-tv] .feature-action { font-size: 1.25rem; }
     html[data-tv] .feature-description { margin-top: .65em; font-size: 1.12rem; }
     html[data-tv] .feature-action { margin-top: 1em; }
-    html[data-tv] .home-cover { flex-basis: 15vw; }
+    html[data-tv] .home-cover { flex-basis: 12.5vw; }
     html[data-tv] .home-cover strong { font-size: 1.3rem; }
     html[data-tv] .home-row h2 { font-size: 1.85rem; }
     html[data-tv] .home-row :is(a, small), html[data-tv] .home-links a { font-size: 1rem; }

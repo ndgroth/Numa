@@ -14,7 +14,10 @@ customElements.define("numa-spotlight", class extends HTMLElement {
             const frames = [...this.querySelectorAll("[data-frame]")];
             const pictures = frames.map(frame => frame.querySelector(".feature-picture"));
             if (!frames.length) return;
-            const videos = new TeaserVideos(signal, this.querySelector(".feature-sound"));
+            // Keep the TV playback elements when the selected book replaces
+            // this banner. Released players have no source or media handlers.
+            const players = document.documentElement?.hasAttribute("data-tv") ? (slot.teaserPlayers ??= []) : null;
+            const videos = new TeaserVideos(signal, this.querySelector(".feature-sound"), players);
             const automaticFade = 1800;
             const motion = matchMedia("(prefers-reduced-motion: reduce)");
             const images = frames.map(frame => frame.querySelector("img"));
@@ -46,11 +49,11 @@ customElements.define("numa-spotlight", class extends HTMLElement {
                 videos.adopt(held.picture);
                 pictures[0].style.opacity = "0";
             }
-            // Blazor focuses the heading on navigation. Only pause for controls
-            // that would disappear when advancing to the next frame.
+            // Hold a focused action in place, but keep the current movie audible
+            // when the same remote key both moves focus and permits playback.
             const canPlay = () => !motion.matches && visible && !document.hidden &&
-                !frames[current].querySelector(".feature-buttons:focus-within") &&
                 ![...document.querySelectorAll("audio[controls], video[controls]")].some(v => !v.paused && !v.ended);
+            const holdFrame = () => !!frames[current].querySelector(".feature-buttons:focus-within");
             const schedule = () => {
                 if (signal.aborted) return;
                 if (loading) {
@@ -61,9 +64,15 @@ customElements.define("numa-spotlight", class extends HTMLElement {
                     }
                     return;
                 }
-                const next = frames.length > 1 ? pictures[(current + 1) % frames.length].dataset.video : null;
+                // A still between two teasers shouldn't consume the second
+                // player's activation. Keep just the next film ready for it.
+                let next;
+                for (let i = 1; i < pictures.length; i++) {
+                    next = pictures[(current + i) % pictures.length].dataset.video;
+                    if (next || !players) break;
+                }
                 videos.update(pictures[current], next, canPlay(), motion.matches,
-                    frames.length > 1 ? {photoMs: 10000, overlapMs: automaticFade, advance: () => move(1, true)} : null);
+                    frames.length > 1 && !holdFrame() ? {photoMs: 10000, overlapMs: automaticFade, advance: () => move(1, true)} : null);
             };
             const reveal = async () => {
                 const picture = pictures[0];
@@ -94,7 +103,7 @@ customElements.define("numa-spotlight", class extends HTMLElement {
                     const image = images[requested];
                     try { await image.decode(); } catch { /* Skip unavailable artwork. */ }
                     if (signal.aborted || ticket !== revision) return;
-                    if (automatic && !canPlay()) {
+                    if (automatic && (!canPlay() || holdFrame())) {
                         requested = current;
                         return;
                     }
@@ -106,7 +115,7 @@ customElements.define("numa-spotlight", class extends HTMLElement {
                     if (incoming !== pictures[current] && incoming !== pictures[requested]) videos.discard(incoming);
                     return;
                 }
-                if (automatic && !canPlay()) {
+                if (automatic && (!canPlay() || holdFrame())) {
                     videos.discard(incoming);
                     requested = current;
                     return;

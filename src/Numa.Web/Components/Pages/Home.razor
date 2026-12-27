@@ -1,3 +1,14 @@
 @page "/"
+@inject IConfiguration Configuration
+@inject NavigationManager Navigation
+@inject IWebHostEnvironment Environment
 
+@if (Environment.IsEnvironment(HomeReader.EnvironmentName) &&
+    HomeReader.TrustedTvAddress(Configuration, new Uri(Navigation.BaseUri).Host) is { } trusted)
+{
+    <aside class="tv-address">
+        <a href="@trusted" class="button button-primary" data-remote-start rel="noreferrer">Open trusted TV address</a>
+        <span>Pair once at the new address. Your guest readings stay here.</span>
+    </aside>
+}
 <Bookshelf Home="true" />

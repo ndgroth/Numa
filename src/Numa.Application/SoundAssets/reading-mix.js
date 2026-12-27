@@ -205,6 +205,10 @@ export function measure(buffer) {
 
 function calibration(buffer, kind, key, external) {
     const { level, rms, peak } = measure(buffer);
+    // The continuous TV bed uses only bundled air or its approved recording.
+    // Match quiet takes before the edition trim, speaker level and dialogue ducking.
+    if (kind === "background" && key === "room:continuous" && rms >= .001)
+        return Math.min(12, .5 / peak, .075 / Math.max(level, rms));
     // Keep library previews attenuation-only. Preserve the low noise floor
     // of room tone and the impact of a sharp contact without hard clipping.
     if (external) return Math.min(1, .6 / (peak || 1e-8), .075 / (rms || 1e-8));

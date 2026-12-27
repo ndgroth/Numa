@@ -1,6 +1,18 @@
 // Directional navigation is a second way to move focus. A page turn belongs
 // to the pager, and an action still requires explicit activation.
 const html = document.documentElement;
+// The standalone profile and account forms have no Blazor circuit. Let the
+// local launcher know the reader tab is still open while someone signs in.
+if (["127.0.0.1","localhost","[::1]"].includes(location.hostname) &&
+    document.querySelector(".startup-login,.account-page")) {
+    let timer;
+    const active = () => fetch("/_numa/startup", {cache:"no-store"}).catch(() => {});
+    window.addEventListener("pageshow", () => {
+        active();
+        timer = setInterval(active, 12000);
+    });
+    window.addEventListener("pagehide", () => clearInterval(timer));
+}
 const controls = 'a[href],button,input:not([type=hidden]),select,textarea,summary,[tabindex="0"]';
 const overlay = 'dialog[open],:popover-open';
 const solo = '.reading-room[data-panel="Read"]:not(.choosing-character)';
@@ -121,8 +133,9 @@ function closeLayer(event) {
         exit?.click();
         return true;
     }
-    if (location.pathname !== "/" && document.querySelector(".destinations")) {
-        document.querySelector(".destinations a")?.click();
+    const home = document.querySelector("[data-remote-back],.destinations a");
+    if (location.pathname !== "/" && home) {
+        home.click();
         return true;
     }
     return false;
@@ -132,7 +145,11 @@ document.addEventListener("keydown", event => {
         event.metaKey || event.shiftKey) return;
     const current = event.composedPath()[0];
     if (!(current instanceof HTMLElement)) return;
-    if (backKeys.has(event.key) || [10009,461].includes(event.keyCode)) {
+    // Some remotes send Backspace. Leave normal text editing to the browser.
+    const tv = html.hasAttribute("data-tv");
+    const editing = current.isContentEditable || current.matches("input:not([type=checkbox],[type=radio]),textarea,[role=textbox]");
+    const tvBack = tv && (event.key === "Back" || !editing && (event.key === "Backspace" || event.keyCode === 8));
+    if (tvBack || backKeys.has(event.key) || [10009,461].includes(event.keyCode)) {
         if (event.repeat || closeLayer(event)) event.preventDefault();
         return;
     }
@@ -140,24 +157,35 @@ document.addEventListener("keydown", event => {
     const ok = event.key === "Enter" || event.key === "Select";
     if (!arrow && !ok) return;
     if (ok && event.repeat) { event.preventDefault(); return; }
+    // Keep the remote on the reconnect prompt. Focusing Reload never activates it.
+    const retry = tv && first(document, ".splash [data-reload]:not([hidden])");
+    if (retry && (current !== retry || arrow)) {
+        event.preventDefault();
+        focus(retry);
+        return;
+    }
     // Arriving on the viewpoint picker with the remote must not change seats.
     // Enter opens the native picker. Its own controls then handle the selection.
     const remoteSelect = current.matches("select[data-remote-focus]");
     if (remoteSelect && ok) {
-        current.removeAttribute("data-remote-focus");
         if (current.showPicker) {
-            try { current.showPicker(); event.preventDefault(); } catch { /* use native keyboard behaviour */ }
+            try { current.showPicker(); event.preventDefault(); return; } catch { /* use native keyboard behaviour */ }
         }
+        current.removeAttribute("data-remote-focus");
         return;
     }
-    const field = current.matches("textarea,input:not([type=checkbox],[type=radio]),select") || current.isContentEditable;
-    if (field && !remoteSelect && !(event.key === "ArrowDown" && current.matches("input[type=search]"))) return;
+    // On a TV there is no Tab key to leave an email, password or action field.
+    // Keep horizontal editing keys and multi-line movement native.
+    const leaveField = tv && (event.key === "ArrowUp" || event.key === "ArrowDown") &&
+        current.matches("input:is(:not([type]),[type=text],[type=search],[type=email],[type=password],[type=range])");
+    if ((editing || current.matches("select")) && !remoteSelect && !leaveField &&
+        !(event.key === "ArrowDown" && current.matches("input[type=search]"))) return;
     const scope = itemScope();
     const room = document.querySelector(solo + ",.pair-reading");
     const atText = current.matches("body,main,h1,[data-page-text],.pair-text,[data-show-choices]") ||
         current.closest(".scene-text") && !current.matches(controls);
-    if (room && scope === document && atText) {
-        if (event.key === "ArrowRight" || event.key === "ArrowLeft" || ok && current.matches("[data-show-choices]")) return;
+    if (room && scope === document && atText && !(ok && current.matches("[data-show-choices]"))) {
+        if (event.key === "ArrowRight" || event.key === "ArrowLeft") return;
         event.preventDefault();
         if (event.key === "ArrowDown") {
             const toggle = first(room,"[data-show-choices]");
@@ -172,7 +200,7 @@ document.addEventListener("keydown", event => {
     }
     if (!current.matches(controls) || current.matches("body,main,h1")) {
         event.preventDefault();
-        focus(first(scope, "[data-remote-start]") ?? first(scope, '.pair-shell .book-actions [aria-label="Invite a friend"]')
+        focus(first(scope, "[data-remote-start],.account-form input:not([type=hidden])") ?? first(scope, '.pair-shell .book-actions [aria-label="Invite a friend"]')
             ?? first(scope === document ? document.querySelector("main") : scope));
         return;
     }

@@ -1,0 +1,180 @@
+"""Run against a disposable loopback reader with the startup profile picker enabled."""
+import re
+import sys
+from urllib.parse import parse_qs, urlsplit
+from uuid import uuid4
+
+from playwright.sync_api import expect, sync_playwright
+
+from first_reader import LAPTOP, fits, register_reader
+from profile_layout import check_startup_brand
+
+
+def picker(page, count, tv=False):
+    profiles = page.locator("main.profile-picker")
+    expect(profiles).to_be_visible()
+    check_startup_brand(profiles)
+    expect(profiles).to_have_accessible_name(re.compile(r"\S"))
+    expect(page.locator("#startup-splash, input[type=password], .profile-guest, [value=guest]")).to_have_count(0)
+    expect(profiles.get_by_role("button", name=re.compile("guest", re.I))).to_have_count(0)
+    expect(profiles.locator("button.profile-tile .profile-name")).to_have_count(count)
+    expect(profiles.locator(".profile-manage:visible")).to_have_count(int(count > 0))
+    add = profiles.get_by_role("link", name="Add profile", exact=True)
+    login = profiles.get_by_role("link", name="Sign in", exact=True)
+    expect(add).to_be_visible()
+    expect(login).to_be_visible()
+    if tv:
+        expect(page.locator("html")).to_have_attribute("data-tv", "")
+        expect(add).to_have_attribute("href", "/account/register?next=tv")
+        expect(login).to_have_attribute("href", "/account/sign-in?next=tv")
+    fits(page)
+    return profiles
+
+
+def check_login_layout(page):
+    dialog = page.locator(".login-dialog")
+    expect(dialog).to_be_in_viewport(ratio=1)
+    expect(page.locator("body")).to_have_css("background-color", "rgb(0, 0, 0)")
+    expect(dialog).to_have_css("background-color", "rgb(0, 0, 0)")
+    assert dialog.evaluate("""d => d.scrollHeight <= d.clientHeight && d.scrollWidth <= d.clientWidth &&
+        d.offsetWidth <= Math.max(400, innerWidth * .28)""")
+    check_startup_brand(dialog)
+    for control in dialog.locator("form :is(input:not([type=hidden]), select, button)").all():
+        assert control.bounding_box()["height"] >= 44
+
+
+def reopen(browser, page):
+    # A persistent reader session must not mask a broken saved-profile grant.
+    # Keep browser storage in memory and discard the active sign-in cookie.
+    state = page.context.storage_state()
+    state["cookies"] = [c for c in state["cookies"] if c["expires"] > 0
+                        and c["name"] not in ("numa.reader", "__Host-numa.reader")]
+    viewport = page.viewport_size
+    page.context.close()
+    return browser.new_page(viewport=viewport, storage_state=state)
+
+
+def pick_saved(page, profiles, name):
+    tile = profiles.get_by_role("button", name=name, exact=True)
+    tile.focus()
+    with page.expect_response(lambda r: r.request.is_navigation_request() and r.request.method == "POST") as result:
+        page.keyboard.press("Enter")
+    response = result.value
+    assert response.status in (302, 303)
+    target = urlsplit(response.url)
+    assert target.path == "/account/pick" and parse_qs(target.query).get("next") == ["tv"]
+    fields = parse_qs(response.request.post_data or "")
+    assert "__RequestVerificationToken" in fields and "password" not in fields and "email" not in fields
+    assert len(fields["profile"]) == 1 and fields["profile"][0].isdigit()
+    expect(page.locator(".home-shelf")).to_be_visible()
+    page.get_by_role("link", name="My uploads", exact=True).click()
+    expect(page.locator('input[name="pdf"]')).to_be_visible()
+
+
+def new_profile(browser, page, origin):
+    """Create a username through the picker, then reuse it without an active session."""
+    username, password = "River" + uuid4().hex[:12], uuid4().hex
+    page.goto(origin + "/?tv=1")
+    picker(page, 0, tv=True).locator(".profile-add").click()
+    check_login_layout(page)
+    page.get_by_label("Username or email", exact=True).fill(username)
+    page.get_by_label("Password", exact=True).fill(password)
+    page.get_by_label("Confirm password").fill(password)
+    page.get_by_label("Country").select_option("FR")
+    page.get_by_role("button", name="Create profile", exact=True).click()
+    expect(page.locator(".home-shelf")).to_be_visible(timeout=15000)
+    page.get_by_role("button", name="Manage account", exact=True).click()
+    page.get_by_role("link", name="Switch profile", exact=True).click()
+    picker(page, 1)
+    page = reopen(browser, page)
+    page.goto(origin + "/?tv=1")
+    pick_saved(page, picker(page, 1, tv=True), username)
+    # A second browser sees only its own pairing and must sign in once.
+    state = page.context.storage_state()
+    state["cookies"] = [c for c in state["cookies"] if c["name"] == "__Host-numa.device"]
+    state["origins"] = []
+    second = browser.new_page(viewport=LAPTOP, storage_state=state)
+    second.goto(origin + "/uploads")
+    picker(second, 0).locator(".profile-sign-in").click()
+    check_login_layout(second)
+    second.get_by_label("Username or email", exact=True).fill(username)
+    second.get_by_label("Password", exact=True).fill(password)
+    second.get_by_role("button", name="Sign in", exact=True).click()
+    expect(second.locator('input[name="pdf"]')).to_be_visible(timeout=15000)
+    second = reopen(browser, second)
+    second.goto(origin + "/?tv=1")
+    pick_saved(second, picker(second, 1, tv=True), username)
+    second.context.close()
+    page.goto(origin + "/account/delete")
+    page.locator('input[name="confirm"]').fill("DELETE")
+    page.get_by_label("Password", exact=True).fill(password)
+    page.get_by_role("button", name="Delete your account", exact=True).click()
+    picker(page, 0)
+    page.context.close()
+
+
+def run(browser, origin):
+    tv = origin + "/?tv=1"
+    switch = origin + "/profiles?next=tv"
+    page = browser.new_page(viewport=LAPTOP)
+    page.goto(origin + "/")
+    picker(page, 0)
+    email, password = register_reader(page, origin, "Aster")
+    page.goto(switch)
+    profiles = picker(page, 1)
+    name = profiles.locator("button.profile-tile .profile-name").inner_text()
+    assert name.startswith("Aster") and "@" not in name
+    page = reopen(browser, page)
+    page.set_viewport_size({"width": 1920, "height": 1080})
+    page.goto(tv)
+    pick_saved(page, picker(page, 1, tv=True), name)
+    page.goto(switch)
+    picker(page, 1, tv=True).locator(".profile-manage").click()
+    page.locator("button.profile-forget").click()
+    if page.locator(".profile-done").is_visible():
+        page.locator(".profile-done").click()
+    picker(page, 0)
+
+    page = reopen(browser, page)
+    page.goto(tv)
+    profiles = picker(page, 0, tv=True)
+    page.keyboard.press("ArrowDown")
+    expect(profiles.locator(".profile-add")).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(page).to_have_url(origin + "/account/register?next=tv")
+    check_login_layout(page)
+    expect(page.get_by_label("Username or email", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="Create profile")).to_be_visible()
+    page.goto(tv)
+    picker(page, 0, tv=True).get_by_role("link", name="Sign in", exact=True).click()
+    check_login_layout(page)
+    page.get_by_label("Username or email", exact=True).fill(email)
+    page.keyboard.press("ArrowDown")
+    secret = page.get_by_label("Password", exact=True)
+    expect(secret).to_be_focused()
+    secret.fill(password)
+    page.keyboard.press("ArrowDown")
+    expect(page.get_by_role("button", name="Sign in", exact=True)).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(page.locator(".home-shelf")).to_be_visible()
+    page = reopen(browser, page)
+    page.goto(tv)
+    pick_saved(page, picker(page, 1, tv=True), name)
+    page.get_by_role("button", name="Manage account", exact=True).click()
+    page.get_by_role("link", name="Sign out", exact=True).click()
+    page.get_by_role("button", name="Sign out", exact=True).click()
+    picker(page, 0)
+    page.context.close()
+    new_profile(browser, browser.new_page(viewport=LAPTOP), origin)
+
+
+if __name__ == "__main__":
+    address = urlsplit(sys.argv[1] if len(sys.argv) == 2 else "")
+    if (address.scheme not in ("http", "https") or address.hostname not in ("localhost", "127.0.0.1", "::1")
+            or address.username is not None or address.path not in ("", "/") or address.query or address.fragment):
+        raise SystemExit("Pass a disposable loopback reader origin with the profile picker enabled.")
+    with sync_playwright() as pw:
+        engine = pw.chromium.launch()
+        run(engine, f"{address.scheme}://{address.netloc}")
+        engine.close()
+    print("Account-only picker, TV login, credential-free profile reuse, uploads, forgetting and sign-out passed.")

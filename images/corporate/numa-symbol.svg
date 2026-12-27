@@ -1,5 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="240" height="272" viewBox="0 0 240 272" role="img" aria-labelledby="title">
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="272" viewBox="0 0 240 272" role="img" aria-labelledby="title" id="on-dark">
   <title id="title">Numa symbol</title>
+  <style>
+    #on-dark:target > path:first-of-type { fill: #FFFFFF; }
+    #on-dark:target > path:last-of-type { fill: #FF4351; }
+  </style>
   <path fill="#17324F" d="M0 0 120 136 56 92.48V208.53L0 272ZM240 272 120 136 184 179.52V63.47L240 0Z"/>
   <path fill="#C80000" d="M120 136 240 217.6V272Z"/>
 </svg>

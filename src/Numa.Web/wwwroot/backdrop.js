@@ -2,7 +2,13 @@
 // Coalesce the old page unmounting and the new one rendering into one selection.
 customElements.define("numa-backdrop-source", class extends HTMLElement {
     static observedAttributes = ["book"];
-    attributeChangedCallback() { document.dispatchEvent(new Event("numa-book-change")); }
+    attributeChangedCallback(_, before, book) {
+        if (before === book) return;
+        // A newly selected cover has its own sequence even when it names
+        // the same book. Unrelated renders keep the same selection.
+        this.selection = book ? {book} : null;
+        document.dispatchEvent(new Event("numa-book-change"));
+    }
     connectedCallback() { document.dispatchEvent(new Event("numa-book-change")); }
     disconnectedCallback() { document.dispatchEvent(new Event("numa-book-change")); }
 });
@@ -22,7 +28,7 @@ customElements.define("numa-backdrop", class extends HTMLElement {
         const {signal} = controller;
         let visible = false, hovering = false, catalogue, current, currentBook, currentSource, poolSource;
         let photos = [], position = 0, request = 0, pendingSource, incoming;
-        const selected = () => document.querySelector("numa-backdrop-source")?.getAttribute("book") || null;
+        const selected = () => document.querySelector("numa-backdrop-source")?.selection ?? null;
         const running = () => visible && !document.hidden && !signal.aborted;
         let settled = false;
         const cameras = new Map();
@@ -108,13 +114,15 @@ customElements.define("numa-backdrop", class extends HTMLElement {
                 });
                 const books = await catalogue;
                 if (stale()) return;
+                let restarting = false;
                 if (source !== poolSource || !photos.length) {
-                    const book = source && books.find(b => b.id === source || b.libraryId === source);
+                    const book = source && books.find(b => b.id === source.book || b.libraryId === source.book);
                     const all = books.flatMap(b => b.photos.map(url => ({url, id:b.id, title:b.title, video:b.videos?.[url]})));
-                    photos = shuffle(book ? all.filter(p => p.id === book.id) : all);
+                    restarting = !!book;
+                    photos = book ? all.filter(p => p.id === book.id) : shuffle(all);
                     if (!photos.length) return;
                     // On full document navigations, restore only an image still in the public list.
-                    if (!current && !document.getElementById("startup-splash")) {
+                    if (!book && !current && !document.getElementById("startup-splash")) {
                         let last;
                         try { last = sessionStorage.getItem("numa.backdrop"); } catch {}
                         const previous = all.find(p => p.url === last);
@@ -135,7 +143,7 @@ customElements.define("numa-backdrop", class extends HTMLElement {
                 }
                 for (let tries = 0; tries < Math.min(3, photos.length); tries++) {
                     const photo = photos[position++ % photos.length];
-                    if (current && (current.querySelector("img") ?? current).getAttribute("src") === photo.url) {
+                    if (!restarting && current && (current.querySelector("img") ?? current).getAttribute("src") === photo.url) {
                         if (photos.length === 1) { currentSource = source; return; }
                         continue;
                     }

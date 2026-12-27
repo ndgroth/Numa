@@ -65,7 +65,7 @@ public sealed class StripeMarketplace(IConfiguration configuration, IWebHostEnvi
         {
             var seller = await new AccountService(client).CreateAsync(new AccountCreateOptions
             {
-                Type = "express", Country = author.Country, Email = author.Email,
+                Type = "express", Country = author.Country, Email = author.Email.Contains('@') ? author.Email : null,
                 Capabilities = new AccountCapabilitiesOptions { Transfers = new AccountCapabilitiesTransfersOptions { Requested = true } }
             }, new RequestOptions { IdempotencyKey = $"numa-seller-{author.Id}" }, token);
             account = await store.SaveStripeSellerAsync(author.Id, seller.Id, token);

@@ -40,7 +40,8 @@ public sealed record EditionTeaser(int Version, string BookId, string Edition, s
         if (BookId != id || Edition != edition || !Digest.Equals(digest, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("The teaser does not match the published edition.");
         var path = $"/edition-teasers/{Uri.EscapeDataString(id)}/{Uri.EscapeDataString(edition)}";
-        return Frames.Select(f => new BookTeaser(f.Text, $"{path}/{f.Image}/{f.Sha256}",
+        // Keep the reviewed register intact. Playback follows the scene numbers.
+        return Frames.OrderBy(f => f.Image).Select(f => new BookTeaser(f.Text, $"{path}/{f.Image}/{f.Sha256}",
             f.VideoSha256 is { } hash ? $"{path}/{f.Image}/{hash}.mp4" : null)).ToArray();
     }
 }

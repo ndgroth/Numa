@@ -98,6 +98,23 @@ internal static class SoundDiscoveryChecks
                 { [StoryTask.SoundEffects] = new(ContextSoundEffects.DefaultModel, null, null) }), new SoundCache(), new TestSoundBudget());
         var cache = new PlanCache();
         var service = new SoundEnrichment(director, library, generator, cache, cache);
+        var between = new SoundFrame("Cloister", "Arrival", "She waited for a reply.", null, [], [], [], null, false);
+        Task<SoundPlaylist> Background(SoundFrame frame, bool continuous = true) =>
+            service.PlanAsync("baseline", frame, "1.0", true, () => throw new InvalidOperationException("Unexpected provider"),
+                _ => null, file => file, default, continuousAmbience: continuous);
+        var air = await Background(between);
+        Check.That(air.Layers is [{ Key: "room:continuous", Atmosphere: true, Repeat: "loop" }] &&
+            air.Ambient.Length > 0 && (await Background(between, false)).Layers.Count == 0 &&
+            (await Background(between with { Baseline = "rain" })).Layers is [{ Key: "rain" }],
+            "a continuous background fills gaps without replacing weather or changing the ordinary reading");
+        foreach (var silent in new[]
+        {
+            between with { Baseline = "silence" }, between with { AtRest = true },
+            between with { KeepExpositionQuiet = true }, between with { EnvironmentKind = "quiet" },
+            between with { Changes = [new(0, Hush: true)] }, between with { Passage = "Silence fell." }
+        })
+            Check.That((await Background(silent)).Layers.Count == 0,
+                "an explicit silence or unavailable hearing cannot be filled with continuous ambience");
         var mixed = new SoundFrame("Office", "Arrival", "Footsteps echoed. A clock was ticking.", null,
             [], [], [], null, false)
         {

@@ -3,7 +3,10 @@
 class TeaserVideos {
     static #owner;
     static #preference = "numa.teaser.sound";
+    static #mutedClips = new WeakSet();
     #next;
+    #upcoming;
+    #players;
     #active = new Map();
     #waiting = new Map();
     #timer;
@@ -11,33 +14,43 @@ class TeaserVideos {
     #control;
     #playing = false;
     #muted = false;
-    #blocked = false;
+    #blocked = null;
     #gain = 1;
     #fade;
 
-    constructor(signal, control) {
+    constructor(signal, control, players = null) {
         signal.addEventListener("abort", () => this.clear(), {once:true});
         // Backdrops have no sound control and never acquire audio.
         if (!control) return;
         this.#control = control;
+        this.#players = players;
         try {
             const setting = localStorage.getItem(TeaserVideos.#preference);
             const reader = JSON.parse(localStorage.getItem("numa.reading-audio.v1") || "{}");
-            this.#muted = setting ? setting === "off" : reader.enabled === false || reader.volume === 0;
+            if (!players) this.#muted = setting ? setting === "off" : reader.enabled === false || reader.volume === 0;
             const volume = reader.volume || reader.lastVolume;
             if (Number.isFinite(volume) && volume > 0) this.#gain = Math.min(1, volume);
         } catch { /* Storage is optional in private windows. */ }
         control.addEventListener("click", () => {
             this.#muted = this.#audible();
-            this.#blocked = false;
-            try { localStorage.setItem(TeaserVideos.#preference, this.#muted ? "off" : "on"); } catch {}
+            if (this.#players) {
+                // Mute the current TV picture through the end of its dissolve,
+                // even if the banner is replaced while it is still visible.
+                for (const video of this.#active.values()) {
+                    if (!video) continue;
+                    if (this.#muted) TeaserVideos.#mutedClips.add(video);
+                    else TeaserVideos.#mutedClips.delete(video);
+                }
+            } else {
+                try { localStorage.setItem(TeaserVideos.#preference, this.#muted ? "off" : "on"); } catch {}
+            }
             this.#activate();
         }, {signal});
-        // Unblock only a browser-imposed mute. An explicit mute always wins.
+        // A TV browser can require a gesture even for silent clips. Restart
+        // playback in the gesture itself, keeping the viewer's mute preference.
         const activate = event => {
-            if (!this.#playing || !this.#blocked || this.#muted || control.contains(event.target) ||
+            if (!this.#playing || !this.#blocked || control.contains(event.target) ||
                 event.isTrusted === false || event.metaKey || event.altKey || event.ctrlKey) return;
-            this.#blocked = false;
             this.#activate();
         };
         for (const event of ["pointerup", "keydown", "click"])
@@ -49,10 +62,21 @@ class TeaserVideos {
     }
 
     #activate() {
+        this.#blocked = null;
         this.#sound();
-        if (this.#audible())
-            for (const video of this.#active.values())
-                if (video?.paused && !video.ended) this.#play(video);
+        if (!this.#playing) return;
+        // Android WebView grants playback to individual elements. Use the
+        // viewer's sound-on gesture for both sides of the next dissolve.
+        const enablePair = this.#players && this.#audible();
+        for (const [layer, video] of this.#active)
+            if (video && !video.ended && (video.paused || enablePair)) this.#play(layer, video);
+        if (enablePair && this.#next) {
+            // The queued clip stays silent and at its start. pause() can
+            // interrupt the play promise before the first frame is decoded.
+            this.#next.muted = true;
+            this.#next.play().catch(() => {});
+            this.#next.pause();
+        }
     }
 
     #sound() {
@@ -71,19 +95,25 @@ class TeaserVideos {
         const audible = this.#audible();
         for (const video of this.#active.values()) {
             if (!video) continue;
-            video.muted = !audible;
+            video.muted = !audible || TeaserVideos.#mutedClips.has(video);
         }
         this.#control.setAttribute("aria-pressed", String(audible));
-        this.#control.title = audible ? "Mute teaser" : "Unmute teaser";
+        this.#control.title = audible ? (this.#players ? "Mute this teaser" : "Mute teaser") : "Unmute teaser";
+        if (this.#playing && this.#blocked && !this.#muted)
+            this.#control.dataset.audioPrompt = "Select for sound";
+        else delete this.#control.dataset.audioPrompt;
     }
 
-    #play(video) {
+    #play(layer, video) {
         video.play().catch(error => {
-            if (!this.#playing || !video.paused || !video.onerror || error?.name === "AbortError") return;
-            if (this.#control && !video.muted && error?.name === "NotAllowedError") {
-                this.#blocked = true;
+            if (!this.#playing || !video.paused || this.#active.get(layer) !== video || error?.name === "AbortError") return;
+            if (this.#control && error?.name === "NotAllowedError") {
+                // Try silent autoplay once. If that is denied too, hold the
+                // photo and keep the speaker available for a direct retry.
+                this.#blocked = video.muted ? "playback" : "sound";
                 this.#sound();
-                this.#play(video);
+                if (this.#blocked === "playback") this.#waiting.get(layer)?.();
+                else this.#play(layer, video);
             } else video.onerror();
         });
     }
@@ -117,8 +147,9 @@ class TeaserVideos {
     }
 
     #prepare(url) {
-        const video = document.createElement("video");
-        video.defaultMuted = !this.#control || this.#muted || this.#blocked;
+        const video = this.#players?.pop() ?? document.createElement("video");
+        TeaserVideos.#mutedClips.delete(video);
+        video.defaultMuted = !this.#control || (!this.#players && (this.#muted || !!this.#blocked));
         video.muted = true;
         video.loop = true;
         video.playsInline = true;
@@ -136,6 +167,22 @@ class TeaserVideos {
         video.remove();
         video.removeAttribute("src");
         video.load();
+        if (this.#players && this.#players.length < 2) {
+            video.classList.remove("playing");
+            this.#players.push(video);
+        }
+    }
+
+    #preload(wanted) {
+        this.#upcoming = wanted;
+        if (this.#next && this.#next.getAttribute("src") !== wanted) {
+            this.#release(this.#next);
+            this.#next = null;
+        }
+        // During the fade both TV players are on screen. Queue the following
+        // source only once the outgoing player is free to take it.
+        if (wanted && !this.#next && (!this.#players || this.#active.size < 2))
+            this.#next = this.#prepare(wanted);
     }
 
     discard(layer) {
@@ -143,6 +190,7 @@ class TeaserVideos {
         const video = this.#active.get(layer);
         this.#active.delete(layer);
         if (video) this.#release(video);
+        if (this.#players && this.#upcoming) this.#preload(this.#upcoming);
         this.#sound();
     }
 
@@ -170,7 +218,7 @@ class TeaserVideos {
         if (!layer.dataset.video) return;
         this.update(layer, null, true, false, null, true);
         const video = this.#active.get(layer);
-        if (!video || video.classList.contains("playing")) return;
+        if (!video || this.#blocked === "playback" || video.classList.contains("playing")) return;
         await new Promise(resolve => {
             const finish = () => {
                 clearTimeout(timer);
@@ -187,6 +235,7 @@ class TeaserVideos {
 
     clear() {
         this.#playing = false;
+        this.#upcoming = null;
         this.#fade?.();
         this.cancelAdvance();
         for (const layer of this.#active.keys()) this.discard(layer);
@@ -230,6 +279,10 @@ class TeaserVideos {
     }
 
     #attach(layer, video) {
+        if (this.#players) {
+            this.#muted = TeaserVideos.#mutedClips.has(video);
+            this.#blocked = null;
+        }
         this.#active.set(layer, video);
         video.onplaying = () => video.classList.add("playing");
         video.onerror = () => {
@@ -246,6 +299,8 @@ class TeaserVideos {
         this.cancelAdvance();
         const url = layer?.dataset.video;
         if (playing && url && !this.#active.has(layer)) {
+            if (this.#players && this.#next && this.#next.getAttribute("src") !== url)
+                this.#preload(null);
             const prepared = this.#next?.getAttribute("src") === url;
             const video = prepared ? this.#next : this.#prepare(url);
             if (prepared) this.#next = null;
@@ -263,14 +318,9 @@ class TeaserVideos {
             if (!playing) {
                 video.pause();
                 this.#waiting.get(owner)?.();
-            } else if (video.paused && (!video.ended || video.loop)) this.#play(video);
+            } else if (this.#blocked !== "playback" && video.paused && (!video.ended || video.loop)) this.#play(owner, video);
         }
-        const wanted = playing ? upcoming : null;
-        if (this.#next && this.#next.getAttribute("src") !== wanted) {
-            this.#release(this.#next);
-            this.#next = null;
-        }
-        if (wanted && !this.#next) this.#next = this.#prepare(wanted);
+        this.#preload(playing ? upcoming : null);
         if (playing && rotation) this.#schedule(this.#active.get(layer), rotation);
     }
 }
