@@ -2,7 +2,6 @@ using System.Security.Claims;
 using System.Text;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
-using Microsoft.AspNetCore.Components.Endpoints;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.StaticFiles;
@@ -52,7 +51,7 @@ public static class ReaderSetup
         services.AddSingleton<IModelSettingsRepository>(sp => sp.GetRequiredService<PostgresReadingStore>());
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<PasswordResetDelivery>();
-        services.AddReaderWorker<PasswordResetWorker>();
+        services.AddReaderWorker<PasswordResetWorker>(forSignIn: true);
         services.AddSingleton<SoundDirector>();
         services.AddSingleton<ReaderMediaScope>();
         services.AddReaderWorker<ReaderImages>();
@@ -91,6 +90,7 @@ public static class ReaderSetup
     public static void UseNumaReader(this WebApplication app)
     {
         var profiles = app.Services.GetService<DeviceProfiles>();
+        var startup = app.Services.GetRequiredService<ReaderStartup>();
         app.UseAuthentication();
         app.Use(async (context, next) =>
         {
@@ -104,10 +104,16 @@ public static class ReaderSetup
             if (profiles is not null)
             {
                 var registered = context.User.HasClaim("numa.account", "true");
-                if (DeviceProfiles.IsEntry(context.Request) || !registered && HttpMethods.IsGet(context.Request.Method) &&
-                    context.GetEndpoint()?.Metadata.GetMetadata<ComponentTypeMetadata>() is not null)
+                var document = HttpMethods.IsGet(context.Request.Method) && ReaderStartupExtensions.IsReaderPage(context);
+                if (DeviceProfiles.IsEntry(context.Request) || !registered && document)
                 {
                     await AccountEndpoints.Profiles(context, profiles).ExecuteAsync(context);
+                    return;
+                }
+                if (registered && document && startup.Current is { Ready: false } progress)
+                {
+                    startup.RequestReader();
+                    await ReaderStartupExtensions.ShowSplashAsync(context, progress with { Message = "Loading your library" });
                     return;
                 }
                 if (!registered && context.Request.Path.StartsWithSegments("/_blazor"))
@@ -198,7 +204,7 @@ public static class ReaderSetup
         {
             var previews = await store.ShopPreviewsAsync(token);
             var listings = ShopPreviewPackage.Merge(library.Catalogue(), previews);
-            return Results.Ok(BookBackdrop.From(listings, previews).ToArray());
+            return Results.Ok(BookBackdrop.From(listings).ToArray());
         });
 
         media.MapGet("/edition-teasers/{id}/{edition}/{index:int}/{hash}", async (string id, string edition,

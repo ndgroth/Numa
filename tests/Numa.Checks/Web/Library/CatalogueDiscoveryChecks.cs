@@ -82,12 +82,10 @@ internal static class CatalogueDiscoveryChecks
         Check.That(card is { PriceCents: 999, Currency: "EUR", PreviewOnly: true, CatalogueOnly: true, FreeToRead: false } &&
             new CatalogueDiscovery { Availability = CatalogueDiscovery.Access.Purchase }.Results([card], feedback).Count == 0,
             "a preview list price does not make the book purchasable");
-        var backdrop = BookBackdrop.From([card, card with { Personal = true },
-            owned with { Teasers = [new("Cover", owned.CoverUrl)] }], [eight]).Single();
-        Check.That(backdrop.Id == card.Id && backdrop.LibraryId == owned.Id && backdrop.Photos.Length == 8 &&
-            backdrop.Photos.SequenceEqual(Enumerable.Range(1, 8).Select(i => $"/shop-art/preview-bay/{i}")) &&
-            !backdrop.Photos.Contains(card.CoverUrl),
-            "backgrounds use public scene photos in number order, never covers or private books");
+        var covers = BookBackdrop.From([card, card with { Personal = true, CoverUrl = "/private" },
+            owned, free with { CoverUrl = "/book-covers/boat/2.0" }, card]);
+        Check.That(covers.Select(b => b.CoverUrl).SequenceEqual(["/shop-art/preview-bay/0", "/book-covers/boat/2.0"]),
+            "backgrounds include distinct public covers even without teasers, skipping empty and private artwork");
         foreach (var invalid in new[] { 0, 1, 9 })
         {
             var frames = eight.Teaser!.ToArray();
@@ -104,8 +102,8 @@ internal static class CatalogueDiscoveryChecks
         movieFrames[0] = movieFrames[0] with { VideoSha256 = digest };
         var movieCard = Read(new(3, [eight with { Teaser = movieFrames }])).Books.Single().Card();
         var movieBackdrop = BookBackdrop.From([movieCard]).Single();
-        Check.That(movieBackdrop.Videos?.Count == 1 &&
-            movieBackdrop.Videos[movieCard.Teasers[^1].ImageUrl] == movieCard.Teasers[^1].VideoUrl &&
+        Check.That(movieBackdrop.CoverUrl == movieCard.CoverUrl &&
+            movieCard.Teasers[^1].VideoUrl == $"/shop-clips/{movieCard.Id}/8/{digest}" &&
             movieCard.Teasers[^1].Text == "Scene 8" && movieCard.Teasers[0].VideoUrl == null,
             "sorting keeps clips and captions attached to their own public photos");
         movieFrames[0] = movieFrames[0] with { VideoSha256 = "unverified" };

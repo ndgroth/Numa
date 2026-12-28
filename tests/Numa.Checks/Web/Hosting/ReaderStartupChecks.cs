@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
@@ -241,9 +242,88 @@ internal static class ReaderStartupChecks
         finally { directory.Delete(recursive: true); }
     }
 
+    private static async Task ProfileLaunchAsync()
+    {
+        var local = Path.Combine(Path.GetTempPath(), "Profile check");
+        var home = new Uri("https://localhost:54179/");
+        var window = ReaderStartupExtensions.FullscreenWindow("msedge.exe", local, home);
+        Check.That(!window.UseShellExecute && window.ArgumentList.Contains("--start-fullscreen") &&
+            window.ArgumentList.Contains("--new-window") && window.ArgumentList[^1] == home.AbsoluteUri &&
+            window.ArgumentList.Contains("--user-data-dir=" + Path.Combine(local, "Numa", "Reader")),
+            "the desktop launch keeps one dedicated browser profile and full screen through sign-in");
+
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
+        builder.Logging.ClearProviders();
+        builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
+        builder.Services.AddRazorComponents().AddInteractiveServerComponents();
+        builder.Services.AddAuthentication(ReaderSetup.Scheme).AddCookie(ReaderSetup.Scheme);
+        builder.Services.AddAuthorization();
+        builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton<DeviceProfiles>();
+        builder.Services.AddSingleton<ReaderStartup>();
+        await using var app = builder.Build();
+        app.UseReaderStartup();
+        app.UseNumaReader();
+        app.Run(context =>
+        {
+            context.Response.StatusCode = 204;
+            return Task.CompletedTask;
+        });
+        var pipeline = ((IApplicationBuilder)app).Build();
+        var startup = app.Services.GetRequiredService<ReaderStartup>();
+
+        async Task<(int Code, string Body)> Request(string path, bool signedIn = false, string method = "GET")
+        {
+            await using var scope = app.Services.CreateAsyncScope();
+            using var body = new MemoryStream();
+            var ctx = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+            ctx.Request.Scheme = "https";
+            ctx.Request.Host = new HostString("localhost");
+            ctx.Request.Method = method;
+            ctx.Request.Path = path;
+            ctx.Request.Headers.Accept = "text/html";
+            ctx.Response.Body = body;
+            if (path is "/" or "/bookshelf")
+                ctx.SetEndpoint(new Endpoint(null, new EndpointMetadataCollection(new ComponentTypeMetadata(typeof(App))), "reader"));
+            if (signedIn)
+                ctx.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("numa.account", "true"),
+                    new Claim(ClaimTypes.NameIdentifier, "reader")], ReaderSetup.Scheme));
+            await pipeline(ctx).WaitAsync(TimeSpan.FromSeconds(5));
+            return (ctx.Response.StatusCode, Encoding.UTF8.GetString(body.ToArray()));
+        }
+
+        foreach (var path in new[] { "/", "/profiles", "/account/sign-in" })
+        {
+            var cold = await Request(path);
+            Check.That(cold.Code == 200 && cold.Body.Contains("data-starting=\"profiles\"") &&
+                !cold.Body.Contains("data-blazor=") && !cold.Body.Contains("<!--Blazor:") && !cold.Body.Contains("MudBlazor"),
+                $"cold {path} immediately shows progress without waiting for a database");
+        }
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var waiting = startup.OpenProfilesAsync(timeout.Token);
+        var status = await Request("/_numa/startup");
+        Check.That(JsonSerializer.Deserialize<StartupProgress>(status.Body, JsonSerializerOptions.Web)
+            is { AccountsReady: true, Ready: false, Failed: false } && startup.AccountsReady.IsCompletedSuccessfully &&
+            (await Request("/health/ready")).Code == 503 && (await Request("/_numa/session")).Code == 503 &&
+            (await Request("/_blazor/negotiate", method: "POST")).Code == 503,
+            "password recovery can run before books load while health and circuits still wait for the full reader");
+        var picker = await Request("/", signedIn: true);
+        Check.That(picker.Body.Contains("profile-picker") && picker.Body.Contains("/fullscreen.js") &&
+            picker.Body.Contains("data-fullscreen-toggle") &&
+            (await Request("/bookshelf")).Body.Contains("profile-picker") &&
+            (await Request("/account/sign-in")).Code == 204 && (await Request("/account/pick", method: "POST")).Code == 204 &&
+            !waiting.IsCompleted, "the profile chooser, account requests and a guest document cannot start loading books");
+        var loadingPage = await Request("/bookshelf", signedIn: true);
+        await waiting;
+        Check.That(loadingPage.Code == 200 && loadingPage.Body.Contains("data-starting=\"true\"") &&
+            !loadingPage.Body.Contains("profile-picker") && !startup.Ready.IsCompleted,
+            "a verified document starts the library and shows progress without connecting Blazor early");
+    }
+
     internal static async Task RunAsync()
     {
         await LocalTabsAsync();
+        await ProfileLaunchAsync();
         await HostingAsync();
         await HomeReaderChecks.RunAsync();
         await ReplicatedKeysAsync();

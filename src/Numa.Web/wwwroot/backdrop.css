@@ -27,20 +27,6 @@ body.with-backdrop {
 @media (prefers-reduced-motion: no-preference) {
     .backdrop-art > * { transition: opacity var(--fade-time, 3s) ease-in-out; }
 }
-.backdrop-clip { overflow: hidden; }
-.backdrop-clip > :is(img, video) {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-}
-:is(.backdrop-clip, .feature-picture) > video {
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity .25s ease-out;
-}
-:is(.backdrop-clip, .feature-picture) > video.playing { opacity: 1; }
 .backdrop-credit:not([hidden]) {
     --gap: min(.8rem, 4vw);
     --edge: max(var(--gap), env(safe-area-inset-right), env(safe-area-inset-left));
@@ -96,13 +82,13 @@ body.with-backdrop > main { padding-bottom: max(6rem, calc(5rem + env(safe-area-
 }
 body.with-backdrop :is(.catalogue-discovery, .book-extras-page, .account-page, .notice-page,
     .shared-setup, .pair-lobby, .reading-room.choosing-character, .library-bar,
-    .library-page > .page-heading, main:has(.upload-heading)) {
+    .library-page > .page-heading, main:has(> .upload-heading)) {
     background: var(--glass);
     padding: clamp(.85rem, 2vw, 1.75rem);
     margin-block: 1.2rem;
     border-radius: .8rem;
 }
-body.with-backdrop main:has(.upload-heading), body.with-backdrop main.account-page { margin-bottom: 6rem; }
+body.with-backdrop main:has(> .upload-heading), body.with-backdrop main.account-page { margin-bottom: 6rem; }
 body.with-backdrop .library-bar { margin-top: -.6rem; }
 body.with-backdrop .home-row :is(h2, .row-title a, .row-title > span, .home-cover, .home-cover small),
 body.with-backdrop main > :is(.page-heading:not(.upload-heading), .catalogue-intro, .desk-note),

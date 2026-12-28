@@ -31,7 +31,15 @@
 .device-toggle:hover,.masthead:has(#numa-account:popover-open) .profile { background:var(--tint); color:var(--navy); }
 .destination[aria-current=page] { box-shadow:inset 0 -2px var(--navy); }
 .masthead .book-tools { display:none; }
-body:has(.reading-room,.pair-shell) .masthead { position:sticky; top:0; z-index:6; }
+.masthead { position:sticky; top:0; z-index:6; }
+/* Keep focused controls clear of the tabs. Only hide the viewport track,
+   leaving scrolling and the scrollbars inside lists and dialogs intact. */
+:root:has(.destinations):not(:has(.reading-room,.pair-shell)) {
+    scrollbar-width:none;
+    &::-webkit-scrollbar { display:none; }
+    & main :is(:focus,:target) { scroll-margin-top:calc(var(--bar-height) + .75rem); }
+}
+.masthead .tool-panel > button { justify-content:flex-start; }
 /* The light behind the page also tints the bar. Keep text and controls opaque. */
 @media screen and (forced-colors: none) and (prefers-contrast: no-preference) {
     :root:not([data-contrast=true]) body:has(:is(.reading-room:is([data-panel=Read],[data-panel=Act]), .pair-reading) numa-lighting:not([hidden])) .masthead {

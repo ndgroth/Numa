@@ -17,12 +17,9 @@ FRAMES = "".join(
 PAGE = f"""<!doctype html><html data-tv>
 <style>numa-spotlight {{ display:block }} [inert] {{ position:absolute; pointer-events:none }}</style>
 <div><numa-spotlight>{FRAMES}<button class="feature-sound" hidden>Sound</button></numa-spotlight></div>
-<div id="backdrop" data-video="/backdrop.webm"></div>
+<numa-backdrop></numa-backdrop>
 <script src="/teaser-video.js"></script><script src="/spotlight.js"></script>
-<script>
-    const backdrop = document.querySelector('#backdrop');
-    new TeaserVideos(new AbortController().signal).update(backdrop, null, true, false);
-</script></html>"""
+<link rel="stylesheet" href="/backdrop.css"><script type="module" src="/backdrop.js"></script></html>"""
 
 # WebViews can grant permission to the player touched during a real gesture
 # without granting it to the next player. Changing an approved player's URL
@@ -69,8 +66,14 @@ def main():
         path = urlsplit(route.request.url).path
         if path == "/":
             return route.fulfill(content_type="text/html", body=PAGE)
-        if path in ("/teaser-video.js", "/spotlight.js"):
+        if path in ("/teaser-video.js", "/spotlight.js", "/backdrop.js"):
             return route.fulfill(content_type="text/javascript", path=WEB / path[1:])
+        if path == "/backdrop.css":
+            return route.fulfill(content_type="text/css", path=WEB / path[1:])
+        if path == "/shop-backdrops":
+            return route.fulfill(json=[{"id": "tide", "title": "The Tide", "coverUrl": "/cover.svg"}])
+        if path == "/cover.svg":
+            return route.fulfill(content_type="image/svg+xml", body=PICTURE)
         if path == "/picture.svg":
             return route.fulfill(content_type="image/svg+xml", body=PICTURE)
         if path.endswith(".webm"):
@@ -98,7 +101,8 @@ def main():
             }""", arg=index)
             assert visible.evaluate("v => v.muted") != audible, f"Unexpected mute state for teaser {index}"
             expect(sound).to_have_attribute("aria-pressed", str(audible).lower())
-            assert page.locator("#backdrop video").evaluate("v => v.muted && !v.paused")
+            expect(page.locator("numa-backdrop video")).to_have_count(0)
+            expect(page.locator(".backdrop-art img.showing")).to_have_attribute("src", "/cover.svg")
 
         verify(0, False)
         sound.click()
@@ -110,7 +114,7 @@ def main():
         assert page.evaluate("localStorage.getItem('numa.teaser.sound')") is None
         assert not errors, errors
         browser.close()
-        print("One TV click kept four teasers audible. Current-clip mute, unmuted replay and silent backdrop passed.")
+        print("One TV click kept four teasers audible. Current-clip mute, unmuted replay and cover backdrop passed.")
 
 
 if __name__ == "__main__":

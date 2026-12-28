@@ -12,7 +12,8 @@ from profile_layout import check_startup_brand
 
 def picker(page, count, tv=False):
     profiles = page.locator("main.profile-picker")
-    expect(profiles).to_be_visible()
+    expect(profiles).to_be_visible(timeout=65000)
+    expect(page.locator("body > [data-fullscreen-toggle]")).to_have_count(1)
     check_startup_brand(profiles)
     expect(profiles).to_have_accessible_name(re.compile(r"\S"))
     expect(page.locator("#startup-splash, input[type=password], .profile-guest, [value=guest]")).to_have_count(0)
@@ -33,6 +34,7 @@ def picker(page, count, tv=False):
 
 def check_login_layout(page):
     dialog = page.locator(".login-dialog")
+    expect(page.locator("body > [data-fullscreen-toggle]")).to_have_count(1)
     expect(dialog).to_be_in_viewport(ratio=1)
     expect(page.locator("body")).to_have_css("background-color", "rgb(0, 0, 0)")
     expect(dialog).to_have_css("background-color", "rgb(0, 0, 0)")
@@ -54,6 +56,77 @@ def reopen(browser, page):
     return browser.new_page(viewport=viewport, storage_state=state)
 
 
+def check_tab_switches(page):
+    # Catch even a single render of a second splash during in-app navigation.
+    expect(page.locator("#startup-splash")).to_have_count(0, timeout=30000)
+    page.evaluate("""() => {
+        window.splashMounts = 0;
+        new MutationObserver(changes => {
+            for (const change of changes) for (const node of change.addedNodes)
+                if (node.matches?.(".splash") || node.querySelector?.(".splash")) window.splashMounts++;
+        }).observe(document.body, {childList: true, subtree: true});
+    }""")
+    for tab, target in [("Library", "#book-search"), ("Shop", ".catalogue-discovery"),
+                        ("Together", "#book-search"), ("Home", ".home-shelf"),
+                        ("Search", "#book-search"), ("My uploads", "input[name=pdf]")]:
+        page.locator(".destinations").get_by_role("link", name=tab, exact=True).click()
+        expect(page.locator(target)).to_be_visible()
+        if tab == "Home":
+            expect(page.locator(".home-shelf .home-links, .home-shelf > a.button")).to_have_count(0)
+        assert page.evaluate("window.splashMounts") == 0, tab
+
+
+def check_scrolled_navigation(page):
+    # Give even the fullscreen TV a scrollable page with an empty upload list.
+    spacer = page.add_style_tag(content="main { min-height: 160vh }")
+    expect(page.locator("html")).to_have_css("scrollbar-width", "none")
+    page.mouse.move(160, 300)
+    page.mouse.wheel(0, 480)
+    page.wait_for_function("scrollY > 0")
+    header = page.locator(".masthead")
+    expect(header).to_be_in_viewport(ratio=1)
+    assert header.bounding_box()["y"] == 0
+    for button, target in [(".profile", "#numa-account:popover-open"),
+                           ("[data-observe=settings]", "dialog.settings-dialog[open]")]:
+        header.locator(".destinations " + button).click()
+        panel = page.locator(target)
+        expect(panel).to_be_visible()
+        expect(panel).to_have_css("color-scheme", "dark")
+        expect(panel).to_have_css("color", "rgb(245, 247, 250)")
+        assert panel.evaluate("el => getComputedStyle(el, '::backdrop').backgroundColor") == "rgba(0, 0, 0, 0.6)"
+        page.mouse.click(4, 4)
+        expect(panel).to_have_count(0)
+        assert page.evaluate("scrollY > 0")
+    spacer.evaluate("el => el.remove()")
+
+
+def check_connection_loss(page):
+    # Exercise the real component library cascade, including its reconnect override.
+    page.locator(".destinations [data-observe=settings]").click()
+    settings = page.locator("dialog.settings-dialog[open]")
+    expect(settings).to_be_visible()
+    panel = page.locator("#components-reconnect-modal")
+    endpoint = "**/_numa/startup"
+    page.route(endpoint, lambda route: route.abort())
+    try:
+        panel.evaluate("el => el.classList.add('components-reconnect-show')")
+        expect(panel.locator("[data-message]")).to_have_text("Waiting for Numa to reconnect")
+        expect(page.locator("dialog.reconnect-layer:modal")).to_be_visible()
+        expect(panel).to_have_css("background-color", "rgba(0, 0, 0, 0.76)")
+        expect(panel.locator("[data-message]")).to_have_css("color", "rgb(255, 255, 255)")
+        reload = panel.locator("[data-reload]")
+        reload.hover()
+        expect(reload).to_have_css("color", "rgb(0, 0, 0)")
+        expect(reload).to_have_css("background-color", "rgb(255, 255, 255)")
+    finally:
+        panel.evaluate("el => el.classList.remove('components-reconnect-show')")
+        page.unroute(endpoint)
+    expect(panel).to_be_hidden()
+    expect(settings).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(settings).to_have_count(0)
+
+
 def pick_saved(page, profiles, name):
     tile = profiles.get_by_role("button", name=name, exact=True)
     tile.focus()
@@ -66,9 +139,8 @@ def pick_saved(page, profiles, name):
     fields = parse_qs(response.request.post_data or "")
     assert "__RequestVerificationToken" in fields and "password" not in fields and "email" not in fields
     assert len(fields["profile"]) == 1 and fields["profile"][0].isdigit()
-    expect(page.locator(".home-shelf")).to_be_visible()
-    page.get_by_role("link", name="My uploads", exact=True).click()
-    expect(page.locator('input[name="pdf"]')).to_be_visible()
+    expect(page.locator(".home-shelf")).to_be_visible(timeout=30000)
+    check_tab_switches(page)
 
 
 def new_profile(browser, page, origin):
@@ -128,6 +200,8 @@ def run(browser, origin):
     page.set_viewport_size({"width": 1920, "height": 1080})
     page.goto(tv)
     pick_saved(page, picker(page, 1, tv=True), name)
+    check_scrolled_navigation(page)
+    check_connection_loss(page)
     page.goto(switch)
     picker(page, 1, tv=True).locator(".profile-manage").click()
     page.locator("button.profile-forget").click()

@@ -3,26 +3,13 @@ using System.Text.Json.Serialization;
 
 namespace Numa.Web.Services;
 
-// Only publicly listed interior photos may be displayed outside a book.
-public sealed record BookBackdrop(string Id, string Title, string[] Photos, string? LibraryId = null,
-    IReadOnlyDictionary<string, string>? Videos = null)
+// Ambient artwork is limited to public covers, independent of the featured teaser.
+public sealed record BookBackdrop(string Id, string Title, string CoverUrl)
 {
-    public static IEnumerable<BookBackdrop> From(IEnumerable<BookCard> listings, IReadOnlyList<ShopPreview>? previews = null)
-    {
-        var linked = previews?.Where(p => p.LibraryId != null).ToDictionary(p => p.Id, p => p.LibraryId);
-        foreach (var book in listings)
-        {
-            if (book.Private) continue;
-            var photos = book.Teasers.Select(frame => frame.ImageUrl)
-                .Where(url => !string.IsNullOrWhiteSpace(url) && url != book.CoverUrl)
-                .Distinct(StringComparer.Ordinal).Take(ShopPreviewPackage.MaxScenes).ToArray();
-            if (photos.Length == 0) continue;
-            var videos = book.Teasers.Where(frame => frame.VideoUrl != null && photos.Contains(frame.ImageUrl))
-                .DistinctBy(frame => frame.ImageUrl).ToDictionary(frame => frame.ImageUrl, frame => frame.VideoUrl!);
-            yield return new(book.Id, book.Title, photos, book.PreviewOnly ? linked?.GetValueOrDefault(book.Id) : null,
-                videos.Count == 0 ? null : videos);
-        }
-    }
+    public static IEnumerable<BookBackdrop> From(IEnumerable<BookCard> listings) =>
+        listings.Where(book => !book.Private && !string.IsNullOrWhiteSpace(book.CoverUrl))
+            .DistinctBy(book => book.CoverUrl, StringComparer.Ordinal)
+            .Select(book => new BookBackdrop(book.Id, book.Title, book.CoverUrl));
 }
 
 public sealed record ShopTeaserFrame(int Image, string Text, string? VideoSha256 = null);

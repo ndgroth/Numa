@@ -34,7 +34,6 @@
     else if (view.Waiting || view.Invitation)
     {
         var lobby = view;
-        <numa-backdrop-source hidden book="@lobby.Book.Id"></numa-backdrop-source>
         <header class="reader-heading pair-intro">
             <img src="@view.Book.Cover" alt="" />
             <div><p class="edition">@view.Book.Title · @(view.Synchronized ? "In sync" : "At your pace")</p>
@@ -350,7 +349,7 @@
                     }
                 }
                 catch (KeyNotFoundException) { await Refresh(room); }
-                catch (InvalidOperationException) { room.Close("Open your bookshelf again to refresh your reader profile."); }
+                catch (InvalidOperationException) { room.Close("Open Library again to refresh your reader profile."); }
                 catch (Exception ex) when (ReadingFailure.IsInterruption(ex)) { room.Interrupt(); }
                 if (token.IsCancellationRequested) return;
                 if (room.Disconnected) online = [];

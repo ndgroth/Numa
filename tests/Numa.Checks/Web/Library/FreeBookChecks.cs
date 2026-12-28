@@ -63,6 +63,11 @@ internal static class FreeBookChecks
         Check.That(wire.Downloads == 1, "failed selections never fetch a book");
         await Check.ThrowsAsync<InvalidDataException>(() => downloads.FetchAsync("https://gutendex.com/books/",
             4, TimeSpan.FromSeconds(1), default), "oversized catalogue responses are rejected");
+        using var leaving = new CancellationTokenSource();
+        wire.CancelSearch = leaving;
+        await Check.ThrowsAsync<OperationCanceledException>(
+            () => catalogue.SearchAsync(search, 1, BookSources.Gutenberg, leaving.Token),
+            "a transport failure during a switch back to My PDF is treated as a cancelled search");
         Console.WriteLine("Passed English catalogue search, provenance, deduplication, selection and source availability checks.");
     }
 
@@ -89,7 +94,7 @@ internal static class FreeBookChecks
                 html = view.ToHtmlString();
                 Check.That(html.Contains($"action=\"/uploads/books/{book.Provider}/{book.Id}\"") &&
                     html.Contains($"href=\"{book.Source}\"") && html.Contains("name=\"aiLimit\"") &&
-                    html.Contains("test-verification") && html.Contains("your private bookshelf") &&
+                    html.Contains("test-verification") && html.Contains("your private library") &&
                     html.Contains("Import and publish") && !html.Contains("name=\"title\""),
                     "the selected source determines the protected private import form and spending limit");
             }
@@ -118,6 +123,7 @@ internal static class FreeBookChecks
         internal string LastQuery = "";
         internal int ArchiveRequests, Downloads;
         internal bool ArchiveUnavailable, Withdrawn;
+        internal CancellationTokenSource? CancelSearch;
         public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
@@ -135,6 +141,11 @@ internal static class FreeBookChecks
             }
             if (uri.Host == "gutendex.com")
             {
+                if (CancelSearch is { } leaving)
+                {
+                    leaving.Cancel();
+                    throw new IOException("Catalogue connection closed.");
+                }
                 LastQuery = uri.Query;
                 var args = QueryHelpers.ParseQuery(uri.Query);
                 object Entry(int id, string title, string language = "en", bool? copyright = false) => new

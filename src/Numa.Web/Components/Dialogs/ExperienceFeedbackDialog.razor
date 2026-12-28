@@ -2,7 +2,7 @@
 @using Microsoft.AspNetCore.Components.Forms
 @inject IJSRuntime JS
 
-<dialog @ref="dialog" class="purchase-dialog review-dialog" aria-labelledby="experience-feedback-heading"
+<dialog @ref="dialog" class="purchase-dialog review-dialog navigation-panel" aria-labelledby="experience-feedback-heading"
         closedby="@(saving ? "none" : "any")" @onclose="Close" @oncancel:preventDefault="@saving">
     <div class="purchase-content">
         <div class="purchase-heading">

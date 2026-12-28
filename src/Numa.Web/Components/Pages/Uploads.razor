@@ -1,7 +1,9 @@
 @page "/uploads"
 
 <PageTitle>My uploads · Numa</PageTitle>
-<UploadManager Result="@Result" Payout="@Payout" BrowseBooks="@(Source == "books")" />
+<div class="uploads-page">
+    <UploadManager Result="@Result" Payout="@Payout" BrowseBooks="@(Source == "books")" />
+</div>
 
 @code {
     [SupplyParameterFromQuery(Name = "result")] private string? Result { get; set; }

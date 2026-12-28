@@ -1,4 +1,28 @@
 @inject ReaderStartup Startup
+@if (Startup.SignInFirst && InitialProgress is { AccountsReady: false } progress)
+{
+    // The profile picker is a separate document. Keep the reader, media and
+    // interactive circuit out of the critical path until someone signs in.
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta name="theme-color" content="#000000" />
+        <base href="/" />
+        <title>Starting Numa</title>
+        <link rel="stylesheet" href="@Assets["startup.css"]" />
+        <link rel="icon" type="image/svg+xml" href="@Assets["images/corporate/numa-symbol.svg"]" />
+    </head>
+    <body>
+        <StartupSplash Step="progress.Step" Message="@progress.Message" />
+        <noscript>Enable JavaScript to open the reader.</noscript>
+        <script type="module" src="@Assets["fullscreen.js"]"></script>
+        <script src="@Assets["startup.js"]" data-instance="@progress.Instance" data-starting="profiles"></script>
+    </body>
+    </html>
+    return;
+}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -42,6 +66,7 @@
     <link rel="stylesheet" href="@Assets["together.css"]" />
     <link rel="stylesheet" href="@Assets["navigation.css"]" />
     <link rel="stylesheet" href="@Assets["backdrop.css"]" />
+    <link rel="stylesheet" href="@Assets["uploads.css"]" />
     @if (HttpContext is { } request && ChapterJumpService.Available(request))
     {
         <link rel="stylesheet" href="@Assets["chapter-jump.css"]" />
@@ -53,7 +78,9 @@
 <body>
     <StartupSplash Step="@(InitialProgress?.Step ?? 9)" Message="@(InitialProgress?.Message ?? "Opening the reader")" />
     <noscript>Enable JavaScript to open the reader.</noscript>
-    <StartupSplash Id="components-reconnect-modal" Step="1" Message="Reconnecting to Numa" />
+    <dialog class="reconnect-layer" aria-label="Reader connection" closedby="none">
+        <StartupSplash Id="components-reconnect-modal" Step="1" Message="Reconnecting to Numa" />
+    </dialog>
     <Routes @rendermode="new InteractiveServerRenderMode(prerender: false)" />
     <script type="module" src="@Assets["fullscreen.js"]"></script>
     <script src="@Assets["startup.js"]" data-instance="@Startup.Current.Instance"

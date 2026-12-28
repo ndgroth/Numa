@@ -52,7 +52,8 @@
         });
     }
 
-    // Only a replacement host or rejected circuit requires a new document.
+    // Profile selection is server rendered. Do not start Blazor until the
+    // authenticated document has been served and the library is ready.
     async function watch(panel, signal) {
         let since = panel === splash ? started : Date.now(), activeInstance = instance;
         let failures = 0;
@@ -82,7 +83,11 @@
                 update(panel, status.step, status.message + " failed",
                     "Restart the reader and reload this page.", true);
                 return;
-            } else if (!status.ready) {
+            } else if (script.dataset.starting === "profiles" && (status.accountsReady || status.ready)) {
+                update(panel, 6, "Opening profiles");
+                location.reload();
+                return;
+            } else if (!status.ready && !(status.accountsReady && status.instance !== instance)) {
                 update(panel, status.step, status.message, elapsedTime(elapsed), elapsed >= 45);
             } else if (panel === splash && status.instance === instance) {
                 update(splash, 9, "Opening the reader");
@@ -219,16 +224,21 @@
         }
     }, { once: true });
 
+    if (!reconnect) return;
+    // A fixed overlay alone sits behind native dialogs, including Settings.
+    const layer = reconnect.parentElement;
     let recovery;
     new MutationObserver(() => {
         if (reconnect.matches(".components-reconnect-show, .components-reconnect-retrying, .components-reconnect-failed, .components-reconnect-rejected")) {
             if (!recovery) {
+                layer.showModal();
                 recovery = new AbortController();
                 void watch(reconnect, recovery.signal);
             }
         } else {
             recovery?.abort();
             recovery = undefined;
+            if (layer.open) layer.close();
         }
     }).observe(reconnect, { attributes: true, attributeFilter: ["class"] });
 })();

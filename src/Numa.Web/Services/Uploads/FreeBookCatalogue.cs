@@ -87,9 +87,12 @@ internal sealed class FreeBookCatalogue(GutenbergCatalogue gutenberg, InternetAr
                 var result = await find(search, page, token);
                 return new(result.HasNext ? source : BookSources.None, BookSources.None, result.Books);
             }
-            catch (Exception ex) when (!token.IsCancellationRequested && ex is HttpRequestException or
+            catch (Exception ex) when (ex is HttpRequestException or
                 IOException or InvalidDataException or OperationCanceledException or JsonException or ArgumentException)
             {
+                // Leaving the free-book tab can race a transport failure. A cancelled
+                // search must still reach the component as cancellation in that case.
+                token.ThrowIfCancellationRequested();
                 return new(BookSources.None, source, []);
             }
         }

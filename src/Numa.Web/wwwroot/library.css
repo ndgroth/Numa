@@ -1,6 +1,6 @@
 /* The library fits two books on a wide desk and one on a narrow screen. */
 .library-page {
-    max-width: 82rem;
+    max-width: 100rem;
     margin-inline: auto;
     padding-bottom: 4rem;
     overflow-wrap: anywhere;
@@ -97,6 +97,7 @@
 .library-options .shelf-community { padding: .75rem 0 0; }
 .library-options .book-metadata { margin-top: 0; }
 .library-options .book-description { margin-block: .5rem; font-size: .94rem; }
+.library-about > .text-link { display: inline-flex; align-items: center; min-height: 44px; }
 .library-page .scenarios[open] { padding-bottom: .9rem; }
 .library-page .scenario-link { display: flex; gap: .5rem; text-align: start; line-height: 1.45; min-height: 44px; }
 .library-page .book-readings { padding-block: .4rem; }
@@ -126,15 +127,106 @@
 .library-page .confirm-delete { color: var(--red-ink); border-color: currentColor; background: var(--surface); }
 .library-page .confirm-delete:hover { background: var(--red-tint); }
 
+/* Use the same dark field as Home, including before the first cover decodes.
+   Keep the reader's light paper and the high contrast palette independent. */
+@media screen and (forced-colors: none) and (prefers-contrast: no-preference) {
+    :root:not([data-contrast=true]) :is(.library-page, .uploads-page),
+    :root:not([data-contrast=true]) body:not(:has(.reading-room, .pair-shell)) .navigation-panel {
+        color-scheme: dark;
+        --ink: #f5f7fa;
+        --muted: #c4cdd7;
+        --navy: white;
+        --mud-palette-primary-text: #0b0e12;
+        --mud-palette-primary-darken: #d8e2eb;
+        --surface: #101822;
+        --glass: rgb(10 17 25 / 82%);
+        --tint: rgb(255 255 255 / 12%);
+        --line: rgb(255 255 255 / 17%);
+        --control-line: rgb(255 255 255 / 50%);
+        --red: #ffacb3;
+        --red-ink: #ffacb3;
+        --red-tint: #39242d;
+        --rating-fill: #ffcb72;
+        --cover-stage-base: #0b0e12;
+        color: var(--ink);
+        & :focus-visible { outline-color: white; }
+        @media (prefers-reduced-transparency: reduce) {
+            --glass: var(--surface);
+        }
+
+        /* Profile, Settings and their subpanels share the browsing palette.
+           Inside a book the same controls follow the reading light. */
+        &.navigation-panel {
+            --paper: #0b1119;
+            --focus-ring: white;
+            accent-color: white;
+            background: var(--surface);
+            border: 1px solid var(--line);
+            border-radius: 1rem;
+            box-shadow: 0 1.25rem 4rem #0008;
+            & :is(select, input:not([type=checkbox],[type=range]), textarea) {
+                background: var(--paper);
+                color: var(--ink);
+            }
+            & :is(.tool-close, .fullscreen-toggle):hover { background: var(--tint); }
+            & .mode-heading {
+                border-bottom: 1px solid var(--line);
+                padding: 0 0 .65rem .5rem;
+                margin-bottom: .65rem;
+            }
+            & .mode-heading strong { font: 400 1.5rem/1.2 var(--serif); }
+            & .purchase-actions { flex-wrap: wrap; }
+        }
+    }
+
+    :root:not([data-contrast=true]) .library-page {
+        & > :is(.page-heading, .library-bar, .book-extras-page, .desk-note), & .shelf-book {
+            background: var(--glass);
+            border: 1px solid var(--line);
+            border-radius: .75rem;
+            box-shadow: 0 .5rem 1.5rem #0003;
+        }
+        & > :is(.page-heading, .book-extras-page, .desk-note) {
+            padding: clamp(.85rem, 2vw, 1.75rem);
+            margin-block: 1.25rem;
+        }
+        & > .library-bar { padding: .55rem .75rem; margin-block: 0 1.25rem; }
+        & .library-tabs button[aria-pressed=true] {
+            color: white;
+            background: var(--tint);
+            box-shadow: inset 0 -2px currentColor;
+        }
+        & .catalog-search input::placeholder { color: var(--muted); }
+        & .cover-stage { background: none; }
+        & .cover-stage::before { content: none; }
+        & .book-cover { box-shadow: 0 .4rem 1.25rem #0007; border-radius: .4rem; }
+        & .book-cover:is(:hover, :focus-visible) { outline: 2px solid white; }
+        & .book-actions :is(.new-reading, .read-together:first-child) {
+            color: var(--mud-palette-primary-text);
+            background: var(--ink);
+        }
+        & .book-actions .read-together:not(:first-child) { border-color: var(--control-line); }
+        & .book-actions :is(.new-reading, .read-together):hover { color: var(--mud-palette-primary-text); background: white; }
+    }
+    :root:not([data-contrast=true]) body.with-backdrop .library-page > .page-heading {
+        padding: 0;
+        margin-block: clamp(1.5rem, 3vw, 3rem) 1.25rem;
+        background: none;
+        border: 0;
+        box-shadow: none;
+        text-shadow: 0 1px 5px #000b;
+    }
+}
+
 @media (max-width: 35rem) {
     .library-page .page-heading { gap: .75rem; }
-    .library-page .catalog-search { width: 100%; }
-    .library-page .catalog-search input { flex: 1; min-width: 0; font-size: 1rem; }
+    .library-page .catalog-search { display: grid; gap: .4rem; width: 100%; }
+    .library-page .catalog-search input { width: 100%; min-width: 0; font-size: 1rem; }
     .library-tabs { gap: 0; }
     .library-tabs button { font-size: .84rem; padding-inline: .5rem; }
     .library-grid .shelf-book { grid-template-columns: minmax(0, 30%) minmax(0, 1fr); }
-    .library-grid .cover-stage { padding: .6rem; }
-    .library-grid .book-cover { width: 94%; }
+    .library-grid .cover-stage { padding: .6rem .15rem .6rem .65rem; }
+    .library-grid .book-cover { width: 100%; }
     .library-grid .cover-badges { top: .25rem; left: .25rem; }
     .library-grid .cover-age { width: 26px; height: 26px; font-size: 10px; }
     .library-grid .jacket-type span { font-size: clamp(.9rem, 4.5vw, 1.3rem); }

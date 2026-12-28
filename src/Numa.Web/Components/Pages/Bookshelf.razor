@@ -11,7 +11,7 @@
 <ReadingStatus @ref="readingStatus" />
 @if (loading)
 {
-    <StartupSplash Id="shelf-splash" Message="Loading your bookshelf" Step="11" />
+    <p class="desk-note shelf-loading" role="status">Loading your bookshelf…</p>
 }
 @if (error is not null)
 {
@@ -24,10 +24,6 @@
         {
             var home = new HomeShelf(FilteredBooks.ToArray(), feedback);
             var (featured, target) = home.Featured;
-            @if (target.Activity != null || featured.Teasers.Count > 0 && !featured.Private)
-            {
-                <numa-backdrop-source hidden book="@featured.Id"></numa-backdrop-source>
-            }
             <Spotlight Books="@(new[] { featured })" Context="@target.Detail" Rating="RatingFor" Reading="@(previewBook == featured.Id ? readingSlides : Array.Empty<BookTeaser>())">
                 <Actions Context="book">
                     @if (target.Link is { } href)
@@ -70,15 +66,13 @@
                     </div>
                 </section>
             }
-            <div class="home-links">
-                <a class="button button-secondary" href="/bookshelf">Your library</a>
-                <a class="button button-secondary" href="/catalogue">Visit the shop</a>
-            </div>
         }
         else if (!loading && !loadFailed)
         {
-            <div class="page-heading"><h1>Your library is empty</h1></div>
-            <a class="button button-primary" data-remote-start href="/catalogue">Visit the shop</a>
+            <div class="page-heading">
+                <h1>Your library is empty</h1>
+                <p>Choose a book in Shop or add one in My uploads.</p>
+            </div>
         }
     </div>
 }
@@ -110,7 +104,6 @@ else
         @if (TitleId != null && filtered.Count == 1)
         {
             var detail = filtered[0];
-            <numa-backdrop-source hidden book="@detail.Book.Id"></numa-backdrop-source>
             var action = detail.Open();
             <Spotlight Books="@(new[] { detail.Book })" Context="@action.Detail" Rating="RatingFor">
                 <Actions Context="book">

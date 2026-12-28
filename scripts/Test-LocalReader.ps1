@@ -53,7 +53,10 @@ function Get-CimInstance {
 }
 function Invoke-CimMethod { @{ Sid=$numaSid.Value } }
 function Set-NumaPrivateAccess { }
-function Invoke-RestMethod { @{ ready=(!$fixture.failStartup); failed=$fixture.failStartup; message='fixture' } }
+function Invoke-RestMethod {
+    @{ ready=(!$fixture.failStartup -and !$fixture.profiles); accountsReady=$fixture.profiles
+       failed=$fixture.failStartup; message='fixture' }
+}
 function Invoke-WebRequest { @{ StatusCode=200 } }
 function New-NumaProcess($Exe, $Arguments, $Variables) {
     if ($fixture.home) {
@@ -204,7 +207,10 @@ try {
 
     $first = Start-NumaWeb 'fixture' 6>$null
     Assert-ReaderCheck ($legacy.HasExited -and $first.Dll -eq (Get-NumaReaderDll 'a')) 'Legacy migration failed.'
+    # A profile-enabled host accepts sign-in before it can serve the library.
+    $fixture.profiles = $true
     $second = Start-NumaWeb 'fixture' 6>$null
+    $fixture.profiles = $false
     Assert-ReaderCheck ($first.HasExited -and $second.Dll -eq (Get-NumaReaderDll 'b')) 'Inactive runtime was not selected.'
     Assert-ReaderCheck ([IO.File]::ReadAllText($first.Dll) -eq 'x64\Debug\net11.0') 'Legacy migration must use x64 and preserve slot a.'
     Assert-ReaderCheck ([IO.File]::ReadAllText($second.Dll) -eq 'Debug\net11.0') 'Expected standard Debug output on restart.'

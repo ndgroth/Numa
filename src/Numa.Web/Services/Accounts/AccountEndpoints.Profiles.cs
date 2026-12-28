@@ -85,6 +85,7 @@ public static partial class AccountEndpoints
               <link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/navigation.css">
               <link rel="stylesheet" href="/startup-login.css"><script type="module" src="/navigation.js"></script>
             </head><body class="startup-login">
+              {ProfilePicker.Fullscreen}
               <main>
                 <dialog class="login-dialog" open closedby="none" aria-labelledby="account-title">
                   <header class="startup-brand">

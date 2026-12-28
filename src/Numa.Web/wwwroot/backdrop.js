@@ -1,171 +1,105 @@
-// The backdrop uses only public Shop artwork, never the active reading's media.
-// Coalesce the old page unmounting and the new one rendering into one selection.
-customElements.define("numa-backdrop-source", class extends HTMLElement {
-    static observedAttributes = ["book"];
-    attributeChangedCallback(_, before, book) {
-        if (before === book) return;
-        // A newly selected cover has its own sequence even when it names
-        // the same book. Unrelated renders keep the same selection.
-        this.selection = book ? {book} : null;
-        document.dispatchEvent(new Event("numa-book-change"));
-    }
-    connectedCallback() { document.dispatchEvent(new Event("numa-book-change")); }
-    disconnectedCallback() { document.dispatchEvent(new Event("numa-book-change")); }
-});
-
+// The layout keeps this rotation alive across browsing pages. Only public
+// covers participate, independently of the selected book or banner playback.
 customElements.define("numa-backdrop", class extends HTMLElement {
     connectedCallback() {
         this.innerHTML = `
             <div class="backdrop-art" aria-hidden="true"></div>
-            <div class="backdrop-credit" role="group" aria-label="Background photograph" hidden>
+            <div class="backdrop-credit" role="group" aria-label="Background cover" hidden>
                 <a></a>
             </div>`;
         const stage = this.querySelector(".backdrop-art");
         const credit = this.querySelector(".backdrop-credit");
         const title = credit.querySelector("a");
         const motion = matchMedia("(prefers-reduced-motion: reduce)");
-        const controller = this.controller = new AbortController();
-        const {signal} = controller;
-        let visible = false, hovering = false, catalogue, current, currentBook, currentSource, poolSource;
-        let photos = [], position = 0, request = 0, pendingSource, incoming;
-        const selected = () => document.querySelector("numa-backdrop-source")?.selection ?? null;
+        const {signal} = this.controller = new AbortController();
+        let visible = false, hovering = false, pending = false, settled = false;
+        let books, queue = [], current, timer;
         const running = () => visible && !document.hidden && !signal.aborted;
-        let settled = false;
-        const cameras = new Map();
-        const videos = new TeaserVideos(signal);
-        const discard = image => {
-            cameras.get(image)?.cancel();
-            cameras.delete(image);
-            videos.discard(image);
-            image.remove();
-        };
-        this.readyForPage = () => settled && (!current || selected() === currentSource);
         const paused = () => motion.matches || hovering || title.matches(":focus");
+        this.readyForPage = () => settled;
+
+        const cameras = new Map();
         const schedule = () => {
+            clearTimeout(timer);
             const stopped = !running() || paused();
             for (const pan of cameras.values()) {
                 if (stopped && pan.playState !== "paused") pan.pause();
                 if (!stopped && pan.playState === "paused") pan.play();
             }
-            const upcoming = current && pendingSource === undefined && photos.length > 1 ? photos[position % photos.length] : null;
-            videos.update(current, upcoming?.video, !stopped, motion.matches,
-                upcoming ? {photoMs: 16000 + Math.random() * 9000, advance} : null);
+            if (!pending && !stopped && (!books || books.length > (current ? 1 : 0)))
+                timer = setTimeout(advance, 16000 + Math.random() * 9000);
         };
 
-        // Keep the outgoing layer intact until the incoming photo has decoded.
-        // A later selection supersedes outstanding downloads, even during a fade.
-        const layerFor = (still, photo) => {
-            const image = photo.video ? document.createElement("div") : still;
-            if (photo.video) {
-                image.className = "backdrop-clip";
-                image.dataset.video = photo.video;
-                image.append(still);
-            }
-            return image;
-        };
-        const show = (image, photo) => {
-            const still = image.querySelector("img") ?? image;
-            // The splash provides the initial dissolve. For subsequent changes
-            // keep a fading picture over its predecessor, even during rapid clicks.
-            const initial = !current || document.querySelector("#startup-splash:not([inert])");
-            current?.classList.replace("showing", "leaving");
+        // Keep the outgoing cover fully opaque and moving until its replacement
+        // has decoded and faded in. At most two layers are needed.
+        const show = (image, book) => {
+            const previous = current;
+            current = image;
+            previous?.classList.replace("showing", "leaving");
             if (!motion.matches) {
                 image.style.setProperty("--fade-time", (2500 + Math.random() * 1500) + "ms");
-                cameras.set(image, startPan(still));
+                cameras.set(image, startPan(image));
             }
-            if (initial) {
-                image.classList.add("showing");
-                [...stage.children].forEach(discard);
-                stage.append(image);
-            } else {
-                while (stage.childElementCount > 2) discard(stage.firstElementChild);
-                stage.append(image);
-                image.getBoundingClientRect();
-                image.classList.add("showing");
-                const removeOld = () => {
-                    if (image === current) stage.querySelectorAll(".leaving").forEach(discard);
+            stage.append(image);
+            if (previous) image.getBoundingClientRect();
+            image.classList.add("showing");
+            if (previous) {
+                const discard = () => {
+                    cameras.get(previous)?.cancel();
+                    cameras.delete(previous);
+                    previous.remove();
                 };
                 const fade = image.getAnimations().find(a => a.transitionProperty === "opacity");
-                if (fade) fade.finished.then(removeOld, removeOld);
-                else queueMicrotask(removeOld);
+                if (fade) fade.finished.then(discard, discard);
+                else discard();
             }
-            current = image;
-            currentBook = photo.id;
-            title.href = "/catalogue?title=" + encodeURIComponent(photo.id);
-            title.textContent = photo.title;
-            title.title = "View " + photo.title + " in the Shop";
+            title.href = "/catalogue?title=" + encodeURIComponent(book.id);
+            title.textContent = book.title;
+            title.title = "View " + book.title + " in the Shop";
             credit.hidden = false;
             document.body.classList.add("with-backdrop");
         };
 
         const advance = async () => {
-            if (!running()) return;
-            const ticket = ++request;
-            if (incoming) videos.discard(incoming);
-            incoming = null;
-            const source = selected();
-            const changing = !current || source !== currentSource || source !== poolSource;
-            const stale = () => ticket !== request || !running() || source !== selected() || (!changing && paused());
-            pendingSource = source;
-            videos.cancelAdvance();
+            if (pending || !running() || (current && paused())) return;
+            pending = true;
             try {
-                catalogue ??= fetch("/shop-backdrops", {signal}).then(response => {
-                    if (!response.ok) throw Error();
-                    return response.json();
-                });
-                const books = await catalogue;
-                if (stale()) return;
-                if (source !== poolSource || !photos.length) {
-                    photos = backdropPhotos(books, source, currentBook);
-                    poolSource = source;
-                    position = 0;
+                if (!books) {
+                    const response = await fetch("/shop-backdrops", {signal});
+                    if (!response.ok) return;
+                    books = await response.json();
                 }
-                // Commit the next position only after showing the photo. A hidden tab
-                // or an interrupted decode must retry this scene when it resumes.
-                let next = position;
-                for (let tries = 0; tries < Math.min(3, photos.length); tries++) {
-                    const photo = photos[next++ % photos.length];
-                    if (!changing && (current.querySelector("img") ?? current).getAttribute("src") === photo.url) continue;
+                // Limit failed downloads and retain the last good cover.
+                for (let tries = 0; tries < Math.min(3, books.length); tries++) {
+                    if (!running() || (current && paused())) return;
+                    const previous = current?.getAttribute("src");
+                    if (!queue.length) queue = shuffledCovers(books, previous);
+                    const book = queue[0];
+                    if (book.coverUrl === previous) { queue.shift(); continue; }
                     const image = new Image();
                     image.alt = "";
-                    image.fetchPriority = "high";
-                    image.src = photo.url;
+                    image.src = book.coverUrl;
                     try { await image.decode(); } catch {
-                        if (stale()) return;
-                        if (!image.complete || !image.naturalWidth) continue;
+                        if (!image.complete || !image.naturalWidth) { queue.shift(); continue; }
                     }
-                    if (stale()) return;
-                    const layer = incoming = layerFor(image, photo);
-                    if (photo.video && !motion.matches) await videos.ready(layer);
-                    if (incoming === layer) incoming = null;
-                    if (stale()) { videos.discard(layer); return; }
-                    show(layer, photo);
-                    currentSource = source;
+                    if (!running() || (current && paused())) return;
+                    queue.shift();
+                    show(image, book);
                     break;
                 }
-                // Also move past a bounded batch of unavailable artwork.
-                position = next;
             } catch {
-                catalogue = null;
+                books = null;
             } finally {
-                if (ticket === request) {
-                    settled = true;
-                    pendingSource = undefined;
-                    schedule();
-                }
+                pending = false;
+                settled = true;
+                schedule();
             }
         };
         const sync = () => {
             document.body.classList.toggle("with-backdrop", visible && !!current);
-            const source = selected();
-            if (running() && source !== pendingSource && (!current || source !== currentSource || source !== poolSource))
-                advance();
+            if (!current && running()) advance();
             schedule();
         };
-        document.addEventListener("numa-book-change", () => {
-            clearTimeout(this.selectionTimer);
-            this.selectionTimer = setTimeout(sync, 0);
-        }, {signal});
         title.addEventListener("focus", schedule, {signal});
         title.addEventListener("blur", schedule, {signal});
         title.addEventListener("pointerenter", () => { hovering = true; schedule(); }, {signal});
@@ -174,10 +108,13 @@ customElements.define("numa-backdrop", class extends HTMLElement {
             if (motion.matches) {
                 cameras.forEach(pan => pan.cancel());
                 cameras.clear();
-            } else if (current) cameras.set(current, startPan(current.querySelector("img") ?? current));
+            } else if (current) cameras.set(current, startPan(current));
             schedule();
         }, {signal});
-        signal.addEventListener("abort", () => cameras.forEach(pan => pan.cancel()), {once:true});
+        signal.addEventListener("abort", () => {
+            clearTimeout(timer);
+            cameras.forEach(pan => pan.cancel());
+        }, {once:true});
         document.addEventListener("visibilitychange", sync, {signal});
         this.observer = new IntersectionObserver(([entry]) => {
             if (signal.aborted) return;
@@ -189,21 +126,17 @@ customElements.define("numa-backdrop", class extends HTMLElement {
 
     disconnectedCallback() {
         this.controller.abort();
-        clearTimeout(this.selectionTimer);
         this.observer.disconnect();
         document.body.classList.remove("with-backdrop");
     }
 });
 
-// The server supplies each title's public scenes in playback order. Only
-// shuffle whole titles, never individual photos or the cached catalogue.
-function backdropPhotos(books, source, currentBook) {
-    const selected = source && books.find(b => b.id === source.book || b.libraryId === source.book);
-    const titles = selected ? [selected] : shuffle([...books]);
-    if (!selected && titles.length > 1 && titles[0].id === currentBook)
-        titles.push(titles.shift());
-    return titles.flatMap(book => book.photos.map(url =>
-        ({url, id:book.id, title:book.title, video:book.videos?.[url]})));
+// Every public cover gets one turn per pass, without repeating at the seam.
+function shuffledCovers(books, previous) {
+    const covers = shuffle([...books]);
+    if (covers.length > 1 && covers[0].coverUrl === previous)
+        covers.push(covers.shift());
+    return covers;
 }
 
 // Start partway through an eased drift, independently for speed and zoom.

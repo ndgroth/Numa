@@ -26,7 +26,12 @@ def picker(count):
         <link rel="stylesheet" href="/startup.css"><link rel="stylesheet" href="/app.css">
         <link rel="stylesheet" href="/navigation.css">
         <link rel="stylesheet" href="/startup-login.css"><script type="module" src="/navigation.js"></script>
-        <body class="startup-login"><main class="profile-picker" aria-labelledby="profiles-heading">
+        <script type="module" src="/fullscreen.js"></script>
+        <body class="startup-login">
+        <button type="button" class="fullscreen-toggle" data-fullscreen-toggle hidden>
+            <span data-fullscreen-enter>Enter</span><span data-fullscreen-exit hidden>Exit</span>
+        </button>
+        <main class="profile-picker" aria-labelledby="profiles-heading">
             <header class="startup-brand">
                 <img class="brand-symbol" src="/images/corporate/numa-symbol.svg#on-dark" alt="" width="240" height="272">
                 <img class="brand-wordmark" src="/images/corporate/numa-wordmark.svg" alt="Numa" width="645" height="92">
@@ -138,6 +143,13 @@ if __name__ == "__main__":
             page.route("**/*", serve)
             for count in (2, 3, 5):
                 check_layout(page, count, tv=viewport == TV, wrap=viewport == PHONE)
+            if viewport == LAPTOP:
+                toggle = page.locator("[data-fullscreen-toggle]")
+                expect(toggle).to_be_in_viewport(ratio=1)
+                toggle.click()
+                expect(toggle).to_have_attribute("aria-pressed", "true")
+                toggle.click()
+                expect(toggle).to_have_attribute("aria-pressed", "false")
             page.close()
         browser.close()
     print("Profile rows, sizing, remote navigation and phone wrapping passed.")

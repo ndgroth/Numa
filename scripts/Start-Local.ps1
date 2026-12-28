@@ -429,7 +429,8 @@ function Wait-NumaReaderReady($Reader) {
             if ((Get-NumaWebProcess).Id -ne $reader.Id) { throw 'Reader ownership changed during startup.' }
             $state = Invoke-RestMethod -Uri "$numaUrl/_numa/startup" -TimeoutSec 12
             if ($state.failed) { throw "Numa reader startup failed at: $($state.message)" }
-            if ($state.ready) {
+            # A profile-enabled reader loads the catalogue after sign-in.
+            if ($state.ready -or $state.accountsReady) {
                 $response = Invoke-WebRequest -UseBasicParsing -Uri "$numaUrl/bookshelf" -TimeoutSec 12
                 if ($response.StatusCode -eq 200) { return }
             }

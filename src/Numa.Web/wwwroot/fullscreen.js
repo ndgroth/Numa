@@ -1,7 +1,10 @@
+const browserFullscreen = window.matchMedia("(display-mode: fullscreen)");
+
 function updateFullscreenControl() {
     const active = Boolean(document.fullscreenElement);
     for (const button of document.querySelectorAll("[data-fullscreen-toggle]")) {
-        button.hidden = !document.fullscreenEnabled;
+        // Browser F11 owns the window. The document API cannot exit that mode.
+        button.hidden = !document.fullscreenEnabled || (browserFullscreen.matches && !active);
         const label = active ? "Exit full screen" : "Enter full screen";
         button.setAttribute("aria-label", label);
         button.setAttribute("aria-pressed", String(active));
@@ -14,7 +17,7 @@ function updateFullscreenControl() {
 async function enterFullscreenOnLaunch() {
     if (document.visibilityState !== "visible") return;
     document.removeEventListener("visibilitychange", enterFullscreenOnLaunch);
-    if (!document.fullscreenEnabled || document.fullscreenElement) return;
+    if (!document.fullscreenEnabled || document.fullscreenElement || browserFullscreen.matches) return;
 
     try {
         await document.documentElement.requestFullscreen();
@@ -37,6 +40,7 @@ document.addEventListener("click", async event => {
 });
 
 document.addEventListener("fullscreenchange", updateFullscreenControl);
+browserFullscreen.addEventListener("change", updateFullscreenControl);
 new MutationObserver(updateFullscreenControl).observe(document.body, { childList: true, subtree: true });
 updateFullscreenControl();
 

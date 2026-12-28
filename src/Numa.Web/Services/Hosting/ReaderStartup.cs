@@ -8,16 +8,44 @@ using Numa.Web.Components;
 
 namespace Numa.Web.Services;
 
-public sealed record StartupProgress(string Instance, int Step, string Message, bool Ready = false, bool Failed = false);
+public sealed record StartupProgress(string Instance, int Step, string Message, bool Ready = false,
+    bool Failed = false, bool AccountsReady = false);
 
 internal sealed class ReaderStartup(IServiceProvider services, IConfiguration configuration,
-    IWebHostEnvironment environment, ILogger<ReaderStartup> logger) : BackgroundService
+    IWebHostEnvironment environment, ILogger<ReaderStartup> logger, DeviceProfiles? profiles = null) : BackgroundService
 {
+    private readonly TaskCompletionSource accounts = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource requested = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private volatile StartupProgress current = new(Guid.NewGuid().ToString("N"), 1, "Starting Numa");
     internal StartupProgress Current => current;
+    internal bool SignInFirst { get; } = profiles is not null;
+    internal Task AccountsReady => accounts.Task;
     internal Task Ready => ready.Task;
     internal bool CanServe => current.Ready && services.GetRequiredService<CatalogRefreshService>().Heartbeat.Fresh;
+
+    internal void RequestReader() => requested.TrySetResult();
+
+    internal async Task<bool> EnsureReaderAsync(CancellationToken token)
+    {
+        if (!current.Ready && ExecuteTask is { } loading)
+        {
+            RequestReader();
+            // The hosted task also ends on failure. A request must never wait
+            // indefinitely for workers that cannot be started.
+            await loading.WaitAsync(token);
+        }
+        return current.Ready;
+    }
+
+    // Only local profile launches wait for the first reader. Hosted replicas
+    // must still become healthy without a browser or a signed-in user.
+    internal Task OpenProfilesAsync(CancellationToken token)
+    {
+        current = current with { AccountsReady = true, Message = "Opening profiles" };
+        accounts.TrySetResult();
+        return environment.IsDevelopment() ? requested.Task.WaitAsync(token) : Task.CompletedTask;
+    }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -52,6 +80,13 @@ internal sealed class ReaderStartup(IServiceProvider services, IConfiguration co
             {
                 try
                 {
+                    if (SignInFirst && !current.AccountsReady)
+                    {
+                        Stage(6, "Checking reader accounts");
+                        await services.GetRequiredService<PostgresReadingStore>().InitializeAccountsAsync(stoppingToken);
+                        journal?.Write("accounts-ready", new { });
+                        await OpenProfilesAsync(stoppingToken);
+                    }
                     Stage(6, "Checking the library and saved readings");
                     await services.GetRequiredService<PostgresReadingStore>().InitializeCatalogAsync(stoppingToken);
                     Stage(7, "Loading books and checking editions");
@@ -67,7 +102,8 @@ internal sealed class ReaderStartup(IServiceProvider services, IConfiguration co
                 }
             }
             stoppingToken.ThrowIfCancellationRequested();
-            current = current with { Step = 9, Message = "Opening the reader", Ready = true };
+            current = current with { Step = 9, Message = "Opening the reader", AccountsReady = true, Ready = true };
+            accounts.TrySetResult();
             ready.TrySetResult();
             journal?.HostReady();
         }
@@ -83,7 +119,19 @@ internal sealed class ReaderStartup(IServiceProvider services, IConfiguration co
 
 internal static class ReaderStartupExtensions
 {
-    // Let Windows open the default browser independently of the debugger.
+    // Browser full screen survives the document changes at sign-in. The
+    // dedicated profile keeps these switches independent of other Edge windows.
+    internal static ProcessStartInfo FullscreenWindow(string edge, string local, Uri bookshelf) => new(edge)
+    {
+        UseShellExecute = false,
+        ArgumentList =
+        {
+            "--user-data-dir=" + Path.Combine(local, "Numa", "Reader"),
+            "--no-first-run", "--no-default-browser-check", "--disable-background-mode",
+            "--new-window", "--start-fullscreen", bookshelf.AbsoluteUri
+        }
+    };
+
     internal static void OpenLocalBookshelf(this WebApplication app)
     {
         var address = app.Urls.Select(url => Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri : null)
@@ -92,6 +140,26 @@ internal static class ReaderStartupExtensions
             .OrderByDescending(uri => uri.Scheme == "https").FirstOrDefault();
         if (address is null) return;
         var bookshelf = new Uri(address, "/");
+        if (app.Configuration.GetValue<bool>("Numa:StartFullscreen"))
+        {
+            var edge = new[] { Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.ProgramFiles }
+                .Select(folder => Environment.GetFolderPath(folder)).Where(Path.IsPathFullyQualified)
+                .Select(folder => Path.Combine(folder, "Microsoft", "Edge", "Application", "msedge.exe"))
+                .FirstOrDefault(File.Exists);
+            var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (edge is not null && Path.IsPathFullyQualified(local))
+            {
+                try
+                {
+                    using var window = Process.Start(FullscreenWindow(edge, local, bookshelf));
+                    if (window is not null) return;
+                }
+                catch (Exception error) when (error is Win32Exception or InvalidOperationException)
+                {
+                    app.Logger.LogWarning(error, "Could not start a full-screen window. Opening the default browser.");
+                }
+            }
+        }
         try
         {
             Process.Start(new ProcessStartInfo(bookshelf.AbsoluteUri) { UseShellExecute = true })?.Dispose();
@@ -104,20 +172,24 @@ internal static class ReaderStartupExtensions
 
     // Hosted services are constructed before Kestrel listens. Resolve database
     // consumers only once the launcher has supplied the connection and schema.
-    internal static void AddReaderWorker<T>(this IServiceCollection services) where T : BackgroundService
+    internal static void AddReaderWorker<T>(this IServiceCollection services, bool forSignIn = false) where T : BackgroundService
     {
         services.AddSingleton<T>();
-        services.AddHostedService<ReaderWorker<T>>();
+        services.AddHostedService(sp =>
+        {
+            var startup = sp.GetRequiredService<ReaderStartup>();
+            return new ReaderWorker<T>(sp, forSignIn ? startup.AccountsReady : startup.Ready);
+        });
     }
 
-    private sealed class ReaderWorker<T>(IServiceProvider services, ReaderStartup startup) : BackgroundService
+    private sealed class ReaderWorker<T>(IServiceProvider services, Task ready) : BackgroundService
         where T : BackgroundService
     {
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
             try
             {
-                await startup.Ready.WaitAsync(stoppingToken);
+                await ready.WaitAsync(stoppingToken);
                 if (stoppingToken.IsCancellationRequested) return;
                 var worker = services.GetRequiredService<T>();
                 await worker.StartAsync(stoppingToken);
@@ -134,26 +206,25 @@ internal static class ReaderStartupExtensions
     {
         var startup = app.Services.GetRequiredService<ReaderStartup>();
         var local = app.Services.GetService<LocalReaderLifetime>();
-        var profiles = app.Services.GetService<DeviceProfiles>();
         app.Use(async (HttpContext context, RequestDelegate next) =>
         {
-            // Profile selection and credentials precede Blazor. Typing with a
-            // remote must not arm the local reader's last-tab shutdown timer.
-            if (profiles is not null && (DeviceProfiles.IsEntry(context.Request) || context.Request.Path.StartsWithSegments("/account")))
-            {
-                if (!startup.Current.Ready && !startup.Current.Failed)
-                {
-                    try { await startup.Ready.WaitAsync(TimeSpan.FromSeconds(30), context.RequestAborted); }
-                    catch (TimeoutException) { /* Fall back to the normal recovery screen. */ }
-                }
-            }
-            else local?.ObserveBrowser(context);
-            await ServeAsync(context, next, startup.Current, startup.CanServe, app.Lifetime.ApplicationStopping.IsCancellationRequested);
+            local?.ObserveBrowser(context);
+            await ServeAsync(context, next, startup.Current, startup.CanServe,
+                app.Lifetime.ApplicationStopping.IsCancellationRequested, startup.SignInFirst);
         });
     }
 
+    internal static bool IsReaderPage(HttpContext context) =>
+        context.GetEndpoint()?.Metadata.GetMetadata<ComponentTypeMetadata>() is not null;
+
+    internal static Task ShowSplashAsync(HttpContext context, StartupProgress progress)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        return new RazorComponentResult<App>(new { InitialProgress = progress }).ExecuteAsync(context);
+    }
+
     internal static async Task ServeAsync(HttpContext context, RequestDelegate next, StartupProgress startup,
-        bool canServe, bool stopping)
+        bool canServe, bool stopping, bool signInFirst = false)
     {
         var path = context.Request.Path;
         var ready = startup.Ready && canServe && !stopping;
@@ -190,25 +261,28 @@ internal static class ReaderStartupExtensions
             return;
         }
 
+        // Authentication decides between the profile picker and a signed-in
+        // startup shell. Circuit, media and session requests still need books.
+        var account = signInFirst && (DeviceProfiles.IsEntry(context.Request) || path.StartsWithSegments("/account"));
+        var page = IsReaderPage(context) || account && HttpMethods.IsGet(context.Request.Method);
+        var document = page && HttpMethods.IsGet(context.Request.Method);
+        var signIn = signInFirst && startup is { AccountsReady: true, Ready: false, Failed: false } &&
+            !stopping && (account || document);
+
         // Once initialized, leave existing circuits, media and payment callbacks
         // alone. New documents and session cookies must agree with readiness.
-        var page = context.GetEndpoint()?.Metadata.GetMetadata<ComponentTypeMetadata>() is not null;
-        if (ready || startup.Ready && !page && !path.StartsWithSegments("/_numa/session"))
+        if (ready || signIn || startup.Ready && !page && !path.StartsWithSegments("/_numa/session"))
         {
             await next(context);
             return;
         }
 
         context.Response.Headers.CacheControl = "no-store";
-        if (startup.Ready || !page || !HttpMethods.IsGet(context.Request.Method))
+        if (startup.Ready || !document)
         {
             context.Response.Headers.RetryAfter = "2";
             context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
         }
-        if (page && HttpMethods.IsGet(context.Request.Method))
-        {
-            // Only the shell is rendered until the browser can open a session.
-            await new RazorComponentResult<App>(new { InitialProgress = progress }).ExecuteAsync(context);
-        }
+        if (document) await ShowSplashAsync(context, progress);
     }
 }

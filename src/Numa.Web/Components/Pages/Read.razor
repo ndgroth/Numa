@@ -60,10 +60,6 @@ else
 {
     var blocks = PresentedBlocks(view);
     var displayed = view;
-    @if (view.Personas.Count > 0)
-    {
-        <numa-backdrop-source hidden book="@view.BookId"></numa-backdrop-source>
-    }
     var atCut = CurrentSegment?.AfterParagraph is not null;
     var viewpoint = atCut || HideArt ? null : view.Viewpoint;
     var hasIllustration = !HideArt && illustration.Url is not null;

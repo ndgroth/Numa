@@ -6,8 +6,8 @@
     {
         var (book, teaser) = slides[i];
         var deferred = Books.Count > 1 && i > 1;
-        <div class="feature-frame" data-teaser="@(book.PreviewOnly || book.HasEditionTeaser ? "" : null)" inert="@(i > 0)" data-frame>
-            <div class="feature-picture" data-video="@teaser.VideoUrl" data-edition-teaser="@(book.HasEditionTeaser ? "" : null)">
+        <div class="feature-frame" data-teaser="@(book.PreviewOnly || book.HasEditionTeaser || teaser.VideoUrl != null ? "" : null)" inert="@(i > 0)" data-frame>
+            <div class="feature-picture" data-video="@teaser.VideoUrl">
                 <img src="@(deferred ? null : teaser.ImageUrl)" data-src="@(deferred ? teaser.ImageUrl : null)"
                      alt="" fetchpriority="@(i == 0 ? "high" : "low")" decoding="async" />
             </div>

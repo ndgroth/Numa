@@ -21,9 +21,8 @@
     --badge-alert: #a00000;
     --rating-empty: #a8b1bb;
     --rating-fill: #ad6d00;
-    --splash-scrim: rgb(23 50 79 / 40%);
     --dialog-shade: var(--mud-palette-primary-darken);
-    --dialog-scrim: color-mix(in srgb, var(--dialog-shade) 60%, transparent);
+    --dialog-scrim: rgb(0 0 0 / 60%);
     --dialog-shadow: 0 1rem 4rem color-mix(in srgb, var(--dialog-shade) 27%, transparent);
     --serif: Georgia, "Times New Roman", serif;
     --sans: "Segoe UI", Arial, sans-serif;
@@ -142,6 +141,7 @@ h1:focus, #main-content:focus, #choices-heading:focus, [data-page-text]:focus { 
 .fullscreen-toggle:hover { color: var(--red-ink); }
 .fullscreen-status { position: fixed; z-index: 20; right: 16px; bottom: 16px; max-width: min(360px, calc(100vw - 32px)); padding: 10px 14px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-size: .85rem; }
 .fullscreen-status:empty { display: none; }
+.account-page ~ .fullscreen-toggle { position: absolute; top: 1rem; right: 1rem; }
 .shelf-link:hover, .text-link:hover, .scenario-link:hover { text-decoration: underline; text-underline-offset: .2em; }
 .page-heading, .section-title, .desk-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
 .page-heading { padding: clamp(32px, 5vw, 65px) 0 24px; }

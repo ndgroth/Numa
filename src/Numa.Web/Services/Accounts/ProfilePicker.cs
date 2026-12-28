@@ -1,11 +1,29 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Encodings.Web;
+using Numa.Web.Icons;
 
 namespace Numa.Web.Services;
 
 internal static class ProfilePicker
 {
+    // Profile and account pages are served without the interactive reader.
+    internal static readonly string Fullscreen = $"""
+        <script type="module" src="/fullscreen.js"></script>
+        <button type="button" class="fullscreen-toggle" data-fullscreen-toggle hidden
+                aria-label="Enter full screen" aria-pressed="false" title="Enter full screen">
+          <span data-fullscreen-enter>{Icon(ReaderIconName.Fullscreen)}</span>
+          <span data-fullscreen-exit hidden>{Icon(ReaderIconName.ExitFullscreen)}</span>
+        </button>
+        <span class="fullscreen-status" data-fullscreen-status role="status"></span>
+        """;
+
+    private static string Icon(ReaderIconName name)
+    {
+        var asset = ReaderIcons.Get(name);
+        return $"""<svg aria-hidden="true" viewBox="{asset.ViewBox}" width="1em" height="1em">{asset.Markup}</svg>""";
+    }
+
     internal static IResult Show(IReadOnlyList<string> names, string tokenField, string next,
         bool manage = false, string? error = null, string? trusted = null)
     {
@@ -64,6 +82,7 @@ internal static class ProfilePicker
               <link rel="stylesheet" href="/startup-login.css">
               <script type="module" src="/navigation.js"></script>
             </head><body class="startup-login">
+              {Fullscreen}
               <main class="profile-picker" aria-labelledby="profiles-heading">
                 <header class="startup-brand">
                   <img class="brand-symbol" src="/images/corporate/numa-symbol.svg#on-dark" alt="" width="240" height="272">

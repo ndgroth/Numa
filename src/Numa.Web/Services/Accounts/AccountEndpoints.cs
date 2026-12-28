@@ -27,7 +27,7 @@ public static partial class AccountEndpoints
     }
 
     private static async Task<IResult> HandleAsync(string action, HttpContext ctx, IAntiforgery anti,
-        PostgresReadingStore store, IPasswordHasher<string> hasher, ReaderLibrary library, IWebHostEnvironment environment)
+        PostgresReadingStore store, IPasswordHasher<string> hasher, ReaderStartup startup, IWebHostEnvironment environment)
     {
         if (action is not ("sign-in" or "register" or "sign-out" or "delete" or "pick" or "forget" or "forgot-password" or "reset-password"))
             return Results.NotFound();
@@ -93,6 +93,11 @@ public static partial class AccountEndpoints
                 !profileForm && (name.Length < 3 || !name.Contains(' ')))
                 return Page(ctx, anti, action, "Enter your first and last name and select your country.");
             if (password != form["confirmPassword"].ToString()) return Page(ctx, anti, action, "The passwords do not match.");
+            // Registration grants starter titles in the account transaction.
+            // A valid submission needs the catalogue even on a fresh device.
+            if (!await startup.EnsureReaderAsync(ctx.RequestAborted))
+                return Page(ctx, anti, action, "The library is unavailable. Please try again later.");
+            var library = ctx.RequestServices.GetRequiredService<ReaderLibrary>();
             var guestId = signedIn ? null : ctx.User.FindFirstValue(ClaimTypes.NameIdentifier);
             var id = Guid.NewGuid().ToString("N");
             try { await store.CreateAccountAsync(id, name, email, country, hasher.HashPassword(id, password), guestId, library.Books().Select(b => b.Id).ToArray()); }
@@ -207,9 +212,9 @@ public static partial class AccountEndpoints
             <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#F7F9FC"><title>{E(title)} · Numa</title>
             <script src="/reader-text-size.js"></script><link rel="stylesheet" href="/app.css">
             <link rel="stylesheet" href="/navigation.css"><script type="module" src="/navigation.js"></script>
-            <link rel="stylesheet" href="/backdrop.css"><script defer src="/teaser-video.js"></script><script type="module" src="/backdrop.js"></script></head>
+            <link rel="stylesheet" href="/backdrop.css"><script type="module" src="/backdrop.js"></script></head>
             <body><main class="account-page"><a href="/bookshelf" data-remote-back>← Back to Numa</a><h1>{E(title)}</h1>
-            {body}{links}</main><numa-backdrop></numa-backdrop></body></html>
+            {body}{links}</main>{ProfilePicker.Fullscreen}<numa-backdrop></numa-backdrop></body></html>
             """, "text/html; charset=utf-8");
     }
 }

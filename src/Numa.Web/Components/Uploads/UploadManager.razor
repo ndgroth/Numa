@@ -32,7 +32,7 @@
 else if (!signedIn)
 {
     <div class="upload-sign-in">
-        <p>@(ReviewQueue ? "Sign in with a Numa administrator account to review submissions." : "Sign in to upload a PDF or browse free books in English. Imports go to your private bookshelf.")</p>
+        <p>@(ReviewQueue ? "Sign in with a Numa administrator account to review submissions." : "Sign in to upload a PDF or browse free books in English. Imports go to your private library.")</p>
         <a class="button button-primary" href="@(ReviewQueue ? "/account/sign-in" : "/account/sign-in?next=uploads")" data-enhance-nav="false">Sign in</a>
         @if (!ReviewQueue)
         {
@@ -59,7 +59,7 @@ else if (!list.Allowed && !list.RetryPending && error is null)
         @if (UploadProblem is { } problem) { <p class="feedback" role="alert">@problem</p> }
         @if (Result == "queued")
         {
-            <p class="upload-notice" role="status">Import queued. Numa will publish the finished book to your private bookshelf. <a class="text-link" href="#my-manuscripts">See progress</a></p>
+            <p class="upload-notice" role="status">Import queued. Numa will publish the finished book to your private library. <a class="text-link" href="#my-manuscripts">See progress</a></p>
         }
         @if (browsing)
         {
@@ -67,26 +67,19 @@ else if (!list.Allowed && !list.RetryPending && error is null)
         }
         <form hidden="@browsing" class="manuscript-form" action="/uploads/pdf" method="post" enctype="multipart/form-data" data-manuscript-upload>
             <AntiforgeryToken />
-            <div class="upload-intro">
-                <h2>Add a manuscript</h2>
-                <p class="desk-note">Your book goes on your private bookshelf. You can submit it for catalogue review when it’s ready.</p>
-            </div>
-            <div class="manuscript-fields">
+            <section class="manuscript-fields" aria-labelledby="manuscript-heading">
+                <div class="upload-intro">
+                    <h2 id="manuscript-heading">Add a manuscript</h2>
+                    <p class="desk-note">Your book goes into your private library. You can submit it for catalogue review when it's ready.</p>
+                </div>
                 <label class="manuscript-file">Manuscript PDF
                     <input type="file" name="pdf" accept=".pdf,application/pdf" required aria-describedby="pdf-guidance" />
                 </label>
-                <label>Cast ZIP (optional)
-                    <input type="file" name="castPackage" accept=".zip,application/zip" />
-                    <small>Use one folder per character with profile.md and an optional headshot.jpg. Add cast.json for aliases and chapter-specific portraits.</small>
-                </label>
-                <label>Approved artwork ZIP (optional)
-                    <input type="file" name="artwork" accept=".zip,application/zip" />
-                    <small>Use cover.jpg and chapter-01.jpg for plates, or an artwork.json manifest for insets.</small>
-                </label>
                 <label>Book title <input type="text" name="title" maxlength="200" placeholder="Use the PDF title" /></label>
+                <label>Author <input type="text" name="author" maxlength="160" placeholder="Use the PDF author" /></label>
                 @if (list.Items.Any(u => u.Status is "private" or "pending" or "declined" or "approved"))
                 {
-                    <label>Start with an existing cast
+                    <label class="previous-cast">Start with an existing cast
                         <select name="previous">
                             <option value="">New manuscript</option>
                             @foreach (var prior in list.Items.Where(u => u.Status is "private" or "pending" or "declined" or "approved"))
@@ -97,12 +90,22 @@ else if (!list.Allowed && !list.RetryPending && error is null)
                         <small>A revised PDF creates a separate private book. Numa checks the earlier cast against the new text.</small>
                     </label>
                 }
-                <label>Author <input type="text" name="author" maxlength="160" placeholder="Use the PDF author" /></label>
+            </section>
+            <section class="manuscript-fields manuscript-assets" aria-labelledby="assets-heading">
+                <h2 id="assets-heading">Cast and artwork</h2>
+                <label>Cast ZIP (optional)
+                    <input type="file" name="castPackage" accept=".zip,application/zip" />
+                    <small>Use one folder per character with profile.md and an optional headshot.jpg. Add cast.json for aliases and chapter-specific portraits.</small>
+                </label>
+                <label>Approved artwork ZIP (optional)
+                    <input type="file" name="artwork" accept=".zip,application/zip" />
+                    <small>Use cover.jpg and chapter-01.jpg for plates, or an artwork.json manifest for insets.</small>
+                </label>
+            </section>
+            <div class="manuscript-fields manuscript-submit">
+                <p class="desk-note" id="pdf-guidance">PDFs up to 512 MiB. Numa analyses the full text for character relationships, settings and consequences, then prepares choices, scene sound, a cover, portraits and illustrations. AI work counts toward your spending limit, and you can resume if credits run low. <a href="/credits">AI credits</a></p>
                 <ImportSpendingLimit />
-                <div class="manuscript-submit">
-                    <p class="desk-note" id="pdf-guidance">PDFs up to 512 MiB. Numa analyses the full text for character relationships, settings and consequences, then prepares choices, scene sound, a cover, portraits and illustrations. AI work counts toward your spending limit, and you can resume if credits run low. <a href="/credits">AI credits</a></p>
-                    <button class="button button-primary" type="submit"><ReaderIcon Name="@ReaderIconName.Upload" /> <span>Upload PDF</span></button>
-                </div>
+                <button class="button button-primary" type="submit"><ReaderIcon Name="@ReaderIconName.Upload" /> <span>Upload PDF</span></button>
             </div>
         </form>
         @if (Payments.Enabled)

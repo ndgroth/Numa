@@ -58,23 +58,33 @@ def check_splash_colors(page):
     black = "rgb(0, 0, 0)"
     white = "rgb(255, 255, 255)"
     paper = "rgb(247, 249, 252)"
+
+    def check_panel(panel, background):
+        expect(panel).to_be_visible()
+        expect(panel).to_have_css("background-color", background)
+        expect(panel).to_have_css("color", white)
+        check_startup_brand(panel, splash=True)
+        expect(panel.locator("progress")).to_have_css("background-color", "rgb(255, 67, 81)")
+        expect(panel.locator("[data-reload]")).to_have_css("color", black)
+        expect(panel.locator("[data-reload]")).to_have_css("background-color", white)
+
     for mode, viewport in [("", LAPTOP), ("?tv=1", {"width": 1920, "height": 1080})]:
         page.set_viewport_size(viewport)
         page.goto("http://numa.test/splash" + mode)
         expect(page.locator("body")).to_have_css("background-color", black)
-        for panel in ("#startup-splash", "#shelf-splash", "#components-reconnect-modal"):
-            if panel == "#components-reconnect-modal":
-                page.locator(panel).evaluate("el => el.classList.add('components-reconnect-show')")
-            current = page.locator(panel)
-            expect(current).to_be_visible()
-            expect(current).to_have_css("background-color", black)
-            expect(current).to_have_css("color", white)
-            check_startup_brand(current, splash=True)
-            expect(current.locator("progress")).to_have_css("background-color", "rgb(255, 67, 81)")
-            expect(current.locator("[data-reload]")).to_have_css("color", black)
-            expect(current.locator("[data-reload]")).to_have_css("background-color", white)
-            current.evaluate("el => el.remove()")
+        splash = page.locator("#startup-splash")
+        check_panel(splash, black)
+        splash.evaluate("el => el.remove()")
         expect(page.locator("body")).to_have_css("background-color", paper)
+        current = page.locator("#components-reconnect-modal")
+        for state, underlying in [("show", white), ("retrying", black), ("failed", white), ("rejected", paper)]:
+            page.locator("html").evaluate("(el, colour) => el.style.background = colour", underlying)
+            current.evaluate("(el, state) => el.className = 'splash components-reconnect-' + state", state)
+            check_panel(current, "rgba(0, 0, 0, 0.76)")
+            expect(current.locator("[data-message]")).to_have_css("color", white)
+            expect(current.locator("[data-detail]")).to_have_css("color", "rgb(230, 230, 230)")
+        current.evaluate("el => el.className = 'splash components-reconnect-hide'")
+        expect(current).to_be_hidden()
 
 
 def check_tv_inputs(browser):
@@ -109,14 +119,15 @@ def check_tv_inputs(browser):
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     splash = '<!doctype html><link rel="stylesheet" href="/startup.css"><link rel="stylesheet" href="/app.css">' + scripts
-    for identity in ("startup-splash", "shelf-splash", "components-reconnect-modal"):
+    for identity in ("startup-splash", "components-reconnect-modal"):
         splash += f"""<div class="splash" id="{identity}"><div class="splash-card">
             <div class="startup-brand">
                 <img class="splash-symbol" src="/images/corporate/numa-symbol.svg#on-dark" alt="">
                 <img class="splash-wordmark" src="/images/corporate/numa-wordmark.svg" alt="Numa">
                 <img class="splash-tagline" src="/images/corporate/decision-systems-tagline.svg" alt="Decision Systems">
             </div>
-            <progress max="12" value="6"></progress><p>Opening</p><button data-reload>Reload</button>
+            <progress max="12" value="6"></progress><p data-message>Opening</p>
+            <small data-detail>Checking the server again</small><button data-reload>Reload</button>
             </div></div>"""
 
     def serve(route):

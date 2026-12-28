@@ -15,7 +15,9 @@ from first_reader import (LAPTOP, PHONE, VIEWPORTS, activate, check_reading_sett
 
 
 def check_settings(page):
-    expect_centred(page.get_by_role("dialog", name="Settings", exact=True))
+    dialog = page.get_by_role("dialog", name="Settings", exact=True)
+    expect_centred(dialog)
+    expect(dialog).to_have_css("color-scheme", "dark")
     expect(page.get_by_role("heading", name="Settings", exact=True)).to_be_visible()
     expect(page.get_by_role("button", name="Reading appearance", exact=True)).to_be_visible()
     expect(page.locator("#reader-country")).to_be_enabled()
@@ -56,12 +58,33 @@ def check_uploads(page, signed_in=False):
         activate(page, container.get_by_role("link", name="My uploads", exact=True))
         expect(menu).to_be_hidden()
         expect(page.get_by_role("heading", name="My uploads", exact=True)).to_be_visible()
+        expect(page.locator("main")).to_have_css("background-color", "rgba(0, 0, 0, 0)")
         if signed_in:
             expect(page.get_by_role("button", name="Browse free books")).to_be_visible()
             expect(page.locator('input[name="pdf"]')).to_be_visible()
+            manuscript = page.get_by_role("region", name="Add a manuscript")
+            assets = page.get_by_role("region", name="Cast and artwork")
+            for panel in (manuscript, assets):
+                expect(panel).to_be_visible()
+                expect(panel).to_have_css("color-scheme", "dark")
+            # Keep the manuscript first when the two panels stack on a phone.
+            if page.viewport_size == PHONE:
+                assert assets.bounding_box()["y"] >= manuscript.bounding_box()["y"] + manuscript.bounding_box()["height"]
+            else:
+                assert assets.bounding_box()["y"] == manuscript.bounding_box()["y"]
+            if not from_profile:
+                title = page.locator('input[name="title"]')
+                title.fill("The crossing")
+                activate(page, page.get_by_role("button", name="Browse free books"))
+                expect(page.locator('.free-books input[type=search]').first).to_be_visible()
+                expect(manuscript).to_be_hidden()
+                activate(page, page.get_by_role("button", name="My PDF"))
+                expect(title).to_have_value("The crossing")
+                title.clear()
         else:
             expect(page.get_by_role("link", name="Sign in", exact=True)).to_have_attribute("href", "/account/sign-in?next=uploads")
             expect(page.locator('input[name="pdf"]')).to_have_count(0)
+        fits(page)
         if not from_profile:
             activate(page, page.get_by_role("button", name="Settings", exact=True))
             check_settings(page)
@@ -84,6 +107,7 @@ def check_profile(page, signed_in=False):
     # Tapping the dimmed Settings button must only dismiss the menu.
     profile.click()
     expect_centred(menu)
+    expect(menu).to_have_css("color-scheme", "dark")
     page.touchscreen.tap(*over_settings)
     expect(menu).to_be_hidden()
     expect(page.get_by_role("dialog", name="Settings", exact=True)).to_have_count(0)
@@ -95,8 +119,10 @@ def check_profile(page, signed_in=False):
         if from_details:
             menu.get_by_role("button", name="Account details").click()
             expect_centred(account)
+            expect(account).to_have_css("color-scheme", "dark")
         activate(page, page.get_by_role("button", name="Appearance settings", exact=True))
         expect_centred(panel)
+        expect(panel).to_have_css("color-scheme", "dark")
         expect(menu).to_be_hidden()
         expect(account).to_have_count(0)
         expect(panel.locator("#reader-mode")).to_be_focused()
@@ -111,6 +137,7 @@ def check_profile(page, signed_in=False):
     menu.get_by_role("button", name="Give feedback on Numa").click()
     feedback = page.get_by_role("dialog", name="Feedback on Numa")
     expect_centred(feedback)
+    expect(feedback).to_have_css("color-scheme", "dark")
     feedback.locator("textarea").fill("Unsaved feedback")
     feedback.get_by_role("heading").click()
     expect(feedback).to_be_visible()

@@ -1,0 +1,119 @@
+.uploads-page {
+    --upload-gap: clamp(.85rem, 1.5vw, 1.25rem);
+    --upload-inset: clamp(1rem, 2vw, 1.75rem);
+    max-width: 100rem;
+    margin-inline: auto;
+    padding-bottom: 1.25rem;
+    overflow-wrap: anywhere;
+}
+.uploads-page .upload-heading {
+    align-items: center;
+    margin-block: clamp(1.5rem, 3vw, 3rem) 1.25rem;
+    padding: 0;
+}
+.uploads-page .upload-heading h1 { font-size: clamp(2.1rem, 4vw, 3.6rem); letter-spacing: -.05em; }
+.uploads-page .manuscript-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--upload-gap);
+    background: none;
+    border: 0;
+    padding: 0;
+}
+.uploads-page :is(.manuscript-fields, .author-payouts, .free-books, .upload-entry, .upload-sign-in),
+.uploads-page > p:not(.feedback) {
+    min-width: 0;
+    padding: var(--upload-inset);
+    background: var(--glass, var(--surface));
+    border: 1px solid var(--line);
+    border-radius: .75rem;
+}
+.uploads-page .manuscript-fields { align-content: start; gap: var(--upload-gap); }
+.uploads-page .manuscript-assets { grid-template-columns: minmax(0, 1fr); }
+.uploads-page :is(.upload-intro, .previous-cast) { grid-column: 1 / -1; }
+.uploads-page .upload-intro p { margin-top: .5rem; max-width: 60ch; }
+.uploads-page .manuscript-assets h2 { font-size: clamp(1.6rem, 2.5vw, 2.1rem); }
+.uploads-page .manuscript-fields small { font: 400 .85rem/1.5 var(--sans); color: var(--muted); }
+.uploads-page :where(.manuscript-fields, .upload-entry > .book-actions) > label > :is(input, select) {
+    min-width: 0;
+    width: 100%;
+    min-height: 44px;
+    padding: .6rem .75rem;
+    border: 1px solid var(--control-line);
+    border-radius: .4rem;
+    background: var(--surface);
+    color: var(--ink);
+    font: 400 1rem/1.35 var(--sans);
+}
+.uploads-page .manuscript-fields input[type=file] {
+    padding: .4rem;
+    cursor: pointer;
+    font-size: .9rem;
+    text-overflow: ellipsis;
+    background: transparent;
+}
+.uploads-page .manuscript-file input[type=file] { padding: 1rem; border-style: dashed; }
+.uploads-page .manuscript-fields input[type=file]:hover { border-color: var(--navy); }
+.uploads-page input[type=file]::file-selector-button {
+    min-height: 40px;
+    padding: .55rem .85rem;
+    margin-inline-end: .75rem;
+    cursor: pointer;
+    font: inherit;
+    font-weight: 650;
+    border: 0;
+    border-radius: .35rem;
+    background: var(--tint);
+    color: var(--navy);
+}
+.uploads-page input[type=file]:hover::file-selector-button { background: var(--navy); color: var(--mud-palette-primary-text); }
+.uploads-page .manuscript-submit {
+    display: grid;
+    grid-template-columns: 1fr minmax(11rem, 14rem) auto;
+    align-items: end;
+}
+.uploads-page .manuscript-submit p { max-width: 84ch; align-self: center; font-size: .9rem; }
+.uploads-page .manuscript-submit a { color: var(--navy); text-decoration: underline; text-underline-offset: .15em; }
+.uploads-page .author-payouts { margin-block: var(--upload-gap); padding-block: 1rem; }
+.uploads-page .author-payouts h2 { font-size: 1.4rem; }
+.uploads-page .upload-cover { border-radius: .4rem; }
+.uploads-page .upload-details .text-link { min-height: 44px; padding: 0; border: 0; background: transparent; }
+.uploads-page .upload-entry > .book-actions > label { display: grid; min-width: 0; gap: .35rem; font-size: .9rem; }
+.uploads-page .upload-list { padding: 0; gap: var(--upload-gap); }
+
+/* Keep headings legible without a cover and with the reader's contrast override. */
+.uploads-page :is(.upload-heading h1, .upload-list-title) {
+    background: var(--glass, var(--surface));
+    padding: .5rem 1rem;
+    border-radius: .75rem;
+}
+@media screen and (forced-colors: none) and (prefers-contrast: no-preference) {
+    :root:not([data-contrast=true]) .uploads-page {
+        & .upload-source { background: var(--glass); }
+        & .upload-source [aria-pressed=true] {
+            background: var(--tint);
+            color: white;
+            box-shadow: inset 0 -2px currentColor;
+        }
+        & input::placeholder { color: var(--muted); }
+        & .free-books { --paper: var(--tint); }
+        & .free-book-spine { --navy: #355574; }
+        & .free-book-topics button[aria-pressed=true] { background: var(--navy); }
+    }
+    :root:not([data-contrast=true]) body.with-backdrop .uploads-page :is(.upload-heading h1, .upload-list-title) {
+        padding: 0;
+        background: none;
+        text-shadow: 0 1px 5px #000b;
+    }
+}
+
+@media (max-width: 60rem) {
+    .uploads-page .manuscript-form { grid-template-columns: minmax(0, 1fr); }
+    .uploads-page .manuscript-submit { grid-template-columns: 1fr auto; }
+    .uploads-page .manuscript-submit p { grid-column: 1 / -1; }
+}
+@media (max-width: 30rem) {
+    .uploads-page .manuscript-submit { grid-template-columns: minmax(0, 1fr); }
+    .uploads-page .manuscript-file input[type=file] { padding: .5rem; }
+    .uploads-page .upload-source button { gap: .35rem; padding-inline: .35rem; }
+    .uploads-page .author-payouts :is(form, .button) { width: 100%; }
+}

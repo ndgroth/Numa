@@ -11,13 +11,13 @@ html:root:has(#startup-splash:not([inert])) body {
     color: #fff; font: 16px/1.45 "Segoe UI", Arial, sans-serif;
     --track: #ff4351;
 }
-.splash .fullscreen-toggle {
+:is(.splash, .startup-login) .fullscreen-toggle {
     --rr-icon-secondary-muted: color-mix(in srgb, currentColor 15%, transparent);
     position: absolute; top: 16px; right: 16px; display: grid; place-items: center;
     width: 44px; height: 44px; padding: 0; border: 0; border-radius: 8px;
     background: transparent; color: inherit; font-size: 20px; cursor: pointer;
 }
-.splash .fullscreen-toggle:is(:hover, :focus-visible) { background: rgb(255 255 255 / 14%); }
+:is(.splash, .startup-login) .fullscreen-toggle:is(:hover, :focus-visible) { background: rgb(255 255 255 / 14%); }
 .splash button:focus-visible { outline: 3px solid #fff; outline-offset: 4px; }
 .splash [data-fullscreen-status] { position: absolute; top: 64px; right: 20px; max-width: min(320px, 85%); font-size: 14px; }
 .splash-card {
@@ -47,9 +47,43 @@ html:root:has(#startup-splash:not([inert])) body {
 .splash progress::-moz-progress-bar { background: #fff; border-radius: 6px; }
 .splash-card p { margin: 0; font-size: 15px; font-weight: 500; }
 .splash-card small { margin-top: 6px; min-height: 1.5em; font-size: 13px; font-variant-numeric: tabular-nums; color: #c4d5e5; }
-.splash .splash-card button[data-reload] { margin-top: 14px; padding: 9px 18px; border: 0; border-radius: 5px; background: #fff; color: var(--splash-background); text-transform: none; font-size: 14px; cursor: pointer; }
-.splash [hidden], #startup-splash ~ * #shelf-splash { display: none; }
-#components-reconnect-modal { display: none; z-index: 2000; }
+:is(.splash, #components-reconnect-modal) .splash-card button[data-reload] {
+    margin-top: 14px;
+    min-height: 44px;
+    padding: 9px 18px;
+    border: 0;
+    border-radius: 5px;
+    background: #fff;
+    color: var(--splash-background);
+    text-transform: none;
+    font: 600 14px/1.4 "Segoe UI", Arial, sans-serif;
+    cursor: pointer;
+}
+.splash [hidden] { display: none; }
+/* Short tab transitions should leave the artwork and navigation undisturbed. */
+.shelf-loading { animation: show-loading .2s .35s backwards; }
+@keyframes show-loading { from { opacity: 0; } }
+/* The inner panel provides the entire shade, even over another open dialog. */
+.reconnect-layer, .reconnect-layer::backdrop { background: transparent; }
+dialog.reconnect-layer {
+    width: 100%; height: 100%; max-width: none; max-height: none;
+    padding: 0; border: 0; box-shadow: none;
+}
+/* MudBlazor forces this ID's background to its palette colour with !important.
+   Scope that colour to the overlay so the page beneath keeps its own theme. */
+#components-reconnect-modal {
+    --mud-palette-background: rgb(0 0 0 / 76%);
+    display: none;
+    z-index: 2000;
+    background: var(--mud-palette-background);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+}
+#components-reconnect-modal [data-message] { color: #fff; font-weight: 600; }
+#components-reconnect-modal [data-detail] { color: #e6e6e6; }
+@media (prefers-reduced-transparency: reduce) {
+    #components-reconnect-modal { --mud-palette-background: #000; backdrop-filter: none; -webkit-backdrop-filter: none; }
+}
 #components-reconnect-modal:is(.components-reconnect-show, .components-reconnect-retrying, .components-reconnect-failed, .components-reconnect-rejected) {
     display: grid;
     body:has(&) .splash:not(#components-reconnect-modal) { display: none; }

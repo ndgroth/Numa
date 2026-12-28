@@ -13,7 +13,6 @@
     else if (picker is { } options)
     {
         var menu = options.Menu;
-        <numa-backdrop-source hidden book="@BookId"></numa-backdrop-source>
         var chapters = menu.Routes[0].IsChapterReading;
         var visible = options.Hosts.Where((role, i) => i < limit || role == options.Host).ToArray();
         <header class="reader-heading pair-intro">

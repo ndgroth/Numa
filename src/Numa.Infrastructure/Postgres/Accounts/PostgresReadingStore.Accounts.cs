@@ -20,6 +20,12 @@ public sealed partial class PostgresReadingStore
     private readonly SemaphoreSlim accountLock = new(1, 1);
     private volatile bool accountsReady;
 
+    public async Task InitializeAccountsAsync(CancellationToken token = default)
+    {
+        await using var connection = await OpenAsync(token);
+        await EnsureAccountsAsync(connection, token);
+    }
+
     private async Task EnsureAccountsAsync(NpgsqlConnection connection, CancellationToken cancellationToken = default)
     {
         if (accountsReady) return;

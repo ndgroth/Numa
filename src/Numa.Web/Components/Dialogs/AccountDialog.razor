@@ -3,7 +3,7 @@
 @inject IJSRuntime JS
 @inject StripeMarketplace Payments
 
-<dialog @ref="dialog" class="purchase-dialog" aria-labelledby="account-heading" closedby="any" @onclose="Close">
+<dialog @ref="dialog" class="purchase-dialog navigation-panel" aria-labelledby="account-heading" closedby="any" @onclose="Close">
     <div class="purchase-content">
         <div class="purchase-heading"><h2 id="account-heading">Your account</h2><button class="icon-button" type="button" aria-label="Close account" @onclick="Close">×</button></div>
         <button type="button" class="button button-secondary" popovertarget="reading-text-size" popovertargetaction="show">Appearance settings</button>

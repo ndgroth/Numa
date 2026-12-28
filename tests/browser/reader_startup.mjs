@@ -21,11 +21,12 @@ function reader(cold, respond = path => ok(path === "/_numa/startup" ? ready : {
         remove() { this.isConnected = false; }
     };
     const document = Object.assign(new EventTarget(), {
-        currentScript: { dataset: { starting: cold ? "true" : undefined, instance: "a", blazor: "blazor.web.js" } },
+        currentScript: { dataset: { starting: cold ? String(cold) : undefined, instance: "a", blazor: "blazor.web.js" } },
         documentElement: { dataset: {} },
         body: { append: script => events.push(script.src) },
         createElement: () => ({}),
-        getElementById: id => id === "startup-splash" ? splash : id === "reader-theme-color" ? theme : {},
+        getElementById: id => id === "startup-splash" ? splash : id === "reader-theme-color" ? theme :
+            cold === "profiles" ? null : {},
         querySelectorAll: () => []
     });
     const window = new EventTarget();
@@ -72,6 +73,27 @@ for (const cold of [true, false]) {
         assert.equal(theme.content, "#F7F9FC");
     });
 }
+
+test("a profile launch shows database progress and reopens the entry URL before starting the reader", async () => {
+    const database = { ...waiting, step: 3, message: "Connecting to the database", accountsReady: false };
+    const responses = [ok(database), ok({ ...waiting, accountsReady: true })];
+    const { events, fields, advance } = reader("profiles", () => responses.shift());
+    await settle();
+    assert.equal(fields.progress.value, 3);
+    assert.equal(fields["[data-message]"].textContent, database.message);
+    await advance(500);
+    assert.deepEqual(events, ["/_numa/startup", "/_numa/startup", "reload"]);
+});
+
+test("the signed-in splash waits for books, while a replacement host can return to sign-in", async () => {
+    const accounts = { ...waiting, accountsReady: true, message: "Loading books and checking editions" };
+    const responses = [ok(accounts), ok({ ...accounts, instance: "b" })];
+    const { events, fields, advance } = reader(true, () => responses.shift());
+    await settle();
+    assert.equal(fields["[data-message]"].textContent, accounts.message);
+    await advance(500);
+    assert.deepEqual(events, ["/_numa/startup", "/_numa/startup", "reload"]);
+});
 
 test("startup dissolves once over prepared artwork before removing the splash", async () => {
     const { document, window, splash, theme, advance } = reader(false);

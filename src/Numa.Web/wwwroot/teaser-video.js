@@ -20,7 +20,7 @@ class TeaserVideos {
 
     constructor(signal, control, players = null) {
         signal.addEventListener("abort", () => this.clear(), {once:true});
-        // Backdrops have no sound control and never acquire audio.
+        // A player without a sound control never acquires audio.
         if (!control) return;
         this.#control = control;
         this.#players = players;
@@ -250,8 +250,8 @@ class TeaserVideos {
         this.#rotating = null;
     }
 
-    // Start the banner dissolve while both clips still have sound. Backdrops
-    // wait for the end. Keep the usual photo interval for stalls and short clips.
+    // Start the banner dissolve while both clips still have sound.
+    // Keep the usual photo interval for stalls and short clips.
     #schedule(video, {photoMs, advance, overlapMs}) {
         let position = video?.currentTime;
         const finish = () => {
