@@ -1,0 +1,75 @@
+@model EditModel
+@{
+    var scene=Model.Draft.Scenes[Model.Index];
+    var cast=Model.Draft.Cast.ToDictionary(c=>c.Id,c=>c.Name);
+    var people=scene.Present.Where(id=>id!=scene.Viewpoint).ToArray();
+    var attention=scene.World?.Social?.Attention ?? [];
+}
+<details>
+    <summary>Who can see and hear? · @people.Length present with the viewpoint</summary>
+    <p>A participant may listen without seeing, watch without hearing or do neither. Sightlines, distance, language and other physical limits still apply during play.</p>
+    @if (people.Length>0)
+    {
+        <table>
+            <thead><tr><th>Participant</th><th>Watches actions</th><th>Hears speech</th><th>Evidence</th></tr></thead>
+            <tbody>
+            @foreach(var id in people)
+            {
+                var response=scene.Participants.SingleOrDefault(p=>p.PersonId==id);
+                <tr>
+                    <td>@cast.GetValueOrDefault(id,id) <small>@id</small></td>
+                    <td>@(response?.ObservesActions==true ? "Yes" : "No")</td>
+                    <td>@(response?.HearsSpeech==true ? "Yes" : "No")</td>
+                    <td>@(response?.Evidence.LastOrDefault()?.Quote ?? "Presence only")</td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    }
+    @foreach(var entry in attention)
+    {
+        var rule=entry.Rule;
+        <p><strong>@cast.GetValueOrDefault(rule.ObserverId,rule.ObserverId) → @(rule.SpeakerId is {} target ? cast.GetValueOrDefault(target,target) : "Anyone")</strong>
+            · @(rule.Focus ?? "ordinary") · @rule.Distance
+            @if(rule.Barrier!=null){<span> · @rule.Barrier</span>}
+            @if(rule.Distracted){<span> · distracted</span>}
+            <q>@rule.Evidence</q></p>
+    }
+    <details>
+        <summary>Review one participant</summary>
+        <p>Use a current source citation. A name in a recollection, a remote call or a recording cannot place somebody in the room. Keep each person's public name appropriate to this chapter.</p>
+        <label>Participant’s cast ID
+            <input name="audience.observer" list="observer-ids" autocomplete="off" />
+            <datalist id="observer-ids">
+                @foreach(var person in Model.Draft.Cast.Where(c=>c.Id!=scene.Viewpoint && c.Id!=FullBookCompiler.BaselineId)
+                    .OrderByDescending(c=>people.Contains(c.Id)).Take(250))
+                {<option value="@person.Id">@person.Name</option>}
+            </datalist>
+        </label>
+        <label class="inline"><input name="audience.present" value="yes" type="checkbox" /> The citation places this person here. Add them if missing.</label>
+        <div class="pair">
+            <label>Watches actions<select name="audience.sight">
+                <option value="">Keep current</option><option value="yes">Yes</option><option value="no">No</option>
+            </select></label>
+            <label>Hears speech<select name="audience.hearing">
+                <option value="">Keep current</option><option value="yes">Yes</option><option value="no">No</option>
+            </select></label>
+        </div>
+        <div class="pair">
+            <label>Focus of attention<select name="audience.target">
+                <option value="">The viewpoint character</option>
+                @foreach (var id in people){<option value="@id">@cast.GetValueOrDefault(id,id) · @id</option>}
+            </select></label>
+            <label>Deliberate attention<select name="audience.focus">
+                <option value="">Keep current</option><option value="open">Open scrutiny</option>
+                <option value="concealed">Concealed scrutiny</option><option value="clear">Clear this focus</option>
+            </select></label>
+        </div>
+        <p>Only open scrutiny can support an awareness of being watched. For concealed attention, cite a visible detail that leaves the observer’s intention private.</p>
+        <label>Passage evidence<select name="audience.citation">
+            @foreach (var (i,cite) in scene.Evidence.Index()){<option value="@i">@cite.Quote</option>}
+        </select></label>
+        <label>Exact words shared by the passage and evidence<textarea name="audience.quote" maxlength="240"></textarea></label>
+        <label class="inline"><input type="checkbox" name="audience.apply" value="yes" /> Apply this assessment when saving and rebuilding the scene</label>
+    </details>
+</details>

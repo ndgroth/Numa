@@ -56,7 +56,7 @@ internal static class AnswerMeaningChecks
     private static string? Reply(BookEdition book, Reading state, string words) =>
         SocialDynamics.Transcript(Speak(book, state, words))?.Key;
 
-    private static BookEdition Edition(string id, string question, string[] first, string[] second)
+    internal static BookEdition Edition(string id, string question, string[] first, string[] second)
     {
         var book = new BookEdition
         {

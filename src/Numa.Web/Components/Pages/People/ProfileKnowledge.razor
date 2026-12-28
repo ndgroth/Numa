@@ -1,0 +1,73 @@
+@namespace Numa.Web.Components.Pages
+@using Numa.Core
+@using Numa.Web.Services
+
+<section class="profile-overview" aria-label="Character knowledge">
+    <header class="timeline-heading-row">
+        <h3>What @Data.Actor knows</h3>
+        @if (Data.Target != null)
+        {
+            <label class="timeline-step"><input type="checkbox" @bind="limited" @bind:after="Read" /> Only exchanges with @Data.Target</label>
+        }
+    </header>
+    <p class="profile-meta">An account can be heard without being believed. A confirmed recipient has received information. The author can also inspect who independently holds it.</p>
+    <ProfileSocialEvidence Data="Data" Review="context" />
+    <div class="profile-columns">
+        <section>
+            <h4>Beliefs and observations (@beliefs.Count)</h4>
+            @if (beliefs.Count == 0) { <p class="profile-placeholder">No verified accounts for this selection yet.</p> }
+            @foreach (var entry in beliefs)
+            {
+                <article class="profile-drive" data-belief>
+                    <div class="timeline-heading-row"><b>@entry.Topic</b><span>@entry.Status</span></div>
+                    <p class="profile-meta">Ch. @entry.Chapter · Turn @entry.Revision · @entry.Basis</p>
+                    <p>@entry.Reason</p>
+                    <dl class="score-sum">
+                        <div><dt>Source</dt><dd>@Name(entry.SourceId)</dd></div>
+                        <div><dt>Confidence</dt><dd>@entry.Confidence</dd></div>
+                        <div><dt>Truth</dt><dd>@entry.Truth</dd></div>
+                        <div><dt>Disclosure</dt><dd>@entry.Disclosure</dd></div>
+                    </dl>
+                    @if (entry.KnownRecipients.Count > 0) { <p>Known recipients · @Names(entry.KnownRecipients)</p> }
+                    @if (entry.Holders.Count > 0)
+                    {
+                        <details>
+                            <summary>Author view · Account holders</summary>
+                            <p>@Names(entry.Holders)</p>
+                            <p class="profile-meta">@Data.Actor may be unaware of these people.</p>
+                        </details>
+                    }
+                </article>
+            }
+        </section>
+        <section>
+            <h4>Information shared (@transmissions.Count)</h4>
+            @if (transmissions.Count == 0) { <p class="profile-placeholder">No verified transmission for this selection.</p> }
+            @foreach (var entry in transmissions)
+            {
+                <article class="profile-drive" data-transmission>
+                    <b>@Name(entry.SenderId) → @Name(entry.RecipientId)</b>
+                    <p class="profile-meta">Ch. @entry.Chapter · Turn @entry.Revision · @entry.Kind</p>
+                    <p>@entry.Topic · @entry.Status</p>
+                    <p>@entry.Reason</p>
+                </article>
+            }
+        </section>
+    </div>
+</section>
+@code {
+    [Parameter, EditorRequired] public ProfileDashboard Data { get; set; } = null!;
+    private bool limited;
+    private ProfileSocialContext context = new([], [], []);
+    private IReadOnlyList<ProfileBelief> beliefs = [];
+    private IReadOnlyList<ProfileTransmission> transmissions = [];
+    protected override void OnInitialized() => Read();
+    private void Read()
+    {
+        context = Data.SocialContext(limited);
+        beliefs = Data.Knowledge(limited);
+        transmissions = Data.Transmissions(limited);
+    }
+    private string Name(string? id) => id == null ? "Private or unknown" : Data.Names.GetValueOrDefault(id) ?? "Unnamed person";
+    private string Names(IReadOnlyList<string> ids) => string.Join(", ", ids.Select(Name));
+}

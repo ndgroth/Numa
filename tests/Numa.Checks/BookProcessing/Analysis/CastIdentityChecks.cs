@@ -99,7 +99,7 @@ internal static class CastIdentityChecks
         finally { root.Delete(recursive: true); }
     }
 
-    internal static void CheckEdition(CastPackage cast, PublishedBook book)
+    internal static void CheckEdition(CastPackage cast, PublishedBook book, string editionPath)
     {
         var review = cast.ReviewIdentities(book.Book);
         var bound = review.Roles.SelectMany(role => role.ActorId != null
@@ -108,30 +108,44 @@ internal static class CastIdentityChecks
             review.Findings.Contains($"{person.Name} has no compiled role.")),
             "every profile has either a role or an explicit private finding");
         var records = cast.Relationships.Records;
-        var cited = records.Where(r => r.FromChapter == null).ToArray();
-        Check.That(records.Count == 98 && cited.Length == 86 && records.All(r =>
-                r.SubjectId == "max-morrow" && r.CitedChapters.Count > 0) &&
-            cited.All(r => Enumerable.Range(1, 93).All(chapter =>
-                r.Applies(chapter) == r.CitedChapters.Contains(chapter))),
-            "each undated relationship in this snapshot covers only the cited chapters");
-        var max = review.Roles.Where(r => r.Name is "Max" or "Max Morrow").ToArray();
-        var karla = review.Roles.Where(r => r.Name is "Karla" or "Karla Reich").ToArray();
-        Check.That(max.Length >= 2 && max.All(r => r.ActorId == "max-morrow") &&
-            karla.Length >= 3 && karla.All(r => r.ActorId == "karla-reich") &&
-            review.Roles.Single(r => r.Name == "Whenever Karla").Status == "quarantined" &&
-            review.Roles.Single(r => r.Name == "Nika").Status == "ambiguous",
-            "preserve the existing Max and Karla routes and withhold uncertain bindings");
-        Check.That(!review.Recognizes("karla-reich", "max-morrow", 32) &&
-            review.Recognizes("karla-reich", "max-morrow", 33) &&
-            !review.Acknowledged("karla-reich", "max-morrow", 77) &&
-            review.Acknowledged("karla-reich", "max-morrow", 78) &&
-            !review.Recognizes("eleanor-reich", "max-morrow", 79) &&
-            review.People.Single(p => p.ActorId == "max-morrow").CardChapter == 79,
-            "private recognition, acknowledgement and a name on a card are separate evidence");
-        foreach (var (first, last) in new[] { (1, 32), (33, 47), (48, 61), (62, 77), (78, 93) })
-            foreach (var chapter in new[] { first, last })
-                Check.That(cast.RelationshipAt("karla-reich", "max-morrow", chapter) is { } period &&
-                    period.FromChapter == first && period.ToChapter == last, $"chapter {chapter} uses the correct period");
+        var directory = Path.Combine(editionPath, "authoring");
+        var saved = JsonSerializer.Deserialize<CastIdentityReview>(
+            File.ReadAllBytes(Path.Combine(directory, CastIdentityReview.FileName)), StudioWorkspace.Json)!;
+        var periods = JsonSerializer.Deserialize<CastRelationshipReport>(
+            File.ReadAllBytes(Path.Combine(directory, CastRelationshipReport.FileName)), StudioWorkspace.Json)!;
+        Check.That(records.Count > 0 && JsonElement.DeepEquals(
+            JsonSerializer.SerializeToElement(cast.Relationships, StudioWorkspace.Json),
+            JsonSerializer.SerializeToElement(periods, StudioWorkspace.Json)),
+            "published assessments, psychology and source references match a fresh project import");
+        var chapters = book.Book.Scenes.Where(s => s.ViewpointId == FullBookCompiler.BaselineId && !s.Ending)
+            .Select(s => s.Chapter).ToHashSet();
+        Check.That(chapters.Count > 0 && records.All(r => r.SubjectId != null && r.CitedChapters.Count > 0 &&
+            r.CitedChapters.All(chapters.Contains)) && records.Where(r => r.FromChapter == null)
+            .All(r => chapters.All(c => r.Applies(c) == (r.SelectedChapters ?? r.CitedChapters).Contains(c))),
+            "each undated relationship is limited to its selected or cited chapters");
+        Check.That(review.People.Select(p => (p.ActorId, p.Name, p.CardChapter)).Order()
+                .SequenceEqual(saved.People.Select(p => (p.ActorId, p.Name, p.CardChapter)).Order()) &&
+            review.Disclosures.SequenceEqual(saved.Disclosures),
+            "published cast, card appearances and private disclosure dates agree with the source register");
+        foreach (var role in review.Roles)
+        {
+            var stored = saved.Roles.Single(r => r.RoleId == role.RoleId);
+            Check.That(stored.Name == role.Name && stored.Status == role.Status &&
+                chapters.All(c => saved.ActorFor(role.RoleId, c) == review.ActorFor(role.RoleId, c)),
+                $"preserve role bindings and ambiguous names for {role.Name}");
+        }
+        foreach (var disclosure in review.Disclosures)
+        {
+            var observer = disclosure.ObserverId;
+            var actor = disclosure.ActorId;
+            Check.That(chapters.All(c => review.Recognizes(observer, actor, c) == (disclosure.RecognitionChapter <= c) &&
+                review.Acknowledged(observer, actor, c) == (disclosure.AcknowledgementChapter <= c)),
+                "private recognition and acknowledgement start independently on their registered dates");
+        }
+        foreach (var record in records.Where(r => r.FromChapter != null && r.ToChapter != null))
+            foreach (var chapter in new[] { record.FromChapter!.Value, record.ToChapter!.Value })
+                Check.That(cast.RelationshipAt(record.ActorId, record.SubjectId!, chapter) == record,
+                    $"chapter {chapter} uses the correct period for {record.Actor}");
         Console.WriteLine($"Checked {review.Roles.Count} roles and {review.People.Count} private profiles. " +
             $"{bound.Count} profiles have a role, {review.People.Count - bound.Count} need review.");
     }

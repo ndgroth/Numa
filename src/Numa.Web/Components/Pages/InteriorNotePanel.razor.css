@@ -1,0 +1,13 @@
+.interior-note {
+    margin: 1rem auto;
+    max-width: 62ch;
+    padding: .5rem 1rem;
+    border-inline-start: .18rem solid currentColor;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+.interior-note p { margin: .5rem 0 }
+.cue { font-style: italic }
+dl { display: grid; grid-template-columns: max-content minmax(0,1fr); gap: .4rem 1rem; margin: .75rem 0 }
+dt { font-weight: 600 }
+dd { margin: 0 }

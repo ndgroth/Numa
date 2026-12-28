@@ -1,0 +1,51 @@
+<aside class="interior-note" aria-label="Private reflection">
+    <strong>@Note.Heading · private</strong>
+    <p class="cue">“@Note.Cue”</p>
+    @if (Note.EarlierTurn is int earlier)
+    {
+        <p>From turn @earlier @if (Note.WitnessedDetail is {} witnessed){<q>@witnessed</q>}</p>
+    }
+    <p>@Note.Thought</p>
+    @if (Note.Adaptation is {} arc){<AdaptationPanel Note="arc" />}
+    @if (Note.ResponseToDetail is {} response){<p>@response</p>}
+    @if (Note.Impression is {} impression)
+    {
+        <p><strong>Intended impression</strong> @impression</p>
+    }
+    @if (Note.Reaction is {} reaction){<p>@reaction</p>}
+    @if (Note.PublicTurn is int decision)
+    {
+        <p>On turn @decision <q>@Note.PublicCue</q></p>
+    }
+    @if (Note.Alternative is {} alternative)
+    {
+        <p><strong>Another possibility</strong> @alternative</p>
+    }
+    @if (Note.Expectation is {} expectation)
+    {
+        @if (expectation.Reflection is {} reflection){<p>@reflection</p>}
+        <details open="@(expectation.Reflection==null)">
+            <summary>Looking back · @expectation.Phase</summary>
+            <ol>
+                @foreach (var entry in expectation.Experiences)
+                {
+                    <li>
+                        <small>Chapter @entry.Chapter · turn @entry.Revision · @entry.Phase then</small>
+                        <p><q>@entry.Cue</q></p>
+                        <p>@entry.Meaning</p>
+                        @if (entry.Status is "reconsidered" or "resolved")
+                        {<small>Later @entry.Status</small>}
+                    </li>
+                }
+            </ol>
+        </details>
+    }
+    <dl>
+        <dt>@(Note.ResponseToDetail==null ? "Hope" : "Drawn by")</dt><dd>@Note.Hope</dd>
+        <dt>@(Note.ResponseToDetail==null ? "Fear" : "Held back by")</dt><dd>@Note.Fear</dd>
+        @if (Note.Desire is {} desire){<dt>Desire</dt><dd>@desire</dd>}
+    </dl>
+</aside>
+@code {
+    [Parameter,EditorRequired] public InteriorNote Note {get;set;}=null!;
+}

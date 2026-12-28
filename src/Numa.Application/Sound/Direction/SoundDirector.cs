@@ -26,6 +26,7 @@ public sealed partial class SoundDirector : IDisposable
         if (frame.AtRest || frame.KeepExpositionQuiet) return Quiet;
         var fallback = Local(frame);
         if (frame.EnvironmentKind == "quiet" || frame.EnvironmentEffect != null ||
+            frame.ArticleContact ||
             frame.EnvironmentChange && frame.EnvironmentKind != "other" ||
             frame.PassageSounds.Length>0 && frame.Outcome is null)
             return fallback;

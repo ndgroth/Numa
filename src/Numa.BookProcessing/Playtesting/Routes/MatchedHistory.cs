@@ -20,6 +20,7 @@ internal sealed record MatchedOpportunity(int Step, string ActionId, string Bran
     internal bool Offered { get; init; }
     internal bool OutcomeRestored { get; init; }
     internal bool Verified => Applied && Rejected && OutcomeRestored;
+    internal MatchedFollowup? Followup { get; init; }
 }
 internal sealed record MatchedComparison(MatchedStep? FirstVisible, IReadOnlyList<MatchedStep> Steps,
     MatchedOpportunity? Opportunity, string Reconvergence, bool Reloaded)
@@ -56,12 +57,13 @@ internal static partial class MatchedHistory
 
     private static async Task<MatchedComparison> CompareRunsAsync(PublishedBook edition, SavedRun left, SavedRun right,
         IReadOnlyList<string>? matched, CancellationToken token, string? opportunity = null, int? forkMinute = null,
-        RouteEvidenceDocument? evidence = null)
+        RouteEvidenceDocument? evidence = null, string? routeRole = null)
     {
         var limit = matched?.Count ?? ComparisonDepth;
         var steps = new List<MatchedStep>(limit + 1);
         string[] continuation = [];
         var probes = new List<MatchedOpportunity>(ProbeLimit);
+        var followupBranches = new HashSet<string>(StringComparer.Ordinal);
         int nearEncounters = 0, distantEncounters = 0;
         var stop = matched == null ? "The standard comparison reached its step limit." : "The supplied steps are complete.";
         for (int step = 0; step <= limit; step++)
@@ -98,12 +100,16 @@ internal static partial class MatchedHistory
                 var after = VisibleContext(edition.Book, b, right.State);
                 foreach (var (category, labels) in before)
                     if (!labels.SequenceEqual(after[category], StringComparer.Ordinal)) differences.Add(category);
+                if (edition.Book.FormatVersion >= BookEdition.OutlookFormat &&
+                    !VisibleOutlook(edition,left).Order(StringComparer.Ordinal)
+                        .SequenceEqual(VisibleOutlook(edition,right).Order(StringComparer.Ordinal)))
+                    differences.Add("character outlook");
                 var first = Actions(edition, a, left, out var leftMenu);
                 var second = Actions(edition, b, right, out var rightMenu);
                 menu = ComparisonTrace.CompareMenus(leftMenu, rightMenu);
-                var added = second.Except(first, StringComparer.Ordinal)
+                var added = second.ExceptBy(first.Select(a => a.Id), a => a.Id, StringComparer.Ordinal)
                     .Select(x => (Action: x, Branch: "alternative", Allowed: right, Denied: left, Menu: rightMenu));
-                var removed = first.Except(second, StringComparer.Ordinal)
+                var removed = first.ExceptBy(second.Select(a => a.Id), a => a.Id, StringComparer.Ordinal)
                     .Select(x => (Action: x, Branch: "control", Allowed: left, Denied: right, Menu: leftMenu));
                 var changed = added.Concat(removed).ToArray();
                 var firstOnly = changed.Count(c => c.Branch == "control");
@@ -117,14 +123,27 @@ internal static partial class MatchedHistory
                 if (changed.Length > 0 && canTest)
                 {
                     var candidates = evidence != null ? changed.Where(c => evidence.VerifiedChoices.Any(p =>
-                            p.Step == step && p.ActionId == c.Action && p.Reading == ReadingNumber(c.Branch))) :
-                        changed.Where(c => opportunity == null || c.Action == opportunity)
-                            .Where(c => !probes.Any(p => p.ActionId == c.Action && p.Branch == c.Branch))
-                            .OrderByDescending(c => c.Menu.Any(card => card.Id == c.Action))
+                            p.Step == step && p.ActionId == c.Action.Id && p.Reading == ReadingNumber(c.Branch))) :
+                        changed.Where(c => opportunity == null || c.Action.Id == opportunity)
+                            .Where(c => !probes.Any(p => p.ActionId == c.Action.Id && p.Branch == c.Branch))
+                            .OrderByDescending(c => c.Menu.Any(card => card.Id == c.Action.Id))
                             .DistinctBy(c => c.Branch).Take(matched == null ? 2 : 1);
                     var count = probes.Count;
                     foreach (var item in candidates)
-                        probes.Add(await ProbeAsync(edition, step, item.Action, item.Branch, item.Allowed, item.Denied, item.Menu, token));
+                    {
+                        var (probe, taken) = await ProbeAsync(edition, step, item.Action.Id, item.Branch,
+                            item.Allowed, item.Denied, item.Menu, token);
+                        // Only the interactive route search has a known shared decision.
+                        // Try at most one local intervention per side on separate copies.
+                        if (routeRole == a.ViewpointId && probe.Verified && taken != null &&
+                            taken.State.SceneId == a.Id && (item.Action.Add.Count > 0 || item.Action.Remove.Count > 0) &&
+                            followupBranches.Add(item.Branch))
+                        {
+                            var followup = await FollowupAsync(edition, item.Action, item.Allowed, taken, token);
+                            probe = probe with { Followup = followup };
+                        }
+                        probes.Add(probe);
+                    }
                     if (probes.Count > count && step <= ComparisonDepth) nearEncounters++;
                     else if (probes.Count > count) distantEncounters++;
                 }
@@ -225,6 +244,16 @@ internal static partial class MatchedHistory
         edition.Scene(save.State.SceneId).Interventions.Count == 0 ? null :
             SourceReading.Segments(edition, save, PassageLayout.Current(edition.Book, save)).FirstOrDefault();
 
+    // Keep source order within a change. A detour that merely renumbered
+    // the same experiences must not create a new outlook.
+    internal static IEnumerable<string> VisibleOutlook(PublishedBook edition,SavedRun save,
+        IReadOnlyList<OutlookNote>? notes=null)
+    {
+        if (FirstSegment(edition,save)?.AfterParagraph != null) return [];
+        return (notes ?? PerspectiveTimeline.Review(edition,save).Outlook).Select(n => JsonSerializer.Serialize(
+            new { n.Topic,n.Other,n.Summary,Moments=n.Moments.Select(m => new { m.Chapter,m.Label,m.Text }) }));
+    }
+
     // Compare the reader's descriptions, never private scores, item identities
     // or the raw clock. Only category names leave this comparison.
     private static Dictionary<string, string[]> VisibleContext(BookEdition book, Scene scene, Reading reading)
@@ -259,7 +288,7 @@ internal static partial class MatchedHistory
         };
     }
 
-    private static string[] Actions(PublishedBook edition, Scene scene, SavedRun run, out ChoiceCard[] menu)
+    private static StoryAction[] Actions(PublishedBook edition, Scene scene, SavedRun run, out ChoiceCard[] menu)
     {
         var book = edition.Book;
         // Generated question IDs can contain a private revision or topic.
@@ -273,14 +302,16 @@ internal static partial class MatchedHistory
             .ToArray();
         var shown = segment?.Choices ?? run.Moments[^1].Menu ?? [];
         menu = shown.Where(c => actions.Any(a => a.Id == c.Id && a.Label == c.Label)).ToArray();
-        return actions.Select(a => a.Id).ToArray();
+        return actions;
     }
 
-    private static async Task<MatchedOpportunity> ProbeAsync(PublishedBook edition, int step, string id, string branch,
+    private static async Task<(MatchedOpportunity Probe, SavedRun? Outcome)> ProbeAsync(
+        PublishedBook edition, int step, string id, string branch,
         SavedRun allowed, SavedRun denied, ChoiceCard[] shown, CancellationToken token)
     {
         bool applied = false, rejected = false, restored = false;
         string? label = null;
+        SavedRun? outcome = null;
         try
         {
             var result = await PlayAsync(edition, Reload(allowed), id, token);
@@ -288,7 +319,7 @@ internal static partial class MatchedHistory
             if (applied)
             {
                 label = result.State.Turns[^1].Label;
-                restored = SameAfterReload(result);
+                restored = SameAfterReload(result, out outcome);
             }
         }
         catch (InvalidOperationException) { }
@@ -301,26 +332,28 @@ internal static partial class MatchedHistory
         {
             rejected = !StoryEngine.Available(edition.Book, denied.State).Any(a => a.Id == id);
         }
-        return new(step, id, branch, applied, rejected)
+        return (new(step, id, branch, applied, rejected)
         {
             Label = label,
             OutcomeRestored = restored,
             Offered = shown.Any(c => c.Id == id && c.Label == label)
-        };
+        }, outcome);
     }
 
     internal static SavedRun Reload(SavedRun run) =>
         JsonSerializer.Deserialize<SavedRun>(JsonSerializer.SerializeToUtf8Bytes(run, JsonSerializerOptions.Web),
             JsonSerializerOptions.Web) ?? throw new InvalidDataException("The preview could not be restored.");
 
-    internal static bool SameAfterReload(SavedRun run)
+    internal static bool SameAfterReload(SavedRun run) => SameAfterReload(run, out _);
+
+    private static bool SameAfterReload(SavedRun run, out SavedRun restored)
     {
-        var restored = Reload(run);
+        restored = Reload(run);
         return restored.State.SceneId == run.State.SceneId && restored.State.Revision == run.State.Revision &&
             restored.State.Minute == run.State.Minute && restored.State.Facts.SequenceEqual(run.State.Facts) &&
             restored.State.Turns.LastOrDefault()?.ActionId == run.State.Turns.LastOrDefault()?.ActionId &&
             restored.State.Turns.LastOrDefault()?.Passage == run.State.Turns.LastOrDefault()?.Passage &&
             restored.Moments[^1].Text == run.Moments[^1].Text &&
-            (restored.Moments[^1].Menu ?? []).SequenceEqual(run.Moments[^1].Menu ?? []);
+            restored.Moments[^1].HasSameSavedMenu(run.Moments[^1]);
     }
 }

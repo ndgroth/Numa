@@ -4,8 +4,31 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 
 const script = readFileSync(new URL("../../src/Numa.Web/wwwroot/backdrop.js", import.meta.url), "utf8");
-const { cameraFrames } = runInNewContext(script + "\n({cameraFrames})", {
-    HTMLElement: class {}, customElements: { define() {} }
+const { cameraFrames, backdropPhotos } = runInNewContext(script + "\n({cameraFrames, backdropPhotos})", {
+    HTMLElement: class {}, customElements: { define() {} },
+    Math: Object.assign(Object.create(Math), { random: () => 0 })
+});
+
+test("the general backdrop rotates whole books and never shuffles their scenes", () => {
+    const books = Object.freeze([
+        {id:"bay", photos:["a1"]},
+        {id:"hill", photos:["b1","b2","b3"]},
+        {id:"road", photos:Array.from({length:8}, (_,i) => "c" + (i+1))}
+    ]);
+    const order = previous => Array.from(backdropPhotos(books, null, previous), p => p.url);
+    // This shuffle puts Hill first. Leaving Hill should move the whole book
+    // to the back without exchanging its first frame for another book's first.
+    assert.deepEqual(order(), [...books[1].photos, ...books[2].photos, "a1"]);
+    assert.deepEqual(order("hill"), [...books[2].photos, "a1", ...books[1].photos]);
+});
+
+test("a cover, linked library entry or reselection starts the same sparse sequence", () => {
+    const books = [{id:"other", photos:["a1"]},
+        {id:"bay", libraryId:"shelf", photos:["b2","b7"], videos:{b7:"film7"}}];
+    for (const book of ["bay", "shelf", "bay"]) {
+        const photos = backdropPhotos(books, {book}, "bay");
+        assert.deepEqual(Array.from(photos, p => [p.url, p.video]), [["b2", undefined], ["b7", "film7"]]);
+    }
 });
 
 test("random camera splines join smoothly and keep all four edges covered", () => {

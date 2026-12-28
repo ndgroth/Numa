@@ -1,0 +1,71 @@
+@namespace Numa.Web.Components.Pages
+@using Numa.Core
+@using Numa.Web.Services
+
+@if (Decision is { Alternatives.Count: > 0 } record)
+{
+    <details class="profile-deliberation">
+        <summary>Why this response? · @Label(record.Immediate)</summary>
+        <p><b>@record.Aim</b></p>
+        @if (record.EarlierTurn is int turn)
+        {
+            <p class="profile-meta">Earlier turn @turn
+                @if (record.Attempts > 0)
+                {
+                    <span> · @record.Attempts prior clarification @(record.Attempts == 1 ? "attempt" : "attempts")</span>
+                }
+            </p>
+        }
+        <ul aria-label="Response alternatives">
+            @foreach (var option in record.Alternatives.Take(8).Where(o => o.Block == null))
+            {
+                bool chosen = option.Tactic == record.Immediate && option.Block == null;
+                <li class="@(chosen ? "chosen" : null)">
+                    <div><b>@Label(option.Tactic)</b>
+                        <span>@(chosen ? "Chosen · " : "")@(option.Block == null ? option.Priority.ToString() : "Blocked")</span>
+                    </div>
+                    <small>@option.Explanation</small>
+                    @if (option.Projection is { } path)
+                    {
+                        <small>Personality fit @path.Fit · Goal alignment @path.Alignment · Social risk @path.Risk</small>
+                        @if (path.Expected != null)
+                        {
+                            <small>Possible sequence · @string.Join(" → ", new[] { path.Expected, path.FollowUp, path.Later }.OfType<string>())</small>
+                            <small>@path.Samples earlier sequences · Confidence ≈@path.Confidence% · Weight @path.Adjustment.ToString("+0;-0;0")</small>
+                        }
+                    }
+                </li>
+            }
+            @foreach (var blocked in record.Alternatives.Take(8).Where(o => o.Block != null).GroupBy(o => o.Block))
+            {
+                <li>
+                    <div><b>@string.Join(", ", blocked.Select(o => Label(o.Tactic)))</b><span>Blocked</span></div>
+                    <small>@blocked.First().Constraint</small>
+                </li>
+            }
+        </ul>
+        <p class="profile-meta">Higher numbers mean higher priority at the time of the exchange.</p>
+    </details>
+}
+
+@code {
+    [Parameter] public ProfileStrategy? Decision { get; set; }
+    private static string Label(string tactic) => tactic switch
+    {
+        "AskForEvidence" => "Ask for evidence",
+        "CheckUnderstanding" => "Check understanding",
+        "WeighRisk" => "Weigh the risk",
+        "resume" => "Return to the question",
+        "reciprocate" => "Offer support",
+        "verify" => "Check the account",
+        "limit" => "Set a limit",
+        "promise" => "Revisit the agreement",
+        "Probe" => "Ask a counterquestion",
+        "Invite" => "Invite an explanation",
+        "Defer" => "Postpone",
+        "Acknowledge" => "Acknowledge the apology and decline",
+        "EndExchange" => "Decline and ask to stop",
+        "Reaffirm" => "Reaffirm the refusal",
+        _ => tactic.Length == 0 ? "" : char.ToUpperInvariant(tactic[0]) + tactic[1..]
+    };
+}

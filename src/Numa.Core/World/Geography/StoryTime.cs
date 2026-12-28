@@ -222,6 +222,10 @@ public static class StoryTime
             .Where(e=>e.State=="open" && e.Narrative!.Due>state.Minute)
             .Select(e=>e.Narrative!.Due).Min();
         if (agreement != null && (next == null || agreement < next)) next = agreement;
+        if (book?.Ambitions?.NextVisible(book,scene,state) is int eventMinute && (next==null || eventMinute<next))
+            next=eventMinute;
+        if (book?.ResponseIndex?.NextEncounter(book,scene,state) is int encounter && (next==null || encounter<next))
+            next=encounter;
         if (scene.World?.Opportunities != null && OpportunityWindows.NextDecision(scene,state) is int opportunity &&
             (next == null || opportunity < next)) next = opportunity;
         // The worker can act when a contribution opens and up to its deadline.

@@ -5,16 +5,20 @@ internal static partial class CharacterStudies
     // Validate a reopened or edited draft using the same evidence and direction rules as generation.
     internal static List<string> Problems(StudioDraft draft, ImportedBook source)
     {
-        if (draft.Cast == null || !draft.Cast.Any(c => c?.Study != null)) return [];
+        if (draft.Cast == null || !draft.Cast.Any(c => c?.Study != null) && draft.Literary?.Outlook == null)
+            return draft.Literary?.Influence == null ? [] : ["Social influence requires an approved character study."];
         if (draft.Literary is not { Observations.Count: > 0 } ||
             draft.Cast.Any(c => c?.Id == null || c.Name == null || c.Aliases == null || c.Aliases.Contains(null!)))
             return ["Character studies require the current cast and a cited reading."];
         var timelines = Timelines(draft,source,default);
+        var citations = draft.Literary.Influence != null || draft.Literary.Outlook != null || draft.Cast.Any(c => c.Study?.Debate != null)
+            ? EditionCompiler.UnambiguousSources(draft.Literary).Select(o => o.Evidence).ToHashSet() : [];
         var problems = new List<string>();
         foreach (var actor in draft.Cast)
         {
             if (actor.Study is not { } study) continue;
-            if (!timelines.TryGetValue(actor.Id, out var timeline) || study.Version is not (1 or PolicyVersion or PerspectiveVersion) ||
+            if (!timelines.TryGetValue(actor.Id, out var timeline) || study.Version is < 1 or > CausalVersion ||
+                (study.Version >= DebateVersion) != (study.Debate != null) ||
                 study.ReadMoments != timeline.Moments.Length || study.AvailableMoments != timeline.Available ||
                 study.Findings is not { Count: <= FindingLimit } || study.Findings.Any(f => f?.Evidence == null ||
                     study.Version == 1 && f.Aim != null || study.Version < PerspectiveVersion && f.Perspective != null))
@@ -32,9 +36,17 @@ internal static partial class CharacterStudies
                 var canonical = claims.OrderBy(c => c.Source).Select(c => Resolve(timeline,c));
                 if (!canonical.SequenceEqual(study.Findings))
                     problems.Add($"Check the order, chapters and observers in {actor.Id}’s study.");
+                else if (study.Debate is { } debate && !ValidDebate(study,debate,timeline,citations,source.Sha256))
+                    problems.Add($"Recheck the opposing evidence and decisions for {actor.Id}.");
             }
             catch (InvalidDataException ex) { problems.Add($"Check {actor.Id}’s study. {ex.Message}"); }
         }
+        if (problems.Count == 0 && draft.Literary.Influence is { } influence &&
+            !ValidInfluence(influence,source.Sha256,timelines,citations,draft.Literary))
+            problems.Add("Recheck the participants, chronology and citations in the social influence study.");
+        if (problems.Count == 0 && draft.Literary.Outlook is { } outlook &&
+            !ValidOutlook(outlook,source.Sha256,timelines,citations))
+            problems.Add("Recheck the observers, subjects and quotations for character outlook.");
         return problems;
     }
 
@@ -45,7 +57,7 @@ internal static partial class CharacterStudies
     internal static Pressure[] AtFocus(CastProfile actor, AdaptedScene scene)
     {
         if (actor.Study == null || actor.Id != scene.Viewpoint || scene.Evidence.FirstOrDefault() is not { } focus) return [];
-        return actor.Study.Findings.Where(f => f.ActorObserved && f.Basis is "source" or "inference" &&
+        return UsableFindings(actor.Study).Where(f => f.ActorObserved && f.Basis is "source" or "inference" &&
                 f.Aspect is "desire" or "fear" or "boundary" or "loyalty" or "trigger" or "attitude" &&
                 f.Chapter == scene.Chapter && f.Evidence.ParagraphId == focus.ParagraphId &&
                 (f.Toward == null || scene.Present.Contains(f.Toward)) &&

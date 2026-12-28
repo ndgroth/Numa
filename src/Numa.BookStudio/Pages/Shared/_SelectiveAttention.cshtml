@@ -1,0 +1,64 @@
+@model EditModel
+@{
+    var scene=Model.Draft.Scenes[Model.Index];
+    var detail=Model.Draft.PrivateDecisions?.SingleOrDefault(p=>p.Viewpoint==scene.Viewpoint && p.Order==scene.Order)?.Attention;
+    var prior=detail?.Recall;
+}
+<details open="@(detail!=null)">
+    <summary>Sensory attention and personal associations</summary>
+    <p>Choose <strong>A detail catches their attention</strong> above. Quote the detail in the scene. The private paragraph is the first impression, before the reader decides how to respond. Use the hope and fear fields for what draws this person and what makes them hesitate.</p>
+    <div class="pair">
+        <label>Sense<input list="focus-senses" name="inner.focus.sense" value="@(detail?.Sense ?? "sight")" maxlength="40" /></label>
+        <datalist id="focus-senses">
+            @foreach(var sense in new[]{"sight","hearing","touch","smell","taste"}.Concat(scene.World?.Senses?.Rule ?? []).Distinct())
+            {<option value="@sense"></option>}
+        </datalist>
+        <label>Identified source, if known<select name="inner.focus.person">
+            <option value="">Detail alone</option>
+            @foreach(var id in scene.Present.Where(id=>id!=scene.Viewpoint))
+            {<option value="@id" selected="@(detail?.PersonId==id)">@id</option>}
+        </select></label>
+        <label>Weather that obscures it, if any<input name="inner.focus.weather" value="@detail?.BlockedBy" placeholder="e.g. rain" maxlength="40" /></label>
+    </div>
+    <p>Write one short private consequence for each response. Stay with what the viewpoint can perceive. An attempt to conceal interest cannot change what somebody already saw.</p>
+    <label>Stay with the detail<textarea name="inner.focus.linger" maxlength="600">@detail?.Linger</textarea></label>
+    <label>Turn attention elsewhere<textarea name="inner.focus.redirect" maxlength="600">@detail?.Redirect</textarea></label>
+    <label>Keep the interest private, optional<textarea name="inner.focus.conceal" maxlength="600">@detail?.Conceal</textarea></label>
+    <details open="@(prior!=null)">
+        <summary>Change the first impression after an earlier decision</summary>
+        <p>Link one ordinary choice from an earlier chapter on this route. Use an exact phrase from its outcome. An expired or missed experience leaves the original reading in place.</p>
+        <div class="pair">
+            <label>Earlier scene order<input type="number" name="inner.focus.scene" value="@prior?.Order" /></label>
+            <label>Choice number, starting at 1<input type="number" name="inner.focus.choice" min="1" value="@prior?.Choice" /></label>
+        </div>
+        <label>Earlier outcome phrase<input name="inner.focus.cue" value="@prior?.Cue" maxlength="220" /></label>
+        <label>First impression on that history<textarea name="inner.focus.changed" maxlength="600">@prior?.Changed</textarea></label>
+        <label>Lasts for this many story minutes, optional<input type="number" min="1" max="525600" name="inner.focus.within" value="@prior?.WithinMinutes" /></label>
+    </details>
+    <details open="@(detail?.Decisions.Count>0)">
+        <summary>Choices earned here</summary>
+        <p>Use a different action in each row. Leave a way onward if the reader passes by. For a later choice, use Required moment and Required attention in its own scene.</p>
+        @for(int i=0;i<6;i++)
+        {
+            var branch=detail?.Decisions.ElementAtOrDefault(i);
+            var key=$"inner.focus{i}.";
+            <div class="pair">
+                <label>Action @(i+1)<select name="@(key+"choice")">
+                    <option value="">None</option>
+                    @foreach(var (j,choice) in scene.Choices.Index())
+                    {<option value="@(j+1)" selected="@(branch?.Choice==j+1)">@choice.Label</option>}
+                </select></label>
+                <label>Response<select name="@(key+"path")">
+                    <option value="linger" selected="@(branch?.Condition.Path=="linger")">Stay</option>
+                    <option value="redirect" selected="@(branch?.Condition.Path=="redirect")">Redirect</option>
+                    <option value="conceal" selected="@(branch?.Condition.Path=="conceal")">Conceal</option>
+                </select></label>
+                <label>Earlier experience<select name="@(key+"memory")">
+                    <option value="">Either history</option>
+                    <option value="recalled" selected="@(branch?.Condition.Recalled==true)">Recalled</option>
+                    <option value="fresh" selected="@(branch?.Condition.Recalled==false)">No active recollection</option>
+                </select></label>
+            </div>
+        }
+    </details>
+</details>

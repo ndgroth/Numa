@@ -1,0 +1,167 @@
+@model ValueTuple<StudioDraft,AdaptedScene>
+@{
+    var (draft,scene)=Model;
+    var earlier=draft.Scenes.Where(s=>s.Viewpoint==scene.Viewpoint && s.Order<=scene.Order)
+        .SelectMany(s=>(s.World?.Body?.Rule.Demands ?? []).Where(d=>d.Wear?.Encounter!=null)
+            .Select(d=>(s.Chapter,d.ActionId,d.Wear!.Key,d.Wear.Encounter!)))
+        .Take(128).ToArray();
+}
+<fieldset>
+    <legend>Decision and consequence</legend>
+    <label>Rule<select name="articleRule">
+        <option value="">Keep existing rules</option>
+        <option value="encounter">Remember a witnessed encounter</option>
+        <option value="sensation">Ground a sensation in this passage</option>
+        <option value="reminder">Recall it when the article reappears</option>
+        <option value="association">Change a reminder with experience</option>
+        <option value="attention">Choose what holds attention</option>
+        <option value="movement">Adjust movement or effort</option>
+    </select></label>
+    <label>Choice<select name="articleAction">
+            <option value="">No choice required for an observation or reminder alone</option>
+        @foreach(var choice in scene.Choices){<option value="@choice.Label">@choice.Label</option>}
+    </select></label>
+    <label>Exact evidence<input name="articleEvidence" maxlength="240" /></label>
+    <p class="hint">For an encounter or attention decision, quote the choice outcome. For a reminder or movement, quote this passage. Keep a separate way forward.</p>
+    <details>
+        <summary>Competing details and looking away</summary>
+        <p>When saving a reminder, give competing details the same group name. The viewpoint needs its own earlier encounter for each. Equal claims on attention stay unresolved until a decision or a change of circumstance.</p>
+        <div class="pair">
+            <label>Attention group<input name="articleGroup" maxlength="100" /></label>
+            <label>Response to this reminder or association<select name="articlePull">
+                <option value="">Use the existing response</option>
+                <option value="drawn">Drawn to it first</option>
+                <option value="ordinary">Notice it when clear</option>
+                <option value="reluctant">Needs deliberate attention</option>
+            </select></label>
+        </div>
+        <p>To link a decision, select “Choose what holds attention” above and reuse the encounter key. An optional association key limits it to that particular response. Give a duration only for focusing or turning away.</p>
+        <div class="pair">
+            <label>Effect or requirement<select name="articleAttention">
+                <option value="">Choose one</option>
+                <option value="focus">Focus on this detail</option>
+                <option value="avoid">Turn away from this detail</option>
+                <option value="release">Let attention return naturally</option>
+                <option value="focused">Requires deliberate focus</option>
+                <option value="avoided">Requires a decision to turn away</option>
+                <option value="uncertain">Requires unresolved competition</option>
+            </select></label>
+            <label>Duration in story minutes<input name="articleAttentionMinutes" type="number" min="1" max="1440" /></label>
+        </div>
+    </details>
+    <details>
+        <summary>Memory and personal meaning</summary>
+        <p>Give each encounter a unique key. Match a later reminder to this observer’s own experience. A class, material, wearer or setting needs an explicit link. Each can change independently.</p>
+        <div class="pair">
+            <label>Encounter key<input name="articleEncounter" maxlength="100" list="earlierEncounters" /></label>
+            <datalist id="earlierEncounters">
+                @foreach(var (chapter,action,key,encounter) in earlier)
+                {<option value="@encounter.Key">Chapter @chapter · @key · @action</option>}
+            </datalist>
+            <label>Sense<input name="articleSense" maxlength="40" list="articleSenses" placeholder="sight" /></label>
+            <datalist id="articleSenses">
+                <option value="sight"></option><option value="hearing"></option>
+                <option value="touch"></option><option value="smell"></option>
+            </datalist>
+            <label>Link this reminder by<select name="articleScope">
+                <option value="">Keep existing link or use this article</option>
+                <option value="article">Same article</option><option value="material">Same material</option>
+                <option value="class">Same article class</option><option value="wearer">Same identified wearer</option>
+                <option value="setting">Same place</option>
+            </select></label>
+        </div>
+        <label>Other person in the encounter<select name="articlePartner">
+            <option value="">No specific person</option>
+            @foreach(var role in draft.Cast.Where(c=>c.Id!=scene.Viewpoint &&
+                (scene.Present.Contains(c.Id) || earlier.Any(e=>e.Item4.PartnerId==c.Id))))
+            {<option value="@role.Id">@role.Name</option>}
+        </select></label>
+        <label>Reminder or sensation in the viewpoint’s words<textarea name="articleRecollection" maxlength="240" rows="2"></textarea></label>
+        <label class="inline"><input type="checkbox" name="articleUnresolved" value="yes" /> Offer this choice only while the original reminder still applies. Add changing associations first.</label>
+        <label>Senses needed together, separated by commas<input name="articleSenses" maxlength="334" /></label>
+        <label>Conditions that block this sensation, separated by commas<input name="articleBlockedBy" maxlength="160" placeholder="rain, storm" /></label>
+        <p class="hint">Sight uses the article quotation. Hearing uses its sound. For each further sense such as touch or smell, save a sensation with its own quotation. List required senses on a changing association to revise the meaning, or on an encounter to limit the decision.</p>
+        <p class="hint">Optional. Limit the reminder to a current attitude toward the person named in the original encounter.</p>
+        <div class="pair">
+            <label>Attitude<select name="articleAttitude">
+                <option value="">Any attitude</option>
+                @foreach(var name in new[]{"trust","suspicion","loyalty","reputation","resentment"})
+                {<option value="@name">@name</option>}
+            </select></label>
+            <label>Minimum level<input type="number" min="-10" max="10" name="articleMinimum" /></label>
+        </div>
+    </details>
+    <details>
+        <summary>Changing personal associations</summary>
+        <p>Choose an existing reminder by its encounter key above. Use its wording field for this version and the evidence field for the current cue. Feelings are private editorial labels. Anticipation needs an independently learned detail.</p>
+        <div class="pair">
+            <label>Association key<input name="articleAssociation" maxlength="100" /></label>
+            <label>Situation<select name="articleState">
+                <option value="present">Wearing it now</option>
+                <option value="image">Recognising it in an image</option>
+                <option value="missing">After taking it off</option>
+                <option value="expected">Anticipating its return</option>
+                <option value="returned">Wearing it again</option>
+            </select></label>
+            <label>Feelings, separated by commas<input name="articleFeelings" maxlength="246" /></label>
+            <label>Also requires an earlier encounter<input name="articleEarlier" maxlength="100" list="earlierEncounters" /></label>
+            <label>Experience key<input name="articleTrigger" maxlength="80" /></label>
+            <label>Required experience state<input name="articleTriggerState" maxlength="80" /></label>
+            <label>Valid for minutes since the encounter<input name="articleWindow" type="number" min="1" max="525600" /></label>
+        </div>
+    </details>
+    <details>
+        <summary>Sound and recognition</summary>
+        <p>Keep one signature for the same recognisable sound. The audible phrase must name the surface. Recognising a speaker’s voice requires separate evidence.</p>
+        <div class="pair">
+            <label>Signature key<input name="articleSignature" maxlength="80" /></label>
+            <label>Contact surface<input name="articleSoundSurface" maxlength="80" /></label>
+            <label>Local effect<select name="articleEffect">
+                <option value="">Select a recording</option>
+                @foreach(var effect in Numa.Core.StorySound.Effects.Where(c=>c!=Numa.Core.StorySound.Silence).Order())
+                {<option value="@effect">@effect</option>}
+            </select></label>
+            <label>Prior distinct encounters for recognition<input name="articleFamiliar" type="number" min="0" max="8" /></label>
+        </div>
+        <label class="inline"><input name="articleThroughDoor" type="checkbox" value="yes" /> This contact carries through the closed door</label>
+    </details>
+    <details>
+        <summary>Footing and practice</summary>
+        <p>Choose an effort or grip requirement supported by this passage. A practised ability can remove the additional burden.</p>
+        <div class="pair">
+            <label>Environment<select name="articleEnvironment">
+                <option value="">Always</option>
+                @foreach(var kind in new[]{"rain","storm","wind","fog","snow","dark","quiet","other"})
+                {<option value="@kind">@kind</option>}
+            </select></label>
+            <label>Ability<select name="articleSkill">
+                <option value="">No ability tracked</option>
+                @foreach(var track in scene.World?.Development ?? [])
+                {
+                    if (track.Rule.Kind=="ability" && (track.Rule.ActorId ?? scene.Viewpoint)==scene.Viewpoint &&
+                        track.Rule.EquipmentId==null && track.Rule.Condition==null)
+                    {<option value="@track.Rule.Key">@track.Rule.Key</option>}
+                }
+            </select></label>
+        </div>
+        <div class="pair">
+            <label>Additional effort<input name="articleEffort" type="number" min="0" max="10000" /></label>
+            <label>Free grips needed<input name="articleGrips" type="number" min="0" max="32" /></label>
+        </div>
+        <label class="inline"><input type="checkbox" name="articleRequiresSkill" value="yes" /> Require the ability before attempting the action under these conditions</label>
+        <div class="pair">
+            <label>Surface in the evidence<input name="articleSurface" maxlength="80" /></label>
+            <label>Resulting gait in the character’s words<input name="articleGait" maxlength="120" /></label>
+            <label>Required prior gait<input name="articlePriorGait" maxlength="120" /></label>
+            <label>Maximum starting fatigue<input name="articleFatigue" type="number" min="0" max="10000" /></label>
+            <label>Required posture<input name="articlePosture" maxlength="100" /></label>
+            <label>Final posture<input name="articleEndPosture" maxlength="100" /></label>
+            <label>Heel clearance (mm)<input type="number" min="0" step="any" name="articleHeelClearance" /></label>
+            <label>Platform clearance (mm)<input type="number" min="0" step="any" name="articlePlatformClearance" /></label>
+            <label>Practice after this many movements<input name="articlePracticeAfter" type="number" min="1" max="64" /></label>
+            <label>Maximum gap in minutes<input name="articlePracticeWithin" type="number" min="1" max="525600" /></label>
+            <label>Additional effort once practised<input name="articlePracticeCost" type="number" min="0" max="9999" /></label>
+            <label>Exact passage evidence for practice<input name="articlePracticeQuote" maxlength="240" /></label>
+        </div>
+    </details>
+</fieldset>

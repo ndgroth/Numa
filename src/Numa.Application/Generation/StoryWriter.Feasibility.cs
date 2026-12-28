@@ -41,7 +41,7 @@ public sealed partial class StoryWriter
         var choices = eligible.Take(64).Select((a,i) => new { id = $"choice-{i+1}", a.Label }).ToArray();
         var opportunities = signal || detour!=null ? [] : WorldLaws.Opportunities(book.Book,state).Take(16).ToArray();
         var operations = opportunities.Select((o,i)=>new { id=$"operation-{i+1}",o.Principle,o.Target,o.Condition }).ToArray();
-        var allowDiscovery = !signal && detour==null && ReaderIntentions.Available(scene,state) &&
+        var allowDiscovery = !KeepAuthored(scene) && !signal && detour==null && ReaderIntentions.Available(scene,state) &&
             ReaderIntentions.Freedom(state)==NarrativeFreedom.Free;
         var participants=scene.People.Where(p=>!CharacterReality.Masked(scene,state,p.Id))
             .Select(p=>new { p.Id,p.Name }).Take(12).ToArray();

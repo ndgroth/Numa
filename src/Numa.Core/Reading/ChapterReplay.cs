@@ -17,7 +17,7 @@ public static class ChapterReplay
 
     public static ChapterRoute? Plan(BookEdition book, int chapter, string viewpointId,
         Func<string?, Reading> start, CancellationToken token,
-        Func<Reading, IReadOnlyList<StoryAction>, IReadOnlyList<string>>? menu = null)
+        Func<Reading, IReadOnlyList<StoryAction>, IReadOnlyList<string>>? menu = null, string? targetScene = null)
     {
         token.ThrowIfCancellationRequested();
         var target = Chapters(book, book.Chapters?[chapter] ?? book.Scenes)
@@ -26,7 +26,8 @@ public static class ChapterReplay
         // A numbered final chapter may itself be an ending. Ignore closing
         // screens when the same character has a playable scene in the chapter.
         var ending = target.All(s => s.Ending);
-        var distance = Distances(book, target.Where(s => s.Ending == ending), token);
+        var distance = Distances(book, target.Where(s => s.Ending == ending &&
+            (targetScene == null || targetScene == s.Id)), token);
         var openings = book.Scenarios.Select(s => (Id: (string?)s.Id, s.Scene))
             .Prepend((Id: (string?)null, Scene: book.StartScene))
             .Where(s => distance.ContainsKey(s.Scene))

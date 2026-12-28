@@ -21,6 +21,7 @@ public sealed partial class StoryWriter
     {
         var state = save.State;
         var scene = book.Scene(state.SceneId).At(state);
+        if (KeepAuthored(scene)) return null;
         if (!Enabled || !ReadingConcepts.CanInfer(book.Book, scene, state, use) ||
             use.SourceUse?.InferenceEvidence is not { } citation || use.UseTarget is not { } item ||
             !passage.Contains(citation, StringComparison.Ordinal)) return null;

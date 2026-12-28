@@ -312,7 +312,7 @@ class TeaserVideos {
         for (const [owner, video] of this.#active) {
             if (!video) continue;
             if (owner === layer) {
-                video.loop = !rotation && !this.#control;
+                video.loop = rotation?.loop === true || (!rotation && !this.#control);
                 if (this.#control && !preparing && !this.#fade) video.volume = this.#gain;
             }
             if (!playing) {
@@ -321,6 +321,6 @@ class TeaserVideos {
             } else if (this.#blocked !== "playback" && video.paused && (!video.ended || video.loop)) this.#play(owner, video);
         }
         this.#preload(playing ? upcoming : null);
-        if (playing && rotation) this.#schedule(this.#active.get(layer), rotation);
+        if (playing && rotation?.advance) this.#schedule(this.#active.get(layer), rotation);
     }
 }

@@ -153,7 +153,7 @@ public static partial class IncidentalActions
     public static (StoryAction Action, Reading State) PickUp(BookEdition book, Reading reading, PickupIntent intent, bool plausibilityConfirmed = false,
         bool storageConfirmed = false)
     {
-        var scene = book.Scenes.Single(s => s.Id == reading.SceneId).At(reading);
+        var scene = book.FindScene(reading.SceneId)?.At(reading) ?? throw new InvalidOperationException("The saved scene is unavailable.");
         if (reading.BookId != book.Id || reading.Edition != book.Edition || reading.Revision != reading.Turns.Count ||
             !CanAttempt(book, scene, reading, intent,storageConfirmed))
             throw new InvalidOperationException("That object is not available to pick up here.");
@@ -278,6 +278,9 @@ public static partial class IncidentalActions
 
     internal static string MemoryDescription(CharacterMemory memory) => memory.Kind switch
         {
+            "said-to" when memory.ReportedSpeech => $"Instruction to {memory.SubjectName ?? "the other person"} · {memory.Item}",
+            "heard-from" when memory.ReportedSpeech => $"Instruction from {memory.SubjectName ?? "the other person"} · {memory.Item}",
+            "overheard-speech" when memory.ReportedSpeech => $"Overheard instruction from {memory.SubjectName ?? "the speaker"} · {memory.Item}",
             "said-to" => $"Said to {memory.SubjectName ?? "the other person"}: “{memory.Item}”",
             "unshared-speech" => $"Said “{memory.Item}” to {memory.SubjectName ?? "the other person"} without clear understanding.",
             "unfamiliar-speech" => $"Heard {memory.SubjectName ?? "someone"} speak without understanding the words.",
@@ -300,6 +303,7 @@ public static partial class IncidentalActions
             "account-heard" => $"Heard {memory.SubjectName ?? "the speaker"} report: {memory.Item}",
             "fixture-observation" => $"“{memory.Item}” (observed earlier)",
             "heard-action" => $"{memory.SubjectName ?? "The other person"} {memory.Item} within earshot.",
+            "witnessed-action" when memory.TriggerActionId!=null => memory.Item,
             _ => $"Saw that {memory.SubjectName ?? "the other person"} {memory.Item}."
         };
 

@@ -52,6 +52,8 @@ internal static class ResponseApprovalChecks
         Check.That(result is RedirectToPageResult, "the Studio form can approve a response. " + page.Error);
         var built = workspace.Project(id);
         var response = workspace.Draft(built).ApprovedResponses.Single();
+        Check.That(workspace.PlaytestReport(built)?.Responses is {Compiled:1,Trials:[{Status:"observed",Opportunity:true}]},
+            "a real opening, observed reply, reload and follow-up underpin relationship coverage");
         Check.That(built.Build != null && built.Build != initial.Build &&
             StoryPackage.Load(workspace.BuildPath(built)).Book.Responses?.Single().Id == response.Id,
             "approval produced a verified unpublished build");

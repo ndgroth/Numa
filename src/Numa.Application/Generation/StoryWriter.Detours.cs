@@ -17,7 +17,7 @@ public sealed partial class StoryWriter
     {
         var scene = book.Scene(save.State.SceneId).At(save.State);
         var freedom=ReaderIntentions.Freedom(save.State);
-        if (!Enabled || scene.Ending || save.State.Branch?.EndingRevision is not null ||
+        if (!Enabled || KeepAuthored(scene) || scene.Ending || save.State.Branch?.EndingRevision is not null ||
             freedom == NarrativeFreedom.Faithful || nextChapter && freedom != NarrativeFreedom.Free) return default;
         progress?.Invoke(ReadingStage.CheckingKnowledge);
         var last = save.Moments[^1];
@@ -53,7 +53,11 @@ public sealed partial class StoryWriter
             Decide if a short, optional side scene follows naturally from the reader's proposed action in the situation provided.
             First consider the provided eligible actions. When one already covers the intention, return only {"action":"its supplied choice-id"}.
             Only a genuinely new intention needs new prose. Only the listed speakers may take part in spoken dialogue.
+            Honour the approved pacing and narrative distance. Treat technique as guidance for phrasing only.
+            An implied event stays implied. An unresolved motive must remain open to interpretation.
             Decline a request for dialogue that requires understanding an unfamiliar language. Keep other minds private.
+            Never invent a grant of permission or an exception to a refusal. A detour cannot replace an authored
+            agreement, a withdrawal or an unavailable activity. Preserve ambiguity about private associations.
             With no proposed action, consider only a concrete opportunity caused by the recent observed events together.
             The visible threads reflect this actor's earlier decisions. If grounded, develop a thread into
             a consequence, a commitment or a fitting ending for an independent branch. Preserve a choice
@@ -111,7 +115,9 @@ public sealed partial class StoryWriter
         var transition = nextChapter ? "branch" : recollection ? "recollection" :
             last.Detour is null ? "side-scene" : "continuation";
         var permitIntention = !recollection && !nextChapter && ReaderDetours.CanProposeIntention(book,save,request,current);
+        var focus = local && !recollection && !nextChapter ? FocusForNarration(book.Book,scene,save.State,cast) : null;
         var input = new { title = last.Detour?.Title ?? scene.Title, scene.ViewpointName, location = PhysicalLocation(last.Location),
+                sceneFocus = focus,
                 allowDiscovery,observeRule,passage,participants,basis,actor=allowDiscovery || observeRule ? scene.ViewpointId : null,
                 knownMechanisms=observeRule ? ReadingConcepts.Context(scene,save.State).Take(12).ToArray() : [],
                 threads=local ? EmergentThreads.Visible(book.Book,save.State).Take(4).Select(t=>new {t.ArcTitle,t.BeatTitle}).ToArray() : [],
@@ -131,7 +137,7 @@ public sealed partial class StoryWriter
                 chapters = save.State.Branch?.Chapters.TakeLast(8).Select(c => new { c.Number,c.Title,c.Location,c.Objective,c.Progress }),
                 current = last.Detour is null ? null : new { last.Detour.Title, location = PhysicalLocation(last.Location) },
                 style = WriterStyle(book.Book.NarrativeStyle), recent,
-                observed = local ? book.ContextFor(scene,save.State).Take(8).Select(s => Clip(s,350)).ToArray() : [],
+                observed = local ? Background(book.ContextFor(scene,save.State),focus,8,350) : [],
                 memories,
                 situations=book.SituationContext(scene,save.State),
                 viewpointTraits=marked ? [] : StoryEngine.ViewpointTraits(book.Book,scene,save.State),
@@ -145,15 +151,19 @@ public sealed partial class StoryWriter
                 memories = memories.Select((text,index) => new { id = index + 1, text }),
                 transition, voice = input.style, input.technique, eligibleActions = choicesInBook }
             : input;
+        var phrasing = local && !recollection && !nextChapter
+            ? Phrasing(ProfileTimeline.NarrativeCadence(book.Book, scene, save.State)) +
+                ViewpointPhrasing(ProfileTimeline.WritingView(book.Book, scene, save.State)) : "";
         var correction = "";
         for (var attempt = 0; attempt < 2; attempt++)
         {
             var stage = request is null ? ReadingStage.ConsideringConsequences : ReadingStage.WritingProse;
             progress?.Invoke(attempt == 0 ? stage : ReadingStage.RevisingProse);
             var directions = recollection ? RecollectionDirections : instruction + VoiceDirection + SpeechDirections +
+                (focus == null ? "" : FocusDirections) +
                 (allowDiscovery ? ConceptDirections : observeRule ? ObservationDirections : "") +
                 (permitIntention ? IntentionDirections : "");
-            var result = await AskWritingAsync(StoryTask.Prose, directions + correction, evidenceForDraft,
+            var result = await AskWritingAsync(StoryTask.Prose, directions + phrasing + correction, evidenceForDraft,
                 recollection ? 450 : nextChapter ? 2800 : 1600);
             if (result is not { ValueKind: JsonValueKind.Object } json) return default;
             if (json.TryGetProperty("concept",out var concept))
@@ -171,6 +181,7 @@ public sealed partial class StoryWriter
             }
             ReaderDetour? candidate;
             object? recollectionEvidence = null;
+            string reference = baseline;
             if (recollection)
             {
                 if (json.TryGetProperty("accepted", out var accepted) && accepted.ValueKind == JsonValueKind.False) return default;
@@ -184,11 +195,23 @@ public sealed partial class StoryWriter
                     continue;
                 }
                 candidate = new(title,recollectionPlace!,text,[]) { Recollection = true };
+                reference = memories[id-1];
                 recollectionEvidence = new { request, location = recollectionPlace, scene.ViewpointName, baseline,
                     transition, input.style, input.technique, memory = memories[id-1] };
             }
             else candidate = ReadLocalScene(json,cast,save.State.Branch is not null,nextChapter,permitIntention);
             if (candidate is null) return default;
+            var consistency = CharacterConsistency.Prose(candidate.Passage, reference) ??
+                candidate.Choices.Select(choice => CharacterConsistency.Prose(choice.Outcome, reference))
+                    .FirstOrDefault(problem => problem != null);
+            if (consistency != null)
+            {
+                bool repair = attempt == 0 && consistency != "disclosure";
+                ReportWriting(attempt + 1, "character", consistency, !repair);
+                if (!repair) return default;
+                correction = "\nStart again from the supplied evidence. Omit invented knowledge, commitments and changes of allegiance.";
+                continue;
+            }
             if (LiteraryReview.Evaluate(input.localStyle,candidate.Passage,
                 recent.Select(m=>m.observed)).Repeated)
             {
@@ -214,7 +237,7 @@ public sealed partial class StoryWriter
                     continue;
                 }
                 var context = new { request, baseline, physical, conditions, input.knownConnections, input.current, recent, scene.ViewpointName, scene.Capabilities, input.senses,
-                    transition, permitIntention, input.style, input.localStyle, input.rhythm, input.speakers,
+                    transition, permitIntention, input.style, input.localStyle, input.rhythm, input.speakers, input.sceneFocus,
                     input.peoplePresent, input.visibleReactions, input.known, input.situations, input.observed, input.eligibleActions, input.environment,
                     input.evidence, input.remembered, input.memories, input.activeCommitment, input.nextChapter, input.chapters, input.principles, input.threads, input.technique };
                 // A writer may describe a decision to remember something
@@ -336,6 +359,7 @@ public sealed partial class StoryWriter
         const string reviewVoice = """
 
             Compare the opening and every continuation to the visible baseline and local voice cues.
+            Reject a new permission, ignored withdrawal, or inference of consent from clothing, compliance or desire.
             Reject a change in speaker, narrative distance, tense or register unsupported by the moment.
             A recollection keeps past and present distinct. A return must need no rewrite of the novel.
             """;

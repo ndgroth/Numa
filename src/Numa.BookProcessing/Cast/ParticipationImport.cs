@@ -192,12 +192,21 @@ internal sealed partial class ParticipationImport
         }
         foreach (Match match in Contact().Matches(narrative))
         {
-            if (speakers.Identify(match.Groups["actor"].Value) is not { } actor || !Grounded(match)) continue;
+            if (speakers.Identify(match.Groups["actor"].Value) is not { } actor) continue;
             var verb = match.Groups["verb"].Value;
             var to = speakers.Identify(match.Groups["other"].Value);
             var local = Direct(match);
-            var proof = new StudioEvidence(part.ParagraphId, match.Value);
             var watching = verb is "watched" or "watches" or "looked at" or "looks at";
+            if (!Grounded(match))
+            {
+                // A relative clause can identify a local witness after an
+                // explicit arrival. It cannot grant speech or add an absent role.
+                if (!watching || !local || to!=scene.Viewpoint || !scene.Present.Contains(actor) ||
+                    !text.AsSpan(match.Index,match.Length).SequenceEqual(match.Value) ||
+                    Arrival().Match(narrative[..match.Index]) is not { Success:true } arrival ||
+                    speakers.Identify(arrival.Groups["actor"].Value)!=scene.Viewpoint) continue;
+            }
+            var proof = new StudioEvidence(part.ParagraphId, match.Value);
             if (watching || verb is "sat beside" or "stood beside" or "sat next to" or "stood next to")
             {
                 if (to == scene.Viewpoint)
@@ -263,6 +272,8 @@ internal sealed partial class ParticipationImport
     private static partial Regex LeadIn();
     [GeneratedRegex(@"\b(?:and|but|then)$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex Connector();
+    [GeneratedRegex(@"(?:^|[.!?])\s*" + Actor + @"\s+(?:entered|enters|stepped into|walked into) (?:the |a |an )?[\p{L}’'-]+(?: [\p{L}’'-]+){0,3},\s+where\s+$", RegexOptions.CultureInvariant, 100)]
+    private static partial Regex Arrival();
 
     [GeneratedRegex(Actor + @"[ \t]+(?<verb>" + Speech + @"|watched|watches|looked at|looks at|sat beside|stood beside|sat next to|stood next to)\b(?:[ \t]+(?<other>" + Name + @")(?![’']s\b))?", RegexOptions.CultureInvariant, 100)]
     private static partial Regex Contact();

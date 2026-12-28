@@ -27,6 +27,10 @@
     {
         <h1>@(session.Error is null && !session.Disconnected ? "Opening shared reading…" : "Reading unavailable")</h1>
     }
+    else if (view.Book.AudienceAge is >=18 && !confirmed)
+    {
+        <ReadingConfirmation Title="@view.Book.Title" Age="@view.Book.AudienceAge.Value" Confirm="()=>confirmed=true" />
+    }
     else if (view.Waiting || view.Invitation)
     {
         var lobby = view;
@@ -246,6 +250,7 @@
     private int[]? online;
     private ElementReference passage, closePanel;
     private bool focusPanel;
+    private bool confirmed;
     private RenderFragment ScreenLink => @<div class="pair-present">
         <a class="text-link" href="@($"/together/{Id:D}/screen")">Shared screen</a>
         <p class="desk-note">Show the story on this screen and use your phones for private choices.</p>
@@ -279,6 +284,7 @@
 
     protected override Task OnParametersSetAsync()
     {
+        confirmed=false;
         session?.Dispose();
         session = new(Id);
         online = null;

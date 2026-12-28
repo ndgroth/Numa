@@ -29,7 +29,9 @@ public static partial class SocialDynamics
             string who = name ?? "Someone";
             string line;
             SpokenSpan? speech = null;
-            if (m.Kind == "overheard-speech")
+            if (m.Kind=="overheard-speech" && m.ReportedSpeech)
+                line=IncidentalActions.MemoryDescription(m with {SubjectName=name});
+            else if (m.Kind == "overheard-speech")
             {
                 string quote = $"“{m.Item}”";
                 line = $"{who} said, {quote}";

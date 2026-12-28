@@ -39,7 +39,7 @@ public sealed class LongRunEvaluation
     private readonly Dictionary<RelationshipAspect,string> attitudes=[];
     private readonly Dictionary<string,int> cleared=new(StringComparer.Ordinal);
     private readonly Dictionary<string,int> lastPersonalChapter=new(StringComparer.Ordinal);
-    private readonly Dictionary<(string,string),(int Level,int Revision)> growth=[];
+    private readonly Dictionary<(string? Scope,string Actor,string Key),(int Level,int Revision)> growth=[];
     private readonly Dictionary<(string,string),string> judgments=[];
     private readonly Dictionary<(string Actor,string Key),CharacterExperience> observations=[];
     private readonly List<ContinuitySignal> review=[];
@@ -188,7 +188,7 @@ public sealed class LongRunEvaluation
         for (int i=developments;i<state.DevelopmentHistory.Count;i++)
         {
             var change=state.DevelopmentHistory[i];
-            var key=(change.ActorId,change.Key);
+            var key=(book.FindScene(change.SceneId)?.HistoryScope,change.ActorId,change.Key);
             if (growth.TryGetValue(key,out var prior) && change.Previous!=prior.Level)
                 Fail("development-gap",now,prior.Revision);
             growth[key]=(change.Level,change.Revision);

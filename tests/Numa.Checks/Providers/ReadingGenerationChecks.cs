@@ -69,6 +69,9 @@ internal static class ReadingGenerationChecks
             "legacy saves and fresh readings default to no automatic charges");
         await Check.ThrowsAsync<AiCreditsException>(() => Service(new TestIdentity(Owner)).SetGenerationAsync(id, 0, hybrid),
             "an anonymous reader cannot authorize future charges");
+        await Check.ThrowsAsync<AiCreditsException>(() => Service(new TestIdentity(Owner))
+            .CustomAsync(id, opening.Revision, "Close the hatch", opening.SubmissionId, paidAi: true),
+            "a guest cannot start a one-off Live AI request even with an unmetered provider");
         foreach (var invalid in new[] { hybrid with { Mode = (GenerationMode)55 }, hybrid with { TurnLimitCents = 0 },
             hybrid with { TurnLimitCents = 101 }, hybrid with { ReadingLimitCents = 0 }, hybrid with { ReadingLimitCents = 10001 } })
             await Check.ThrowsAsync<InvalidOperationException>(() => Set(opening, invalid), "invalid budget or mode");

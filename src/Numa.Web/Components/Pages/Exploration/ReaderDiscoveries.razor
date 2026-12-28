@@ -1,9 +1,17 @@
 @namespace Numa.Web.Components.Pages
-@if (VisiblePerspectives() is { Count: > 0 } timeline)
+@if (VisibleHistory() is { } history)
 {
-    <ReaderPerspectives @key="timeline" View="View" Notes="timeline" />
+    @if (history.Perspectives.Count != 0)
+    {
+        <ReaderPerspectives @key="history.Perspectives" View="View" Notes="history.Perspectives" />
+    }
+    @if (history.Outlook.Count != 0)
+    {
+        <ReaderOutlook @key="history.Outlook" View="View" Notes="history.Outlook" />
+    }
     if (!browser.Filtered && browser.Matches.Count == 0) return;
-    <h3>Other discoveries</h3>
+    <h3>@(history.Outlook.FirstOrDefault()?.French == true || history.Perspectives.FirstOrDefault()?.French == true
+        ? "Autres découvertes" : "Other discoveries")</h3>
 }
 <div class="mail-filters">
     <label class="note-search">Search discoveries
@@ -130,15 +138,16 @@ else
 
     protected override void OnInitialized() => browser = new(View, Segment, SeenThrough);
 
-    private IReadOnlyList<PerspectiveNote> VisiblePerspectives()
+    private ViewpointNotes? VisibleHistory()
     {
         // Even a changed "Current" label on an earlier quote can spoil the end of the passage.
         if (SeenThrough <= 0 || View.Personas.Count != 0 || Segment != Math.Max(0, View.SourceSegments.Count - 1) ||
             View.SourceSegments.ElementAtOrDefault(Segment)?.AfterParagraph != null ||
-            View.Notes?.Value.Perspectives is not { Count: > 0 } entries) return [];
+            View.Notes?.Value is not { } notes ||
+            notes.Perspectives.Count == 0 && notes.Outlook.Count == 0) return null;
         var last = (View.SourceSegments.ElementAtOrDefault(Segment)?.Blocks ?? View.Passage).LastOrDefault();
         return last != null && last.WordStart < SeenThrough &&
-            last.WordStart + Numa.Core.ChoiceWindow.WordCount(last.Text) <= SeenThrough ? entries : [];
+            last.WordStart + Numa.Core.ChoiceWindow.WordCount(last.Text) <= SeenThrough ? notes : null;
     }
 
     private void Clear()

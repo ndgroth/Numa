@@ -1,0 +1,126 @@
+@namespace Numa.Web.Components.Pages
+@using Numa.Core
+@using Numa.Web.Services
+
+<details data-pattern="intentions">
+    <summary>Intentions@(Data.Target == null ? "" : $" toward {Data.Target}") and follow-ups (@plans.Length)</summary>
+    <section aria-label="Intention history">
+        @if (plans.Length == 0)
+        {
+            <p class="profile-meta">No intention or follow-up is recorded for this selection.</p>
+        }
+        else
+        {
+            <p class="profile-meta">A ready plan still needs a suitable moment. The checks below show what happened on this path, newest first.</p>
+        }
+        @foreach (var entry in plans.Skip(first).Take(PageSize))
+        {
+            var plan = entry.Plan;
+            var checks = entry.Checks;
+            var offset = starts.GetValueOrDefault(entry.Key);
+            <article @key="entry.Key" data-plan-origin="@entry.Key.Turn" data-plan-state="@plan?.Status">
+                <div class="timeline-heading-row">
+                    <b>@(plan?.Aim ?? $"Follow-up from turn {entry.Key.Turn}")</b>
+                    @if (plan != null)
+                    {
+                        <span class="profile-intent-status">Plan · @plan.Status</span>
+                    }
+                </div>
+                <p class="profile-meta">@Data.Actor → @(Data.Names.GetValueOrDefault(entry.Key.Target) ?? "another character") · Started on turn @entry.Key.Turn · Ch. @entry.Chapter
+                    @if (plan != null) { <span> · Priority @plan.Priority/100</span> }
+                </p>
+                @if (plan != null)
+                {
+                    <p>@plan.Motivation</p>
+                    @if (plan.Explanation != checks.FirstOrDefault()?.Reason)
+                    {
+                        <p class="profile-meta">@plan.Explanation</p>
+                    }
+                    <p class="profile-meta">Prerequisite · @plan.Prerequisite</p>
+                    <p class="profile-meta">Duration · @plan.Duration</p>
+                }
+                @if (checks.Length == 0)
+                {
+                    <p class="profile-meta">No separate opportunity check is recorded for this plan.</p>
+                }
+                else
+                {
+                    <div role="list" aria-label="Opportunity checks">
+                        @foreach (var check in checks.Skip(offset).Take(PageSize))
+                        {
+                            <div class="profile-observation" role="listitem" data-opportunity="@check.Status"
+                                 data-turn="@check.Revision" data-chapter="@check.Chapter">
+                                <div class="timeline-heading-row">
+                                    <b>@Result(check.Status)</b>
+                                    <span class="profile-meta">Turn @check.Revision · Ch. @check.Chapter</span>
+                                </div>
+                                <p data-opportunity-reason>@check.Reason</p>
+                            </div>
+                        }
+                    </div>
+                    @if (checks.Length > PageSize)
+                    {
+                        <div class="timeline-heading-row">
+                            <button type="button" class="text-link" disabled="@(offset == 0)"
+                                    @onclick="() => starts[entry.Key] = offset - PageSize">Newer checks</button>
+                            <span class="profile-meta" role="status">@(offset + 1)–@Math.Min(offset + PageSize, checks.Length) of @checks.Length</span>
+                            <button type="button" class="text-link" disabled="@(offset + PageSize >= checks.Length)"
+                                    @onclick="() => starts[entry.Key] = offset + PageSize">Older checks</button>
+                        </div>
+                    }
+                }
+            </article>
+        }
+        @if (plans.Length > PageSize)
+        {
+            <div class="timeline-heading-row">
+                <button type="button" class="text-link" disabled="@(first == 0)" @onclick="() => first -= PageSize">Newer plans</button>
+                <span class="profile-meta" role="status">@(first + 1)–@Math.Min(first + PageSize, plans.Length) of @plans.Length</span>
+                <button type="button" class="text-link" disabled="@(first + PageSize >= plans.Length)" @onclick="() => first += PageSize">Older plans</button>
+            </div>
+        }
+    </section>
+</details>
+
+@code {
+    [Parameter, EditorRequired] public ProfileDashboard Data { get; set; } = null!;
+
+    private const int PageSize = 3;
+    private readonly record struct Origin(string Actor, string Target, int Turn, string Kind);
+    private sealed record PlanHistory(Origin Key, int Chapter, ProfileIntention? Plan, ProfileOpportunity[] Checks);
+    private readonly Dictionary<Origin, int> starts = [];
+    private ProfileDashboard? previous;
+    private PlanHistory[] plans = [];
+    private int first;
+
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(previous, Data)) return;
+        previous = Data;
+        starts.Clear();
+        first = 0;
+        // A later opportunity may outlive its entry in the current agenda.
+        // Match the exact directed origin and preserve those older receipts.
+        var current = Data.Intentions.ToLookup(p => new Origin(p.ActorId, p.TargetId, p.OriginRevision, p.Kind));
+        var checks = Data.Opportunities.Value.ToLookup(p => new Origin(p.ActorId, p.TargetId, p.OriginRevision, p.Kind));
+        plans = current.Select(g => g.Key).Union(checks.Select(g => g.Key)).Select(key =>
+        {
+            var plan = current[key].FirstOrDefault();
+            var recorded = checks[key].ToArray();
+            return new PlanHistory(key, plan?.Chapter ?? recorded[0].OriginChapter, plan, recorded);
+        }).OrderByDescending(p => p.Checks.FirstOrDefault()?.Revision ?? p.Key.Turn)
+          .ThenByDescending(p => p.Key.Turn).ToArray();
+    }
+
+    private static string Result(string status) => status switch
+    {
+        "delivered" => "Follow-up delivered",
+        "responded" => "Responded",
+        "waiting" => "Waiting",
+        "blocked" => "Blocked",
+        "expired" => "Expired",
+        "closed" => "Closed",
+        "ready" => "Ready",
+        _ => "Opportunity check"
+    };
+}

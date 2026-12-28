@@ -385,6 +385,11 @@ test("short films keep their caption readable and a single film loops", () => {
     const only = layer("only.mp4");
     videos.update(only, null, true, false);
     assert.ok(only.clip.loop && !only.clip.paused && !timers.size);
+    const banner = player({banner: true, players: []});
+    const single = layer("single.mp4");
+    banner.videos.update(single, null, true, false, {loop: true});
+    assert.ok(single.clip.loop && !single.clip.paused && !banner.timers.size);
+    banner.controller.abort();
 });
 
 test("photo timing survives a stalled decoder or blocked autoplay", async () => {

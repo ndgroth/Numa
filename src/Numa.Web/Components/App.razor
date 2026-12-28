@@ -45,6 +45,7 @@
     @if (HttpContext is { } request && ChapterJumpService.Available(request))
     {
         <link rel="stylesheet" href="@Assets["chapter-jump.css"]" />
+        <link rel="stylesheet" href="@Assets["character-timeline.css"]" />
         <script type="module" src="@Assets["chapter-jump.js"]"></script>
     }
     <HeadOutlet @rendermode="new InteractiveServerRenderMode(prerender: false)" />

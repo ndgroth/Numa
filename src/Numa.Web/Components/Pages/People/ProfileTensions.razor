@@ -1,0 +1,28 @@
+@namespace Numa.Web.Components.Pages
+@using Numa.Core
+@if (Data.Anticipation is { } next)
+{
+    <article class="profile-drive" data-pattern="anticipation">
+        <b>Anticipation · @Label(next.Emotion) @next.Intensity/100</b>
+        <p>@next.Reason</p>
+        <p class="profile-meta">@next.Context · @next.Samples examples · ≈@next.Confidence% confidence</p>
+    </article>
+}
+@if (Data.Conflicts.Count > 0)
+{
+    <details class="profile-more-cues" data-pattern="conflicts">
+        <summary>Competing motives (@Data.Conflicts.Count)</summary>
+        @foreach (var item in Data.Conflicts)
+        {
+            <article class="profile-drive">
+                <b>@Label(item.First.Trait) @item.First.Value% · @Label(item.Second.Trait) @item.Second.Value%</b>
+                <p>@item.Reason</p>
+                <p class="profile-meta">Possible response · @item.Tactic</p>
+            </article>
+        }
+    </details>
+}
+@code {
+    [Parameter, EditorRequired] public ProfilePsychology Data { get; set; } = null!;
+    private static string Label(string trait) => ProfileCharacteristic.Find(trait)?.Label ?? trait;
+}

@@ -106,6 +106,12 @@ internal static class CommunicationChecks
         Reports();
         LanguageExceptions();
         await DeliveryAsync();
+        await ActionHearingChecks.RunAsync();
+        await AdaptiveRoutingChecks.DemandRepliesAsync();
+        await IndirectCommandChecks.RunAsync();
+        ConfrontationAccessChecks.Run();
+        await DialoguePrivacyChecks.RunAsync();
+        CapabilityChecks.Run();
         var speaking = Book();
         speaking.Characters[2] = new() { Id="spark", Name="Spark", PublicDescription="A small dog.",
             Communication=new() { Speaks=["Lume"] } };

@@ -10,6 +10,11 @@ namespace Numa.Checks;
 internal static partial class PerspectiveEvaluation
 {
     private sealed record Key(int Version,string SourceHash,IReadOnlyList<Expectation> Expectations);
+    private sealed record Adaptation(StudioDraft Draft);
+    // The edition writer omits nulls, including absent counterparts and
+    // earlier citations. A standalone Studio draft uses the usual options.
+    private static readonly JsonSerializerOptions PublishedJson = new(StudioWorkspace.Json)
+        { RespectRequiredConstructorParameters=false };
     private sealed record Expectation(int Chapter,string Quote,string Observer,string Kind,string Topic,
         bool Supported,string? Toward=null,string? ParagraphId=null);
 
@@ -43,11 +48,25 @@ internal static partial class PerspectiveEvaluation
         }
     }
 
-    internal static async Task ReportAsync(string manuscript,string draft,string answerKey)
+    internal static async Task ReportAsync(string manuscript,string draft,string answerKey) =>
+        Console.WriteLine((await EvaluateFileAsync(manuscript,draft,answerKey)).Summary());
+
+    private static async Task<Result> EvaluateFileAsync(string manuscript,string draft,string answerKey)
     {
         var source = await ManuscriptImporter.ImportAsync(Path.GetFullPath(manuscript),default,false);
-        var study = await ReadAsync<StudioDraft>(draft,ManuscriptImporter.MaximumUploadBytes,StudioWorkspace.Json);
-        Console.WriteLine((await EvaluateAsync(source,study,answerKey)).Summary());
+        var study = await ReadAsync(draft,ManuscriptImporter.MaximumUploadBytes,bytes => ReadDraft(bytes,source));
+        return await EvaluateAsync(source,study,answerKey);
+    }
+
+    internal static StudioDraft ReadDraft(byte[] bytes,ImportedBook source)
+    {
+        if (ShelfComparison.AdaptationHash(bytes) is not { } hash)
+            return JsonSerializer.Deserialize<StudioDraft>(bytes,StudioWorkspace.Json) ??
+                throw new InvalidDataException("Missing studio draft.");
+        if (!hash.Equals(source.Sha256,StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("The private adaptation belongs to another manuscript.");
+        return JsonSerializer.Deserialize<Adaptation>(bytes,PublishedJson)?.Draft ??
+            throw new InvalidDataException("Missing private adaptation.");
     }
 
     internal static async Task LocalAsync(string manuscript,string sections,string model,string answerKey)
@@ -61,14 +80,7 @@ internal static partial class PerspectiveEvaluation
         var temporary = Directory.CreateTempSubdirectory("numa-perspective-review-");
         try
         {
-            var cache = temporary.FullName;
-            var cast = await ManuscriptCast.ReadAsync(source,null,provider,cache,readLiterature:true);
-            var assessed = await CloseReading.AssessAsync(source,cast.Literary!,provider,cache,null,null,default);
-            var literary = await LiteraryAnalysis.AnalyzeAsync(source,assessed,provider,cache,null,default);
-            var request = new StudioRequest(source.DocumentTitle ?? "Manuscript",source.DocumentAuthor ?? "","",[])
-                { Threads=literary.Threads,DeferParticipation=true };
-            var draft = FullBookCompiler.CreateDraft(source,request,analysis:cast) with { Literary=literary.Reading };
-            var study = await CharacterStudies.EnrichAsync(cast.Reconcile(draft,source),source,provider,cache,null,default);
+            var study = await DiscoverAsync(source,provider,temporary.FullName);
             var result = await EvaluateAsync(source,study,answerKey);
             Console.WriteLine($"Local model {installed.Name} · {installed.Digest} · {source.Chapters.Count} sections.");
             Console.WriteLine(result.Summary());
@@ -76,20 +88,35 @@ internal static partial class PerspectiveEvaluation
         finally { temporary.Delete(recursive:true); }
     }
 
-    private static async Task<T> ReadAsync<T>(string path,long limit,JsonSerializerOptions options) where T:class
+    internal static async Task<StudioDraft> DiscoverAsync(ImportedBook source,IStoryProvider provider,string cache)
+    {
+        var cast = await ManuscriptCast.ReadAsync(source,null,provider,cache,readLiterature:true);
+        var assessed = await CloseReading.AssessAsync(source,cast.Literary!,provider,cache,null,null,default);
+        var literary = await LiteraryAnalysis.AnalyzeAsync(source,assessed,provider,cache,null,default);
+        var request = new StudioRequest(source.DocumentTitle ?? "Manuscript",source.DocumentAuthor ?? "","",[])
+            { Threads=literary.Threads,DeferParticipation=true };
+        var draft = FullBookCompiler.CreateDraft(source,request,analysis:cast) with { Literary=literary.Reading };
+        return await CharacterStudies.EnrichAsync(cast.Reconcile(draft,source),source,provider,cache,null,default);
+    }
+
+    private static async Task<T> ReadAsync<T>(string path,long limit,Func<byte[],T?> parse) where T:class
     {
         await using var stream = File.OpenRead(path);
         if (stream.Length is 0 || stream.Length > limit) throw new InvalidDataException("Check the size of the review input.");
         try
         {
-            return await JsonSerializer.DeserializeAsync<T>(stream,options)
-                ?? throw new InvalidDataException("Missing review input.");
+            var bytes = new byte[stream.Length];
+            await stream.ReadExactlyAsync(bytes);
+            if (bytes.AsSpan().StartsWith(System.Text.Encoding.UTF8.Preamble))
+                bytes = bytes[System.Text.Encoding.UTF8.Preamble.Length..];
+            return parse(bytes) ?? throw new InvalidDataException("Missing review input.");
         }
         catch (JsonException) { throw new InvalidDataException("Check the JSON fields and types in the review input."); }
     }
 
     private static async Task<Result> EvaluateAsync(ImportedBook source,StudioDraft draft,string keyPath) =>
-        Score(source,draft,await ReadAsync<Key>(keyPath,256*1024,StudioModelCalls.Options));
+        Score(source,draft,await ReadAsync(keyPath,256*1024,
+            bytes => JsonSerializer.Deserialize<Key>(bytes,StudioModelCalls.Options)));
 
     private static IReadOnlyList<(Label Label,bool Supported)> Bind(ImportedBook source,CastProfile[] people,Key key)
     {
@@ -150,7 +177,7 @@ internal static partial class PerspectiveEvaluation
 
         var approved = new HashSet<Label>();
         foreach (var person in people)
-        foreach (var finding in person.Study?.Findings ?? [])
+        foreach (var finding in CharacterStudies.UsableFindings(person.Study))
             if (finding.Perspective is { } p)
                 approved.Add(new(finding.Evidence,new(person.Id),p.Kind,p.Topic,
                     finding.Toward == null ? null : new Role(finding.Toward)));

@@ -1,0 +1,46 @@
+@namespace Numa.Web.Components.Pages
+@if (Notes.Count > 0)
+{
+    var french = Notes[0].French;
+    var role = View.ViewpointName ?? View.Notes?.Value.Viewpoint;
+    <details class="discovery-options outlook-timeline" lang="@(french ? "fr" : "en")">
+        <summary>
+            @(french ? "Comment j’évolue" : "How I’m changing")
+            @if (role != null) { <text> · <bdi>@role</bdi></text> }
+        </summary>
+        @foreach (var note in Notes)
+        {
+            <details class="note-visit">
+                <summary>
+                    <bdi>@note.Topic</bdi>
+                    @if (note.Other != null) { <text> · <bdi>@note.Other</bdi></text> }
+                    <small>@note.Summary</small>
+                </summary>
+                @if (note.Boundary)
+                {
+                    <p class="desk-note">@(french
+                        ? "Reconsidérer une limite ne signifie pas donner son accord."
+                        : "Reconsidering a boundary does not imply consent.")</p>
+                }
+                <ol class="agreement-steps">
+                    @foreach (var step in note.Moments)
+                    {
+                        <li>
+                            @step.Label
+                            <small>
+                                @if (step.Chapter > 0) { <text>@(french ? "Chapitre" : "Chapter") @View.ChapterLabel(step.Chapter) · </text> }
+                                @(french ? "Tour" : "Turn") @step.Revision
+                            </small>
+                            <blockquote dir="auto">@step.Text</blockquote>
+                        </li>
+                    }
+                </ol>
+            </details>
+        }
+    </details>
+}
+
+@code {
+    [Parameter, EditorRequired] public ReadingView View { get; set; } = null!;
+    [Parameter, EditorRequired] public IReadOnlyList<OutlookNote> Notes { get; set; } = [];
+}

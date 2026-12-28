@@ -179,6 +179,11 @@ internal static class AgencyChecks
         };
         await writer.NarrateAsync(edition,state,scene.Actions.Single(a=>a.Id=="walk"),null,scene.Passage);
         var heard=StoryEngine.Apply(book,state,"listen");
+        var mixed=NarrationPatterns.Context(book,scene,state,"She whispered a tender greeting.",
+            "I fear the footsteps in the hall.","ordinary");
+        var single=NarrationPatterns.Context(book,scene,state,"A tender hand.","She whispered a greeting.","ordinary");
+        Check.That(mixed is {Mode:"suspense",Contrasts:["suspense","intimacy"]} &&
+            single is {Mode:"intimacy",Contrasts:null},"a tender voice does not suppress tension or prove intent");
         int callsBefore=stub.Calls;
         stub.Reply=(prompt,data)=>
         {

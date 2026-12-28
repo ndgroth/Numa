@@ -40,6 +40,25 @@ public sealed partial class PostgresReadingStore : IEditionEditorialFiles
                 CREATE TABLE IF NOT EXISTS numa_reader.book_editions (
                     book_id text NOT NULL, edition text NOT NULL, book_bytes bytea NOT NULL, world_bytes bytea NOT NULL,
                     metadata_bytes bytea NOT NULL, digest text NOT NULL, PRIMARY KEY(book_id, edition));
+                CREATE TABLE IF NOT EXISTS numa_reader.profile_estimates (
+                    book_id text NOT NULL, edition text NOT NULL, digest text NOT NULL,
+                    analysis_version text NOT NULL CHECK (length(analysis_version) BETWEEN 1 AND 128),
+                    actor_id text NOT NULL CHECK (actor_id<>''), target_id text NOT NULL CHECK (target_id<>actor_id),
+                    chapter integer NOT NULL CHECK (chapter>=0),
+                    points jsonb NOT NULL CHECK (jsonb_typeof(points)='array' AND jsonb_array_length(points)<=41
+                        AND octet_length(points::text)<=131072),
+                    PRIMARY KEY(book_id, edition, digest, analysis_version, actor_id, target_id, chapter),
+                    FOREIGN KEY(book_id, edition) REFERENCES numa_reader.book_editions ON DELETE CASCADE);
+                CREATE TABLE IF NOT EXISTS numa_reader.profile_author_settings (
+                    book_id text NOT NULL, edition text NOT NULL, digest text NOT NULL,
+                    revision bigint NOT NULL CHECK (revision>0),
+                    points jsonb NOT NULL CHECK (jsonb_typeof(points)='array' AND jsonb_array_length(points)<=2048
+                        AND octet_length(points::text)<=2097152),
+                    PRIMARY KEY(book_id, edition, digest),
+                    FOREIGN KEY(book_id, edition) REFERENCES numa_reader.book_editions ON DELETE CASCADE);
+                ALTER TABLE numa_reader.profile_author_settings ADD COLUMN IF NOT EXISTS discoveries jsonb
+                    NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(discoveries)='array'
+                        AND jsonb_array_length(discoveries)<=128 AND octet_length(discoveries::text)<=2097152);
                 CREATE TABLE IF NOT EXISTS numa_reader.book_files (
                     book_id text NOT NULL, edition text NOT NULL, kind text NOT NULL, name text NOT NULL, content bytea,
                     content_hash bytea NOT NULL, PRIMARY KEY(book_id, edition, kind, name),
@@ -366,9 +385,9 @@ public sealed partial class PostgresReadingStore : IEditionEditorialFiles
             }
         }
 
-        // Deleting readings cascades to journals, notes and seats. Edition
-        // files and world entries cascade from their edition. Keep referenced
-        // scene and media payloads, including those reused by the new edition.
+        // Deleting readings cascades to journals, notes and seats. Files,
+        // world entries and edition profiles cascade from the retired
+        // edition. Keep all scene and media payloads still in use.
         await using var prune = new NpgsqlCommand($"""
             INSERT INTO numa_reader.managed_book_editions (book_id) VALUES (@book) ON CONFLICT DO NOTHING;
             DELETE FROM numa_reader.readings WHERE book_id=@book AND {savedEdition}<>to_jsonb(@edition::text);

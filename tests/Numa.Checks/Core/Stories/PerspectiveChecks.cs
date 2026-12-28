@@ -50,6 +50,15 @@ internal static class PerspectiveChecks
             var study = await CharacterStudies.EnrichAsync(input,source,provider,root.FullName,provider,default);
             Check.That(CharacterStudies.Problems(study,source).Count == 0,"valid local study");
             var cast = study.Cast.Where(c => c.Id != FullBookCompiler.BaselineId).ToArray();
+            foreach (var actor in cast)
+            foreach (var challenge in actor.Study?.Debate?.Challenges ?? [])
+            {
+                var row = actor.Study!.Findings[challenge.Finding];
+                Console.WriteLine($"Review {actor.Name}, chapter {row.Chapter} against {challenge.CounterChapter} · " +
+                    $"{challenge.PriorDecision ?? "unchanged"} → {challenge.Decision} · " +
+                    $"{challenge.Causality?.Mechanism} {challenge.Causality?.Timing} {challenge.Causality?.Feasibility} " +
+                    $"{challenge.Causality?.Effect} · original state cited {challenge.Causality?.Actual != null}");
+            }
             var folder = Path.Combine(root.FullName,"edition");
             EditionCompiler.Write(folder,"exchange","1.0","At the exchange","Writer",study,source,cast.Select(c => c.Id).ToArray());
             var book = StoryPackage.Load(folder).Book;
@@ -126,7 +135,7 @@ internal static class PerspectiveChecks
             }
 
             var reviewed = await AnalyzeAsync(Review.Complete);
-            Check.That(reviewed.Cast.Count(c => c.Study is { Version:3 }) == 2 &&
+            Check.That(reviewed.Cast.Count(c => c.Study is { Version:4,Debate.Challenges.Count:0 }) == 2 &&
                 reviewed.Cast.SelectMany(c => c.Study?.Findings ?? []).Count(f => f.Perspective != null) == Story.Length-1 &&
                 CharacterStudies.Problems(reviewed,source).Count == 0,
                 "each approved viewpoint finding survives a second validation against its source");
@@ -401,6 +410,16 @@ internal static class PerspectiveChecks
             int maxTokens,CancellationToken token=default)
         {
             var contract = schema.GetRawText();
+            if (instruction.Contains("NUMA_CHARACTER_OUTLOOK"))
+                return Reply(new { rows=Array.Empty<object>() });
+            if (instruction.Contains("NUMA_INFLUENCE_STUDY"))
+                return Reply(new { intendedBelief=(string?)null,steps=Array.Empty<object>() });
+            if (instruction.Contains("NUMA_CHARACTER_CHALLENGE"))
+            {
+                Check.That(contract.Contains("\"challenges\"") && contract.Contains("\"anchor\""),
+                    "the counterevidence search requires a cited phrase");
+                return Reply(new { challenges=Array.Empty<object>() });
+            }
             if (instruction.Contains("NUMA_PERSPECTIVE_REREAD"))
             {
                 Check.That(verdict == Review.Partial && contract.Contains("\"rows\"") && contract.Contains("\"cue\""),

@@ -71,10 +71,11 @@ internal static class MotiveInference
                 if (action.Motives is not { } cues) continue;
                 if (book.FormatVersion < 17 || scene.Interventions.Count != 0 || scene.ViewpointId == "source-narrator" ||
                     action.To != null && book.FindScene(action.To)?.ViewpointId != scene.ViewpointId ||
-                    string.IsNullOrWhiteSpace(action.WitnessSummary) || cues.Count is < 1 or > 12 ||
+                    action.Hearing==null && string.IsNullOrWhiteSpace(action.WitnessSummary) || cues.Count is < 1 or > 12 ||
                     cues.Any(c => c == null || !c.Valid(action.Label, action.Passage, action.WitnessSummary) ||
-                        c.ObserverId == scene.ViewpointId || !scene.People.Any(p => p.Id == c.ObserverId &&
-                            (p.ObservesActions || p.HearsSpeech && action.Audible))) ||
+                        c.ObserverId == scene.ViewpointId || (action.Hearing is {} hearing ?
+                            !hearing.CanSupport(scene.ViewpointId,c) : !scene.People.Any(p => p.Id == c.ObserverId &&
+                            (p.ObservesActions || p.HearsSpeech && action.Audible)))) ||
                     cues.DistinctBy(c => (c.ObserverId, c.Topic)).Count() != cues.Count)
                     throw new BookValidationException($"'{action.Id}' needs cited evidence and a potential observer in format 17.");
                 foreach (var cue in cues)
@@ -116,7 +117,12 @@ internal static class MotiveInference
         if (book.MotiveObservers == null) return state;
         foreach (var cue in book.MotiveObservers[signal])
         {
-            if (!PredictionLearning.Witnessed(state, origin, cue.ObserverId)) continue;
+            if (origin.Actions.Any(a=>a.Id==signal.ActionId && a.Hearing!=null))
+            {
+                if (CharacterReality.Identity(state,cue.ObserverId,origin.ViewpointId) is { State:not "recognized" } ||
+                    !ActionHearing.Received(state,origin,signal.ActionId,cue.ObserverId,cue.Evidence,speaker:origin.ViewpointId)) continue;
+            }
+            else if (!PredictionLearning.Witnessed(state, origin, cue.ObserverId)) continue;
             var source = cue.Source == null ? EvidenceLineage.AtVisit(state, origin, signal.ActionId) : "edition/" + cue.Source;
             if (cue.ContextFact != null) source += "/" + cue.ContextFact + "/" + state.Facts.Contains(cue.ContextFact);
             var updated = Weigh(state, origin, cue.ObserverId, cue.Topic, source, cue.Weights);

@@ -5,7 +5,7 @@ using Numa.Web.Services;
 
 namespace Numa.Checks;
 
-internal static class CharacterRealityChecks
+internal static partial class CharacterRealityChecks
 {
     private const string Name = "Davin Vale";
     private const string Private = "The courier hopes to conceal a missed appointment.";
@@ -20,6 +20,7 @@ internal static class CharacterRealityChecks
     {
         CheckPerspectives();
         CheckCouncils();
+        await CheckSubtextAsync();
         await CheckReader();
         await CheckStudio();
         Console.WriteLine("Passed observer-specific identity, subjective clues, inference, group decisions, rumours, subtext and cast continuity.");
@@ -79,7 +80,8 @@ internal static class CharacterRealityChecks
     };
 
     private static BookEdition Edition(int version=12,CharacterRealityRules? rules=null,
-        IReadOnlyList<AttentionRule>? attention=null)
+        IReadOnlyList<AttentionRule>? attention=null,IReadOnlyList<ConversationBeat>? lines=null,
+        IReadOnlyList<string>? senses=null)
     {
         static ScenePerson Person(string id,string name) => new()
             { Id=id,Name=name,CanConverse=true,SubjectName="Mira",ObservesActions=true,HearsSpeech=true };
@@ -99,8 +101,8 @@ internal static class CharacterRealityChecks
                     People=[Person("keeper",Name),Person("tess","Tess"),Person("orin","Orin"),Person("rex","Rex")],
                     Communication=new() { ["mira"]=speech,["keeper"]=speech,["tess"]=speech,["orin"]=speech,
                         ["rex"]=new() { Speaks=["Mountain"] } },
-                    World=new() { Reality=rules ?? Rules(),Social=new() { Attention=attention,Conversations=[
-                        new("deflect","the hour",[new("keeper","mira","indirect","How late is it?")]) { ActionId="alarm" }
+                    World=new() { Reality=rules ?? Rules(),Senses=senses,Social=new() { Attention=attention,Conversations=[
+                        new("deflect","the hour",lines ?? [new("keeper","mira","indirect","How late is it?")]) { ActionId="alarm" }
                     ] } },
                     Actions=[
                         Choice("seal","Study the seal"),Choice("stitch","Check the stitch"),Choice("record","Inspect the record"),

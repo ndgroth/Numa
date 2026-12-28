@@ -7,6 +7,7 @@ from playwright.sync_api import expect, sync_playwright
 from first_reader import LAPTOP, PHONE, expect_centred, fits, register_reader
 from profile_layout import check_startup_brand
 from read_together import click
+from reading_tools import confirm_reading
 
 
 def check_sign_in_keys(page):
@@ -233,6 +234,7 @@ def check_remote(browser, origin):
     expect(page.locator(".new-reading").first).to_be_visible()
     check_alignment(page, ".library-page :is(.new-reading,.read-together,.catalogue-link,[data-observe=reading-list])")
     page.get_by_role("button", name="Start a new reading of Nika").click()
+    confirm_reading(page)
     expect(page.locator(".opening-lead")).to_be_visible()
     expect(page.locator("#opening-characters")).to_be_hidden()
     page.keyboard.press("ArrowDown")

@@ -42,6 +42,129 @@
             <h3>Chapter @approved.Effect.Chapter · @approved.EffectLabel</h3>
             <p class="hint">After “@approved.CauseLabel” in chapter @approved.Cause.Chapter · @RelationshipsModel.TraitName(approved.Trait)</p>
             <blockquote>@approved.Passage</blockquote>
+            @if (approved.DevelopmentPlan is { } development)
+            {
+                <h4>Later initiative</h4>
+                <p>@RelationshipsModel.TraitName(approved.Trait) and @RelationshipsModel.TraitName(development.Plan.CounterTrait)
+                    · change @development.Plan.Shift · after @development.Plan.Delay story minutes</p>
+                <blockquote>@development.Plan.Cue</blockquote>
+                @if (development.Plan.Adaptation is {} adaptation)
+                {
+                    <h4>Repeated experience · @adaptation.Routine</h4>
+                    <dl class="review-fields">
+                        <dt>Personal significance</dt><dd>@adaptation.Significance</dd>
+                        <dt>Coping strategy</dt><dd>@adaptation.CopingPurpose</dd>
+                        <dt>Thresholds</dt><dd>Practice @adaptation.FamiliarAfter · strain @adaptation.SensitiveAfter</dd>
+                        @if (adaptation.RecoveryMinutes is int interval){<dt>Recovery</dt><dd>One point every @interval minutes</dd>}
+                        @if (adaptation.CopingRelieves){<dt>After coping</dt><dd>One point of relief</dd>}
+                    </dl>
+                    <ol>
+                        @foreach(var experience in adaptation.Experiences)
+                        {
+                            <li>Scene @experience.Site.Order · @experience.Site.Label · @experience.Sense
+                                · <q>@experience.Cue</q> · @experience.Effect</li>
+                        }
+                    </ol>
+                }
+                @if (development.Plan.Attention is {} selection)
+                {
+                    <h4>Selective attention</h4>
+                    <dl class="review-fields">
+                        <dt>Private significance</dt><dd>@selection.Meaning</dd>
+                        <dt>Reason for avoidance</dt><dd>@selection.Concern</dd>
+                        <dt>Threshold</dt><dd>@selection.Threshold points · @selection.RetentionMinutes minutes</dd>
+                        @if(selection.HideFrom!=null){<dt>Conceal from @selection.HideFrom</dt><dd>@selection.WitnessCue</dd>}
+                    </dl>
+                    <ol>
+                        @foreach(var detail in selection.Details)
+                        {
+                            <li>@detail.Site.Label · @detail.Sense · <q>@detail.Cue</q>
+                                · pull @detail.Pull · avoidance @detail.Avoidance
+                                @if(detail.EarlierRow!=null){<span> · @detail.Adaptation after row @detail.EarlierRow</span>}
+                            </li>
+                        }
+                    </ol>
+                }
+                @if (development.Plan.Audience is {} company)
+                {
+                    <h4>Audience at the decision</h4>
+                    <p>@(company.HoldByDefault ? "Hold back unless a condition matches." : "Otherwise use the ordinary paths.")</p>
+                    <ul>
+                        @foreach(var rule in company.Conditions)
+                        {
+                            <li>@rule.ObserverId · @rule.Condition · @rule.Tactic · <q>@rule.Cue</q></li>
+                        }
+                    </ul>
+                }
+                @if (development.Plan.Concealment is {} hidden)
+                {
+                    <h4>Concealed motive</h4>
+                    <dl class="review-fields">
+                        <dt>Private aim</dt><dd>@hidden.Aim</dd>
+                        <dt>Intended impression</dt><dd>@hidden.Impression</dd>
+                        <dt>Observer</dt><dd>@hidden.ObserverId · <q>@hidden.Tell</q></dd>
+                        <dt>After @hidden.Probe.Label</dt><dd>@hidden.Challenge</dd>
+                        <dt>If the observer missed the gesture</dt><dd>@hidden.Ordinary</dd>
+                        <dt>Possible false alarm</dt><dd>@(hidden.Misread ? "Yes" : "No") · @hidden.WatchMinutes story minutes</dd>
+                        <dt>After @hidden.Correction.Label</dt><dd>@hidden.Acknowledgement</dd>
+                        <dt>Guarded action</dt><dd>@hidden.Tactic.Action</dd>
+                        <dt>Later choice</dt><dd>@hidden.Tactic.Recall.Label</dd>
+                    </dl>
+                }
+                @if (development.Plan.Expectations is {} forecasts)
+                {
+                    <h4>Private expectations</h4>
+                    <dl class="review-fields">
+                        <dt>Hope</dt><dd>@forecasts.Hope</dd>
+                        <dt>Concern</dt><dd>@forecasts.Concern</dd>
+                        <dt>Fading</dt><dd>One point every @forecasts.FadeMinutes minutes</dd>
+                    </dl>
+                    <ol>
+                        @foreach(var entry in forecasts.Evidence)
+                        {
+                            <li>Scene @entry.Site.Order · @entry.Site.Label · <q>@entry.Cue</q>
+                                · @entry.Effect
+                                @if(entry.EarlierOrder is int earlier){<span>scene @earlier</span>}
+                                @if(entry.Effect!="resolves"){<span> · weight @entry.Weight</span>}
+                            </li>
+                        }
+                    </ol>
+                }
+                @if (development.Plan.Context is { } context)
+                {
+                    <dl class="review-fields">
+                        @foreach (var (label,rule) in new[] {("Desire",context.Desire),("Inhibition",context.Inhibition),("Power",context.Power)})
+                        {
+                            if (rule==null) continue;
+                            <dt>@label</dt>
+                            <dd>@MotiveSourceForm.Name(rule.Source) · @rule.Reference <q>@rule.Cue</q></dd>
+                        }
+                    </dl>
+                }
+                @foreach (var path in new[] { development.Plan.Pursue, development.Plan.Reconsider, development.Plan.Compromise,
+                    development.Plan.Audience?.Reveal,development.Plan.Audience?.Divert,
+                    development.Plan.Attention?.Attend,development.Plan.Attention?.Redirect,
+                    development.Plan.Adaptation?.Practised,development.Plan.Adaptation?.Cope }.OfType<DevelopmentOption>())
+                {
+                    @if (path==development.Plan.Audience?.Reveal){<h4>Reveal</h4>}
+                    @if (path==development.Plan.Audience?.Divert){<h4>Divert</h4>}
+                    @if (path==development.Plan.Attention?.Attend){<h4>Follow the detail</h4>}
+                    @if (path==development.Plan.Attention?.Redirect){<h4>Redirect attention</h4>}
+                    @if (path==development.Plan.Adaptation?.Practised){<h4>Practised method</h4>}
+                    @if (path==development.Plan.Adaptation?.Cope){<h4>Coping action</h4>}
+                    <p>@path.Action</p>
+                    @if (path.Effects?.Expense is { } expense) { <p>Spend @expense.Amount from @expense.SituationId.</p> }
+                    @if (path.Effects?.Observer is { } observer) { <p>Potential witness · @observer.WitnessId · change in opinion @observer.Reputation</p> }
+                    @if (path.Effects?.Recovery is { } recovery) { <p>One step fades every @recovery.EveryMinutes minutes · retain @recovery.Retained</p> }
+                    <p class="hint">@path.Recall.Label · @path.Recall.Minutes story minutes</p>
+                }
+            }
+            @if (approved.Recall is {} memory)
+            {
+                <p>Later choice · @memory.Label</p>
+                <blockquote>@memory.Passage</blockquote>
+            }
+            @if (approved.WitnessId is {} witness) { <p>Additional witness required · @witness</p> }
             @if (approved.Observation is { } observation)
             {
                 <p class="hint">Evidence for this observation</p>
@@ -167,6 +290,13 @@ else
             {
                 <label><input type="checkbox" asp-for="Spoken" style="width:auto;display:inline" /> The response includes spoken words</label>
             }
+            @if (Model.Witnesses.Count>0)
+            {
+                <label>Additional witness at the triggering choice
+                    <select asp-for="WitnessId" asp-items="Model.Witnesses"><option value="">No additional witness required</option></select>
+                </label>
+                <p class="hint">Choose someone who can see that action and whom the responding character can see. A later arrival does not count.</p>
+            }
             <label><input type="checkbox" asp-for="FavorsTrust" style="width:auto;display:inline" /> Give more weight to trust and promises owed to @profile.Subject</label>
             <div class="pair">
                 <label>Which action repairs the situation?
@@ -176,6 +306,144 @@ else
                     <select asp-for="Opportunity" asp-items="Model.Opportunities"><option value="">No additional opportunity</option></select>
                 </label>
             </div>
+            @if (Model.LaterScenes.Count>0)
+            {
+                <details>
+                    <summary>Let this reply return in a later decision</summary>
+                    <p class="hint">Only the person who experienced the reply can act on it. Cite a detail that comes into view later. The other person can be absent.</p>
+                    <label>Later scene<select asp-for="RecallOrder" asp-items="Model.LaterScenes"><option value="">No recollection</option></select></label>
+                    <label>Exact cue in that passage<input asp-for="RecallCue" minlength="6" maxlength="240" /></label>
+                    <label>Choice shown to the reader<input asp-for="RecallLabel" maxlength="160" /></label>
+                    <label>Private reflection or action, without dialogue<textarea asp-for="RecallPassage" maxlength="600"></textarea></label>
+                    <label>Story minutes for the choice<input asp-for="RecallMinutes" type="number" min="0" max="60" /></label>
+                </details>
+            }
+            @if (Model.Encounters.Count > 0 && Model.Traits.Count > 1)
+            {
+                <details open="@Model.Development.Enabled">
+                    <summary>Develop two competing motives over later chapters</summary>
+                    <label class="inline"><input asp-for="Development.Enabled" /> Let @profile.Actor take an independent action after this exchange</label>
+                    <p class="hint">A witnessed reply can strengthen or weaken one tendency. The later profile, costs, unresolved reports and boundaries influence what happens. A skipped reply activates neither path.</p>
+                    <div class="pair">
+                        <label>Competing trait
+                            <select asp-for="Development.CounterTrait" asp-items="Model.Traits"><option value="">Choose another rated trait</option></select>
+                        </label>
+                        <label>Change in the original tendency
+                            <select asp-for="Development.Shift">
+                                @foreach (var delta in new[] {-3,-2,-1,1,2,3})
+                                {
+                                    <option value="@delta">@(delta > 0 ? "Strengthen" : "Weaken") by @Math.Abs(delta)</option>
+                                }
+                            </select>
+                        </label>
+                    </div>
+                    <label>Later encounter with both participants
+                        <select asp-for="Development.Order" asp-items="Model.Encounters"><option value="0">Choose an encounter</option></select>
+                    </label>
+                    <label>Exact cue in that passage<input asp-for="Development.Cue" maxlength="240" /></label>
+                    <div class="pair">
+                        <label>Subject or activity named in that cue<input asp-for="Development.Topic" maxlength="80" /></label>
+                        <label>Minutes until the actor decides<input asp-for="Development.Delay" min="1" max="1440" /></label>
+                    </div>
+                    <label>Optional development track belonging to @profile.Actor<input asp-for="Development.Practice" maxlength="80" /></label>
+                    <p class="hint">An existing track gains one step after pursuit and loses one after reconsideration. Leave blank when neither effect is supported.</p>
+                    @if (Model.ExpectationSites.Count>=2) { <partial name="_ResponseExpectations" model="Model" /> }
+                    @if (Model.CanConceal) { <partial name="_ResponseConcealment" model="Model" /> }
+                    @if (Model.AudienceMembers.Count>0) { <partial name="_ResponseAudience" model="Model" /> }
+                    @if (Model.AttentionSites.Count>0) { <partial name="_CharacterAttention" model="Model" /> }
+                    @if (Model.AttentionSites.Count>=2) { <partial name="_CharacterAdaptation" model="Model" /> }
+                    <datalist id="motive-references">
+                        @foreach (var item in Model.MotiveReferences) { <option value="@item.Value">@item.Text</option> }
+                    </datalist>
+                    <details>
+                        <summary>Desire, inhibition and power at the encounter</summary>
+                        <p class="hint">Each source must be true for this actor at decision time. Power permits an approach only. It never establishes agreement. Leave unused sources blank.</p>
+                        @foreach (var (group,signal,label) in new[] { ("Desire",Model.Development.Desire,"What draws the actor?"),
+                            ("Inhibition",Model.Development.Inhibition,"What holds the actor back?"),
+                            ("Power",Model.Development.Power,"What authority or leverage must the actor have?") })
+                        {
+                            var key = $"Development.{group}.";
+                            <fieldset>
+                                <legend>@label</legend>
+                                <label>Evidence source<select name="@(key+"Source")">
+                                    <option value="">None</option>
+                                    @foreach (var kind in Numa.Core.MotiveEvidence.Sources)
+                                    {
+                                        if (group=="Power" && !Numa.Core.MotiveEvidence.SupportsPower(kind)) continue;
+                                        <option value="@kind" selected="@(kind==signal.Source)">@MotiveSourceForm.Name(kind)</option>
+                                    }
+                                </select></label>
+                                <label>Reference, topic or negotiated role<input name="@(key+"Reference")" list="motive-references" value="@signal.Reference" maxlength="100" /></label>
+                                <label>Exact evidence in that encounter<input name="@(key+"Cue")" value="@signal.Cue" maxlength="240" /></label>
+                                <div class="pair">
+                                    <label>Minimum for resources<input type="number" step="any" name="@(key+"Minimum")" value="@signal.Minimum" /></label>
+                                    @if (group!="Power")
+                                    {
+                                        <label>Weight<input type="number" name="@(key+"Weight")" value="@signal.Weight" min="1" max="3" /></label>
+                                    }
+                                </div>
+                            </fieldset>
+                        }
+                    </details>
+                    <label class="inline"><input asp-for="Development.UseCompromise" /> Allow a third response to mixed motives or conflicting expectations</label>
+                    <label>Subsequent chapter for the viewpoint’s private decision
+                        <select asp-for="Development.RecallOrder" asp-items="Model.LaterScenes"><option value="0">Choose a later chapter</option></select>
+                    </label>
+                    <label>Exact cue for the later decision<input asp-for="Development.RecallCue" maxlength="240" /></label>
+                    <p class="hint">Write a visible act for each path, then a different choice that can arise from remembering it. Keep motives private and omit dialogue. Costs reduce the appeal of a path. Trust describes the viewpoint’s response.</p>
+                    @foreach (var (side,path,title) in new[] {("Pursue",Model.Development.Pursue,"Pursue the original aim"),
+                        ("Reconsider",Model.Development.Reconsider,"Reconsider or step back"),
+                        ("Compromise",Model.Development.Compromise,"Optional third response to mixed motives"),
+                        ("Tactic",Model.Development.Tactic,"Guarded action when the actor thinks someone has noticed"),
+                        ("Reveal",Model.Development.Reveal,"Reveal something to this audience"),
+                        ("Divert",Model.Development.Divert,"Divert attention in this company"),
+                        ("Attend",Model.Development.Attend,"Follow a sensory detail"),
+                        ("Redirect",Model.Development.Redirect,"Redirect or conceal attention"),
+                        ("Practised",Model.Development.Practised,"Use the practised method"),
+                        ("Cope",Model.Development.Cope,"Use the coping strategy")})
+                    {
+                        if (side=="Tactic" && !Model.CanConceal) continue;
+                        if (side is "Reveal" or "Divert" && Model.AudienceMembers.Count==0) continue;
+                        if (side is "Attend" or "Redirect" && Model.AttentionSites.Count==0) continue;
+                        if (side is "Practised" or "Cope" && Model.AttentionSites.Count<2) continue;
+                        var prefix = $"Development.{side}.";
+                        <details open="@(side is "Pursue" or "Reconsider" || !string.IsNullOrWhiteSpace(path.Action))">
+                        <summary>@title</summary>
+                        <fieldset>
+                            <legend>Public action and later choice</legend>
+                            <label>Observable act<input name="@(prefix+"Action")" value="@path.Action" maxlength="240" /></label>
+                            <div class="pair">
+                                <label>Cost to the actor<input type="number" name="@(prefix+"Cost")" value="@path.Cost" min="0" max="7" /></label>
+                                <label>Change in trust<input type="number" name="@(prefix+"Trust")" value="@path.Trust" min="-1" max="1" /></label>
+                            </div>
+                            <label>Further change to the original tendency if the actor takes this path
+                                <input type="number" name="@(prefix+"AfterShift")" value="@path.AfterShift" min="-2" max="2" />
+                            </label>
+                            <label>Later personal choice<input name="@(prefix+"Label")" value="@path.Label" maxlength="160" /></label>
+                            <label>Outcome<textarea name="@(prefix+"Outcome")" maxlength="600">@path.Outcome</textarea></label>
+                            <label>Story minutes for the personal choice<input type="number" name="@(prefix+"Minutes")" value="@path.Minutes" min="0" max="60" /></label>
+                            <details>
+                                <summary>Practical cost, witness and recovery</summary>
+                                <div class="pair">
+                                    <label>Actor’s account<input name="@(prefix+"Account")" list="motive-references" value="@path.Account" maxlength="100" /></label>
+                                    <label>Amount spent<input type="number" step="any" name="@(prefix+"Amount")" value="@path.Amount" /></label>
+                                    <label>Potential witness<select name="@(prefix+"Witness")">
+                                        <option value="">No additional witness</option>
+                                        @foreach (var observer in Model.LaterObservers)
+                                        {
+                                            <option value="@observer.Value" selected="@(observer.Value==path.Witness)">@observer.Text</option>
+                                        }
+                                    </select></label>
+                                    <label>Change in the witness’s opinion<input type="number" name="@(prefix+"Reputation")" value="@path.Reputation" min="-1" max="1" /></label>
+                                    <label>Minutes for one step to fade<input type="number" name="@(prefix+"RecoveryMinutes")" value="@path.RecoveryMinutes" min="1" max="525600" /></label>
+                                    <label>Steps to retain<input type="number" name="@(prefix+"Retained")" value="@path.Retained" min="0" max="1" /></label>
+                                </div>
+                            </details>
+                        </fieldset>
+                        </details>
+                    }
+                </details>
+            }
             <label>Time limit in story minutes (optional)
                 <input type="number" asp-for="ExpiresMinutes" min="1" max="525600" step="1" />
             </label>

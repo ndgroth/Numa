@@ -17,8 +17,10 @@ internal static partial class BookValidator
                 .SelectMany(op=>op.Targets.SelectMany(id=>new[]{op.Condition,op.Trial?.PartialCondition}.OfType<string>()
                     .Select(value=>(ItemId:id,Condition:value)))))
             .ToLookup(e=>e.ItemId,e=>e.Condition,StringComparer.Ordinal);
-        var profiles = new Dictionary<(string,string),DevelopmentTrack>();
+        var profiles = new Dictionary<(string?,string,string),DevelopmentTrack>();
         var bodies = new Dictionary<(string,string),PhysicalProfile>();
+        var articles = new Dictionary<string,Wearable>(StringComparer.Ordinal);
+        var itemArticles = new Dictionary<string,string>(StringComparer.Ordinal);
         foreach (var scene in worldScenes)
         {
             var world = scene.World!;
@@ -31,8 +33,41 @@ internal static partial class BookValidator
             {
                 var key=(scene.ViewpointId,body.Key);
                 if (book.FormatVersion<12 || body.Demands.Any(d=>!actions.ContainsKey(d.ActionId)) ||
-                    bodies.TryGetValue(key,out var priorBody) && body with { Demands=priorBody.Demands } != priorBody)
+                    bodies.TryGetValue(key,out var priorBody) &&
+                        body with { Demands=priorBody.Demands, Wardrobe=priorBody.Wardrobe } != priorBody)
                     throw new BookValidationException($"'{scene.Id}' needs a consistent physical profile and local actions.");
+                if (body.Wardrobe != null)
+                {
+                    if (book.FormatVersion < BookEdition.AttentionFormat && Wardrobe.RequiresAttentionFormat(body))
+                        throw new BookValidationException($"'{scene.Id}' needs format {BookEdition.AttentionFormat} for competing personal associations.");
+                    if (book.FormatVersion < BookEdition.TreatmentFormat && Wardrobe.RequiresTreatmentFormat(body))
+                        throw new BookValidationException($"'{scene.Id}' needs format {BookEdition.TreatmentFormat} for linked sensory observations.");
+                    if (book.FormatVersion < BookEdition.MotiveFormat && Wardrobe.RequiresMotiveFormat(body))
+                        throw new BookValidationException($"'{scene.Id}' needs format {BookEdition.MotiveFormat} for changing associations or gait practice.");
+                    if (book.FormatVersion < BookEdition.EncounterFormat)
+                        throw new BookValidationException($"'{scene.Id}' needs format {BookEdition.EncounterFormat} for wearables.");
+                    if (book.FormatVersion < BookEdition.ThematicFormat && Wardrobe.RequiresThematicFormat(body))
+                        throw new BookValidationException($"'{scene.Id}' needs format {BookEdition.ThematicFormat} for article encounters or movement.");
+                    if (book.FormatVersion < BookEdition.ThematicDevelopmentFormat && Wardrobe.RequiresMaterialFormat(body))
+                        throw new BookValidationException($"'{scene.Id}' needs format {BookEdition.ThematicDevelopmentFormat} for footwear and sound.");
+                    if (Wardrobe.Problem(body,scene.ViewpointId,scene.Passage,
+                        id => scene.People.Any(p => p.Id == id),known.Contains,id => actions[id].Passage,
+                        skill => world.Development?.Any(t => t.Actor(scene) == scene.ViewpointId && t.Key == skill &&
+                            t.Kind == "ability" && !t.Dependent) == true) is { } problem)
+                        throw new BookValidationException($"'{scene.Id}' {problem}");
+                    foreach (var article in body.Wardrobe)
+                    {
+                        if (articles.TryGetValue(article.Key,out var existing) && !article.SameArticle(existing) ||
+                            article.ItemId is { } id && itemArticles.TryGetValue(id,out var prior) && prior != article.Key)
+                            throw new BookValidationException($"'{scene.Id}' changes the physical identity of '{article.Key}'.");
+                        if (!article.Pictured || existing==null) articles[article.Key] = article;
+                        if (article.ItemId != null) itemArticles[article.ItemId] = article.Key;
+                    }
+                    foreach (var requirement in body.Demands.Select(d => d.Wear).OfType<WearRequirement>())
+                        if (requirement.BlockedCondition is { } blocked && body.Wardrobe.Any(w =>
+                            requirement.Accepts(w.Key) && !conditions[w.ItemId!].Contains(blocked,StringComparer.OrdinalIgnoreCase)))
+                            throw new BookValidationException($"'{scene.Id}' requires an unsupported wearable condition.");
+                }
                 foreach(var practice in body.Demands.Select(d=>d.Practice).OfType<PractisedEffort>())
                     if(!scene.Passage.Contains(practice.Evidence,StringComparison.Ordinal) ||
                         world.Development?.Any(t=>t.Actor(scene)==scene.ViewpointId && t.Key==practice.Track &&
@@ -71,6 +106,11 @@ internal static partial class BookValidator
                     throw new BookValidationException($"'{scene.Id}' needs format 22 for evidence links and persuasion.");
                 if (book.FormatVersion < 23 && CharacterReality.Requires23(reality))
                     throw new BookValidationException($"'{scene.Id}' needs format 23 for uncertain measurements or investigations.");
+                if (book.FormatVersion<BookEdition.SubtextFormat && reality.Subtext.Any(s=>s.Observation!=null))
+                    throw new BookValidationException($"'{scene.Id}' needs format {BookEdition.SubtextFormat} for observed subtext.");
+                if (CharacterReality.SubtextProblem(reality,scene.Actions.SelectMany(a=>a.Aliases.Append(a.Label).Append(a.Passage)).Prepend(scene.Passage)
+                    .Concat(world.Perceptions.Select(c=>c.Text))) is {} exposed)
+                    throw new BookValidationException($"'{scene.Id}' {exposed}");
             }
             foreach (var law in world.Laws ?? [])
             {
@@ -89,10 +129,12 @@ internal static partial class BookValidator
                     throw new BookValidationException($"'{scene.Id}' has an invalid law or an ungrounded target.");
             }
             var tracks = new HashSet<(string,string)>();
+            if (world.Development!=null) scene.DevelopmentSites=scenes;
             foreach (var track in world.Development ?? [])
             {
                 var actor = track.Actor(scene);
                 var key = (actor,track.Key);
+                var scale=(scene.HistoryScope,actor,track.Key);
                 if(track.Adaptation is { } schedule && (book.FormatVersion<12 ||
                     !scene.Passage.Contains(schedule.Evidence,StringComparison.Ordinal)))
                     throw new BookValidationException($"'{scene.Id}' needs an exact local citation for the adaptation rate.");
@@ -104,9 +146,15 @@ internal static partial class BookValidator
                             action.To is { } to && scenes[to].ViewpointId != scene.ViewpointId) ||
                     track.EquipmentId is { } equipment && (!known.Contains(equipment) ||
                         track.BlockedCondition is { } blocked && !conditions[equipment].Contains(blocked)) ||
-                    profiles.TryGetValue(key,out var existing) && !track.SameScale(existing))
+                    profiles.TryGetValue(scale,out var existing) && !track.SameScale(existing))
                     throw new BookValidationException($"'{scene.Id}' needs consistent development for a local actor, object and actions in format 10.");
-                profiles[key] = track;
+                if (track.Adaptation?.Encounter!=null && (book.FormatVersion<BookEdition.AdaptationFormat ||
+                    track.Experiences.Any(e=>actions[e.ActionId] is { Participation:not null } or { IsIncidental:true } ||
+                        ReadingControls.Utility(actions[e.ActionId]))))
+                    throw new BookValidationException($"'{scene.Id}' needs an ordinary practice outcome in format {BookEdition.AdaptationFormat}.");
+                if (CharacterGrowth.PracticeProblem(track,scene.ViewpointId,scene.Passage,id=>actions[id].Passage) is {} problem)
+                    throw new BookValidationException($"'{scene.Id}' {problem}");
+                profiles[scale] = track;
             }
             if (world.WitnessSenses.Keys.Any(id=>id==scene.ViewpointId || !scene.People.Any(p=>p.Id==id)) ||
                 world.OutOfReach.Any(id=>!known.Contains(id)) ||
@@ -130,6 +178,8 @@ internal static partial class BookValidator
                     gate.RestoreItemId is { } restore && (!known.Contains(restore) || !conditions.Contains(restore)))
                     throw new BookValidationException($"'{scene.Id}.{gate.ActionId}' needs a local action, known object and supported condition.");
         }
+        if (articles.Count != 0) Wardrobe.BindOutfits(worldScenes);
+        if (book.FormatVersion >= BookEdition.ThematicFormat && articles.Count != 0) Wardrobe.BindEncounters(worldScenes);
         NarrativeDepth.Validate(book,scenes);
     }
 }

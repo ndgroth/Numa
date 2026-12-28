@@ -108,6 +108,19 @@ else if (Model.Comparison is { } trial)
             <p><strong>Only the @winner reading unlocked "@opportunity.Label" in chapter @Model.ChapterLabel(result.Steps[opportunity.Step].Chapter).</strong>
                 @(opportunity.Offered ? "Shown in the menu." : "Available by typing the action.")
                 The outcome survived a reload.</p>
+            @if (opportunity.Followup is { } next)
+            {
+                <p>Studio tried “@opportunity.Label” and skipped it in a copy of the @winner reading.
+                    After @(next.SharedSteps == 1 ? "one shared move" : $"{next.SharedSteps} shared moves"),
+                    <strong>only the copy that took it could choose “@next.Label” in chapter @Model.ChapterLabel(next.Chapter).</strong>
+                    @(next.Offered ? "Shown in the menu." : "Available by typing the action.")
+                    The later outcome survived a reload.</p>
+            }
+        }
+        @if (result.VerifiedChoices.Any(choice => choice.Followup != null))
+        {
+            <p class="hint">These additional checks appear only in Studio.
+                The download covers the original two readings and their exclusive choices.</p>
         }
         @if (result.UnverifiedAttempts > 0)
         {

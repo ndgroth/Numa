@@ -8,9 +8,11 @@ public sealed record LiteraryCue(string Quote, string Kind, int Importance)
 {
     public const int SceneLimit = 8;
 
-    public static bool SupportedKind(string? kind) => kind is
-        "event" or "choice" or "promise" or "clue" or "revelation" or "belief" or "motive" or
-        "relationship" or "routine" or "constraint" or "place" or "object" or "institution";
+    public static IReadOnlyList<string> Kinds { get; } = Array.AsReadOnly<string>([
+        "event","choice","promise","clue","revelation","belief","motive",
+        "relationship","routine","constraint","place","object","institution"]);
+
+    public static bool SupportedKind(string? kind) => kind != null && Kinds.Contains(kind,StringComparer.Ordinal);
 
     public static bool Anchored(string passage,string quote) =>
         MemoryMatch.ValidQuote(passage,quote) &&

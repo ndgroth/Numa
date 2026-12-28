@@ -28,7 +28,7 @@ public sealed partial class OpenRouterRequestGate(TimeProvider? timeProvider = n
 
     public async Task<HttpResponseMessage> SendAsync(Func<int,CancellationToken,Task<HttpResponseMessage>> send,
         int maxTokens, int responseLimit, CancellationToken token, TimeSpan? requestTimeout = null,
-        StoryTask? task = null, Activity? activity = null, bool fallback = false)
+        StoryTask? task = null, Activity? activity = null, bool fallback = false, bool retryPayment = true)
     {
         int limit = maxTokens, reservationRetries = 0, attempts = 0;
         double queueMs = 0;
@@ -59,7 +59,7 @@ public sealed partial class OpenRouterRequestGate(TimeProvider? timeProvider = n
                 status = (int)response.StatusCode;
                 if (response.IsSuccessStatusCode)
                     await response.Content.LoadIntoBufferAsync(responseLimit, activeToken);
-                else if (response.StatusCode == HttpStatusCode.PaymentRequired)
+                else if (retryPayment && response.StatusCode == HttpStatusCode.PaymentRequired)
                 {
                     var message = await ErrorMessageAsync(response.Content, activeToken);
                     if (InFlightReservation(message))

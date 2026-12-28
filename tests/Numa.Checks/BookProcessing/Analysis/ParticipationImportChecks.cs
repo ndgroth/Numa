@@ -24,6 +24,19 @@ internal static class ParticipationImportChecks
 
     internal static void Run()
     {
+        foreach (var (line,seen) in new[]{
+            ("Dana entered the station, where Rob watched Dana.",true),
+            ("Dana remembered the station, where Rob watched Dana.",false),
+            ("Dana wondered where Rob watched Dana.",false),
+            ("Uma entered the station, where Rob watched Dana.",false),
+            ("Dana entered the station, where Rob watched Uma.",false),
+            ("Dana entered the station, where Rob watched Dana. Rob departed.",false) })
+        {
+            var (local,book)=Station(line,line);
+            var roles=ParticipationImport.Prepare(local,book,default).Scenes.Single().Participants;
+            Check.That(roles.Any(p=>p.PersonId=="lead" && p.ObservesActions && !p.CanConverse)==seen,
+                "a witness in a relative clause needs an actual local arrival by the viewpoint");
+        }
         var (draft, source) = Station($"“Uma replied to Dana.” Rob said. {Focus} Uma spoke again.",
             earlier: ["Too far back.", "The next day, the doors opened.", "The train arrived."]);
         var scene = draft.Scenes[0];
@@ -70,6 +83,16 @@ internal static class ParticipationImportChecks
         var (tentative, unclear) = Station(reaction, reaction, [turns[0], "Uma paused. “Yes,” she said."], []);
         Check.That(ParticipationImport.Prepare(tentative, unclear, default).Scenes.Single().Participants.Count == 0,
             "an inferred pronoun cannot grant a speaking role or bridge another turn");
+        foreach (var (sentence,count) in new[] {
+            ("Dana nodded as Rob checked the signal.",2),
+            ("Dana smiled while Uma unfolded the chart.",2),
+            ("Dana nodded as Max checked the signal.",0),
+            ("Dana smiled while Uma walked away.",0) })
+        {
+            var (simultaneous,context) = Station(sentence,sentence,turns[..2],[]);
+            Check.That(ParticipationImport.Prepare(simultaneous,context,default).Scenes.Single().Participants.Count == count,
+                "a simultaneous action must belong to a confirmed local speaker and preserve presence");
+        }
         var fixedRole = new SceneParticipant("lead", true, null, scene.Evidence);
         var reviewed = baseDraft with { Scenes = [baseDraft.Scenes.Single() with { Present = ["lead"], Participants = [fixedRole] }] };
         var result = ParticipationImport.Prepare(reviewed, source, default);

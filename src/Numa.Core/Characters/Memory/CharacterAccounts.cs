@@ -31,7 +31,7 @@ internal static class CharacterAccounts
                 EvidenceLineage.IndependentSources(state, required.CharacterId, required.Topic, required.Text) >= count);
 
     internal static Reading Record(Reading state, Scene scene, CharacterAccount account, int format=0,
-        string? recipient=null, string? absent=null)
+        string? recipient=null, string? absent=null, string? interpretation=null,string? receivedDelivery=null)
     {
         var memories = new List<CharacterMemory>(state.CharacterMemories);
         var language = account.Language ?? CharacterDialogue.DefaultLanguage(scene,account.SpeakerId);
@@ -46,11 +46,13 @@ internal static class CharacterAccounts
         // checks with its actual words. Its intended listener may have missed it.
         var target = recipient ?? account.HeardBy.FirstOrDefault();
         var delivery = recipient == null ? state.Turns.LastOrDefault()?.Speech?.Find(span =>
-            span.CharacterId == account.SpeakerId)?.Delivery : null;
+            span.CharacterId == account.SpeakerId)?.Delivery : receivedDelivery;
         var source = account.Origin is { } origin ? EvidenceLineage.SourceOf(origin) :
             account.Source == null ? "speaker/" + account.SpeakerId : "edition/" + account.Source;
         int? version = account.Origin?.EvidenceVersion;
-        if (version == null && format >= 21 && account.Basis != "cover")
+        var path = account is { Basis:"reported",Origin:{ } prior } &&
+            (format >= BookEdition.SocietyFormat || prior.RelayPath != null) ? SocialRelay.ForwardPath(prior) : null;
+        if (version == null && format >= 21 && account.Basis != "cover" && path == null)
         {
             version = state.CharacterMemories.FindLast(m=>m.CharacterId==account.SpeakerId && m.Topic==account.Topic &&
                 m.EvidenceSource==source && m.Revision<=state.Revision)?.EvidenceVersion ?? 0;
@@ -65,7 +67,8 @@ internal static class CharacterAccounts
         {
             var mine = hearer == account.SpeakerId;
             if (mine && account.Basis is "reported" or "cover") continue;
-            if (!mine && (!CharacterReality.ActorPresent(scene,state,hearer) ||
+            if (!mine && (path != null && !SocialRelay.CanForward(account.Origin!,hearer) ||
+                !CharacterReality.ActorPresent(scene,state,hearer) ||
                 !WorldRules.CanSense(scene,hearer,"hearing") || !CharacterDialogue.Speaks(scene,account.SpeakerId,language) ||
                 !CharacterDialogue.Understands(scene,hearer,language))) continue;
             bool witness = account.Basis switch
@@ -76,24 +79,26 @@ internal static class CharacterAccounts
             };
             if (!mine && witness && recipient == null && !Attention.Full(scene,state,account.SpeakerId,hearer,language,account.Text,
                 delivery,
-                CharacterReality.Identity(state,hearer,account.SpeakerId)?.Detail ?? Name(scene,account.SpeakerId),
+                CharacterDialogue.MemoryName(scene,state,hearer,account.SpeakerId,Name(scene,account.SpeakerId)),
                 state.Revision,memories,namedListener:true)) continue;
             if (!mine) addressed.Add(hearer);
             var kind = mine || account.Basis == "correction" ? "account-" + account.Basis :
                 version > 0 ? "account-correction" : "account-heard";
+            var received = target == hearer && interpretation != null ? interpretation : account.Text;
             memories.Add(new(hearer,account.SpeakerId,kind,
-                account.Text,scene.Id,state.Revision,CharacterReality.Identity(state,hearer,account.SpeakerId)?.Detail ??
-                    Name(scene.Canonical,account.SpeakerId))
+                received,scene.Id,state.Revision,CharacterDialogue.MemoryName(scene,state,hearer,account.SpeakerId,
+                    Name(scene.Canonical,account.SpeakerId)))
             {
                 Topic = account.Topic, ReportedBy = mine ? null : account.SpeakerId, Language = mine ? null : language,
                 InCompany = !mine && KnowledgeHistory.InCompany(scene,state,hearer,account.SpeakerId,delivery,absent),
                 EvidenceSource = source, EvidenceVersion=version, ObservedAt = observed, ReceivedAt = mine ? null : state.Minute, ValidUntil = expiry,
+                RelayPath = path,
                 LocationBound = account.Origin?.LocationBound ?? false,
                 PaidDaysPerWeek = account.Origin?.PaidDaysPerWeek ?? scene.World?.Social?.PayPeriod?.PaidDaysPerWeek,
                 AddressedTo = mine && addressed.Count > 0 ? addressed.ToArray() : null
             });
         }
-        if (version != null && addressed.Count > 0)
+        if ((version != null || path != null) && addressed.Count > 0)
         {
             var receipts=addressed.Where(id=>account.Basis != "reported" || id == target)
                 .Select(id=>new SocialChange(state.Revision,scene.Id,account.Topic,account.SpeakerId,id,"reported-to")
@@ -151,6 +156,7 @@ internal static class CharacterAccounts
             foreach (var account in preferred)
             {
                 if (!KnowledgeHistory.Current(state, account) || account.ReportedBy == other.Id ||
+                    book.FormatVersion >= BookEdition.SocietyFormat && !SocialRelay.CanForward(account,other.Id) ||
                     account.AddressedTo?.Contains(other.Id) == true) continue;
                 var delivered = state.SocialHistory.FindLast(s=>s.ActorId == viewer && s.SubjectId == other.Id &&
                     s.Estimate is { Aspect:"heard",AboutId:null } heard && heard.Topic == account.Topic);

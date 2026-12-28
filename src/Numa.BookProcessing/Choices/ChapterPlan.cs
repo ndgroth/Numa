@@ -44,7 +44,7 @@ internal static partial class AlternativeHistories
         var roles = ManuscriptCast.UniqueNames(draft.Cast.Where(c=>c.Id!=FullBookCompiler.BaselineId));
         bool AtFocus(LiteraryObservation item) => TryActor(item,path.Viewpoint,roles,out _);
         var observed = new List<LiteraryObservation>();
-        foreach (var item in reading.Observations)
+        foreach (var item in CausalReading.Observations(draft))
         {
             token.ThrowIfCancellationRequested();
             if (item.Basis=="source" && item.Kind!="belief" && Exact(index,item.Evidence,item.Chapter))
@@ -60,8 +60,11 @@ internal static partial class AlternativeHistories
         var affected = DescendantCauses(path.Later,UniqueCauses(verified,citations,path));
         // A disclosure, change or ambiguous link can make preservation unsafe
         // without establishing enough causality to replace the encounter.
-        var uncertain = DescendantCauses(path.Later,reading.Reviews).Keys
-            .Concat(path.Dependencies).Select(e=>e.ParagraphId).ToHashSet(StringComparer.Ordinal);
+        var reviews=CausalReading.Reviews(draft).ToArray();
+        var questions=CausalReading.Uncertain(draft,path).ToArray();
+        var uncertain = DescendantCauses(path.Later,reviews,draft.Causality is { Version:>=2 } ? questions : []).Keys
+            .Concat(path.Dependencies).Concat(questions)
+            .Select(e=>e.ParagraphId).ToHashSet(StringComparer.Ordinal);
         var local = observed.Where(AtFocus).ToLookup(o=>o.Evidence.ParagraphId,StringComparer.Ordinal);
         var byChapter = route.Index().Where(s=>s.Item.Order>path.OriginOrder).ToLookup(s=>s.Item.Chapter);
         var result = new List<ChapterPlan>();
@@ -132,11 +135,11 @@ internal static partial class AlternativeHistories
     // predecessor pointer is sufficient even for long chains. Visiting each
     // node once also bounds the conservative search over disputed links.
     private static Dictionary<StudioEvidence,StudioEvidence> DescendantCauses(StudioEvidence root,
-        IEnumerable<DevelopmentReview> edges)
+        IEnumerable<DevelopmentReview> edges,IEnumerable<StudioEvidence>? otherRoots=null)
     {
         var lookup=edges.ToLookup(r=>r.Earlier);
         var result=new Dictionary<StudioEvidence,StudioEvidence>();
-        var queue=new Queue<StudioEvidence>();
+        var queue=new Queue<StudioEvidence>(otherRoots ?? []);
         queue.Enqueue(root);
         while (queue.TryDequeue(out var current))
             foreach (var edge in lookup[current])

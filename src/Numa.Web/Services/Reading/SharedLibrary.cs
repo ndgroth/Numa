@@ -8,6 +8,7 @@ public sealed record SharedBook(string Id, string Title, string Edition, string 
 {
     // Display order is independent of the seat numbers in invitations and saved games.
     internal IReadOnlyList<int>? RankedSeats { get; init; }
+    public int? AudienceAge { get; init; }
     internal IEnumerable<int> SeatOrder => RankedSeats ?? Enumerable.Range(0, Roles.Length);
 }
 public sealed record SharedSetup(SharedBook[] Routes, PersonaCard[] Roles)
@@ -65,6 +66,7 @@ public sealed class SharedLibrary(ReaderLibrary library, BookCatalog catalog, Po
             story.Roles.Select(role => book.Book.Characters.Single(c => c.Id == role).Name).ToArray(),
             book.AssetUrl(book.Book.Cover)!, story.Fingerprint, [.. story.Roles], story.JointDecisions, story.IsChapterReading)
         {
+            AudienceAge=book.AudienceAge,
             RankedSeats = Enumerable.Range(0, story.Roles.Length)
                 .OrderByDescending(seat => book.ViewpointScore(story.Roles[seat])).ToArray()
         };

@@ -17,15 +17,18 @@ public static class EmergentThreads
         for(int i=state.Turns.Count-1;i>=0;i--)
         {
             var turn=state.Turns[i];
-            if(turn.Topic!=requirement.Topic || !OwnAction(book,scene,turn) ||
-                !book.ScenesById[turn.FromSceneId].Actions.Any(a=>a.Pursuit==null && a.Id==turn.ActionId &&
-                    a.Topic==requirement.Topic)) continue;
+            if(turn.Topic!=requirement.Topic || !Contributes(book,scene,turn)) continue;
             if(acts.Count<requirement.DistinctActions) acts.Add((turn.FromSceneId,turn.ActionId));
             scenes.Add(turn.FromSceneId);
             if(acts.Count>=requirement.DistinctActions && scenes.Count>=requirement.DistinctScenes) return true;
         }
         return false;
     }
+
+    internal static bool Contributes(BookEdition book,Scene scene,Turn turn) =>
+        turn.Topic != null && OwnAction(book,scene,turn) &&
+        book.ScenesById[turn.FromSceneId].Actions.Any(a => a.Pursuit == null && a.Id == turn.ActionId &&
+            a.Topic == turn.Topic);
 
     private static bool OwnAction(BookEdition book,Scene scene,Turn turn) =>
         turn.ActionId is not ("reader:instruction" or "reader-detour" or "correct-reading" or CharacterRecall.ActionId) &&
@@ -82,6 +85,7 @@ public static class EmergentThreads
                 Add("item",item.ToString("N"),turn);
         foreach(var change in state.DevelopmentHistory.TakeLast(RecentTurnLimit))
             if(change.ActorId==scene.ViewpointId && change.Revision>start && change.Revision<=state.Revision &&
+                book.FindScene(change.SceneId)?.HistoryScope==scene.HistoryScope &&
                 state.Turns[change.Revision-1-offset] is { } turn && turn.ActionId==change.ActionId &&
                 OwnAction(book,scene,turn))
                 Add("practice",change.Key,turn);

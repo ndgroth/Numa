@@ -1,0 +1,55 @@
+@model ResponseModel
+<details open="@Model.Development.Concealment.Enabled">
+    <summary>Concealed motive and a possible challenge</summary>
+    <label class="inline"><input asp-for="Development.Concealment.Enabled" /> Let @Model.Profile.Actor adapt to a specific observer</label>
+    <p class="hint">Keep these two interpretations private. The reader can see gestures and their consequences. Each character has a separate line of sight.</p>
+    <div class="pair">
+        <label>What does the actor want?
+            <textarea asp-for="Development.Concealment.Aim" maxlength="400"></textarea>
+        </label>
+        <label>What impression should others get?
+            <textarea asp-for="Development.Concealment.Impression" maxlength="400"></textarea>
+        </label>
+    </div>
+    <label>Who might notice the difference?
+        <select asp-for="Development.Concealment.ObserverId" asp-items="Model.ResponseObservers">
+            <option value="">Select a third person</option>
+        </select>
+    </label>
+    <label>Exact gesture in the initial response, without dialogue
+        <input asp-for="Development.Concealment.Tell" minlength="6" maxlength="240" />
+    </label>
+    <p class="hint">Choose two later actions with both people able to watch. See available outcomes in the expectations panel. The first must happen before the actor decides.</p>
+    <label>Action that prompts the observer
+        <select asp-for="Development.Concealment.Probe" asp-items="Model.ExpectationSites">
+            <option value="">Select an action</option>
+        </select>
+    </label>
+    <label>Exact phrase from this action’s outcome
+        <input asp-for="Development.Concealment.ProbeCue" minlength="6" maxlength="240" />
+    </label>
+    <div class="pair">
+        <label>Observer’s visible response if suspicious
+            <textarea asp-for="Development.Concealment.Challenge" maxlength="240"></textarea>
+        </label>
+        <label>Observer’s visible response if they missed the initial gesture
+            <textarea asp-for="Development.Concealment.Ordinary" maxlength="240"></textarea>
+        </label>
+    </div>
+    <label class="inline"><input asp-for="Development.Concealment.Misread" /> The actor can mistake the ordinary reaction for a challenge</label>
+    <label>Minutes the actor remains guarded after seeing a challenge
+        <input asp-for="Development.Concealment.WatchMinutes" min="1" max="525600"/>
+    </label>
+    <label>Action that clears up the misunderstanding
+        <select asp-for="Development.Concealment.Correction" asp-items="Model.ExpectationSites">
+            <option value="">Select a later action</option>
+        </select>
+    </label>
+    <label>Exact phrase from the corrective outcome
+        <input asp-for="Development.Concealment.CorrectionCue" minlength="6" maxlength="240" />
+    </label>
+    <label>Observer’s visible acknowledgment
+        <textarea asp-for="Development.Concealment.Acknowledgement" maxlength="240"></textarea>
+    </label>
+    <p class="hint">The actor must see the acknowledgment to settle their concern early. Complete the guarded action and its later choice below.</p>
+</details>

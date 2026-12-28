@@ -70,17 +70,19 @@ internal static partial class BookValidator
                         p.ReaderLabel?.Length > 300 || p.KnownTo.Any(id => !cast.Contains(id) || !Present(id)) ||
                         p.DependsOn.Count > 8 || p.DependsOn.Any(r => !Valid(r))))
                     throw new BookValidationException($"'{action.Id}' contains an invalid arc change.");
-                if (action.Inspection != null || book.FormatVersion >= 20 && action.Timing?.Activity != null ||
+                if (action.Hearing?.Lines is {Count:>0} || action.Inspection != null || book.FormatVersion >= 20 && action.Timing?.Activity != null ||
                     action.Carrier != null || action.Team != null || action.TeamRequires != null || action.KnowledgeRequires != null ||
-                    action.PerspectiveRequires != null ||
+                    action.AfterInterior != null || action.AfterReaction != null || action.ExchangeRequires!=null || action.CapabilityRule!=null ||
+                    action.PerspectiveRequires != null || action.Participation != null || action.ParticipationRequires != null ||
                     EvidenceHistory.Gated(action) || Correspondence.Gated(action) || action.Object is not null || action.BeliefRequires is not null || action.ArcRequires.Count > 0 || action.NeedsSituation ||
                     action.Requires.Concat(action.Forbids).Any(eventEffects.Contains)) needsBackup = true;
             }
             bool Unconditional(StoryAction action) => action.Pursuit==null && !WorldGate(action.Id) && action.Requires.Count == 0 && action.Forbids.Count == 0 &&
-                action.Held is null && action.Exchange is null && action.Handoff is null && action.Inspection == null &&
+                action.Hearing?.Lines is not {Count:>0} && action.Held is null && action.Exchange is null && action.Handoff is null && action.Inspection == null &&
                 (book.FormatVersion < 20 || action.Timing?.Activity == null) &&
                 action.Carrier == null && action.Team == null && action.TeamRequires == null && action.KnowledgeRequires == null &&
-                action.PerspectiveRequires == null &&
+                action.AfterInterior == null && action.AfterReaction == null && action.ExchangeRequires==null && action.CapabilityRule==null &&
+                action.PerspectiveRequires == null && action.Participation == null && action.ParticipationRequires == null &&
                 !EvidenceHistory.Gated(action) && !Correspondence.Gated(action) && action.BeliefRequires is null && action.ArcRequires.Count == 0 && !action.NeedsSituation;
             // The state-space check handles ordinary facts. Dynamic conditions also need a safe
             // route under every inventory or viewpoint projection.

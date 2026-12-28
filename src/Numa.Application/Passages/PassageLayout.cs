@@ -220,7 +220,10 @@ public static partial class PassageLayout
     }
 
     internal sealed record PassageParts(Scene Origin, Scene Scene, Turn? Turn, ResolvedOpening Opening,
-        int OutcomeStart, int OutcomeEnd, int? ArrivalStart, int OpeningOffset, int VisibleStart);
+        int OutcomeStart, int OutcomeEnd, int? ArrivalStart, int OpeningOffset, int VisibleStart)
+    {
+        internal SpokenSpan? ArrivalSpeech { get; init; }
+    }
 
     internal static (string Prefix, string Separator) Transition(Scene origin, Scene destination) =>
         origin.ViewpointId == destination.ViewpointId
@@ -269,6 +272,13 @@ public static partial class PassageLayout
                 return new(origin,scene,turn,opening,0,split,split,from,0);
             }
         }
+        // A standalone continuation may have no outcome prefix after
+        // navigation is removed. Both the original words and the new line
+        // still belong to the destination and use its cast and portraits.
+        if (environment == null && opening.Passage == scene.Passage &&
+            CharacterReading.ArrivalSpeech(book, origin, scene, turn, moment, out int entry) is { } dialogue)
+            return new(origin, scene, turn, opening, 0, Math.Max(0, entry - 2), entry, 0, 0)
+                { ArrivalSpeech = dialogue };
         if (moment.Detour is null && (turn is null || origin.Id == "choose-viewpoint" || turn.ActionId == "reader-detour" ||
             text == opening.Passage) && text.StartsWith(opening.Passage,StringComparison.Ordinal))
             return new(origin,scene,turn,opening,0,0,0,0,0);
@@ -313,9 +323,12 @@ public static partial class PassageLayout
             var offset = parts.OpeningOffset;
             var cues = offset == 0 ? parts.Opening.Speech :
                 parts.Opening.Speech.Where(s => s.Start >= offset).Select(s => s with { Start=s.Start-offset }).ToArray();
+            if (parts.ArrivalSpeech is { } line && line.Start + line.Length <= text.Length - start)
+                cues = [..cues, line];
             var cuts = parts.Scene.Interventions.Count == 0 ? null : parts.Scene.Interventions
                 .Select(i => parts.Opening.Position(i.Offset)-offset).Distinct().Order().ToArray();
-            AddLines(book,parts.Scene,MediaState(parts.Scene,reading,index,lastTurn),text[start..],start,cues,lines,cuts,
+            AddLines(book,parts.Scene,MediaState(parts.Scene,reading,index,lastTurn,parts.ArrivalSpeech != null),
+                text[start..],start,cues,lines,cuts,
                 moment.ArrivalIndex is null ? parts : null);
         }
         // Keep absolute word offsets for pagination and sound. No name, voice,
@@ -347,11 +360,11 @@ public static partial class PassageLayout
     }
 
     // A later wardrobe or physical change must not recast a journal entry.
-    private static Reading MediaState(Scene scene,SavedRun reading,int index,int lastTurn)
+    private static Reading MediaState(Scene scene,SavedRun reading,int index,int lastTurn,bool arrivalSpeech=false)
     {
         var state = reading.State;
         var revision = lastTurn - (reading.Moments.Count-1-index);
-        if (revision == state.Revision || scene.Media is null && scene.World?.Social is null &&
+        if (revision == state.Revision || !arrivalSpeech && scene.Media is null && scene.World?.Social is null &&
             state.ExperienceHistory.Count==0) return state;
         var moment = reading.Moments[index];
         return state with

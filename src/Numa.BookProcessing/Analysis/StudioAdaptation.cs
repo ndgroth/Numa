@@ -134,6 +134,8 @@ public sealed partial class StudioAnalysis
                         var where = $"Choice {i+1}";
                         Require(choice is not null && Short(choice.Label, 160) && labels.Add(choice.Label.Trim()), $"{where}.label must be distinct and 1–160 characters.");
                         Require(Short(choice!.Outcome, 650), $"{where}.outcome needs a concrete consequence of at most 650 characters.");
+                        Require(choice.Participation == null && choice.ParticipationRequires == null,
+                            $"{where}. Participation decisions and boundaries require editorial review.");
                         Require(choice.Knowledge.Length <= 300, $"{where}.knowledge is longer than 300 characters.");
                         if (!string.IsNullOrWhiteSpace(choice.RelationshipTo))
                         {

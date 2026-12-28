@@ -1,0 +1,126 @@
+@page "/manuscripts/{id:guid}/treatments/{index:int}"
+@model TreatmentsModel
+@using Numa.Core
+@using Numa.Web.Services
+@{
+    ViewData["Title"]="Compare treatments";
+    var s=Model.Scene;
+    var role=Model.Draft.Cast.FirstOrDefault(c=>c.Id==s.Viewpoint)?.Name;
+    var earlier=Model.Draft.Scenes.Where(p=>p.Viewpoint==s.Viewpoint && p.Order<s.Order &&
+        p.Chapter<s.Chapter && p.Evidence.Count>0).OrderByDescending(p=>p.Order)
+        .SelectMany(p=>p.Choices.Select((a,i)=>(Scene:p,Choice:a,Index:i))).Take(512);
+    var voice=LiteraryReview.Measure(s.Passage);
+}
+<div class="intro">
+    <a asp-page="/Edit" asp-route-id="@Model.Project.Id" asp-route-kind="scene" asp-route-index="@Model.Index">← Back to scene</a>
+    <p class="kicker">@Model.Project.Title · Chapter @s.Chapter · @role</p>
+    <h1>Compare treatments</h1>
+    <p>@s.Title · @Model.Options.Length of 12 alternatives approved</p>
+</div>
+@if(Model.Error!=null) { <p class="error" role="alert">@Model.Error</p> }
+@if(Model.Message!=null) { <p role="status">@Model.Message</p> }
+<div class="paper treatment-comparison">
+    <div class="history-pair">
+        <section class="branch-comparison">
+            <h2>Original passage</h2>
+            <p class="hint">Typical sentence · @voice.TypicalSentence words &nbsp; Dialogue · @voice.SpeechPercent%</p>
+            <div class="treatment-source" tabindex="0">@s.Passage</div>
+            <details><summary>Authored choice outcomes</summary>
+            @foreach (var choice in s.Choices){<h4>@choice.Label</h4><p>@choice.Outcome</p>}
+            </details>
+        </section>
+        <section class="branch-comparison">
+            <h2>Optional paragraphs</h2>
+            @if(Model.Proposed is {} trial)
+            {
+                var original=Model.Decision is int d ? s.Choices[d].Outcome : s.Passage;
+                var place=LiteraryTreatment.Insertion(original,trial.Cue)!.Value;
+                var style=LiteraryReview.Measure(trial.Paragraph);
+                <h3>Preview · @LiteraryTreatment.Kinds[trial.Kind] · Level @trial.Level</h3>
+                <p class="hint">Typical sentence · @style.TypicalSentence words</p>
+                <div class="treatment-source" tabindex="0"><span>@original[Math.Max(0,place-260)..place]</span><mark>@trial.Paragraph</mark><span>@original[place..Math.Min(original.Length,place+260)]</span></div>
+            }
+            @if(Model.Options.Length==0 && Model.Proposed==null)
+            {
+                <p>Write a version below and preview the paragraph in context. The source and its choices remain intact.</p>
+            }
+            @foreach(var (i,row) in Model.Options.Index())
+            {
+                var t=row.Treatment;
+                <details open="@(i==0 && Model.Proposed==null)">
+                    <summary>@LiteraryTreatment.Kinds[t.Kind] · Level @t.Level</summary>
+                    <blockquote>@t.Cue</blockquote>
+                    <p>@t.Paragraph</p>
+                    @if (row.EarlierOrder!=null) { <p class="hint">Requires earlier scene @row.EarlierOrder, choice @(row.EarlierChoice+1).</p> }
+                    @if (row.Intent!=null){<p class="hint">Private direction · @row.Intent</p>}
+                    <a asp-page="/Treatments" asp-route-id="@Model.Project.Id" asp-route-index="@Model.Index" asp-route-select="@i" asp-fragment="treatment-editor">Edit or withdraw</a>
+                </details>
+            }
+        </section>
+    </div>
+</div>
+<form method="post" class="paper" id="treatment-editor">
+    <input type="hidden" name="expected" value="@Model.Project.Draft" />
+    <h2>Working paragraph</h2>
+    <p>Choose an emphasis and level. The same combination replaces an earlier approval. Alternatives at other levels can remain available.</p>
+    <div class="pair">
+        <label>Emphasis<select asp-for="Kind">@foreach(var (key,name) in LiteraryTreatment.Kinds){<option value="@key">@name</option>}</select></label>
+        <label>Level<select asp-for="Level"><option value="1">1 · Subtle</option><option value="2">2 · Developed</option><option value="3">3 · Extensive</option></select></label>
+    </div>
+    <label>Source evidence
+        <select asp-for="Citation">
+            @foreach(var (i,e) in s.Evidence.Index()){<option value="@i">@e.Quote</option>}
+        </select>
+    </label>
+    <label>Unique phrase in the paragraph to follow<input asp-for="Cue" minlength="6" maxlength="240" /></label>
+    <label>Where to read the paragraph
+        <select asp-for="Decision">
+            <option value="">Scene opening</option>
+            @foreach(var (i,c) in s.Choices.Index())
+            {
+                if(c is {Participation:null,ParticipationRequires:null,Inspection:null,Discretion:null,Timing:null})
+                { <option value="@i">After choosing · @c.Label</option> }
+            }
+        </select>
+    </label>
+    <label>Earlier decision, if needed
+        <select asp-for="Earlier">
+            <option value="">Available on arrival</option>
+            @foreach (var (scene,choice,index) in earlier)
+            {
+                <option value="@($"{scene.Order}/{index}")">Ch. @scene.Chapter · @choice.Label</option>
+            }
+        </select>
+    </label>
+    <label>Private intention or unresolved question<textarea asp-for="Intent" maxlength="480" rows="2"></textarea></label>
+    <label>Additional prose<textarea asp-for="Paragraph" rows="5" maxlength="1200"></textarea></label>
+    <p class="hint">Keep the scene’s facts, identity, willing participation, chronology and decisions intact. Use indirect speech. Changes to dialogue or actions belong in the scene editor. Intimacy requires a separately approved adult opening.</p>
+    <div class="pair">
+        <label>Maximum words<input asp-for="Words" min="10" max="180" /></label>
+        <label>Exact wording to preserve<input asp-for="Preserve" maxlength="120" /></label>
+    </div>
+    <label class="inline"><input asp-for="Permit" /> Allow an optional non-explicit rephrasing under the same constraints</label>
+    <div class="actions">
+        <button type="submit" name="operation" value="compare">Compare with original</button>
+    </div>
+    <details>
+        <summary>Ask for alternative wording</summary>
+        @if (Model.UsesLocalDraft)
+        {
+            <input type="hidden" name="LocalOnly" value="true" />
+            <p>Ollama drafts and checks the paragraph locally. Loading both models can take up to two minutes. If either step fails, your wording stays in place.</p>
+        }
+        else
+        {
+            <p>Two bounded calls use the authoring provider and may cost credits.</p>
+        }
+        <p>Only the nearby excerpt, paragraph, emphasis and style measurements are supplied. Conditional paragraphs, personal associations, dialogue and intimacy use your original wording.</p>
+        <label class="inline"><input asp-for="Send" /> Send these words for a draft and an independent review</label>
+        <button type="submit" name="operation" value="propose" class="secondary">Request alternative</button>
+    </details>
+    <label class="inline"><input asp-for="Reviewed" /> I reviewed the evidence, viewpoint, limits and exact wording of this change.</label>
+    <div class="actions">
+        <button type="submit" name="operation" value="approve">Approve working paragraph</button>
+        @if (Model.Options.Length>0){<button class="secondary" type="submit" name="operation" value="withdraw">Withdraw selected treatment</button>}
+    </div>
+</form>

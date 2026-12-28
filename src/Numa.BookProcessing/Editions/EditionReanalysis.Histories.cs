@@ -86,8 +86,13 @@ internal sealed partial class EditionReanalysis
                 parts["witnessed choices"] = Hash(state.Turns.Where(t => t.Response != null)
                     .Select(t => JsonSerializer.Serialize(new { t.Revision, t.FromSceneId, t.ActionId, t.Response })));
             if (book.FormatVersion >= BookEdition.PerspectiveFormat)
-                parts["viewpoint evidence"] = Hash(PerspectiveTimeline.For(edition,node.Save)
+            {
+                var notes = PerspectiveTimeline.Review(edition,node.Save);
+                parts["viewpoint evidence"] = Hash(notes.Perspectives
                     .Select(n => JsonSerializer.Serialize(new { n.Chapter,n.Topic,n.Kind,n.Text,n.Other,n.Current })));
+                if (book.FormatVersion >= BookEdition.OutlookFormat)
+                    parts["character outlook"] = Hash(MatchedHistory.VisibleOutlook(edition,node.Save,notes.Outlook));
+            }
             return new(node.Path,state.Turns.Select(t=>t.ActionId).ToArray(),parts,
                 options.Select(a=>a.Id).ToHashSet(StringComparer.Ordinal));
         }

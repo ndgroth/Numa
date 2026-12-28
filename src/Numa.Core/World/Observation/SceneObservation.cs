@@ -25,7 +25,8 @@ public static partial class SceneObservation
             "sniff" or "smell" or "what can i smell" or "what do i smell" or "sentir l’air" or "sentir l'air" or
                 "je hume l’air" or "je hume l'air" or "quelles odeurs puis-je distinguer" => "smell",
             "what can i feel" or "que puis-je sentir au toucher" => "touch",
-            _ => scene.World.Perceptions.Select(c=>c.Sense).FirstOrDefault(s =>
+            _ => scene.World.Perceptions.Select(c=>c.Sense)
+                .Concat((scene.World.Body?.Wardrobe ?? []).SelectMany(w=>w.Sensations ?? []).Select(c=>c.Sense)).FirstOrDefault(s =>
                 text.Equals($"use {s}",StringComparison.OrdinalIgnoreCase) || text.Equals($"utiliser {s}",StringComparison.OrdinalIgnoreCase))
         };
         var anySense=text is "what do i notice" or "que puis-je percevoir" or "qu’est-ce que je remarque" or "qu'est-ce que je remarque";
@@ -48,7 +49,8 @@ public static partial class SceneObservation
         bool locationBound = false;
         if (sense != null)
         {
-            var cues = WorldRules.Observations(scene,state,sense).Take(4).ToArray();
+            var cues = WorldRules.Observations(scene,state,sense)
+                .Concat(Wardrobe.Observations(book,scene,state,sense)).Take(4).ToArray();
             if (cues.Length == 0 && scene.World!.Perceptions.Any(c=>c.Sense.Equals(sense,StringComparison.OrdinalIgnoreCase)))
                 throw new InvalidOperationException("The current conditions obscure that observation.");
             if (cues.Length == 0) return null;
@@ -59,12 +61,15 @@ public static partial class SceneObservation
         {
             var visual = WorldRules.CanSense(scene,scene.ViewpointId,"sight")
                 ? SceneContinuity.VisibleConditions(book,scene,state).Concat(visible.Select(entry => entry.Description)) : [];
-            var details = WorldRules.Observations(scene,state,requested).Concat(visual).Distinct().ToArray();
+            var details = WorldRules.Observations(scene,state,requested)
+                .Concat(Wardrobe.Observations(book,scene,state,requested)).Concat(visual).Distinct().ToArray();
             if (details.Length==0 && !WorldRules.CanSense(scene,scene.ViewpointId,"sight")) return null;
             var previousLooks = state.Turns.Count(turn => turn.FromSceneId == scene.Id && turn.ActionId == "survey-scene");
             var skip = details.Length == 0 ? 0 : (int)(3L * previousLooks % details.Length);
             passage = details.Length == 0 ? SceneContinuity.Passage(scene,state) :
                 string.Join("\n\n", details.Skip(skip).Concat(details.Take(skip)).Take(3));
+            if (details.Length == 0 && scene.World?.Body?.Wardrobe != null &&
+                Wardrobe.RevealsHidden(scene,state,text => passage.Contains(text,StringComparison.Ordinal))) return null;
             var placed = IncidentalActions.DescribePlacements(scene,state,french:frenchSurvey).ToArray();
             if (placed.Length > 0) passage += "\n\n" + string.Join(" ", placed);
             label = frenchSurvey ? "Regarder autour de moi" : requested == null && scene.World != null ? "Notice the surroundings" : "Look around";
@@ -81,6 +86,14 @@ public static partial class SceneObservation
             var placed = IncidentalActions.DescribePlacements(scene,state,target,inside,french:french).ToArray();
             locationBound = placed.Length != 0;
             var description = matches is [{ InspectAs: null } detail] ? detail.Description : null;
+            if (matches.Length == 0 && !inside && placed.Length == 0 &&
+                scene.World?.Body?.Wardrobe?.Count(w => w.Name.Equals(target,StringComparison.OrdinalIgnoreCase)) is > 0 and var count)
+            {
+                if (count != 1 || StoryEngine.NamesPreparedAction(book,state,request)) return null;
+                var observed = Wardrobe.Observations(book,scene,state,"sight",target).ToArray();
+                if (observed.Length == 0) return null;
+                description = string.Join(" ",observed);
+            }
             if (description is null && placed.Length == 0)
                 return focus==null ? null : ObserveDetail(book,guide,scene,state,visiblePassage,focus);
             passage = string.Join(" ", placed.Prepend(description).OfType<string>());
@@ -89,6 +102,7 @@ public static partial class SceneObservation
         }
         var action = new StoryAction { Id = survey ? "survey-scene" : "observe-surroundings", Label = label, Passage = passage };
         var next = StoryEngine.ApplyResolved(book, state, action);
+        next.Turns[^1] = next.Turns[^1] with { ObservedSurroundings = true };
         if (recalled is not null && !next.CharacterMemories.Any(m => m.CharacterId == scene.ViewpointId &&
             m.Kind == "observed-detail" && m.Item == recalled && KnowledgeHistory.Current(next,m)))
         {

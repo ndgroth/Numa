@@ -2,7 +2,7 @@ namespace Numa.Web.Services;
 
 public interface IReadingStore
 {
-    Task<bool> IsAccountActiveAsync(string id);
+    Task<bool> IsAccountActiveAsync(string id, int passwordVersion, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<string>> OwnedBookIdsAsync(string id, IReadOnlyList<string>? includedBooks = null);
     Task GrantBookAsync(string owner, string bookId, CancellationToken cancellationToken);
     Task<IReadOnlyDictionary<string, long>> BookOwnerCountsAsync(IReadOnlyList<string> bookIds);

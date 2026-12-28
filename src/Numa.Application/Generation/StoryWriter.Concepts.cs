@@ -79,7 +79,7 @@ public sealed partial class StoryWriter
     internal async Task<StoryAction?> DiscoverAsync(PublishedBook book,SavedRun save,string request)
     {
         var scene=book.Scene(save.State.SceneId).At(save.State);
-        if (!Enabled || save.Moments[^1].Detour!=null || !ReaderIntentions.Available(scene,save.State) ||
+        if (!Enabled || KeepAuthored(scene) || save.Moments[^1].Detour!=null || !ReaderIntentions.Available(scene,save.State) ||
             ReaderIntentions.Freedom(save.State)!=NarrativeFreedom.Free) return null;
         var passage=ConceptEvidence(book,save);
         var items=ItemContinuity.For(scene,save.State,passage,true,style:book.Book.NarrativeStyle);
@@ -105,6 +105,7 @@ public sealed partial class StoryWriter
                 ReadingConcepts.ProposeItem(book.Book,state,use,rule,passage);
         }
         catch(InvalidOperationException) when(request==null || use!=null) { return null; }
+        if (rule.Steps.Any(step => CharacterConsistency.Prose(step.Outcome, passage) != null)) return null;
         if(request==null)
         {
             if(rule.Memory!=null || rule.States.Any(s=>s.Holder!=null || s.Blocked.Count!=0))return null;

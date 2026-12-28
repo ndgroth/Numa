@@ -123,7 +123,9 @@ public static class ObservableChanges
             foreach (var witness in after.CharacterMemories.Skip(before.CharacterMemories.Count))
                 if (witness.SceneId==scene.Id && witness.SubjectId==scene.ViewpointId &&
                     (witness.Kind=="witnessed-action" && rule.Sense=="sight" ||
-                     witness.Kind=="heard-action" && rule.Sense=="hearing"))
+                     witness.Kind=="heard-action" && rule.Sense=="hearing" ||
+                     action.Hearing!=null && witness.TriggerActionId==action.Id && rule.Sense=="hearing" &&
+                     witness.Kind is "heard-from" or "overheard-speech"))
                     Notice(book,scene,after,added,witness.CharacterId,id,present,"witnessed",after.Minute);
         }
         foreach (var id in action.Add.Except(before.Facts)) Record(id,true);

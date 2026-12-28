@@ -4,16 +4,16 @@ namespace Numa.Web.Services;
 
 public sealed partial class PostgresReadingStore
 {
-    public Task<bool> IsAccountActiveAsync(string id) => IsAccountActiveAsync(id, CancellationToken.None);
-
     // Session validation runs for every authenticated request, including media.
     // Leave credential material and the rest of the profile in the database.
-    public async Task<bool> IsAccountActiveAsync(string id, CancellationToken cancellationToken)
+    public async Task<bool> IsAccountActiveAsync(string id, int passwordVersion, CancellationToken cancellationToken = default)
     {
         await using var connection = await OpenAsync(cancellationToken);
         await EnsureAccountsAsync(connection, cancellationToken);
-        await using var command = new NpgsqlCommand("SELECT EXISTS (SELECT 1 FROM numa_reader.accounts WHERE id=$1)", connection);
+        await using var command = new NpgsqlCommand(
+            "SELECT EXISTS (SELECT 1 FROM numa_reader.accounts WHERE id=$1 AND password_version=$2)", connection);
         command.Parameters.AddWithValue(id);
+        command.Parameters.AddWithValue(passwordVersion);
         return await command.ExecuteScalarAsync(cancellationToken) is true;
     }
 
@@ -51,6 +51,20 @@ public sealed partial class PostgresReadingStore
                         AND attname='is_admin') THEN
                     ALTER TABLE numa_reader.accounts ADD COLUMN IF NOT EXISTS is_admin boolean NOT NULL DEFAULT false;
                   END IF;
+                  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_attribute
+                      WHERE attrelid='numa_reader.accounts'::regclass AND NOT attisdropped
+                        AND attname='password_version') THEN
+                    ALTER TABLE numa_reader.accounts ADD COLUMN password_version integer NOT NULL DEFAULT 0
+                      CHECK (password_version >= 0);
+                  END IF;
+                  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_attribute
+                      WHERE attrelid='numa_reader.accounts'::regclass AND NOT attisdropped
+                        AND attname='reset_code_hash') THEN
+                    ALTER TABLE numa_reader.accounts
+                      ADD COLUMN reset_code_hash bytea,
+                      ADD COLUMN reset_requested_at timestamptz,
+                      ADD COLUMN reset_attempts integer NOT NULL DEFAULT 0;
+                  END IF;
                 END $$;
                 CREATE TABLE IF NOT EXISTS numa_reader.account_books (
                     owner text NOT NULL REFERENCES numa_reader.accounts(id) ON DELETE CASCADE,
@@ -84,14 +98,17 @@ public sealed partial class PostgresReadingStore
     {
         await using var connection = await OpenAsync(cancellationToken);
         await EnsureAccountsAsync(connection, cancellationToken);
-        await using var command = new NpgsqlCommand(byEmail
-            ? "SELECT id, name, email, country, created, password_hash, failed_attempts, locked_until FROM numa_reader.accounts WHERE email=$1"
-            : "SELECT id, name, email, country, created, password_hash, failed_attempts, locked_until FROM numa_reader.accounts WHERE id=$1", connection);
+        const string selectAccount = """
+            SELECT id, name, email, country, created, password_hash, failed_attempts, locked_until, password_version
+            FROM numa_reader.accounts
+            """;
+        await using var command = new NpgsqlCommand(selectAccount + (byEmail ? " WHERE email=$1" : " WHERE id=$1"), connection);
         command.Parameters.AddWithValue(value);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         if (!await reader.ReadAsync(cancellationToken)) return null;
         return new(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3),
-            reader.GetFieldValue<DateTimeOffset>(4), reader.GetString(5), reader.GetInt32(6), reader.IsDBNull(7) ? null : reader.GetFieldValue<DateTimeOffset>(7));
+            reader.GetFieldValue<DateTimeOffset>(4), reader.GetString(5), reader.GetInt32(6),
+            reader.IsDBNull(7) ? null : reader.GetFieldValue<DateTimeOffset>(7), reader.GetInt32(8));
     }
 
     public async Task CreateAccountAsync(string id, string name, string email, string country, string passwordHash, string? guestId, IReadOnlyList<string> starterBooks)
@@ -289,40 +306,51 @@ public sealed partial class PostgresReadingStore
         await command.ExecuteNonQueryAsync();
     }
 
-    public async Task<bool> RecordAccountLoginAsync(string id, bool success)
+    public async Task<bool> RecordAccountLoginAsync(string id, bool success, int passwordVersion, CancellationToken cancellationToken = default)
     {
-        await using var connection = await OpenAsync();
-        await EnsureAccountsAsync(connection);
-        // Recheck the lock while updating the row. Another login can reach the
-        // threshold between reading the password hash and recording this result.
+        await using var connection = await OpenAsync(cancellationToken);
+        await EnsureAccountsAsync(connection, cancellationToken);
+        // A reset or another login may have changed the credentials or locked
+        // this account since the password hash was read.
         await using var command = new NpgsqlCommand("""
             UPDATE numa_reader.accounts
             SET failed_attempts = CASE WHEN $2 THEN 0 WHEN locked_until IS NOT NULL THEN 1 ELSE failed_attempts + 1 END,
                 locked_until = CASE WHEN NOT $2 AND locked_until IS NULL AND failed_attempts >= 4
                                      THEN now() + interval '15 minutes' ELSE NULL END
-            WHERE id = $1 AND (locked_until IS NULL OR locked_until <= now())
+            WHERE id = $1 AND password_version = $3 AND (locked_until IS NULL OR locked_until <= now())
             """, connection);
         command.Parameters.AddWithValue(id);
         command.Parameters.AddWithValue(success);
-        return await command.ExecuteNonQueryAsync() == 1;
+        command.Parameters.AddWithValue(passwordVersion);
+        return await command.ExecuteNonQueryAsync(cancellationToken) == 1;
     }
 
-    public async Task UpdateAccountCountryAsync(string id, string country)
+    public async Task UpdateAccountCountryAsync(string id, string country, int passwordVersion)
     {
         await using var connection = await OpenAsync();
         await EnsureAccountsAsync(connection);
-        await using var command = new NpgsqlCommand("UPDATE numa_reader.accounts SET country=$2 WHERE id=$1", connection);
-        command.Parameters.AddWithValue(id); command.Parameters.AddWithValue(country);
+        await using var command = new NpgsqlCommand(
+            "UPDATE numa_reader.accounts SET country=$2 WHERE id=$1 AND password_version=$3", connection);
+        command.Parameters.AddWithValue(id);
+        command.Parameters.AddWithValue(country);
+        command.Parameters.AddWithValue(passwordVersion);
         if (await command.ExecuteNonQueryAsync() != 1) throw new InvalidOperationException("Account is unavailable.");
     }
 
-    public async Task DeleteAccountAsync(string id)
+    public async Task<bool> DeleteAccountAsync(string id, int? passwordVersion = null)
     {
         await using var connection = await OpenAsync();
         await EnsureFeedbackTablesAsync(connection);
         await EnsureAccountsAsync(connection);
         await EnsureCatalogAsync(connection);
         await using var tx = await connection.BeginTransactionAsync();
+        // Lock before deleting any uploads. A concurrent reset must invalidate
+        // the password confirmation, and no new upload can claim this owner.
+        await using var account = new NpgsqlCommand(
+            "SELECT password_version FROM numa_reader.accounts WHERE id=$1 FOR UPDATE", connection, tx);
+        account.Parameters.AddWithValue(id);
+        if (await account.ExecuteScalarAsync() is not int current || passwordVersion is not null && passwordVersion != current)
+            return false;
         await DeletePrivateUploadsAsync(connection, tx, id);
         foreach (var sql in new[] {
             "DELETE FROM numa_reader.book_reviews WHERE owner=$1", "DELETE FROM numa_reader.book_feedback WHERE owner=$1",
@@ -334,5 +362,6 @@ public sealed partial class PostgresReadingStore
             await command.ExecuteNonQueryAsync();
         }
         await tx.CommitAsync();
+        return true;
     }
 }

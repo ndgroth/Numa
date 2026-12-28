@@ -4,6 +4,8 @@ namespace Numa.Core;
 // the ordinary contact, language and sensory checks for a successful exchange.
 public sealed record AttentionRule(string ObserverId, string Evidence)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Focus { get; init; }
     public string? SpeakerId { get; init; }
     public string Distance { get; init; } = "near";
     public string? Barrier { get; init; }
@@ -19,6 +21,9 @@ public static class Attention
     internal static void Validate(BookEdition book, Scene scene)
     {
         if (scene.World?.Social is not { } social || social.Attention == null && social.PayPeriod == null) return;
+        if (social.Attention?.Any(a=>a?.Focus!=null && (book.FormatVersion<BookEdition.PerceptionFormat ||
+            !scene.People.Any(p=>p.Id==a.ObserverId && p.ObservesActions)))==true)
+            throw new BookValidationException($"'{scene.Id}' needs a cited observer who can watch actions in format 54.");
         if (book.FormatVersion < 17 || Problem(social, scene.Passage,
             actor => actor == scene.ViewpointId || scene.People.Any(p => p.Id == actor)) != null)
             throw new BookValidationException($"'{scene.Id}' needs cited attention or pay period rules in format 17.");
@@ -34,6 +39,7 @@ public static class Attention
         if (social.Attention is not { } rules) return null;
         if (rules.Count is 0 or > 24 || rules.Any(rule => rule == null || !present(rule.ObserverId) ||
             rule.SpeakerId != null && (!present(rule.SpeakerId) || rule.SpeakerId == rule.ObserverId) ||
+            rule.Focus!=null && (rule.Focus is not ("open" or "concealed") || rule.SpeakerId==null) ||
             !Cited(rule.Evidence) || rule.Distance is not ("close" or "near" or "far") ||
             rule.Barrier is not (null or "door" or "glass" or "wall") ||
             rule.Noise is not { Count: <= 8 } || rule.Noise.Any(n => !EnvironmentCondition.KnownKind(n)) ||
@@ -44,7 +50,7 @@ public static class Attention
         return null;
     }
 
-    private static bool ValidFragment(SpeechFragment? fragment)
+    internal static bool ValidFragment(SpeechFragment? fragment)
     {
         if (fragment?.Line is not { Length: > 0 and <= 600 } line ||
             fragment.Words is not { Length: > 0 and <= 240 } words || words.Trim() != words ||
@@ -77,13 +83,57 @@ public static class Attention
     internal static bool Sightline(Scene scene, string actor, string observer) =>
         Rule(scene,actor,observer) is not ({ Barrier: "door" or "wall" } or { Distracted:true });
 
+    // A view through glass, a shared place or an audible voice alone cannot
+    // establish that an actor can reach the person. Require cited proximity.
+    internal static bool WithinReach(Scene scene,string actor,string other)
+    {
+        var first=Rule(scene,other,actor);
+        var second=Rule(scene,actor,other);
+        return first is not {Barrier:not null} and not {Distance:"far"} &&
+            second is not {Barrier:not null} and not {Distance:"far"} &&
+            (first is {Distance:"close",SpeakerId:not null} || second is {Distance:"close",SpeakerId:not null}) &&
+            Sees(scene,other,actor,watchingThisAction:true) && WorldRules.CanSense(scene,actor,"touch");
+    }
+
+    internal static bool NoticesPair(Scene scene,Reading state,string actor,string other,ScenePerson person) =>
+        Sees(scene,actor,person.Id) || Sees(scene,other,person.Id) ||
+        WorldRules.Listens(scene,person) && (SoundReaches(scene,state,actor,person.Id) ||
+            SoundReaches(scene,state,other,person.Id));
+
+    // Sight is directional. An observer can see a person who has no reason
+    // to know where the observer's attention is directed.
+    internal static bool NoticesWatching(Scene scene,Reading state,string actor,string observer) =>
+        actor!=observer && Rule(scene,actor,observer)?.Focus!="concealed" &&
+        CharacterReality.ActorPresent(scene,state,actor) && CharacterReality.ActorPresent(scene,state,observer) &&
+        CharacterReality.Identity(state,actor,observer) is not {State:not "recognized"} &&
+        Sees(scene,actor,observer) && Sees(scene,observer,actor,watchingThisAction:true);
+
     internal static bool SoundChannel(Scene scene, string actor, string observer) =>
         InEarshot(scene, observer, Rule(scene, actor, observer));
 
-    internal static bool SoundReaches(Scene scene, Reading state, string actor, string observer, string? delivery = null)
+    internal static bool SoundReaches(Scene scene, Reading state, string actor, string observer, string? delivery = null,
+        bool focused=false,bool strict=false)
     {
         var rule = Rule(scene, actor, observer);
-        return InEarshot(scene, observer, rule) && (rule == null || SoundLoss(rule, state, delivery) <= 0);
+        return InEarshot(scene, observer, rule) && (!strict && rule == null || SoundLoss(rule,state,delivery,focused)<=0);
+    }
+
+    internal static bool NoticesCue(Scene scene,Reading state,string speaker,string sense) =>
+        WorldRules.CanSense(scene,scene.ViewpointId,sense) && (sense.ToLowerInvariant() switch
+        {
+            "sight" => Sees(scene,speaker,scene.ViewpointId),
+            "hearing" => SoundReaches(scene,state,speaker,scene.ViewpointId),
+            _ => Rule(scene,speaker,scene.ViewpointId) is null or { Distance:not "far",Barrier:null,Distracted:false }
+        });
+
+    // An edition can establish a particular contact as audible through a
+    // door. This concession never applies to voices, walls or competing noise.
+    internal static bool ContactReaches(Scene scene,Reading state,string actor,string observer,bool throughDoor)
+    {
+        var rule=Rule(scene,actor,observer);
+        return throughDoor && rule?.Barrier=="door"
+            ? InEarshot(scene,observer,rule) && SoundLoss(rule,state,null)==1
+            : SoundReaches(scene,state,actor,observer);
     }
 
     internal static bool OrdinarySoundChannel(Scene scene, string actor, string observer)
@@ -103,9 +153,10 @@ public static class Attention
         return loss;
     }
 
-    private static int SoundLoss(AttentionRule? rule, Reading state, string? delivery)
+    private static int SoundLoss(AttentionRule? rule, Reading state, string? delivery,bool focused=false)
     {
         var loss = BaseSoundLoss(rule);
+        if (focused && rule?.Distracted==true) loss--;
         if (rule?.Noise.Any(kind => WorldRules.Active(state,kind)) == true) loss++;
         if (delivery == "shout") loss--;
         if (delivery == "whisper" && rule?.Distance != "close") loss++;
@@ -123,28 +174,29 @@ public static class Attention
     {
         if (!WorldRules.CanSense(scene,listener,"hearing")) return false;
         if (Rule(scene,speaker,listener)?.SpeakerId == null) return true;
-        var name = CharacterReality.Identity(state,listener,speaker)?.Detail ??
-            scene.Canonical.People.Find(p => p.Id == speaker)?.Name;
+        var name = CharacterDialogue.MemoryName(scene,state,listener,speaker,
+            scene.Canonical.People.Find(p => p.Id == speaker)?.Name);
         return Full(scene,state,speaker,listener,language,words,form,name,state.Revision,fragments,namedListener:true);
     }
 
     // Only the Full outcome permits downstream understanding, agreement, trust
     // or an attributed quotation. Fragments are tied to the exact emitted line.
     internal static bool Full(Scene scene, Reading state, string speaker, string observer, string? language,
-        string words, string? delivery, string? name, int revision, List<CharacterMemory> memories, bool namedListener = false)
+        string words, string? delivery, string? name, int revision, List<CharacterMemory> memories, bool namedListener = false,
+        ActionListener? listener=null)
     {
         var rule = Rule(scene,speaker,observer);
         bool listens = namedListener || observer == scene.ViewpointId ? WorldRules.CanSense(scene,observer,"hearing") :
             scene.People.Any(p => p.Id == observer && WorldRules.Listens(scene,p));
-        var loss = SoundLoss(rule, state, delivery);
+        var loss = SoundLoss(rule, state, delivery,listener?.ListenAfter!=null);
         bool audible = listens && InEarshot(scene, observer, rule);
         if (audible && loss <= 0) return true;
         if (memories.AsEnumerable().Reverse().TakeWhile(m => m.Revision == revision)
             .Any(m => m.CharacterId == observer && m.SubjectId == speaker && m.Kind == "speech-fragment" &&
                 words.Contains(m.Item,StringComparison.Ordinal))) return false;
         if (audible && loss == 1 && CharacterDialogue.Understands(scene,observer,language) &&
-            rule?.Fragments.FirstOrDefault(f => f.Line == words) is { } excerpt)
-            memories.Add(new(observer,speaker,"speech-fragment",excerpt.Words,scene.Id,revision,name) { Language=language });
+            (listener?.Fragment ?? rule?.Fragments.FirstOrDefault(f => f.Line == words)?.Words) is { } excerpt)
+            memories.Add(new(observer,speaker,"speech-fragment",excerpt,scene.Id,revision,name) { Language=language });
         else if (Sees(scene,speaker,observer) && !memories.AsEnumerable().Reverse().TakeWhile(m => m.Revision == revision)
             .Any(m => m.CharacterId == observer && m.SubjectId == speaker && m.Kind == "visible-exchange"))
             memories.Add(new(observer,speaker,"visible-exchange","",scene.Id,revision,name));
@@ -154,6 +206,11 @@ public static class Attention
     internal static void WitnessAction(Scene scene, Reading state, StoryAction action, int revision,
         List<CharacterMemory> memories)
     {
+        if (action.Hearing is {} hearing)
+        {
+            hearing.Witness(scene,state,action,revision,memories);
+            return;
+        }
         var spoken = action.Audible && (action.SocialResponse != null || action.Account != null || action.Speech.Count > 0);
         var speaker = action.Account?.SpeakerId ?? scene.ViewpointId;
         var language = action.Account?.Language ?? CharacterDialogue.DefaultLanguage(scene,speaker);
@@ -173,12 +230,13 @@ public static class Attention
                 var words = action.Account?.Text ?? (span == null ? "" :
                     action.Passage.Substring(span.Start,span.Length).Trim('“','”','«','»','"'));
                 if (!Full(scene,state,speaker,witness.Id,language,words,span?.Delivery,
-                    witness.SubjectName,revision,memories)) continue;
+                    CharacterDialogue.MemoryName(scene,state,witness.Id,speaker,witness.SubjectName),revision,memories)) continue;
                 if (spoken && (!CharacterDialogue.Speaks(scene,speaker,language) ||
                     !CharacterDialogue.Understands(scene,witness.Id,language))) continue;
             }
             memories.Add(new(witness.Id,scene.ViewpointId,seen ? "witnessed-action" : "heard-action",
-                action.WitnessSummary!,scene.Id,revision,witness.SubjectName));
+                action.WitnessSummary!,scene.Id,revision,
+                CharacterDialogue.MemoryName(scene,state,witness.Id,scene.ViewpointId,witness.SubjectName)));
         }
     }
 }

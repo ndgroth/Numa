@@ -1,0 +1,47 @@
+@model Numa.BookStudio.Pages.ReviewModel
+@{ var voices=Model.ResponsePlans!.Voices; }
+<details id="voice-periods" open="@(Model.SelectedVoice!=null)">
+    <summary>Conversations over time · @voices.Count private periods</summary>
+    <p>Each trial starts from a real opening. It follows the same pair on separate histories after a request, after an apology and without the request. No reading, proposal or editorial approval is saved.</p>
+    @for (int i=0;i<voices.Count;i++)
+    {
+        var voice=voices[i];
+        var selected=Model.SelectedVoice==i+1;
+        var anchor="voice-period-"+(i+1);
+        <details id="@anchor" open="@selected">
+            <summary>Ch. @voice.FirstChapter@(voice.LastChapter>voice.FirstChapter ? "–"+voice.LastChapter : "") · Addressed as @voice.PublicName · @voice.Aim</summary>
+            <blockquote>@voice.Cue</blockquote>
+            <form method="post" asp-page-handler="TryVoice" asp-fragment="@anchor">
+                <input type="hidden" name="digest" value="@Model.ReplayDigest" />
+                <input type="hidden" name="voiceNumber" value="@(i+1)" />
+                <label>Instruction to this listener or their partner’s exact words
+                    <input type="text" name="voiceWords" maxlength="600" autocomplete="off" required
+                        value="@(selected ? Model.VoiceRequest : voice.Request)" />
+                </label>
+                <button>Compare the conversations</button>
+            </form>
+            @if (selected && Model.VoiceExample is {} sample)
+            {
+                <p class="review-kind">Restored exchange · @sample.Listener · @sample.Tactic</p>
+                <blockquote>@sample.Response</blockquote>
+                <dl>
+                    <dt>If pressed</dt><dd>@sample.Pressed</dd>
+                    <dt>After an apology</dt><dd>@sample.Repaired</dd>
+                </dl>
+                @foreach (var later in sample.Later)
+                {
+                    <h4>Ch. @later.Chapter</h4>
+                    <p>@(later.Reminder ?? "No reminder on this visit.")</p>
+                    @if (later.Answer is {} answer) {<p>Answer to a later apology · @answer</p>}
+                    <p class="hint">Earlier apology · @(later.QuietAfterRepair ? "no reminder" : "reminder")
+                        · Skipped request · @(later.QuietWhenSkipped ? "no reminder" : "reminder")</p>
+                }
+                @if (sample.Contacts==1) {<p>No later speaking encounter in this period.</p>}
+                else if (sample.Later.Count<sample.Contacts-1)
+                {<p>Some visits could not be verified on all three histories.</p>}
+            }
+            else if (selected)
+            {<p role="status">No exchange could be verified for this request and listener.</p>}
+        </details>
+    }
+</details>

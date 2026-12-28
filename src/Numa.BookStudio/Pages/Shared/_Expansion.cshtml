@@ -1,0 +1,65 @@
+@model EditModel
+@{
+    var scene=Model.Draft.Scenes[Model.Index];
+    var prior=(Model.Draft.ApprovedExpansions ?? []).Where(a=>a.Viewpoint==scene.Viewpoint && a.Order==scene.Order).ToArray();
+}
+<details open="@(prior.Length>0)">
+    <summary>Optional adult prose expansion · @prior.Length approved</summary>
+    <p class="hint">A reader may opt in to an additional paragraph at one precise point. The original wording remains intact. A rating, silence or compliance under pressure cannot establish voluntary agreement.</p>
+    @foreach(var approval in prior)
+    {
+        <blockquote>
+            <strong>@(approval.Choice==null ? "Opening" : $"Choice {approval.Choice}")</strong>
+            · @approval.Approval.Cue
+            <p>@approval.Approval.ViewpointEvidence · @approval.Approval.PartnerEvidence</p>
+        </blockquote>
+    }
+    <div class="pair">
+        <label>Review action
+            <select name="expansion.mode">
+                <option value="">Keep existing approvals</option>
+                <option value="approve">Approve or replace</option>
+                <option value="withdraw">Withdraw approval</option>
+            </select>
+        </label>
+        <label>Where to expand
+            <select name="expansion.target">
+                <option value="0">Scene opening</option>
+                @foreach(var (i,c) in scene.Choices.Index())
+                {
+                    if (c.Participation?.Kind=="voluntary" || prior.Any(a=>a.Choice==i+1))
+                    {
+                        <option value="@(i+1)">Choice @(i+1) · @c.Label</option>
+                    }
+                }
+            </select>
+        </label>
+    </div>
+    <label>Source citation
+        <select name="expansion.source">
+            <option value="">Choose one passage</option>
+            @foreach(var (i,e) in scene.Evidence.Index())
+            {
+                <option value="@i">@e.Quote</option>
+            }
+        </select>
+    </label>
+    <label>Unique narrative cue after both statements, 6–240 characters from one paragraph
+        <input name="expansion.cue" maxlength="240" />
+    </label>
+    <p class="hint">For an opening, identify the two affirmative lines. For a voluntary stage, review the attributed agreement and the stage itself in Choices below. The stage uses the original agreement’s speakers and words.</p>
+    <label>Opening partner
+        <select name="expansion.partner"><option value="">Choose a present participant</option>
+            @foreach(var p in Model.Draft.Cast.Where(p=>scene.Present.Contains(p.Id) && p.Id!=scene.Viewpoint))
+            {
+                <option value="@p.Id">@p.Name</option>
+            }
+        </select>
+    </label>
+    <label>Viewpoint’s exact affirmative statement, including quotation marks<input name="expansion.first" maxlength="240" /></label>
+    <label>Partner’s exact affirmative statement, including quotation marks<input name="expansion.second" maxlength="240" /></label>
+    <label class="inline"><input name="expansion.adults" type="checkbox" value="yes" /> I verified both participants are adults at this point in the story.</label>
+    <label class="inline"><input name="expansion.voluntary" type="checkbox" value="yes" /> Both freely agree to this specific encounter. No pressure, refusal or withdrawal is active.</label>
+    <label class="inline"><input name="expansion.reviewed" type="checkbox" value="yes" /> I verified the speakers and approve an explicit prose expansion at this cue. This marks the edition for adult confirmation.</label>
+    <p class="hint">Save and validate to apply the selected review locally. Saving an approval does not publish an edition or request generated prose.</p>
+</details>

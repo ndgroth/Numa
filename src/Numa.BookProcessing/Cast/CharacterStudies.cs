@@ -16,12 +16,18 @@ public sealed record CharacterFinding(int Chapter, string Aspect, string Basis, 
     public CharacterPerspective? Perspective { get; init; }
 }
 public sealed record CharacterStudy(int Version, int AvailableMoments, int ReadMoments,
-    IReadOnlyList<CharacterFinding> Findings);
+    IReadOnlyList<CharacterFinding> Findings)
+{
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public CharacterDebate? Debate { get; init; }
+}
 
 internal static partial class CharacterStudies
 {
     private const int PolicyVersion = 2;
     internal const int PerspectiveVersion = 3;
+    internal const int DebateVersion = 4;
+    internal const int CausalVersion = 5;
     private const int MomentLimit = 24;
     internal const int FindingLimit = 18;
     // Reserve room in the independent review for all 18 proposed findings, including escaped script.
@@ -36,7 +42,11 @@ internal static partial class CharacterStudies
             Observation.Evidence.Quote, Context, Observed, Others
         };
     }
-    private sealed record Timeline(CastProfile Actor, int Available, Moment[] Moments, int Bytes);
+    private sealed record Timeline(CastProfile Actor, int Available, Moment[] Moments, int Bytes, Moment[] Witnessed,
+        Moment[] Narrated,OutlookPassage[] Additional)
+    {
+        internal LiteraryObservation[] Direct { get; } = Witnessed.Select(m => m.Observation).ToArray();
+    }
     private sealed record Claim(string Actor, int Source, string Aspect, string Basis, string Statement,
         string? Toward = null,
         [property:JsonConverter(typeof(OptionalStudyField<int?>))] int? Earlier = null,
@@ -55,6 +65,8 @@ internal static partial class CharacterStudies
         // Even a retained cast profile can have a newly disclosed relationship elsewhere in the book.
         // Recreate its input from this revision rather than trusting its old private findings.
         var studies = new Dictionary<string, CharacterStudy>(StringComparer.Ordinal);
+        InfluenceStudy? influence = null;
+        OutlookStudy? outlook = null;
         if (source != null && draft.Literary is { Observations.Count: > 0 })
         {
             var timelines = Timelines(draft, source, token);
@@ -62,6 +74,8 @@ internal static partial class CharacterStudies
             var calls = new StudioModelCalls(StudioWorkspace.PreparationWriter(provider), directory);
             var critic = new StudioModelCalls(LiteraryAnalysis.Critic(provider), directory);
             var gaps = new List<Focus>();
+            var fresh = new List<Timeline>();
+            var declined = new HashSet<(string Actor,StudioEvidence Evidence)>();
             var citations = EditionCompiler.UnambiguousSources(draft.Literary).Select(o => o.Evidence).ToHashSet();
             var completed = 0;
             foreach (var group in Batches(timelines.Values))
@@ -79,7 +93,7 @@ internal static partial class CharacterStudies
                 {
                     const string stage = "character interpretation";
                     bool legacy = calls.HasCheckpoint(stage,StoryTask.Reasoning,Interpret,input);
-                    var analysis = await ReadProposalsAsync(calls,stage,input,active,legacy,token);
+                    var analysis = await ReadProposalsAsync(calls,stage,input,active,citations,legacy,token);
                     var proposals = analysis?.Findings.OfType<Claim>().ToArray() ?? [];
                     var count = proposals.Length;
                     var prompt = legacy ? Critique : PerspectiveReview;
@@ -101,6 +115,9 @@ internal static partial class CharacterStudies
                                     rows.All(n => n > 0 && n <= count), "Use distinct, one-based row numbers.");
                             }, token, maxTokens: 700,structured:!legacy);
                     var approved = ApprovedPerspectives(verdict);
+                    foreach (var (index,claim) in proposals.Index())
+                        if (!verdict.Accepted.Contains(index+1) && OutlookAspect(claim.Aspect))
+                            declined.Add((claim.Actor,active[claim.Actor].Moments[claim.Source-1].Observation.Evidence));
                     var findings = verdict.Accepted.Concat(verdict.Uncertain).Select(i =>
                     {
                         var claim = proposals[i-1];
@@ -109,6 +126,7 @@ internal static partial class CharacterStudies
                     }).ToLookup(c => c.Actor);
                     foreach (var timeline in group)
                     {
+                        if (!legacy) fresh.Add(timeline);
                         var rows = findings[timeline.Actor.Id].OrderBy(c => c.Source)
                             .Select(c => Resolve(timeline, c)).ToArray();
                         var version = rows.Any(r => r.Perspective != null) ? PerspectiveVersion : PolicyVersion;
@@ -125,20 +143,40 @@ internal static partial class CharacterStudies
                 }
                 completed += group.Length;
             }
+            if (draft.IncludesCompleteSource && (gaps.Count>ActorLimit || gaps.Any(g=>g.Eligible.Length>PassageLimit)))
+            {
+                // A short book already gets every eligible reread. When the
+                // budget binds, prefer recurring characters still missing a
+                // reading at the beginning or end of their own timeline.
+                var examined=draft with { Cast=draft.Cast.Select(c=>c with {Study=studies.GetValueOrDefault(c.Id)}).ToList() };
+                var network=CastNetwork.Build(examined,source,token);
+                var neglected=network.Priorities.ToLookup(p=>p.RoleId,StringComparer.Ordinal);
+                gaps=gaps.Select(g=>Prioritize(g,neglected)).ToList();
+            }
             await RevisitAsync(studies,gaps,new StudioModelCalls(LiteraryAnalysis.Extractor(provider),directory),
                 critic,progress,token);
+            await ChallengeAsync(studies,fresh,citations,source.Sha256,calls,critic,progress,token);
+            influence = await InfluenceAsync(studies,timelines,fresh,citations,draft.Literary,source.Sha256,
+                calls,critic,progress,token);
+            outlook = await OutlookAsync(studies,fresh,citations,declined,source.Sha256,calls,critic,progress,token,
+                draft.Literary.WholeBook?.Hierarchy?.Depth??"standard");
             progress?.Report(new("Character evidence checked", completed, timelines.Count,
                 $"{studies.Count} studies completed. {completed-studies.Count} use the source profiles alone."));
         }
-        if (studies.Count == 0 && draft.Cast.All(c => c.Study == null)) return draft;
-        return draft with { Cast = draft.Cast.Select(c => c with { Study = studies.GetValueOrDefault(c.Id) }).ToList() };
+        if (studies.Count == 0 && draft.Cast.All(c => c.Study == null) &&
+            draft.Literary?.Influence == null && draft.Literary?.Outlook == null && outlook == null) return draft;
+        return draft with
+        {
+            Cast = draft.Cast.Select(c => c with { Study = studies.GetValueOrDefault(c.Id) }).ToList(),
+            Literary = draft.Literary == null ? null : draft.Literary with { Influence=influence,Outlook=outlook }
+        };
     }
 
     // A malformed general analysis leaves no decisions to revisit or veto.
     // Keep an explicit checkpoint for that outcome. Never use this fallback
     // for a failed critic, or replace an older study when resuming offline.
     private static async Task<Analysis?> ReadProposalsAsync(StudioModelCalls calls,string stage,object input,
-        IReadOnlyDictionary<string,Timeline> active,bool legacy,CancellationToken token)
+        IReadOnlyDictionary<string,Timeline> active,IReadOnlySet<StudioEvidence> citations,bool legacy,CancellationToken token)
     {
         if (!legacy && !calls.HasCheckpoint(stage,StoryTask.Reasoning,PerspectivePrompt,input) &&
             await calls.ReadRejectionAsync(stage,StoryTask.Reasoning,PerspectivePrompt,input,token) != null)
@@ -147,9 +185,10 @@ internal static partial class CharacterStudies
         {
             return await calls.ReadAsync<Analysis>(stage,StoryTask.Reasoning,
                 legacy ? Interpret : PerspectivePrompt,input,
-                value => CheckProposals(value,active,legacy),token,structured:!legacy);
+                value => CheckProposals(value,active,legacy),token,structured:!legacy,
+                hasFocusedFallback:legacy ? null : () => ReciprocalExchange(active,citations));
         }
-        catch (InvalidDataException ex) when (!legacy && StudioModelCalls.IsInvalidReply(ex))
+        catch (InvalidDataException ex) when (!legacy && StudioModelCalls.IsInvalidReply(ex,includeEmpty:true))
         {
             await calls.SaveRejectionAsync(stage,StoryTask.Reasoning,PerspectivePrompt,input,
                 "The character study did not yield valid proposals.",token);
@@ -207,6 +246,7 @@ internal static partial class CharacterStudies
             }
         }
         var timelines = new Dictionary<string, Timeline>(StringComparer.Ordinal);
+        var castOnly = AdditionalOutlook(draft.Literary,cast);
         foreach (var person in cast)
         {
             if (!byActor.TryGetValue(person.Id, out var entries)) continue;
@@ -234,7 +274,14 @@ internal static partial class CharacterStudies
                 chosen.Add(m);
             }
             if (chosen.Count != 0)
-                timelines[person.Id] = new(person,moments.Length,chosen.OrderBy(m => m.Order).ThenBy(m => m.Offset).ToArray(),bytes);
+                timelines[person.Id] = new(person,moments.Length,chosen.OrderBy(m => m.Order).ThenBy(m => m.Offset).ToArray(),
+                    bytes,moments.Where(m => m.Observed && m.Observation.Basis == "source").ToArray(),
+                    moments.Where(m => m.Observation is { Observer:null,Basis:"source" } &&
+                        m.Observation.People.Any(n => n != null && names.GetValueOrDefault(StudioSource.Key(n))?.Id == person.Id &&
+                            BookProjectImporter.ContainsPhrase(m.Observation.Evidence.Quote,n))).ToArray(),
+                    castOnly[person.Id].Select(e =>
+                        paragraphs.TryGetValue(e.ParagraphId,out var p) && LiteraryCue.Anchored(p.p.Text,e.Quote)
+                            ? new OutlookPassage(p.Number,e,[],2) : null).OfType<OutlookPassage>().ToArray());
         }
         return timelines;
     }
@@ -291,7 +338,8 @@ internal static partial class CharacterStudies
         if (claim.Source < 1 || claim.Source > timeline.Moments.Length || !StudioSource.Short(claim.Statement,240) ||
             claim.Aspect is not ("desire" or "fear" or "boundary" or "intention" or "loyalty" or "trigger" or
                 "attitude" or "manipulate" or "deceive" or "help" or "interfere" or "change" or
-                "belief" or "knowledge" or "disclosure" or "conflict"))
+                "belief" or "knowledge" or "disclosure" or "conflict" or "value" or "insecurity" or "coping" or
+                "prejudice" or "history" or "vulnerability" or "pressure" or "contradiction" or "ambition"))
             throw new InvalidDataException("Check the actor's source number, aspect and short statement.");
         var moment = timeline.Moments[claim.Source-1];
         var cited = moment.Observation;
@@ -325,7 +373,7 @@ internal static partial class CharacterStudies
                 throw new InvalidDataException("Compare distinct moments involving the same people.");
             earlier = before.Observation.Evidence;
         }
-        else if (claim.Aspect is "change" or "conflict")
+        else if (claim.Aspect is "change" or "conflict" or "contradiction" or "coping" or "prejudice")
             throw new InvalidDataException("Cite the earlier moment for a change or conflict.");
         if (claim.Aim != null && !SupportsAim(timeline,claim))
             throw new InvalidDataException("A response aim needs a supported direction at a single directly cited encounter.");

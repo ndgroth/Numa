@@ -114,7 +114,7 @@ internal static partial class MatchedHistory
                     returned = true;
                 }
                 var comparison = await CompareRunsAsync(edition, Reload(left), Reload(right), null, token,
-                    forkMinute: current.State.Minute);
+                    forkMinute: current.State.Minute, routeRole: role);
                 var opening = book.Scenarios.FirstOrDefault(s => s.Id == current.State.ScenarioId)?.Title
                     ?? edition.Scene(book.StartScene).Title;
                 return new(role, scene.ViewpointName ?? role, scene.Title, scene.Chapter, options, a, b, comparison,
@@ -193,7 +193,14 @@ internal static partial class MatchedHistory
         var changed = left.Facts.ToHashSet(StringComparer.Ordinal);
         changed.SymmetricExceptWith(right.Facts);
         if (changed.Count == 0) return [];
+        return DependencyPath(book, start, CallbackDepth - ComparisonDepth, token,
+            action => action.Requires.Any(changed.Contains) || action.Forbids.Any(changed.Contains),
+            scene => scene.Arrivals.Any(arrival => arrival.Requires.Any(changed.Contains)));
+    }
 
+    private static string[] DependencyPath(BookEdition book, Scene start, int depth, CancellationToken token,
+        Func<StoryAction, bool> matches, Func<Scene, bool>? arrival = null)
+    {
         const int nodeLimit = 128;
         var seen = new HashSet<string>(StringComparer.Ordinal) { start.Id };
         var queue = new Queue<(Scene Scene, string[] Path)>();
@@ -202,15 +209,14 @@ internal static partial class MatchedHistory
         {
             token.ThrowIfCancellationRequested();
             var scene = node.Scene;
-            if (node.Path.Length > 0 && scene.Arrivals.Any(arrival => arrival.Requires.Any(changed.Contains)))
+            if (node.Path.Length > 0 && arrival?.Invoke(scene) == true)
                 return node.Path;
             var links = scene.Actions.Concat(book.Rules.Where(r => r.AppliesTo(scene)).Select(r => r.Action));
             foreach (var action in links)
             {
-                if (node.Path.Length > 0 && !ReadingControls.Utility(action) && !action.IsIncidental &&
-                    (action.Requires.Any(changed.Contains) || action.Forbids.Any(changed.Contains)))
+                if (node.Path.Length > 0 && !ReadingControls.Utility(action) && !action.IsIncidental && matches(action))
                     return node.Path;
-                if (seen.Count == nodeLimit || node.Path.Length >= CallbackDepth - ComparisonDepth ||
+                if (seen.Count == nodeLimit || node.Path.Length >= depth ||
                     action.To is not { } target || book.FindScene(target) is not { Ending: false } next ||
                     next.ViewpointId != start.ViewpointId || !seen.Add(target)) continue;
                 queue.Enqueue((next, [.. node.Path, target]));

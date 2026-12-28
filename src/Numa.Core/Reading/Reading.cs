@@ -26,6 +26,12 @@ public sealed record Reading
     public List<CharacterMemory> CharacterMemories { get; init; } = [];
     public List<CharacterBelief> CharacterBeliefs { get; init; } = [];
     public List<CharacterTrait> CharacterTraits { get; init; } = [];
+    // Private, reading-specific playtest settings. Like display preferences these
+    // can change between turns without rewriting any recorded outcome.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ProfilePoint>? ProfileEdits { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ProfileInfluence>? ProfileInfluences { get; init; }
     public List<StoryOccurrence> Events { get; init; } = [];
     public List<CharacterDevelopment> DevelopmentHistory { get; init; } = [];
     public List<SocialChange> SocialHistory { get; init; } = [];
@@ -73,6 +79,8 @@ public sealed record ItemPlacement(string PlaceId, string Surface, string Prepos
 public sealed record CharacterMemory(string CharacterId, string SubjectId, string Kind, string Item, string SceneId, int Revision, string? SubjectName = null,
     Guid? ItemId = null)
 {
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ReportedSpeech { get; init; }
     // Older accepted apologies settled all preceding attempts for this pair.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? RepairedAttemptRevision { get; init; }
@@ -85,6 +93,10 @@ public sealed record CharacterMemory(string CharacterId, string SubjectId, strin
     public bool Confidential { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? EvidenceSource { get; init; }
+    // Strictly internal route metadata, never a list of names known to
+    // the listener. Preserve it in saves for cycle checks after a reload.
+    [JsonInclude,JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal IReadOnlyList<string>? RelayPath { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? EvidenceVersion { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -122,11 +134,27 @@ public sealed record CharacterMemory(string CharacterId, string SubjectId, strin
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Change { get; init; }
 }
+// Old saves recorded explicit opt-ins. Absence and those entries now both
+// mean on, so a new opt-out has its own unambiguous representation.
+public sealed record ProfileInfluence(string ActorId, string? TargetId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Disabled = false);
 public sealed record CharacterBelief(string CharacterId, string SubjectId, string Kind, int Strength, string? Description = null);
 public sealed record CharacterTrait(string CharacterId, string SubjectId, string Kind, int Value, string? Description = null);
 
 public sealed record Turn
 {
+    // A completed sensory observation may repeat a known detail, in which
+    // case the character's memory deliberately has no second entry.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ObservedSurroundings { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ReportedSpeech { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public InteriorReceipt? Interior { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WearReceipt? Wear { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ParticipationReceipt? Participation { get; init; }
     // The full canonical passage at FromSceneId was displayed to this
     // viewpoint before the turn. A visit alone cannot establish that.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -139,6 +167,18 @@ public sealed record Turn
     public ConversationStarter? Starter { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ResponseTrace? Response { get; init; }
+    // The particular witnessed reply that made this selected offer
+    // available. Older readings do not have this optional receipt.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? OfferRevision { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ContinuationOf { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ExchangeAssessment? ObservedExchange { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ConductAssessment? ObservedConduct { get; init; }
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal IReadOnlyList<ObserverOutlook>? ObserverOutlooks { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ReviewKey { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

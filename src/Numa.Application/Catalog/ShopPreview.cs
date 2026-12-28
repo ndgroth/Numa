@@ -39,8 +39,10 @@ public sealed record ShopPreview(string Id, string Title, string Author, string 
             CatalogueOnly: true, PriceCents: PriceCents, Tagline: Tagline)
         {
             PreviewOnly = true, SampleText = Sample, Language = Language, Sections = Sections,
-            // Legacy packages can include the cover (zero) alongside numbered scenes.
-            Teasers = Teaser?.OrderBy(frame => frame.Image == 0 ? int.MaxValue : frame.Image)
+            // Legacy registers can also contain a cover (zero) and repeat a
+            // poster. Play each numbered scene once, with its own caption and clip.
+            Teasers = Teaser?.Where(frame => frame.Image > 0).DistinctBy(frame => frame.Image)
+                .OrderBy(frame => frame.Image)
                 .Select(frame => new BookTeaser(frame.Text, path + frame.Image,
                 frame.VideoSha256 is { } hash ? $"/shop-clips/{Id}/{frame.Image}/{hash}" : null)).ToArray()
                 ?? Captions!.Select((caption, i) => new BookTeaser(caption, path + (i + 1))).ToArray()

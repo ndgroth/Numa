@@ -72,6 +72,16 @@ public static partial class SocialDynamics
                 .Select(alias=>(Topic:rule.Topic,Alias:alias))).ToArray();
         var familiar = CharacterAccounts.Recent(book,state,scene.ViewpointId)
             .Select(m=>(Topic:m.Topic!,Alias:m.Topic!)).ToArray();
+        // A returning reader can ask about a subject printed here without
+        // knowing that a conversation took place. Never use who received it,
+        // the private wording, or even whether it ran to choose the topics.
+        if (book.FormatVersion >= BookEdition.SocietyFormat && book.RelayTopics.Contains(scene.Id))
+        {
+            var passage = SceneContinuity.Passage(scene,state);
+            familiar = [..familiar,..book.RelayTopics[scene.Id]
+                .Where(t => WorldStudy.FindPhrase(passage,t,StringComparison.OrdinalIgnoreCase) >= 0)
+                .Select(t => (t,t))];
+        }
         var prior = RecentSubject(scene,state,target);
         string? last = prior?.Key;
         // An internal motive label is never a suitable public resumption
@@ -168,6 +178,7 @@ public static partial class SocialDynamics
         var viewer = scene.ViewpointId;
         var partner = scene.People.Find(p=>p.Id == question.SubjectId);
         if (partner == null || CharacterReality.Masked(scene,state,partner.Id) ||
+            !Attention.SoundReaches(scene,state,partner.Id,viewer) ||
             !CharacterDialogue.TryLanguage(scene,partner.Id,viewer,out var language)) return state;
         // A guarded or exhausted authored answer always takes precedence over
         // an automatic report. Its private prerequisites stay private.
@@ -184,6 +195,7 @@ public static partial class SocialDynamics
         var exchange = new SocialChange(state.Revision,scene.Id,question.Key,partner.Id,viewer,"exchange")
             { Minute=state.Minute, Response="report" };
         if (source != null && KnowledgeHistory.Current(state,source) && source.ReportedBy != viewer &&
+            (book.FormatVersion < BookEdition.SocietyFormat || SocialRelay.CanForward(source,viewer)) &&
             CharacterAccounts.Report(book,source) is { } words &&
             CommunicationProfile.ValidSignal(words) && PassageSafety.Allows(book,scene,state,words))
         {
@@ -196,7 +208,8 @@ public static partial class SocialDynamics
                 HeardBy=[viewer,..scene.People.Where(p=>p.Id != partner.Id && p.Id != viewer &&
                     WorldRules.Listens(scene,p)).Select(p=>p.Id)]
             };
-            state = CharacterAccounts.Record(state with { CharacterMemories=memories },scene,account);
+            state = CharacterAccounts.Record(state with { CharacterMemories=memories },scene,account,
+                book.FormatVersion >= BookEdition.SocietyFormat ? book.FormatVersion : 0);
             if (book.FormatVersion >= 16)
             {
                 var delivered = new List<SocialChange>();

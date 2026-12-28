@@ -13,6 +13,8 @@ public sealed record ResponseSite(string ActorRole, string SubjectRole, int Orde
         Order < later.Order && (TargetOrder == null || TargetOrder <= later.Order);
 }
 
+public sealed record RecallPlan(int Order,string Cue,string Label,string Passage,int Minutes=0);
+
 public sealed record ApprovedResponse(string Id, string ActorId, string SubjectId, string Period,
     string SourceSha256, string EvidenceHash, string Trait, int Strength, string Passage,
     ResponseSite Cause, ResponseSite Effect, ResponseSite? Repair, ResponseSite? Opportunity,
@@ -21,9 +23,15 @@ public sealed record ApprovedResponse(string Id, string ActorId, string SubjectI
     public string CauseLabel => Cause.Label;
     public string EffectLabel => Effect.Label;
     public StudioEvidence? Observation { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? WitnessId { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public RecallPlan? Recall { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ApprovedDevelopment? DevelopmentPlan { get; init; }
 }
 
-internal sealed class ResponseReview(CastRelationshipReport report)
+internal sealed partial class ResponseReview(CastRelationshipReport report)
 {
     internal static string Hash(CastRelationship record) =>
         ManuscriptCast.Hash(record with { RegisterSha256 = null });
@@ -66,14 +74,14 @@ internal sealed class ResponseReview(CastRelationshipReport report)
 
     internal StudioDraft Approve(StudioDraft draft, CastRelationship record, ResponseSite cause, ResponseSite effect,
         ResponseSite? repair, ResponseSite? opportunity, string trait, string passage, int? expiresMinutes, bool spoken,
-        bool favorsTrust = false, StudioEvidence? observation = null, IReadOnlySet<ResponseSite>? verifiedSites = null)
+        bool favorsTrust = false, StudioEvidence? observation = null, IReadOnlySet<ResponseSite>? verifiedSites = null,
+        string? witnessId = null, RecallPlan? recall = null, DevelopmentPlan? development = null)
     {
         var strength = Strength(record.Levels.GetValueOrDefault(trait));
         if (strength == 0 || !effect.InPeriod || record.SubjectId == null ||
             !StudioSource.Short(passage, 500) || passage.Any(char.IsControl) ||
             !spoken && SpeechAttribution.QuotationRanges(passage).Any() ||
-            record.MotiveAndLimits.Length > 0 && passage.Contains(record.MotiveAndLimits, StringComparison.OrdinalIgnoreCase) ||
-            record.Response.Length > 0 && passage.Contains(record.Response, StringComparison.OrdinalIgnoreCase) ||
+            ExposesPrivateText(record,passage) ||
             expiresMinutes is < 1 or > 525600 || draft.ApprovedResponses.Count >= 1024)
             throw new InvalidDataException("Choose a supported trait and write a new, observable response in the cited period.");
         var candidates = verifiedSites ?? Sites(draft, record).ToHashSet();
@@ -94,12 +102,29 @@ internal sealed class ResponseReview(CastRelationshipReport report)
             throw new InvalidDataException("The actor needs a cited opportunity to witness the choice and any correction.");
         if (spoken && Participant(effect)?.CanConverse != true)
             throw new InvalidDataException("This actor cannot speak in the selected scene.");
-        var id = "response-" + ManuscriptCast.Hash(new { cause, effect, trait })[..24].ToLowerInvariant();
+        if (witnessId != null && (witnessId==effect.ActorRole || witnessId==effect.SubjectRole ||
+            !SceneAt(cause).Participants.Any(p=>p.PersonId==witnessId && p.ObservesActions)))
+            throw new InvalidDataException("Choose another participant who can witness the triggering action.");
+        if (recall!=null && (!StudioSource.Short(recall.Cue,240) || recall.Cue.Length<6 ||
+            !StudioSource.Short(recall.Label,160) || !StudioSource.Short(recall.Passage,600) ||
+            !draft.Scenes.Any(s=>s.Order==recall.Order && s.Order>effect.Order && s.Chapter>effect.Chapter &&
+                s.Viewpoint==effect.SubjectRole && s.Passage.Contains(recall.Cue,StringComparison.Ordinal) &&
+                draft.CastIdentities?.ActorFor(s.Viewpoint,s.Chapter)==record.SubjectId) ||
+            ExposesPrivateText(record,recall.Label) || ExposesPrivateText(record,recall.Passage)))
+            throw new InvalidDataException("Choose a later passage on this character’s route. Cite its exact wording and keep the author’s notes private.");
+        var digest = witnessId==null ? ManuscriptCast.Hash(new { cause, effect, trait }) :
+            ManuscriptCast.Hash(new { cause, effect, trait, witnessId });
+        var id = "response-" + digest[..24].ToLowerInvariant();
         if (draft.ApprovedResponses.Any(r => r.Id == id))
             throw new InvalidDataException("Withdraw the earlier approval for this choice and trait before replacing it.");
         var response = new ApprovedResponse(id, record.ActorId, record.SubjectId, record.Period,
             record.SourceSha256, Hash(record), trait, strength, passage, cause, effect, repair, opportunity,
-            expiresMinutes, spoken, favorsTrust) { Observation = observation };
+            expiresMinutes, spoken, favorsTrust)
+        {
+            Observation = observation, WitnessId = witnessId, Recall=recall
+        };
+        if (development!=null)
+            response=response with { DevelopmentPlan=ApproveDevelopment(draft,record,response,development,candidates) };
         return draft with { ApprovedResponses = [..draft.ApprovedResponses, response] };
     }
 
@@ -118,7 +143,7 @@ internal sealed class ResponseReview(CastRelationshipReport report)
                 sites.Add(record, choices = Sites(draft, record).ToHashSet());
             verified = Approve(verified, record, approval.Cause, approval.Effect, approval.Repair, approval.Opportunity,
                 approval.Trait, approval.Passage, approval.ExpiresMinutes, approval.Spoken, approval.FavorsTrust,
-                approval.Observation, choices);
+                approval.Observation, choices, approval.WitnessId, approval.Recall, approval.DevelopmentPlan?.Plan);
             if (verified.ApprovedResponses[^1] != approval)
                 throw new InvalidDataException("The source or rating changed. Review the response again.");
         }
@@ -130,6 +155,8 @@ internal sealed class ResponseReview(CastRelationshipReport report)
         var routes = draft.Scenes.GroupBy(s => s.Viewpoint).SelectMany(route =>
             route.OrderBy(s => s.Order).Select((scene, index) => (scene, index)))
             .ToDictionary(item => (item.scene.Viewpoint, item.scene.Order));
+        var tracks = draft.ApprovedResponses.Where(r => r.DevelopmentPlan != null)
+            .Select(r => (r.ActorId, r.SubjectId, r.Trait)).ToHashSet();
         StoryTrigger Reference(ApprovedResponse approval, ResponseSite site)
         {
             if (!routes.TryGetValue((site.SubjectRole, site.Order), out var target) || site.Choice < 1 ||
@@ -148,7 +175,21 @@ internal sealed class ResponseReview(CastRelationshipReport report)
             Repair = r.Repair == null ? null : Reference(r, r.Repair),
             Opportunity = r.Opportunity == null ? null : Reference(r, r.Opportunity),
             ExpiresMinutes = r.ExpiresMinutes, Spoken = r.Spoken, FavorsTrust = r.FavorsTrust,
-            NoticesCue = r.Observation != null
+            NoticesCue = r.Observation != null, WitnessId = r.WitnessId,
+            Tendency = tracks.Contains((r.ActorId,r.SubjectId,r.Trait)) ? Track(r,r.Trait) : null,
+            DevelopmentPlan = r.DevelopmentPlan == null ? null : CompileDevelopment(draft, r, routes,site=>Reference(r,site)),
+            Recall = r.Recall is {} plan && routes.TryGetValue((r.Effect.SubjectRole,plan.Order),out var later)
+                ? new(EditionCompiler.RouteSceneId(r.Effect.SubjectRole,later.index),plan.Cue,plan.Label,plan.Passage,plan.Minutes)
+                : r.Recall==null ? null : throw new InvalidDataException("The selected recall scene is no longer available.")
         }).ToArray();
     }
+
+    internal bool ExposesPrivateText(CastRelationship record,string text) =>
+        record.MotiveAndLimits.Length>0 && text.Contains(record.MotiveAndLimits,StringComparison.OrdinalIgnoreCase) ||
+        record.Response.Length>0 && text.Contains(record.Response,StringComparison.OrdinalIgnoreCase) ||
+        CopiesNote(record.Actor,text) || CopiesNote(record.Subject,text);
+
+    private bool CopiesNote(string actor,string text) =>
+        report.Psychology?.GetValueOrDefault(actor)?.Any(note=>note.Text.Length>=12 &&
+            text.Contains(note.Text,StringComparison.OrdinalIgnoreCase))==true;
 }

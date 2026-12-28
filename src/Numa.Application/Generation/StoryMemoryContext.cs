@@ -18,7 +18,17 @@ public sealed partial class StoryWriter
             .TakeLast(128).Reverse().ToArray() : [];
         string Describe(CharacterMemory memory)
         {
+            if (memory.Confidential || memory.Revision > state.Revision ||
+                (memory.ReceivedAt ?? memory.ObservedAt) > state.Minute) return "";
             var text = KnowledgeHistory.Describe(state, memory);
+            // These are stored on the viewpoint's side of the exchange. A
+            // first-person "said" or "heard" reverses the roles for a model
+            // writing the reply. Keep the report and expiry wording intact.
+            if (listener != null && memory.SubjectId == listener)
+            {
+                if (memory.Kind is "said-to" or "sent-signal") return "From requester · " + text;
+                if (memory.Kind is "heard-from" or "observed-signal") return "From responder · " + text;
+            }
             if (KnowledgeHistory.Stale(state, memory)) return text;
             if (!CharacterRecall.IsAccount(memory)) return text;
             return CharacterRecall.AccountConfidence(memory, accounts, state) switch

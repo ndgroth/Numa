@@ -172,7 +172,9 @@ function mountPassage(root) {
     let pageKey = root.dataset.pageKey;
     const [readingId, version, segment] = pageKey?.split("/") ?? [];
     const turn = Number(root.dataset.pageTurn);
-    const part = Number(segment);
+    // Alternate versions have different word offsets. Their navigation is
+    // local and must not overwrite progress or highlights in the original.
+    const part = root.hasAttribute("data-alternate-passage") ? NaN : Number(segment);
     // Keep the approved word on the same leaf as the picture. Vary which
     // nearby paragraph it sits beside without shuffling on resize or reread.
     const insets = [];

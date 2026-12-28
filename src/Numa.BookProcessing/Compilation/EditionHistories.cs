@@ -31,6 +31,8 @@ public static partial class EditionCompiler
             var before = trail?.Encounters.Where(e=>e.Chapter<path.LaterChapter).ToArray() ?? [];
             var after = trail?.Encounters.Where(e=>e.Chapter>path.LaterChapter).ToArray() ?? [];
             var sites = trail?.Reconstruction==null ? null : route.ToDictionary(e=>e.Order);
+            var compiledSites = path.Future==null ? null : route.Index().ToDictionary(
+                row=>row.Item.Order,row=>scenes[RouteSceneId(actor,row.Index)]);
             var callbacks = (trail?.Encounters ?? []).Where(e=>e.Choice!=null)
                 .ToDictionary(e=>e.Choice!.ConsequenceChapter);
             var finalSite = after.Length>0 ? sites?.GetValueOrDefault(after[^1].Order) : null;
@@ -41,7 +43,11 @@ public static partial class EditionCompiler
                 book.Facts.Add(new() { Id=learned, Kind="knowledge", Label=trail.Encounters.Single(e=>e.Investigate!=null).Investigate!.Label,
                     KnownTo=[actor], ReaderVisible=false });
             foreach (var fact in new[] { prepared,dropped,changed,effort })
-                book.Facts.Add(new() { Id=fact, Kind="event", Label=story.Goal, KnownTo=[actor], ReaderVisible=false });
+            {
+                var remembered = fact==effort && path.Future?.Encounters.Any(e=>e.PursuedPassage!=null)==true;
+                book.Facts.Add(new() { Id=fact, Kind="event", Label=remembered ? story.Pursue.Passage : story.Goal,
+                    KnownTo=[actor], ReaderVisible=remembered });
+            }
             var active = new List<string> { dilemma,reckoning };
             book.Arcs.Add(new StoryArc
             {
@@ -65,20 +71,22 @@ public static partial class EditionCompiler
                 Requires=[prepared], Remove=[prepared], Add=[dropped], Forbids=[changed]
             });
             var commit = ResolveCommands(story.Commit,origin.Actions);
-            origin.Actions.Add(new StoryAction
+            var intervention = new StoryAction
             {
                 Id=id+".commit", Label=commit.Label, Passage=commit.Passage, Aliases=commit.Aliases,
                 Topic=id, To=dilemma, Add=[changed], Forbids=[changed,dropped,..prevented],
                 ArcChanges=[Progress("commit","progress",story.Goal)]
-            });
+            };
+            origin.Actions.Add(intervention);
 
             // No source entry or switch links are installed on replacement scenes.
             // Neither the avoided outcome nor its handoffs, facts and next-scene
             // triggers are applied. The existing reading keeps all unrelated state.
             var first = Chain(before,reckoning);
-            book.Scenes.Add(SceneAt(dilemma,path.Chapter,story.Goal,story.Dilemma,
+            var decisionScene = SceneAt(dilemma,path.Chapter,story.Goal,story.Dilemma,
                 [Decision("pursue",story.Pursue,true,story.PursueStance),
-                 Decision("relent",story.Relent,false,story.RelentStance)]));
+                 Decision("relent",story.Relent,false,story.RelentStance)]);
+            book.Scenes.Add(decisionScene);
             var final = SceneAt(reckoning,path.LaterChapter,story.Goal,story.Reckoning,
                 [Finish("close",story.Close,[]),Finish("fulfil",story.Fulfil,[effort]),
                  Finish("combine",story.Combine,[prepared,effort])]);
@@ -93,6 +101,57 @@ public static partial class EditionCompiler
                 var outcomes = new List<StoryAction> { Finish("settle",settle,[],lastChapter) };
                 if (trail.Recall is {} recall) outcomes.Add(Finish("recall",recall,[learned],lastChapter));
                 book.Scenes.Add(SceneAt(closing,lastChapter,story.Goal,question,outcomes,site:finalSite));
+            }
+            if (path.Future is {} future)
+            {
+                if (future.Reaction is {} reaction)
+                    HistoryReactions.Bind(book,path,reaction,origin,intervention,decisionScene,final,changed);
+                var byOrder = route.ToDictionary(r => r.Order);
+                string StepId(int index) => id+".future."+index;
+                StoryAction Follow(string key,PreparedTurn move,string destination) => new()
+                {
+                    Id=key,Label=move.Label,Aliases=move.Aliases,Passage=move.Passage,
+                    To=destination,Topic=id,Requires=[changed]
+                };
+                final.Actions.Add(Follow(id+".future",future.Continue,StepId(0)));
+                foreach (var (index,encounter) in future.Encounters.Index())
+                {
+                    var site = byOrder[encounter.Order];
+                    var key = StepId(index);
+                    var episode = SceneAt(key,encounter.Chapter,encounter.Title,encounter.Passage,[],site:site);
+                    if (encounter.PursuedPassage is {} pursued)
+                        episode.Arrivals.Add(new() { Requires=[effort], Passage=pursued });
+                    if (encounter.Forward is {} forward)
+                        episode.Actions.Add(Follow(key+".next",forward,StepId(index+1)));
+                    else
+                    {
+                        var end = future.Ending;
+                        var exit = key+".end";
+                        book.Scenes.Add(SceneAt(exit,encounter.Chapter,end.Title,end.Passage,[],true,site));
+                        episode.Actions.Add(new() { Id=key+".finish",Label=end.Label,Passage=end.Outcome,To=exit,
+                            Topic=id,ArcChanges=[Progress("resolved","resolved",end.Title)] });
+                        if (future.PursuitEnding is {} earned)
+                        {
+                            var goal=key+".goal";
+                            book.Scenes.Add(SceneAt(goal,encounter.Chapter,earned.Title,earned.Passage,[],true,site));
+                            episode.Actions.Add(new() { Id=key+".fulfil",Label=earned.Label,Passage=earned.Outcome,To=goal,
+                                Requires=[changed,effort],Topic=id,ArcChanges=[Progress("resolved","resolved",earned.Title)] });
+                        }
+                        if (future.Return is {} resume)
+                        {
+                            var next = Array.FindIndex(route,r => r.Order==resume.Order);
+                            episode.Actions.Add(new()
+                            {
+                                Id=key+".return",Label=resume.Action.Label,Aliases=resume.Action.Aliases,
+                                Passage=resume.Action.Passage,Topic=id,Requires=[changed],To=RouteSceneId(actor,next),
+                                HistoryReturn=new(new(origin.Id,intervention.Id),changed),
+                                ArcChanges=[Progress("resolved","resolved",resume.Action.Label)]
+                            });
+                        }
+                    }
+                    active.Add(key);
+                    book.Scenes.Add(episode);
+                }
             }
 
             string Chain(HistoryEncounter[] encounters,string destination)
@@ -153,7 +212,8 @@ public static partial class EditionCompiler
                 {
                     Id=key, ViewpointId=actor, ViewpointName=origin.ViewpointName, Chapter=chapter, HistoryScope=id,
                     ViewpointPortrait=origin.ViewpointPortrait,
-                    Location=site?.Location ?? origin.Location, PlaceId=site==null ? origin.PlaceId : site.PlaceId,
+                    Location=site?.Location ?? origin.Location, PlaceId=site==null ? origin.PlaceId :
+                        compiledSites?[site.Order].PlaceId ?? site.PlaceId,
                     Title=title, Passage=text, Actions=actions,
                     Ending=ending, Capabilities=origin.Capabilities, Ambience=origin.Ambience,
                     Communication=origin.Communication?.GetValueOrDefault(actor) is { } speech ?
@@ -204,7 +264,7 @@ public static partial class EditionCompiler
     {
         if (book.EventRules.Count == 0 || draft.Literary == null) return [];
         var people = ManuscriptCast.UniqueNames(draft.Cast.Where(c => c.Id != FullBookCompiler.BaselineId));
-        var observations = draft.Literary.Observations.Where(o => o.Basis == "source" && o.Kind != "belief")
+        var observations = CausalReading.Observations(draft).Where(o => o.Basis == "source" && o.Kind != "belief")
             .ToLookup(o => o.Evidence);
         var sites = route.Index().Where(s => s.Item.Order > path.OriginOrder)
             .SelectMany(s => s.Item.Evidence.Select(e => (s.Index,s.Item.Chapter,e)))
@@ -212,7 +272,7 @@ public static partial class EditionCompiler
         var scheduled = book.EventRules.Index().Where(r => r.Item.ActorId == path.Viewpoint)
             .ToLookup(r => (r.Item.SiteSceneId,r.Item.Evidence));
         var matches = new HashSet<int>();
-        foreach (var point in AlternativeHistories.CausalDescendants(draft,path).Prepend(path.Later))
+        foreach (var point in AlternativeHistories.CausalDescendants(draft,path,includeFuture:true).Prepend(path.Later))
         {
             var observed = observations[point].FirstOrDefault(o =>
                 AlternativeHistories.TryActor(o,path.Viewpoint,people,out _));

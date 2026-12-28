@@ -1,0 +1,467 @@
+@namespace Numa.Web.Components.Pages
+@using Numa.Core
+@using Numa.Web.Services
+@inject CharacterProfileService Profiles
+@implements IDisposable
+
+<section class="profile-overview profile-simulation" aria-label="Author simulation">
+    <header>
+        <h3>Compare possible paths</h3>
+        <p>Test the same opening with and without temporary scores. The local story engine runs both paths without AI or saved turns.</p>
+    </header>
+    @if (error != null) { <p class="timeline-warning" role="alert">@error</p> }
+    @if (loading) { <p class="timeline-hint" role="status">Preparing the scene…</p> }
+    @if (running)
+    {
+        <button type="button" class="text-link" @onclick="Cancel">Cancel preview</button>
+    }
+    @if (scene is { } data)
+    {
+        <p class="profile-meta">@data.Title · Ch. @data.Chapter · +@data.Minute min · Turn @data.Turn · @data.Freedom mode</p>
+        @if (data.Contacts.Count == 0 && data.Actions.Count == 0)
+        {
+            <p class="profile-placeholder">There is no spoken contact or eligible choice to test here. Open another scene and try again.</p>
+        }
+        else
+        {
+            <fieldset disabled="@(Busy || loading || running)">
+                <legend class="timeline-hidden">Preview settings</legend>
+                <div class="simulation-setup">
+                    @if (data.Contact != null)
+                    {
+                        <label>Contact
+                            <select id="simulation-contact" @bind:get="data.ContactId" @bind:set="ContactChanged">
+                                @foreach (var person in data.Contacts)
+                                {
+                                    <option value="@person.Id">@person.Name</option>
+                                }
+                            </select>
+                        </label>
+                        <label>Adjust character
+                            <select id="simulation-actor" @bind:get="@(data.AdjustListener ? "listener" : "viewpoint")" @bind:set="ActorChanged">
+                                <option value="listener">@data.Contact.Name · listener</option>
+                                <option value="viewpoint">@data.Viewpoint · viewpoint</option>
+                            </select>
+                        </label>
+                    }
+                    <label>Test as @data.Viewpoint
+                        <select id="simulation-action" @bind="action" @bind:after="Invalidate">
+                            @if (data.Contact != null) { <option value="">Speak to @data.Contact.Name</option> }
+                            @foreach (var item in data.Actions)
+                            {
+                                <option value="@item.Id">@item.Label</option>
+                            }
+                        </select>
+                    </label>
+                </div>
+                @if (action.Length == 0 && data.Contact is { } contact)
+                {
+                    <div class="simulation-prompt">
+                        <label>What @data.Viewpoint says to @contact.Name
+                            <input id="simulation-words" type="text" maxlength="600" autocomplete="off" placeholder="Enter one line of dialogue"
+                                   @bind="words" @bind:event="oninput" @bind:after="Invalidate" />
+                        </label>
+                        @if (contact.Modes.Count(m => !m.Signal) > 1)
+                        {
+                            <label>Delivery
+                                <select id="simulation-mode" @bind="mode" @bind:after="Invalidate">
+                                    @foreach (var item in contact.Modes.Where(m => !m.Signal))
+                                    {
+                                        <option value="@item.Id">@item.Label</option>
+                                    }
+                                </select>
+                            </label>
+                        }
+                    </div>
+                }
+                <h4>After the opening</h4>
+                <div class="simulation-setup">
+                    <label>Chapters ahead (1–10)
+                        <input id="simulation-horizon" type="number" min="1" max="10" step="1"
+                               @bind="horizon" @bind:event="oninput" @bind:after="Invalidate" />
+                    </label>
+                    <label>Current path
+                        <select id="simulation-current-strategy" @bind="currentStrategy" @bind:after="Invalidate">
+                            @foreach (var strategy in strategies.Where(s => s != SimulationStrategy.Same))
+                            {
+                                <option value="@strategy">@Strategy(strategy)</option>
+                            }
+                        </select>
+                    </label>
+                    <label>Trial path
+                        <select id="simulation-trial-strategy" @bind="trialStrategy" @bind:after="Invalidate">
+                            @foreach (var strategy in strategies)
+                            {
+                                <option value="@strategy">@Strategy(strategy)</option>
+                            }
+                        </select>
+                    </label>
+                </div>
+                <label class="timeline-step"><input type="checkbox" id="simulation-carry" @bind="carry" @bind:after="Invalidate" /> Keep trial adjustments in later chapters</label>
+                <p class="profile-meta">@(carry ? "The trial applies from this moment forward. Events can still change its scores." : "Trial adjustments end with this chapter. Their consequences can carry forward.")</p>
+                <p class="profile-meta">Each path may try one suggestion per scene before continuing. Only eligible choices in the remaining passage and ordinary chapter links can be followed.</p>
+                @if (trialStrategy != SimulationStrategy.Same && trialStrategy != currentStrategy)
+                {
+                    <p class="timeline-warning">The two paths use different strategies. Either the choices or the trial scores can change the outcome.</p>
+                }
+                <div class="timeline-heading-row simulation-heading">
+                    <h4>Trial scores for @data.Actor</h4>
+                    <button class="text-link" type="button" disabled="@(edits.Count >= CharacterProfileService.SimulationLimit)" @onclick="Add">Add trait</button>
+                </div>
+                <p class="profile-meta">Each change starts now and lasts for this chapter in the preview. Personal traits apply to @data.Actor alone.</p>
+                @foreach (var edit in edits)
+                {
+                    var metric = data.Metrics.First(m => m.Trait.Key == edit.Trait);
+                    <div class="simulation-edit" @key="edit">
+                        <label>Trait
+                            <select class="simulation-trait" @bind:get="edit.Trait" @bind:set="value => ChangeTrait(edit, value)">
+                                @foreach (var category in data.Metrics.GroupBy(m => m.Trait.Directed))
+                                {
+                                    <optgroup label="@(category.Key ? $"Toward {data.Target}" : "Personal")">
+                                        @foreach (var option in category.OrderBy(m => m.Trait.Label))
+                                        {
+                                            <option value="@option.Trait.Key" disabled="@(edits.Any(e => e != edit && e.Trait == option.Trait.Key))">@option.Trait.Label</option>
+                                        }
+                                    </optgroup>
+                                }
+                            </select>
+                        </label>
+                        <p class="simulation-before">
+                            <span>@(metric.Trait.Directed ? $"Toward {data.Target}" : "Personal")</span>
+                            <b>Current @(metric.Current.HasValue ? $"{metric.Current}%" : "unknown")</b>
+                        </p>
+                        <label>Trial (%)
+                            <input type="number" class="simulation-value" min="0" max="100" step="1" placeholder="0–100"
+                                   @bind="edit.Value" @bind:event="oninput" @bind:after="Invalidate" />
+                        </label>
+                        <button type="button" class="text-link" disabled="@(edits.Count == 1)" aria-label="Remove @metric.Trait.Label" @onclick="() => Remove(edit)">Remove</button>
+                    </div>
+                }
+                <div class="timeline-actions">
+                    <button type="button" class="button button-primary" disabled="@(!Ready)" @onclick="Simulate">Compare responses</button>
+                    <button type="button" class="text-link" @onclick="Reset">Reset trial</button>
+                    @if (running) { <span role="status">Comparing…</span> }
+                </div>
+                @if (result is { } comparison)
+                {
+                    <div class="simulation-summary" role="status">@Summary(comparison)</div>
+                    @if (comparison.Current.Path is { } currentPath && comparison.Adjusted.Path is { } trialPath)
+                    {
+                        <p class="profile-meta simulation-difference">@Difference(currentPath, trialPath)</p>
+                    }
+                    <div class="profile-columns simulation-results">
+                        @Preview(comparison.Current, "Current reading", "current")
+                        @Preview(comparison.Adjusted, "Temporary scores", "trial")
+                    </div>
+                    @if (comparison.Current.Path != null || comparison.Adjusted.Path != null)
+                    {
+                        <section aria-label="Simulated paths">
+                            <h4>How the paths unfold</h4>
+                            <p class="profile-meta">Step 1 is the engine’s result for your input. Later steps depend on the chosen strategy. An interruption, reader decision or safety limit may stop a path early.</p>
+                            <div class="profile-columns">
+                                @Route(comparison.Current.Path, "Current reading", "current")
+                                @Route(comparison.Adjusted.Path, "Temporary scores", "trial")
+                            </div>
+                        </section>
+                    }
+                    <div class="simulation-review">
+                        <h4>Review an author point</h4>
+                        @if (data.AuthorRevision < 0)
+                        {
+                            <p class="profile-meta">Author editing is unavailable for this edition.</p>
+                        }
+                        else
+                        {
+                            <p class="profile-meta">Open one adjustment in the author editor. Only choosing Save author point there will share it across readings.</p>
+                            @foreach (var edit in edits)
+                            {
+                                var trait = data.Metrics.First(m => m.Trait.Key == edit.Trait).Trait;
+                                <button type="button" class="button button-secondary" data-review-trait="@trait.Key"
+                                        @onclick="() => Stage(data, trait, edit.Value)">Review @trait.Label · @edit.Value%</button>
+                            }
+                        }
+                    </div>
+                }
+            </fieldset>
+        }
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Guid ReadingId { get; set; }
+    [Parameter, EditorRequired] public int Revision { get; set; }
+    [Parameter] public string? Preferred { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter, EditorRequired] public EventCallback<SimulationDraft> Review { get; set; }
+
+    private sealed class Adjustment(string key)
+    {
+        public string Trait { get; set; } = key;
+        public int? Value { get; set; }
+    }
+
+    private readonly CancellationTokenSource lifetime = new();
+    private CancellationTokenSource? preview;
+    private static readonly SimulationStrategy[] strategies = Enum.GetValues<SimulationStrategy>();
+    private SimulationStrategy currentStrategy = SimulationStrategy.Ranked, trialStrategy = SimulationStrategy.Same;
+    private int? horizon = 1;
+    private bool carry;
+    private readonly List<Adjustment> edits = [];
+    private SimulationScene? scene;
+    private SimulationPair? result;
+    private string? mode, error;
+    private string action = "", words = "";
+    private bool loading, running;
+    private bool Ready => scene != null && horizon is >= 1 and <= 10 &&
+        edits.Count > 0 && edits.All(e => e.Value is >= 0 and <= 100) &&
+        (action.Length > 0 || !string.IsNullOrWhiteSpace(words));
+
+    protected override Task OnInitializedAsync() => Load(null, true);
+    private Task ContactChanged(string? value) => Load(value, scene?.AdjustListener == true);
+    private Task ActorChanged(string? role) => Load(scene?.ContactId, role == "listener");
+
+    private async Task Load(string? contact, bool listener)
+    {
+        if (loading || running || Busy) return;
+        var token = lifetime.Token;
+        loading = true;
+        Invalidate();
+        try
+        {
+            var prepared = await Profiles.OpenSimulationAsync(ReadingId, Revision, Preferred, contact, listener, token);
+            token.ThrowIfCancellationRequested();
+            scene = prepared;
+            Reset();
+        }
+        catch (Exception ex)
+        {
+            if (!token.IsCancellationRequested)
+                error = ex is InvalidOperationException ? ex.Message : "Could not open a preview for this scene.";
+        }
+        finally { loading = false; }
+    }
+
+    private void Reset()
+    {
+        horizon = 1;
+        carry = false;
+        currentStrategy = SimulationStrategy.Ranked;
+        trialStrategy = SimulationStrategy.Same;
+        action = scene?.Contact == null ? scene?.Actions.FirstOrDefault()?.Id ?? "" : "";
+        mode = scene?.Contact?.Modes.FirstOrDefault(m => !m.Signal)?.Id;
+        words = "";
+        edits.Clear();
+        Add();
+    }
+
+    private void Invalidate() { result = null; error = null; }
+    private void Add()
+    {
+        if (scene == null || edits.Count >= CharacterProfileService.SimulationLimit) return;
+        var preferred = scene.AdjustListener ? "contempt" : "curiosity";
+        var option = scene.Metrics.Where(m => edits.All(e => e.Trait != m.Trait.Key))
+            .OrderByDescending(m => m.Trait.Key == preferred).ThenByDescending(m => m.Current.HasValue).FirstOrDefault();
+        if (option != null) edits.Add(new(option.Trait.Key));
+        Invalidate();
+    }
+
+    private void Remove(Adjustment edit)
+    {
+        if (edits.Count > 1) edits.Remove(edit);
+        Invalidate();
+    }
+
+    private void ChangeTrait(Adjustment edit, string? key)
+    {
+        if (key == null || scene?.Metrics.Any(m => m.Trait.Key == key) != true || edits.Any(e => e.Trait == key)) return;
+        edit.Trait = key;
+        edit.Value = null;
+        Invalidate();
+    }
+
+    private async Task Simulate()
+    {
+        if (!Ready || scene == null || loading || running || Busy) return;
+        running = true;
+        Invalidate();
+        using var requestCancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        preview = requestCancellation;
+        var token = requestCancellation.Token;
+        var request = new SimulationInput(scene.ContactId, scene.AdjustListener, scene.AuthorRevision,
+            action.Length == 0 ? null : action, action.Length == 0 ? words.Trim() : null,
+            action.Length == 0 ? mode : null, edits.Select(e => new SimulationAdjustment(e.Trait, e.Value!.Value)).ToArray(),
+            horizon!.Value, currentStrategy, trialStrategy, carry);
+        try
+        {
+            var pair = await Profiles.SimulateAsync(ReadingId, Revision, request, token);
+            if (!token.IsCancellationRequested) result = pair;
+        }
+        catch (Exception ex)
+        {
+            if (!token.IsCancellationRequested)
+                error = ex is InvalidOperationException ? ex.Message : "The comparison was unavailable. No changes were saved.";
+        }
+        finally { preview = null; running = false; }
+    }
+
+    private void Cancel() => preview?.Cancel();
+
+    private Task Stage(SimulationScene data, ProfileCharacteristic trait, int? score) =>
+        score is >= 0 and <= 100 && result != null && data.AuthorRevision >= 0
+            ? Review.InvokeAsync(new(new ProfilePoint(data.ActorId, trait.Directed ? data.TargetId : null, trait.Key,
+                data.Chapter, data.Minute, score.Value, Step: true, Duration: carry ? ProfileDuration.FromHere : ProfileDuration.ChapterOnly),
+                Revision, data.AuthorRevision)) : Task.CompletedTask;
+
+    private RenderFragment Preview(SimulationResult branch, string title, string key) => @<article class="simulation-branch" data-branch="@key">
+        <h4>@title</h4>
+        <div class="simulation-response">
+            <strong>@(branch.Completed ? branch.Outcome : "Turn unavailable")</strong>
+            @if (!branch.Completed) { <p>@branch.Outcome</p> }
+            @if (!string.IsNullOrWhiteSpace(branch.Wording)) { <blockquote>@branch.Wording</blockquote> }
+            @if (branch.Reaction is { } reaction)
+            {
+                <p>@reaction.Summary</p>
+                <ProfileDeliberation Decision="reaction.Strategy" />
+                @if (reaction.Factors.Count != 0)
+                {
+                    <p class="profile-meta">@string.Join(" · ", reaction.Factors.Select(f => $"{Label(f.Trait)} {f.Value}%"))</p>
+                }
+            }
+        </div>
+        <ProfileSimulationInsights Data="branch.Insights" />
+        <h5>Ranked choices before this turn</h5>
+        @if (branch.Ranked.Count == 0) { <p class="profile-meta">No eligible suggestions.</p> }
+        <ol class="simulation-ranking">
+            @foreach (var choice in branch.Ranked)
+            {
+                <li>@choice.Label
+                    @if (choice.Weight is int weight) { <small> · profile weight @Signed(weight)</small> }
+                </li>
+            }
+        </ol>
+        <details>
+            <summary>Next suggestions (@branch.Next.Count)</summary>
+            <ol>
+                @foreach (var choice in branch.Next) { <li>@choice.Label</li> }
+            </ol>
+        </details>
+        <details>
+            <summary>Turn effects (@branch.Effects.Count)</summary>
+            <p class="profile-meta">Without events → score after the trial. Both include the selected edits.</p>
+            @foreach (var effect in branch.Effects)
+            {
+                <p><b>@Name(effect.ActorId) · @Label(effect.Trait)</b> @Percent(effect.WithoutEvents) → @Percent(effect.Current)</p>
+                <p class="profile-meta">@effect.Event</p>
+            }
+        </details>
+    </article>;
+
+    private RenderFragment Route(SimulationPath? path, string title, string key) => @<div class="simulation-route" data-route="@key">
+        <h4>@title</h4>
+        @if (path == null)
+        {
+            <p class="profile-placeholder">The opening was unavailable. No later steps were simulated.</p>
+        }
+        else
+        {
+            <p class="profile-meta">@Strategy(path.Strategy) · Up to @path.ChaptersAhead @(path.ChaptersAhead == 1 ? "chapter" : "chapters") ahead</p>
+            <div class="profile-situation simulation-stop" data-stop="@path.Stop">
+                <b>@StopLabel(path.Stop)</b>
+                <p>@path.Reason</p>
+            </div>
+            <details class="profile-more-cues">
+                <summary>@path.Steps.Count simulated @(path.Steps.Count == 1 ? "step" : "steps") · Ch. @path.Steps[0].Chapter → @path.Steps[^1].Destination</summary>
+                @for (int index = 0; index < path.Steps.Count; index++)
+                {
+                    var step = path.Steps[index];
+                    <article class="profile-history-evidence simulation-step" data-chapter="@step.Destination"
+                             data-step="@(index + 1)" data-result="@(index == 0 ? "opening" : "conditional")">
+                        <p class="profile-meta">@(index + 1) · @(index == 0 ? "Tested opening" : "Conditional") · Ch. @step.Chapter
+                            @if (step.Destination != step.Chapter) { <span> → @step.Destination</span> }
+                        </p>
+                        <b>@step.Choice</b>
+                        <p class="profile-meta">@step.Why</p>
+                        @if (step.Outcome != step.Choice) { <p>@step.Outcome</p> }
+                        @if (!string.IsNullOrWhiteSpace(step.Wording)) { <p>@step.Wording</p> }
+                        @if (step.Projected.Count != 0)
+                        {
+                            <p data-projected-scores>@string.Join(" · ", step.Projected.Select(m =>
+                                $"{m.Trait.Label} {(m.Current is int n ? $"{n}%" : "unknown")}"))</p>
+                            @if (step.Unfinished is int count)
+                            {
+                                <p class="profile-meta">Open intentions · @count</p>
+                            }
+                        }
+                        else { <p class="profile-meta">The role changed. The earlier profile ends here.</p> }
+                        @if (step.Offered.Count != 0)
+                        {
+                            <p class="profile-meta">Suggestions on this passage · @string.Join(" · ", step.Offered)</p>
+                        }
+                    </article>
+                }
+            </details>
+        }
+    </div>;
+
+    private static string Strategy(SimulationStrategy value) => value switch
+    {
+        SimulationStrategy.Same => "Match current path",
+        SimulationStrategy.Ranked => "First eligible suggestion",
+        SimulationStrategy.Alternative => "Second suggestion if available",
+        SimulationStrategy.Continue => "Continue chapters directly",
+        SimulationStrategy.Pause => "Pause at competing choices",
+        _ => "Unavailable"
+    };
+
+    private static string StopLabel(string value) => value switch
+    {
+        "ending" => "Ending reached",
+        "horizon" => "Chapter limit",
+        "bounded" => "Preview limit",
+        "unavailable" => "Choice unavailable",
+        _ => "Reader decision needed"
+    };
+
+    private static string Difference(SimulationPath current, SimulationPath trial)
+    {
+        int common = Math.Min(current.Steps.Count, trial.Steps.Count);
+        for (int i = 0; i < common; i++)
+        {
+            var a = current.Steps[i];
+            var b = trial.Steps[i];
+            string? detail = a.ActionId != b.ActionId ? "the choices differ" :
+                a.SceneId != b.SceneId ? "the paths reach different scenes" :
+                a.Outcome != b.Outcome || a.Wording != b.Wording ? "the outcomes differ" :
+                !a.Offered.SequenceEqual(b.Offered) ? "the offered choices differ" : null;
+            if (detail != null) return $"First difference at step {i + 1} · {detail}.";
+        }
+        if (current.Steps.Count != trial.Steps.Count || current.Stop != trial.Stop)
+            return $"The first {common} steps match. The paths stop under different conditions.";
+        return "The recorded steps match within this preview. Choosing differently could change the path.";
+    }
+
+    private string Name(string id) => scene is { } current && current.ActorId == id ? current.Actor : scene?.Target ?? "Other character";
+    private static string Label(string trait) => ProfileCharacteristic.Find(trait)?.Label ?? trait;
+    private static string Percent(int? value) => value.HasValue ? $"{value}%" : "Unknown";
+    private static string Signed(int value) => value.ToString("+0;-0;0", System.Globalization.CultureInfo.InvariantCulture);
+
+    private static string Summary(SimulationPair pair)
+    {
+        var (a, b) = pair;
+        if (!a.Completed || !b.Completed) return "The selected turn could not run in both previews. The reasons are shown below.";
+        var changes = new List<string>();
+        if (a.Outcome != b.Outcome) changes.Add("response");
+        if (a.Wording != b.Wording) changes.Add("wording");
+        if (!a.Ranked.Select(c => c.Label).SequenceEqual(b.Ranked.Select(c => c.Label))) changes.Add("choice ranking");
+        if (!a.Insights.Psychology.Motivations.Select(m => (m.Kind, m.Priority)).SequenceEqual(
+            b.Insights.Psychology.Motivations.Select(m => (m.Kind, m.Priority)))) changes.Add("motivation priorities");
+        return changes.Count == 0 ? "Same response, wording, ranking and priorities in both previews." :
+            "The trial changed the " + string.Join(", ", changes) + ".";
+    }
+
+    public void Dispose()
+    {
+        lifetime.Cancel();
+        lifetime.Dispose();
+    }
+}

@@ -19,6 +19,91 @@ else if(Model.Kind=="cast"){var c=Model.Draft.Cast[Model.Index];<h2>@c.Name</h2>
 <label>Motivation<textarea name="motivation">@c.Motivation</textarea></label><label>Private psychological profile<textarea name="profile" rows="6">@c.PrivateProfile</textarea></label>
 @foreach(var e in c.Evidence){<blockquote>@e.Quote <small><a asp-page="/Source" asp-route-id="@Model.Book.Id" asp-route-paragraph="@e.ParagraphId" asp-fragment="@e.ParagraphId">@e.ParagraphId · View source</a></small></blockquote>}}
 else{var s=Model.Draft.Scenes[Model.Index];
+var earlierPartners=Model.Draft.Scenes.Where(p=>p.Viewpoint==s.Viewpoint && p.Order<s.Order)
+    .SelectMany(p=>p.Choices).Select(c=>c.Participation?.Scope.PartnerId).OfType<string>().ToHashSet();
+@if(s.Evidence.Count>0){<partial name="_SceneDirection" model="Model" />}
+@if(s.Evidence.Count>0 && s.Viewpoint!=FullBookCompiler.BaselineId)
+{
+    <div class="actions">
+        <a asp-page="/Treatments" asp-route-id="@Model.Book.Id" asp-route-index="@Model.Index">Compare literary treatments</a>
+        <span class="hint">Uses the saved scene. Save changes here first.</span>
+    </div>
+}
+@if(s.Viewpoint!=FullBookCompiler.BaselineId && s.Evidence.Count>0)
+{
+    <partial name="_Expansion" model="Model" />
+    <partial name="_SceneAudience" model="Model" />
+    <partial name="_ExchangeRule" model="Model" />
+    <partial name="_ConversationVoice" model="Model" />
+    <partial name="_PrivateDecision" model="Model" />
+}
+@if(s.Viewpoint!=FullBookCompiler.BaselineId && (s.World?.Body!=null || s.Evidence.Count>0))
+{
+    var body=s.World?.Body?.Rule;
+    var wardrobe=body?.Wardrobe ?? [];
+    <details>
+        <summary>Wardrobe and movement (@wardrobe.Count)</summary>
+        @foreach(var worn in wardrobe){<h3>@worn.Name · @worn.Key</h3><p>@WearableReview.Describe(worn,body!.Demands)</p>}
+        <p>Keep the same article key across appearances. Blank article fields preserve existing details. A selected rule replaces that rule on the chosen decision.</p>
+        <label class="inline"><input name="articleEdit" type="checkbox" value="yes" /> Apply changes to one article</label>
+        @if (body==null)
+        {
+            <fieldset><legend>Establish a physical profile</legend>
+                <p class="hint">Use the same profile key, posture and capacities for this character across encounters. Mark only what the book supports.</p>
+                <label>Evidence<select name="profileEvidence"><option value="">Select a passage</option>
+                    @foreach(var (i,proof) in s.Evidence.Index().Where(p=>p.Item.Quote.Length<=240))
+                    {<option value="@i">@proof.Quote</option>}
+                </select></label>
+                <div class="pair"><label>Profile key<input name="profileKey" maxlength="100" /></label>
+                    <label>Initial posture<input name="profilePosture" maxlength="100" /></label></div>
+                <div class="pair"><label>Total grips<input type="number" min="0" max="32" name="profileGrips" /></label>
+                    <label>Endurance<input type="number" min="1" max="10000" name="profileEndurance" /></label></div>
+                <label>Initial outfit, if tracked<input name="profileOutfit" maxlength="100" /></label>
+            </fieldset>
+        }
+        <div class="pair">
+            <label>Change<select name="articleMode"><option value="add">Add an article</option><option value="revise">Revise an article or its rules</option></select></label>
+            <label>Article key<input name="articleKey" maxlength="100" /></label>
+        </div>
+        <fieldset><legend>New article</legend>
+            <label>Name in passage<input name="articleName" maxlength="100" /></label>
+            <label>Exact passage evidence<input name="articleQuote" maxlength="240" /></label>
+            <label class="inline"><input name="articlePictured" type="checkbox" value="yes" /> Shown only in an image. Leave wearer, inventory and outfit blank.</label>
+            <label>Worn by<select name="articleWearer"><option value="">Viewpoint character</option>
+                @foreach(var p in Model.Draft.Cast.Where(p=>s.Present.Contains(p.Id) && p.Id!=s.Viewpoint))
+                {<option value="@p.Id">@p.Name</option>}
+            </select></label>
+            <div class="pair"><label>Viewpoint outfit, if required<input name="articleOutfit" /></label>
+                <label>Inventory item ID, if held<input name="articleItem" /></label></div>
+        </fieldset>
+        <div class="pair"><label>Material<input name="articleMaterial" maxlength="100" /></label>
+            <label>Article class, in this book’s vocabulary<input name="articleCategory" maxlength="100" /></label></div>
+        <div class="pair"><label>Heel height (mm)<input type="number" step="any" min="0" name="articleHeel" /></label>
+            <label>Forefoot platform (mm)<input type="number" step="any" min="0" name="articlePlatform" /></label></div>
+        <label>Sound heard in this passage, exact wording<input name="articleSound" maxlength="240" /></label>
+        <label>Viewpoint’s association on sight, exact wording<input name="articleMeaning" maxlength="240" /></label>
+        <partial name="_WardrobeRule" model="(Model.Draft,s)" />
+    </details>
+}
+<details open="@(s.ContentNotice!=null)">
+    <summary>Content notice</summary>
+    <p class="hint">This guidance can appear before the passage. Avoid spoilers and private motives. Clear every field to remove it.</p>
+    <label>Public message<input name="noticeText" value="@s.ContentNotice?.Text" maxlength="180" /></label>
+    <label class="inline"><input type="checkbox" name="noticeAdults" value="yes" checked="@(s.ContentNotice?.AdultsOnly==true)" /> Require adult confirmation for this edition</label>
+    <label>Optional brief version<textarea rows="3" name="noticeSummary" maxlength="600">@s.ContentNotice?.Summary</textarea></label>
+    <p class="hint">Preserve everything needed for decisions. Only an unchanged, unbroken scene opening can use this alternative.</p>
+    @foreach (var (axis,label,level) in new[] {("noticeIntensity","Thematic intensity",s.ContentNotice?.Intensity),
+        ("noticeViolence","Violence",s.ContentNotice?.Violence),("noticeSex","Sexual content",s.ContentNotice?.SexualContent),
+        ("noticeLanguage","Strong language",s.ContentNotice?.Language),("noticeDetail","Explicit detail",s.ContentNotice?.Detail)})
+    {
+        <label>@label<select name="@axis">
+            @foreach (var (number,description) in new[]{"Unmarked","Low","Moderate","High"}.Index())
+            {
+                <option value="@number" selected="@(number==(level ?? 0))">@description</option>
+            }
+        </select></label>
+    }
+</details>
 @if(s.ReviewFindings?.Count>0){<div class="notice"><strong>Editorial findings</strong><ul>@foreach(var problem in s.ReviewFindings){<li>@problem</li>}</ul><label class="inline"><input name="resolve" type="checkbox" value="yes"/> I reviewed and resolved these points in this scene.</label></div>}<div class="pair"><label>Scene title<input name="title" value="@s.Title" required/></label><label>Location<input name="location" value="@s.Location" required/></label></div><label>Passage<textarea name="passage" rows="5">@s.Passage</textarea></label>
 <label>Scene sound<select name="ambience"><option value="">Assess the scene</option>@foreach(var cue in Numa.Core.StorySound.Ambiences.Order()){<option value="@cue" selected="@(s.Ambience==cue)">@cue</option>}</select></label>
 <label>Character traits at this point, if relevant (one per line)<textarea name="traits">@string.Join("\n",s.Traits)</textarea></label>
@@ -28,9 +113,17 @@ else{var s=Model.Draft.Scenes[Model.Index];
     <label>To pause within that paragraph, enter the exact words ending at the decision<textarea name="interventionQuote" maxlength="350">@s.InterventionQuote</textarea></label>
     </details>
 }
+@if(s.Viewpoint!=FullBookCompiler.BaselineId && s.Present.Any(id=>id!=s.Viewpoint))
+{
+    <partial name="_ActionHearing" model="(Model.Draft,s)" />
+}
 @foreach(var e in s.Evidence){<blockquote>@e.Quote <small><a asp-page="/Source" asp-route-id="@Model.Book.Id" asp-route-paragraph="@e.ParagraphId" asp-fragment="@e.ParagraphId">@e.ParagraphId · View source</a></small></blockquote>}
 <h2>World details</h2>@for(int i=0;i<s.Details.Count;i++){var d=s.Details[i];<fieldset><legend>@d.Kind</legend><label>Name<input name="@($"name{i}")" value="@d.Name"/></label><label>Description<textarea name="@($"detail{i}")">@d.Description</textarea></label><label>Basis<select name="@($"basis{i}")"><option value="source" selected="@(d.Basis=="source")">From source</option><option value="inferred" selected="@(d.Basis=="inferred")">Inferred for adaptation</option><option value="invented" selected="@(d.Basis=="invented")">Invented for this setting</option></select></label>@foreach(var e in d.Evidence){<blockquote>@e.Quote <small><a asp-page="/Source" asp-route-id="@Model.Book.Id" asp-route-paragraph="@e.ParagraphId" asp-fragment="@e.ParagraphId">@e.ParagraphId · View source</a></small></blockquote>}</fieldset>}
 <h2>Choices</h2>@for(int i=0;i<s.Choices.Count;i++){var c=s.Choices[i];<fieldset><legend>Choice @(i+1)</legend><label>Action<input name="@($"action{i}")" value="@c.Label"/></label><label>Outcome<textarea name="@($"outcome{i}")">@c.Outcome</textarea></label><label>Knowledge gained<input name="@($"knowledge{i}")" value="@c.Knowledge"/></label><div class="pair"><label>Relationship with<select name="@($"to{i}")"><option value="">No relationship change</option>@foreach(var person in Model.Draft.Cast.Where(a=>s.Present.Contains(a.Id) && a.Id!=s.Viewpoint)){<option value="@person.Id" selected="@(person.Id==c.RelationshipTo)">@person.Name</option>}</select></label><label>New attitude<input name="@($"stance{i}")" value="@c.RelationshipState"/></label></div><label>Later action<input name="@($"callback{i}")" value="@c.CallbackLabel"/></label><label>Later outcome<textarea name="@($"later{i}")">@c.CallbackOutcome</textarea></label>
+@if(s.Viewpoint!=FullBookCompiler.BaselineId && s.Evidence.Count>0 && (s.Present.Count>0 || earlierPartners.Count>0))
+{
+    <partial name="_Participation" model="(Model.Draft,s,i,earlierPartners)" />
+}
 @if(c.ChoiceEvidence is { } proof){
     <p><strong>Source · @proof.ParagraphId</strong> <q>@proof.Quote</q></p>
 }
@@ -50,5 +143,20 @@ else{var s=Model.Draft.Scenes[Model.Index];
         <blockquote>@reaction.Evidence.Quote <small><a asp-page="/Source" asp-route-id="@Model.Book.Id" asp-route-paragraph="@reaction.Evidence.ParagraphId" asp-fragment="@reaction.Evidence.ParagraphId">View source</a></small></blockquote>
         <label class="inline"><input name="@($"removeReaction{i}")" type="checkbox" value="yes"/> Remove this emotional consequence</label>
     </details>
-}</fieldset>}}
-<div class="actions"><button>Save and validate</button>@if(Model.Kind=="scene"){<button name="review" value="ai" class="secondary">Save and recheck with OpenRouter</button>}</div></form>
+}</fieldset>}
+@if(s.Viewpoint!=FullBookCompiler.BaselineId && s.Evidence.Count>0 && (s.Present.Count>0 || earlierPartners.Count>0))
+{
+    <div id="participation-choices" data-start="@s.Choices.Count" data-limit="@ParticipationEdit.AdditionalLimit"></div>
+    <template id="participation-template">
+        <fieldset>
+            <legend>New participation choice</legend>
+            <label>Action<input name="newActionNEW" maxlength="300" required /></label>
+            <label>Outcome<textarea name="newOutcomeNEW" maxlength="1200" required></textarea></label>
+            <partial name="_Participation" model="(Model.Draft,s,-1,earlierPartners)" />
+            <button type="button" class="secondary" data-remove>Discard this new choice</button>
+        </fieldset>
+    </template>
+    <button type="button" class="secondary" id="add-participation">Add participation choice</button>
+    <script src="~/participation-choices.js" asp-append-version="true" defer></script>
+}}
+<div class="actions"><button>Save and validate</button>@if(Model.Kind=="scene" && !ExchangeEdit.Affects(Model.Draft,Model.Draft.Scenes[Model.Index])){<button name="review" value="ai" class="secondary">Save and recheck with OpenRouter</button>}</div></form>

@@ -12,7 +12,7 @@ internal sealed class DeviceProfiles(IDataProtectionProvider protection, TimePro
     internal const string Setting = "Numa:DeviceProfiles";
     private const int Limit = 5;
     private static readonly TimeSpan Lifetime = TimeSpan.FromDays(90);
-    internal sealed record Entry(string Id, string Name, DateTimeOffset Until);
+    internal sealed record Entry(string Id, string Name, DateTimeOffset Until, int PasswordVersion = 0);
     internal sealed record State(string? Guest, Entry[] Profiles, Guid Version);
 
     internal static bool IsEntry(HttpRequest request) =>
@@ -55,12 +55,12 @@ internal sealed class DeviceProfiles(IDataProtectionProvider protection, TimePro
             });
     }
 
-    internal void Remember(HttpContext context, string id, string name, bool registered)
+    internal void Remember(HttpContext context, string id, string name, bool registered, int passwordVersion = 0)
     {
         var state = Read(context);
         var label = string.Concat(name.EnumerateRunes().Take(32));
         Save(context, registered ? null : state.Guest,
-            state.Profiles.Where(p => p.Id != id).Prepend(new Entry(id, label, clock.GetUtcNow() + Lifetime)));
+            state.Profiles.Where(p => p.Id != id).Prepend(new Entry(id, label, clock.GetUtcNow() + Lifetime, passwordVersion)));
     }
 
     internal void Forget(HttpContext context, string id)

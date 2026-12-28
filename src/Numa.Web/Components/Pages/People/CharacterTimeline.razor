@@ -1,0 +1,422 @@
+@namespace Numa.Web.Components.Pages
+@using Microsoft.AspNetCore.Components.Sections
+@using Numa.Core
+@using Numa.Web.Services
+@inject CharacterProfileService Profiles
+@inject IJSRuntime JS
+@implements IDisposable
+
+<SectionContent SectionName="character-timeline-tool">
+    <button type="button" class="shelf-link" data-character-timeline-trigger data-close-menu
+            aria-haspopup="dialog" aria-controls="character-timeline" aria-keyshortcuts="Control+Shift+P"
+            title="Character profile (Ctrl+Shift+P)" disabled="@Working" @onclick="Open">
+        <ReaderIcon Name="@ReaderIconName.Account" /><span class="tool-label">Character profile</span>
+    </button>
+</SectionContent>
+<dialog @ref="dialog" id="character-timeline" class="character-timeline" aria-labelledby="timeline-heading"
+        @onclose="Closed" @oncancel:preventDefault="saving" closedby="@(saving ? "none" : "any")">
+    @if (session != null)
+    {
+        <header class="timeline-heading">
+            <div>
+                <p class="edition">Developer tools · @View.BookTitle · Includes spoilers</p>
+                <h2 id="timeline-heading">Character profile</h2>
+            </div>
+            @if (snapshot != null)
+            {
+                <button type="button" class="timeline-review-link" aria-pressed="@(section == Section.Review ? "true" : "false")"
+                        disabled="@Working" @onclick="() => Show(Section.Review)">Review</button>
+            }
+            <button type="button" class="timeline-close" aria-label="Close character profile" disabled="@saving" @onclick="Close">×</button>
+            @if (snapshot is { } active)
+            {
+                <div class="timeline-scope" role="group" aria-label="Profile scope">
+                    @foreach (var tab in Sections)
+                    {
+                        <button type="button" aria-pressed="@(section == tab ? "true" : "false")"
+                                disabled="@(Working || active.People.Count < 2 && (tab is Section.Relationships or Section.Perceptions or Section.Graph))"
+                                @onclick="() => Show(tab)">@tab</button>
+                    }
+                </div>
+            }
+        </header>
+        @if (error != null)
+        {
+            <p role="alert">@error</p>
+        }
+        @if (loading)
+        {
+            <p role="status">Reading character evidence…</p>
+        }
+        @if (section == Section.Review && snapshot is { } review)
+        {
+            <ProfileReviewPanel ReadingId="View.Id" Revision="review.Revision" Preferred="@review.ActorId"
+                                Busy="Working" Review="ReviewPoint" />
+        }
+        else if (section == Section.Simulation && snapshot is { } current)
+        {
+            <ProfileSimulationPanel ReadingId="View.Id" Revision="current.Revision" Preferred="@current.ActorId"
+                                    Review="ReviewSimulation" Busy="Working" />
+        }
+        else if (inspection is { } report)
+        {
+            <ProfileInspector Report="report" />
+        }
+        else if (snapshot is { } data && track is { } selected)
+        {
+            var actor = data.People.First(p => p.Id == data.ActorId);
+            var target = data.People.FirstOrDefault(p => p.Id == data.TargetId);
+            var visible = VisibleTracks(data);
+            var groups = Overview(section) ? [] : visible.GroupBy(GroupOf).OrderBy(g => g.Key).ToArray();
+            var rated = data.RatedTargets.ToHashSet(StringComparer.Ordinal);
+            var edit = EditedPoint;
+            var curve = Curve(selected);
+            var destination = author;
+            var previous = CharacteristicCurve.Source(curve, chapter, minute);
+            var hasEstimates = !Overview(section) && visible.Any(t => CharacteristicCurve.IsEstimate(Displayed(t).Source));
+            var cached = data.Tracks.Any(t => t.Baseline.Any(p => p.Chapter == chapter && CharacteristicCurve.IsEstimate(p)));
+            <fieldset disabled="@Working" class="timeline-fields" data-actor="@data.ActorId"
+                      data-target="@(section == Section.Graph ? null : data.TargetId)" data-section="@(section)">
+                <legend class="timeline-hidden">Profile selection</legend>
+                <div class="timeline-pickers">
+                    @if (actor.Portrait is { } portrait)
+                    {
+                        <img src="@portrait" alt="" width="50" height="62" />
+                    }
+                    <label class="timeline-owner">Character
+                        @* Rebind the selection when a chapter's grouped identities replace the role list. *@
+                        <select id="timeline-actor" @key="(section == Section.Graph, section == Section.Graph ? chapter : 0)"
+                                @bind:get="data.ActorId" @bind:set="ActorChanged" @ref="actorField">
+                            @if (section == Section.Graph && data.Dashboard is { } graphData)
+                            {
+                                var graph = graphData.Graph(chapter);
+                                @foreach (var (id, person) in graph.People.OrderBy(p => p.Value.Name, StringComparer.CurrentCultureIgnoreCase))
+                                {
+                                    <option value="@(id == graph.Focus ? data.ActorId : person.Roles[0])">@person.Name</option>
+                                }
+                            }
+                            else
+                            {
+                                @foreach (var person in data.People)
+                                {
+                                    <option value="@person.Id">@person.Name</option>
+                                }
+                            }
+                        </select>
+                    </label>
+                    @if (target != null && section != Section.Graph)
+                    {
+                        <label>@(section is Section.Perceptions or Section.Comparison ? "Observer" : section == Section.Knowledge ? "With" : "Toward")
+                            <select id="timeline-target" @bind:get="target.Id" @bind:set="TargetChanged">
+                                @foreach (var targets in data.People.Where(p => p.Id != data.ActorId)
+                                    .GroupBy(p => rated.Contains(p.Id)).OrderByDescending(g => g.Key))
+                                {
+                                    <optgroup label="@(targets.Key ? "With values" : "Other characters")">
+                                        @foreach (var person in targets)
+                                        {
+                                            <option value="@person.Id">@person.Name</option>
+                                        }
+                                    </optgroup>
+                                }
+                            </select>
+                        </label>
+                    }
+                    @if (Overview(section) && section is not (Section.Comparison or Section.Graph))
+                    {
+                        <p class="timeline-present">Saved turn <b>Ch. @data.Chapter · +@data.Minute min</b></p>
+                    }
+                    else
+                    {
+                    <label>Chapter
+                        @if (data.Chapters.Count <= OpeningRoutes.MenuLimit)
+                        {
+                            <select id="timeline-chapter" @bind:get="chapter" @bind:set="ChapterChanged">
+                                @foreach (var number in data.Chapters)
+                                {
+                                    <option value="@number">@View.ChapterLabel(number)</option>
+                                }
+                            </select>
+                        }
+                        else
+                        {
+                            <input type="number" id="timeline-chapter" min="@data.Chapters[0]" max="@data.Chapters[^1]"
+                                   @bind:get="chapter" @bind:set="ChapterChanged" />
+                        }
+                    </label>
+                    <label>Minute in chapter
+                        <input type="number" id="timeline-minute" min="0" max="@(ProfileTimeline.MinutesPerChapter - 1)"
+                               @bind:get="minute" @bind:set="MinuteChanged" />
+                    </label>
+                    }
+                </div>
+                @if (Overview(section) && data.Dashboard is { } dashboard)
+                {
+                    @if (section == Section.Causes)
+                    {
+                        <ProfileCauses @key="(data.ActorId, data.TargetId)" Data="dashboard" Selected="Follow" />
+                    }
+                    else if (section == Section.Knowledge)
+                    {
+                        <ProfileKnowledge @key="(data.ActorId, data.TargetId)" Data="dashboard" />
+                    }
+                    else if (section == Section.Graph)
+                    {
+                        <ProfileRelationshipGraph Data="dashboard" Chapter="chapter" Minute="minute"
+                            FocusChanged="ActorChanged" Compare="CompareEdge" Reset="BackToReading"
+                            PreferredTrait="@graphKey" />
+                    }
+                    else if (section == Section.Comparison)
+                    {
+                        <ProfileComparisonChart Data="dashboard" Chapter="chapter" Minute="minute" Address="@comparisonKey"
+                            First="data.Chapters[0]" Last="data.Chapters[^1]" Selected="Follow" Moved="Move"
+                            Zoomed="Zoomed" ToggleZoom="() => zoom = !zoom" Reset="BackToReading" />
+                    }
+                    else
+                    {
+                        <ProfileDashboardPanel @key="(section, data.ActorId, data.TargetId)" Data="dashboard" Panel="@(section.ToString())" Reverse="ReverseRelationship" Selected="Follow" />
+                    }
+                }
+                else if (visible.Count == 0)
+                {
+                    <p class="profile-placeholder">No emotional traits are defined for this character.</p>
+                }
+                else
+                {
+                @if (data.CanEstimate || analysisNote != null || hasEstimates)
+                {
+                    <div class="timeline-analysis" aria-busy="@(analysis != null ? "true" : "false")">
+                        <span role="status">@(analysis != null ? $"Analysing chapter {chapter}…" : analysisNote)</span>
+                        @if (hasEstimates)
+                        {
+                            <span class="timeline-estimate-key">≈ Ollama estimate · Saved automatically to the shared baseline</span>
+                        }
+                        @if (analysis != null)
+                        {
+                            <button type="button" class="text-link" @onclick="CancelAnalysis">Cancel analysis</button>
+                        }
+                        else if (data.CanEstimate)
+                        {
+                            <button type="button" class="text-link" @onclick="Estimate">@(cached ? "Reuse saved analysis" : "Analyse chapter")</button>
+                        }
+                    </div>
+                }
+                @if (!author && data.Relationship is { } relationship)
+                {
+                    <ProfileRelationshipDetails Current="relationship" Reverse="ReverseRelationship" Explore="Explore" />
+                }
+                <div class="timeline-body">
+                    <div class="timeline-list" role="group" aria-label="Characteristics" @key="(data.ActorId,data.TargetId)">
+                        @foreach (var group in groups)
+                        {
+                            @if (group.Key == Availability.Unrated)
+                            {
+                                <details open="@(!visible.Any(HasPoints))">
+                                    <summary>Unrated (@group.Count())</summary>
+                                    @foreach (var category in group.GroupBy(t => t.Group))
+                                    {
+                                        <h3>@category.Key</h3>
+                                        @foreach (var item in category) { @TraitButton(item) }
+                                    }
+                                </details>
+                            }
+                            else
+                            {
+                                <h3>@GroupTitle(group.Key)</h3>
+                                @foreach (var item in group) { @TraitButton(item) }
+                            }
+                        }
+                    </div>
+                    <div class="timeline-detail">
+                        <div class="timeline-level">
+                            <p class="timeline-attribution">@actor.Name @(target != null ? $"→ {target.Name}" : $"· {section}")</p>
+                            <label>Edit
+                                <select id="timeline-level" @bind:get="@(author ? "author" : "reading")" @bind:set="DestinationChanged">
+                                    <option value="reading">This reading · private</option>
+                                    <option value="author" disabled="@(data.AuthorRevision < 0)">Author baseline · this edition</option>
+                                </select>
+                            </label>
+                        </div>
+                        @if (data.AuthorRevision < 0)
+                        {
+                            <p class="timeline-hint" role="status">Author baseline unavailable for this edition.</p>
+                        }
+                        else if (author)
+                        {
+                            <p class="timeline-warning" role="status">
+                                Author points override model estimates for all readers of this edition.
+                                @(selected.Edits.Count > 0 ? " Private edits on this trait still take precedence in your reading." : "")
+                            </p>
+                        }
+                        <label class="timeline-mobile">Characteristic
+                            <select @bind:get="selected.Key" @bind:set="TraitChanged">
+                                @foreach (var group in groups)
+                                {
+                                    @foreach (var category in group.GroupBy(t => group.Key == Availability.Unrated
+                                        ? $"Unrated · {t.Group}" : GroupTitle(group.Key)))
+                                    {
+                                        <optgroup label="@category.Key">
+                                            @foreach (var item in category)
+                                            {
+                                                <option value="@item.Key">@item.Label@(group.Key == Availability.Unrated ? "" : $" · {Rating(item)}")</option>
+                                            }
+                                        </optgroup>
+                                    }
+                                }
+                                @if (data.Tracks.All(t => t.Key != selected.Key))
+                                {
+                                    <option value="@selected.Key">@selected.Label</option>
+                                }
+                            </select>
+                        </label>
+                        <div class="timeline-heading-row">
+                            <h3>@selected.Label</h3>
+                            @if (data.Tracks.Any(t => t.Address == selected.Address))
+                            {
+                                <button type="button" class="text-link" @onclick="() => Show(Section.Comparison)">Compare over time</button>
+                            }
+                            @if (data.Chapters.Count > 1)
+                            {
+                                <button type="button" class="text-link" @onclick="() => zoom = !zoom">
+                                    @(zoom ? "All chapters" : $"Zoom into chapter {chapter}")
+                                </button>
+                            }
+                        </div>
+                        @if (selected.Description is { } description)
+                        {
+                            <p class="timeline-hint timeline-definition">@description</p>
+                        }
+                        @if (section == Section.Emotions)
+                        {
+                            <p class="timeline-hint">Emotional reactions can fade within a chapter. Zoom in to inspect the minutes around an event.</p>
+                        }
+                        <CharacteristicCurve Baseline="selected.Baseline" Reading="curve" Edits="Edits(selected)" Author="author"
+                                             First="data.Chapters[0]" Last="data.Chapters[^1]" Chapter="chapter" Minute="minute"
+                                             Zoomed="Zoomed" Moved="Move" />
+                        <div class="timeline-heading-row">
+                            <b>Ch. @chapter · +@minute min</b>
+                            @if (ProfileTimeline.Evaluate(curve, chapter, minute) == null && NearbyPoint() is { } known)
+                            {
+                                <button type="button" class="text-link" @onclick="() => GoTo(known.Chapter, known.Minute)">
+                                    See @CharacteristicCurve.Percent(known.Value, known) in Ch. @known.Chapter · +@known.Minute min
+                                </button>
+                            }
+                            <button type="button" class="text-link" @onclick="BackToReading"
+                                    disabled="@(chapter == data.Chapter && minute == data.Minute)">Current moment</button>
+                        </div>
+                        <div class="timeline-edit">
+                            <label for="timeline-value">Value (%)</label>
+                            <input id="timeline-value" type="number" min="0" max="100" step="1" placeholder="—"
+                                   @bind="value" @bind:event="oninput" @bind:after="ClearMessage" />
+                            <input type="range" min="0" max="100" step="1" aria-label="Adjust percentage"
+                                   aria-valuetext="@(value == null ? "Unrated" : $"{value}%")"
+                                   @bind:get="@(value ?? 50)" @bind:set="Slide" @bind:event="oninput" />
+                        </div>
+                        <div class="timeline-duration">
+                            <label>Apply
+                                <select id="timeline-duration" @bind="duration" @bind:after="ClearMessage">
+                                    <option value="@ProfileDuration.UntilNextPoint">Until next point</option>
+                                    <option value="@ProfileDuration.ChapterOnly">This chapter only</option>
+                                    <option value="@ProfileDuration.FromHere">From here onward</option>
+                                </select>
+                            </label>
+                            <label class="timeline-step"><input type="checkbox" @bind="step" @bind:after="ClearMessage" /> Sudden change</label>
+                        </div>
+                        <p class="timeline-hint">
+                            @(value == null ? "Enter a value from 0 to 100 for this moment." :
+                                step ? "The new value starts at this minute." : "The curve changes gradually from the preceding point.")
+                            @(!author ? " Edits and changes from interactions stay private to this reading." : "")
+                        </p>
+                        <div class="timeline-actions" @key="destination">
+                            <button type="button" class="button button-primary" @onclick="() => Save(false, destination)"
+                                    disabled="@(value is not (>= 0 and <= 100) || edit != null && value == edit.Value && step == edit.Step && duration == edit.Duration)">
+                                @(author ? "Save author point" : "Save point")
+                            </button>
+                            @if (edit != null)
+                            {
+                                <button type="button" class="button button-secondary" disabled="@Modified" @onclick="() => Save(true, destination)">
+                                    @(author ? "Remove author point" : "Remove edit")
+                                </button>
+                            }
+                            @if (Modified)
+                            {
+                                <button type="button" class="text-link" @onclick="ResetEdit">Discard changes</button>
+                            }
+                            <span role="status">@(saving ? "Saving…" : value is < 0 or > 100 ? "Enter a value from 0 to 100." : message)</span>
+                        </div>
+                        @if (ProfileTimeline.Evaluate(curve, chapter, minute) != null && previous?.Evidence is { Length: > 0 } evidence)
+                        {
+                            <p class="timeline-evidence"><b>Ch. @previous.Chapter · +@previous.Minute min@(ProfileTrack.Derived(evidence) ? " · Derived estimate" : "")</b> @evidence</p>
+                        }
+                        @if (!author)
+                        {
+                            <label class="timeline-step">
+                                <input type="checkbox" id="timeline-influence" @bind:get="data.UseBaseline" @bind:set="SetInfluence" />
+                                Use this profile for writing, replies and suggestions
+                            </label>
+                            <p class="timeline-hint">Applies to this reading and the selected scope. Changes follow your decisions. Turn this off to test private edits alone.</p>
+                            @if (data.Explanation is { Length: > 0 } explanation)
+                            {
+                                <p class="timeline-evidence"><b>Reply preview · Ch. @data.Chapter · +@data.Minute min</b> @explanation</p>
+                            }
+                        }
+                        @if (points.Length > 0)
+                        {
+                            <details>
+                                <summary>Evidence and edits (@points.Length)</summary>
+                                @foreach (var point in points.Skip(page * PageSize).Take(PageSize))
+                                {
+                                    <button type="button" class="timeline-point" @onclick="() => GoTo(point.Chapter, point.Minute)">
+                                        <b>Ch. @point.Chapter · +@point.Minute min · @CharacteristicCurve.Percent(point.Value, point)</b>
+                                        @if (point.Step) { <span>Sudden</span> }
+                                        @if (selected.AuthorPoints.Contains(point)) { <span>Author baseline</span> }
+                                        else if (selected.Edits.Contains(point))
+                                        {
+                                            <span>@(point.Duration switch
+                                            {
+                                                ProfileDuration.ChapterOnly => "Edited · chapter only",
+                                                ProfileDuration.FromHere => "Edited · onward",
+                                                _ => "Edited"
+                                            })</span>
+                                        }
+                                        else if (CharacteristicCurve.IsEstimate(point)) { <span>Estimate</span> }
+                                        else if (ProfileTrack.Derived(point.Evidence)) { <span>Derived estimate</span> }
+                                        else if (selected.Baseline.Contains(point)) { <span>Manuscript</span> }
+                                        else { <span>This reading</span> }
+                                        @if (point.Evidence is { } note && note != "Author baseline") { <small>@note</small> }
+                                    </button>
+                                }
+                                @if (points.Length > PageSize)
+                                {
+                                    <div class="timeline-heading-row">
+                                        <button type="button" class="text-link" disabled="@(page == 0)" @onclick="() => page--">Earlier</button>
+                                        <button type="button" class="text-link" disabled="@((page+1)*PageSize >= points.Length)" @onclick="() => page++">Later</button>
+                                    </div>
+                                }
+                            </details>
+                        }
+                        @if (section != Section.Emotions)
+                        {
+                        <details>
+                            <summary>Add a characteristic</summary>
+                            <div class="timeline-custom">
+                                <label>Name <input type="text" maxlength="48" @bind="custom" placeholder="e.g. Composure" /></label>
+                                <button type="button" class="button button-secondary" @onclick="AddTrait">Select</button>
+                            </div>
+                            <p class="timeline-hint">Use letters, spaces and numbers. Set a value and save the first point to keep it.</p>
+                        </details>
+                        }
+                    </div>
+                </div>
+                }
+            </fieldset>
+        }
+    }
+</dialog>
+
+@code {
+    private RenderFragment TraitButton(ProfileTrack item) => @<button type="button" @key="item.Key"
+        aria-pressed="@(item == track ? "true" : "false")" data-trait="@item.Key" @onclick="() => TraitChanged(item.Key)">
+        <span>@item.Label</span>
+        @if (HasPoints(item)) { <strong>@Rating(item)</strong> }
+    </button>;
+}

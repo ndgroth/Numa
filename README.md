@@ -8,13 +8,15 @@ On the local PC and paired TV, **Who’s reading?** appears before the black loa
 
 The local launchers enable `Numa:DeviceProfiles`. The browser stores up to five protected profile grants for 90 days. Anyone using that browser can open a remembered profile. Administrator accounts require credentials and are excluded from the saved list. **Sign out** removes the current saved profile. The original guest reading on this device transfers when you create a new account. Signing into an existing account keeps the two histories separate.
 
+Choose **Forgot password?** under **Sign in** to request a one-time code. If email is configured, check your account inbox. The local PC and paired TV can also use a username when no mail host is configured. In that case, open the file named on screen in the PC’s private `local/credentials` folder. Enter the code within 15 minutes and choose a new password. You can request a fresh code after one minute. After five incorrect guesses, request a new code. A successful reset keeps your library and readings and requires a fresh sign-in on each device.
+
 **Home** features the most recent active solo or shared reading. Rows below offer other books in progress, unread titles, shared stories and favourites. **Library** opens the full shelf. The cover resumes a reading when one is available. Use **New reading** for a separate path. **Together** finds books to share and **Search** finds books and saved readings. Choose **Profile** for your account. **Settings** opens over the current screen, including while reading. Close it with the close button, Escape or a click outside.
 
 On opening a book, select **Live the story** to make choices or **Read the novel** to follow the chapters. **Choose another perspective** reveals the cast, search and chapter comparison when the book provides other viewpoints.
 
 ### Book previews
 
-**Home** and selected Shop books crossfade between banner photos every ten seconds when artwork is available. Opening a title or selecting its cover starts with teaser 1 and follows the numbered sequence, skipping missing numbers. Selecting the cover again restarts the sequence. Each caption and video stays with its original photo. Swipe the banner to change previews. Rotation resumes after each swipe unless reduced motion is enabled. **Continue reading** opens the same saved path throughout. Genre shelves group unread books, and **See all** opens the matching library filter.
+**Home** and selected Shop books crossfade between banner photos every ten seconds when artwork is available. Opening a title or selecting its cover plays its numbered teasers from lowest to highest. After the last available number, playback returns to the first. Selecting the cover again restarts the sequence. In the general Shop banner each book finishes its sequence before the next book starts. Cast, cover and saved-reading slides are fallbacks for titles without a teaser sequence. Each caption and video stays with its original photo. Swipe the banner to change previews. Rotation resumes after each swipe unless reduced motion is enabled. **Continue reading** opens the same saved path throughout. Genre shelves group unread books, and **See all** opens the matching library filter.
 
 **Shop** opens at the existing `/catalogue` address. Choose **Details** for the synopsis, a sample and any trailer or atmosphere the publisher has included. Select another cover to change the featured book. The trailer and atmosphere controls wait for you to press play.
 
@@ -66,15 +68,15 @@ To update only the current listed book’s previews, run the reader maintenance 
 
 ### Public teasers for a published edition
 
-Use the reader maintenance command --import-edition-teaser with an external folder containing teaser.json and scene-1.jpg through scene-8.jpg. The version 1 manifest records bookId, edition, digest and eight frames in presentation order. Each frame has a unique image number from 1 through 8, text of up to 240 characters and the JPEG sha256. Keep private prompts and source notes separate. Every image and caption in this sequence is public and can appear outside a reading.
+Use the reader maintenance command --import-edition-teaser with an external folder containing teaser.json and scene-1.jpg through scene-8.jpg. The version 1 manifest records bookId, edition, digest and eight frames. Playback uses the image numbers in ascending order, regardless of the order of the entries in the file. Each frame has a unique image number from 1 through 8, text of up to 240 characters and the JPEG sha256. Keep private prompts and source notes separate. Every image and caption in this sequence is public and can appear outside a reading.
 
 Version 2 accepts one to eight distinct scenes with the same fields. The importer checks the current listed edition and each declared media hash before committing. The files belong to the edition and expire with it. Attaching artwork keeps the reading digest, ownership, price and cover unchanged.
 
 ### Locked Shop previews
 
-For a forthcoming title, use the reader maintenance command `--import-shop-previews <external-folder>`. Its `shop.json` contains a version number and a `books` array of up to 64 [preview records](src/Numa.Application/Catalog/ShopPreview.cs). Each ID names a subfolder. Version 1 accepts two captions with `cover.jpg`, `scene-1.jpg` and `scene-2.jpg`. Version 2 adds `scene-3.jpg` and replaces the captions with an ordered `teaser` array of three to eight frames. Each frame has a short `text` (up to 240 characters) and an `image` number (0 for the cover or 1 to 3 for the corresponding scene). Include every landscape at least once. Version 3 keeps the cover in the shelves and requires exactly eight frames using each scene number 1 through 8 once. Supply the original photos as `scene-1.jpg` through `scene-8.jpg` without any text overlays. JPEGs are limited to 4 MiB each. Prompts and source notes stay in the external folder. PostgreSQL stores the sequence and artwork together with the listing.
+For a forthcoming title, use the reader maintenance command `--import-shop-previews <external-folder>`. Its `shop.json` contains a version number and a `books` array of up to 64 [preview records](src/Numa.Application/Catalog/ShopPreview.cs). Each ID names a subfolder. Version 1 accepts two captions with `cover.jpg`, `scene-1.jpg` and `scene-2.jpg`. Version 2 adds `scene-3.jpg` and replaces the captions with an ordered `teaser` array of three to eight frames. Each frame has a short `text` (up to 240 characters) and an `image` number (0 for the cover or 1 to 3 for the corresponding scene). Include every landscape at least once. Playback skips the cover and uses the first entry for each numbered scene. Version 3 keeps the cover in the shelves and requires exactly eight frames using each scene number 1 through 8 once. Supply the original photos as `scene-1.jpg` through `scene-8.jpg` without any text overlays. JPEGs are limited to 4 MiB each. Prompts and source notes stay in the external folder. PostgreSQL stores the sequence and artwork together with the listing.
 
-The Shop’s **Also featured** shelf presents the current selection of forthcoming books. Outside a reading, selecting a title starts its public backdrop sequence at the lowest available teaser number and continues in order. Pages without a selection and titles without public scenes use the full shuffled pool. The camera accelerates and slows along a random spline at a base rate of one segment every six seconds. Zoom eases independently over 14 to 22 seconds per drift. Photos change every 16 to 25 seconds. Both cameras keep moving through each 2.5 to 4 second crossfade. Photos appear at 34% brightness behind a translucent navigation bar. The lower-right title links to the corresponding Shop listing. Hover over the title or focus it with the keyboard to hold the current photo. Reduced motion keeps the background still and disables automatic rotation. Solo reading, active group reading and the shared screen keep their own lighting.
+The Shop’s **Also featured** shelf presents the current selection of forthcoming books. Outside a reading, selecting a title starts its public backdrop sequence at the lowest available teaser number and continues in order. For pages without a selection and titles without public scenes, the backdrop shuffles the books and plays each book’s public scenes in order. The camera accelerates and slows along a random spline at a base rate of one segment every six seconds. Zoom eases independently over 14 to 22 seconds per drift. Photos change every 16 to 25 seconds. Both cameras keep moving through each 2.5 to 4 second crossfade. Photos appear at 34% brightness behind a translucent navigation bar. The lower-right title links to the corresponding Shop listing. Hover over the title or focus it with the keyboard to hold the current photo. Reduced motion keeps the background still and disables automatic rotation. Solo reading, active group reading and the shared screen keep their own lighting.
 
 Selecting a cover plays the teaser in the Shop banner. Selecting the same book again leaves the slide, playback state and background untouched. The current filters and shelves remain available. Run `python tests/browser/shop_previews.py http://127.0.0.1:5088 <external-folder>` to verify the imported frames.
 
@@ -249,6 +251,18 @@ In the [local development reader](http://127.0.0.1:5088/bookshelf), open a solo 
 Select a chapter and viewpoint, then choose **Start debug reading**. For example, try chapter 78 as Max in *Nika*. Numa uses the edition of the open reading and starts from an authored opening. It follows normal chapter links where possible and chooses eligible actions when a decision is required. This gives you one reproducible route. Open **Journal → Timeline** to inspect the choices. To preserve your own earlier decisions, use **Chapter checkpoints** on the original reading instead.
 
 Replay uses authored prose without calling an AI provider. The search is limited to 512 turns and 1,024 attempts. If it cannot reach the requested scene, no reading is created. A successful playtest appears under **Your readings** as **Debug reading** and stays out of normal **Resume** suggestions. **Return to original** keeps the playtest. To remove it, press **Ctrl+Shift+J** and choose **Discard debug reading → Discard and return**, or delete it on the bookshelf.
+
+### Inspect character profiles
+
+Solo readings use the current profile by default. It can affect the wording of new prose, how a listener responds and which available actions appear first. Completed decisions and witnessed exchanges can change later responses in that reading. The author baseline and other readings stay independent.
+
+In the local development reader, open **Menu → More tools → Character profile** or press **Ctrl+Shift+P** in a solo reading. Use the menu if the browser reserves the shortcut. The full profile includes spoilers and private editorial estimates. It requires the same local developer access as the chapter jumper.
+
+Choose **Reasoning** to review the scores that influenced a delivered reply, see which events are still affecting this reading, or expand a suggestion to inspect its current weighting. Saved reactions retain their original factors when you edit a score later.
+
+Choose **Personal** to inspect the character's own characteristics. Choose **Relationships** and a person under **Toward** to inspect a directed attitude. Select a trait to compare the baseline with this reading. **Zoom into chapter** shows changes by story minute. **Evidence and edits** links values to their sources. Validated local Ollama estimates are automatically saved to the shared baseline and marked with **≈**.
+
+You can set any value from 0 to 100, including a previously unrated trait. **This reading** is private. Choose **Author baseline** and **Save author point** to set a shared value for the edition. Mark **Sudden change** for a change that starts at that exact minute. Later gradual points can describe recovery. See [Character profiles and time](docs/character-profiles.md) for examples, storage and the limits of automatic interpretation.
 
 ### Ambient lighting
 
@@ -465,9 +479,9 @@ Opening a book and selecting a viewpoint use local rules. PostgreSQL saves the m
 
 To enable OpenRouter, set `Numa__Ai__Enabled=true` and supply `OPENROUTER_API_KEY` through your local secret manager or process environment before launching. The credit-based reader requires approval for a single prompt or an automatic mode for the current reading.
 
-The Development reader and Studio playtest can ask Ollama at `127.0.0.1:11434` to interpret a short action that the existing parser could not resolve. This works with Live AI off. The default local model is `phi4-mini:latest`. Use `Numa:Ai:LocalInterpretation:Model` to select another installed model and `Numa:Ai:LocalInterpretation:Enabled` to override the Development default. A suggestion must be an eligible choice, and the reader confirms it before the turn is saved. If Ollama is unavailable, the normal reader fallback applies.
+The Development reader and Studio playtest can ask Ollama at `127.0.0.1:11434` to interpret a short action that the existing parser could not resolve. This works with Live AI off. Both development hosts select `qwen3.5:9b`. Use `Numa:Ai:LocalInterpretation:Model` to select another installed model and `Numa:Ai:LocalInterpretation:Enabled` to override the Development default. A suggestion must be an eligible choice, and the reader confirms it before the turn is saved. If Ollama is unavailable, the normal reader fallback applies.
 
-See [local action scoring and speaker review](docs/local-models.md) for the opt-in ML.NET scorer, offline comparison with the parser and Ollama, and Book Studio's source-linked speaker review.
+See [local models in the reader and Book Studio](docs/local-models.md) for the writing, review and embedding assignments, verification commands, opt-in ML.NET scorer and Book Studio’s source-linked speaker review.
 
 For local development, the reader, Book Studio and the art tool share the .NET user-secrets store outside the project. Store the API key as `Numa:Ai:ApiKey` and enable the reader with `Numa:Ai:Enabled`. A blank key keeps generation disabled. The reader and Book Studio load their model settings from `numa_reader.model_task_settings` at startup and refresh the snapshot on demand after 30 seconds. The image tool reads the same table when it starts.
 
@@ -527,6 +541,8 @@ The feedback icon in the reader header opens a form for an experience rating, ge
 
 Configure the mail relay with the server-only settings `Numa:FeedbackMail:Recipient`, `Host`, `Port`, `From`, and the relay’s `Username` and `Password` if it requires them. The port defaults to 587 with STARTTLS. Port 465 uses implicit TLS by default, which can also be selected with `Numa:FeedbackMail:ImplicitTls`. Keep the recipient and relay credentials in server secrets. Queued messages are retried when the relay is available.
 
+Password recovery uses the same relay for reset codes and password change notices. Both go only to the account email address. Production requires a working relay for self-service recovery. Local file delivery requires Development or Home with a loopback development or test database and no configured mail host.
+
 ## Personal books and catalogue review
 
 Launch **Numa.Web** and open **My uploads** in the top navigation or under **Profile**. Sign in if prompted. Choose **My PDF** to upload a manuscript or **Browse free books** to find English texts. Search by title, author or subject and select a row to check its source, book details and AI spending limit. **Import and publish** starts background preparation. The finished book appears on your private bookshelf. Interrupted work continues from saved checkpoints.
@@ -574,11 +590,11 @@ The automatic pass follows the principal route for up to 384 commands and uses u
 For an existing edition, run the following from the Numa directory. Choose a new report filename on each run. These commands leave the published edition untouched.
 
 ```powershell
-dotnet run --project src/Numa.Author -- playtest ../NumaData/books/gold-rush/3.6.7 ../NumaData/local/playtests/edition.json
-dotnet run --project src/Numa.Author -- replay ../NumaData/books/gold-rush/3.6.7 adversary ../NumaData/local/playtests/edition.json
-dotnet run --project src/Numa.Author -- sample ../NumaData/books/gold-rush/3.6.7 1000 ../NumaData/local/playtests/sample.json
-dotnet run --project src/Numa.Author -- stress ../NumaData/books/gold-rush/3.6.7 ../NumaData/local/playtests/stress.json
-dotnet run --project src/Numa.Author -- replay ../NumaData/books/gold-rush/3.6.7 source-stress ../NumaData/local/playtests/stress.json
+dotnet run --project src/Numa.Author -- playtest ../NumaData/books/gold-rush/3.6.8 ../NumaData/local/playtests/edition.json
+dotnet run --project src/Numa.Author -- replay ../NumaData/books/gold-rush/3.6.8 adversary ../NumaData/local/playtests/edition.json
+dotnet run --project src/Numa.Author -- sample ../NumaData/books/gold-rush/3.6.8 1000 ../NumaData/local/playtests/sample.json
+dotnet run --project src/Numa.Author -- stress ../NumaData/books/gold-rush/3.6.8 ../NumaData/local/playtests/stress.json
+dotnet run --project src/Numa.Author -- replay ../NumaData/books/gold-rush/3.6.8 source-stress ../NumaData/local/playtests/stress.json
 ```
 
 The sample command runs 1 to 10,000 seeded readers for up to 24 commands each. It reports totals and retains up to 16 replayable examples, prioritising failures. Replay checks the edition content digest and the results of each command. A changed package requires a fresh test. The checks can flag recorded inconsistencies, missed events, invalid actions, disclosure, repetition and dead ends. A pass covers the paths actually exercised.
@@ -730,15 +746,15 @@ The [Nika project](<../../Prv/Nika/index.md>) is the single source for the manus
 
 | File | Purpose |
 | --- | --- |
-| [book.json](../NumaData/books/gold-rush/3.6.7/book.json) | Playable passages, scenarios, facts and rules |
+| [book.json](../NumaData/books/gold-rush/3.6.8/book.json) | Playable passages, scenarios, facts and rules |
 | [Master and chapters](<../../Prv/Nika/world-details/chapters.md>) | Current chapter list and source links |
-| [world.json](../NumaData/books/gold-rush/3.6.7/world.json) | Source-linked locations, objects, events, obligations and knowledge. Approved public detail can also supply actions such as examining the labels on the keys. |
-| [references.json](../NumaData/books/gold-rush/3.6.7/references.json) | Private source, cast and artwork references |
+| [world.json](../NumaData/books/gold-rush/3.6.8/world.json) | Source-linked locations, objects, events, obligations and knowledge. Approved public detail can also supply actions such as examining the labels on the keys. |
+| [references.json](../NumaData/books/gold-rush/3.6.8/references.json) | Private source, cast and artwork references |
 
 When a reading suggests a useful detail, export that reading from its journal. Note the chapter, the source paragraph and what the idea changes, such as a sightline, a prop’s whereabouts or what Max could have learned. Compare it with the world guide. A confirmed detail can be used in a chapter brief. A proposal remains an idea until you review it and mark it `accepted` in a copy of the changes file.
 
 ```powershell
-dotnet run --project src/Numa.Author -- brief ../NumaData/books/gold-rush/3.6.7 3 --author
+dotnet run --project src/Numa.Author -- brief ../NumaData/books/gold-rush/3.6.8 3 --author
 ```
 
 Apply accepted Nika edits to the [single master manuscript](<../../Prv/Nika/output/Nika - Master Manuscript.md>) in place, following the [project instructions](<../../Prv/Nika/AGENTS.md>).
@@ -757,7 +773,7 @@ The reader and featured Book Studio playtest load published editions, world modu
 
 After publication, development hosts verify the current package in `NumaData/books/<book-id>/<edition>` and remove files that match the previous deployment’s stored checksums. Unrelated files stay in place. The publisher reports conflicting local edits and creates no historical package archive. To recover a missing local package from PostgreSQL, run `dotnet run --project src/Numa.Web -- --refresh-package <book-id>`. This does not publish manuscript changes. Existing local changes to the current package must be reconciled separately.
 
-Publishing stores the edition's editorial reports separately from its reader assets. To snapshot an existing manuscript and cast index for Book Studio, run `dotnet run --project src/Numa.Web -- --store-editorial ../NumaData/books/gold-rush/3.6.7 '../../Prv/Nika'` from Numa. That explicit command reads the source once and keeps its SHA-256 reference for review. New personal uploads save the original PDF or catalogue text and the extracted input in the database on acceptance and restore missing inputs before preparing a book. Book Studio uses a working directory for draft editing and intermediate generation checkpoints.
+Publishing stores the edition's editorial reports separately from its reader assets. To snapshot an existing manuscript and cast index for Book Studio, run `dotnet run --project src/Numa.Web -- --store-editorial ../NumaData/books/gold-rush/3.6.8 '../../Prv/Nika'` from Numa. That explicit command reads the source once and keeps its SHA-256 reference for review. New personal uploads save the original PDF or catalogue text and the extracted input in the database on acceptance and restore missing inputs before preparing a book. Book Studio uses a working directory for draft editing and intermediate generation checkpoints.
 
 The image generator checks PostgreSQL before calling OpenRouter. A matching request within an edition or Studio project reuses the saved image, including across server restarts. The key covers the model, quality, aspect ratio, exact prompt and ordered reference images. Matching requests in flight share one stored result. Studio also imports an exact matching legacy render cache entry when first used. Images attached to published scenes stay in their edition so readers on that route receive the same illustration.
 
@@ -777,7 +793,7 @@ World entries have a PostgreSQL full-text index of their names and public descri
 ```powershell
 dotnet build Numa.slnx -warnaserror
 dotnet run --project tests/Numa.Checks
-dotnet run --project src/Numa.Author -- validate ../NumaData/books/gold-rush/3.6.7
+dotnet run --project src/Numa.Author -- validate ../NumaData/books/gold-rush/3.6.8
 ```
 
 Run `dotnet run --project tests/Numa.Checks -- --book-context` to check how manuscript evidence becomes playable choices. The fixed boat and ticket in `OpportunityChecks` are a clock and inventory test. The same check discovers eligible actions in the current editions and applies temporary restrictions in memory. Other cases import unfamiliar objects and places and compare independent readings after a choice, a skipped opportunity and a reload.

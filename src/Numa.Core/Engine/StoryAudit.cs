@@ -52,6 +52,8 @@ public static class StoryAudit
         void Note(string kind,string subject,string effect,IReadOnlyList<string> audience,int? cause=null) =>
             changes.Add(new(kind,subject,effect,cause ?? revision,audience));
         if (before.SceneId!=next.SceneId) Note("scene",before.SceneId,next.SceneId,[actor]);
+        if (turn.Participation is { } decision)
+            Note("participation",decision.Scope.PartnerId,decision.Kind,[actor],decision.AgreementRevision);
         if (before.Environment!=next.Environment) Note("environment",origin.Id,next.Environment?.Kind ?? "reset",[actor]);
         var touched = next.Events.Where(e=>e.CauseRevision==revision || e.ResolvedRevision==revision ||
             e.Decisions?.LastOrDefault()?.Revision==revision);
@@ -97,7 +99,7 @@ public static class StoryAudit
         foreach (var p in next.Progress.Skip(before.Progress.Count))
             Note("arc",p.Change.ArcId,p.Change.Stage,p.Change.KnownTo);
         foreach (var d in next.DevelopmentHistory.Skip(before.DevelopmentHistory.Count))
-            Note("development",d.Key,$"{d.Previous} → {d.Level}",[d.ActorId]);
+            Note("development",d.Key,$"{d.AfterInactivity ?? d.Previous} → {d.Level}",[d.ActorId]);
         foreach (var c in next.Concepts.Skip(before.Concepts.Count))
             Note("concept",c.Origin.ToString(System.Globalization.CultureInfo.InvariantCulture),c.Value,c.KnownTo,c.Origin);
         foreach (var c in next.Corrections.Skip(before.Corrections.Count))

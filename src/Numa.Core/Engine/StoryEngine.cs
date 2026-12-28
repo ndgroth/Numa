@@ -52,28 +52,10 @@ public static class StoryEngine
         if (reading.Branch is not null || ReadingWorld.Position(reading) >= 0)
             return ReadingWorld.Available(book,scene,reading);
         var facts = reading.Facts.ToHashSet(StringComparer.Ordinal);
-        var choices = EligibleActions(book, scene, facts, Visited(reading));
-        PerspectiveHistory.Filter(book,scene,reading,choices);
-        if (book.FormatVersion >= ReplyHistory.SpokenFormat && reading.SocialHistory.Count > 0)
-            ReplyHistory.Append(book, scene, reading, choices);
-        if (book.ResponseIndex is { } responses)
-            choices.RemoveAll(a => !responses.Eligible(scene, reading, a));
-        if (book.FormatVersion >= 20) ActivityProgress.Project(book,scene,reading,choices);
-        choices.RemoveAll(a => !WorldRules.Eligible(book,scene,reading,a) || !Situations.Eligible(book,scene,reading,a) ||
-            a.Pursuit is { } pursuit && !EmergentThreads.Meets(book,scene,reading,pursuit) ||
-            !SocialDynamics.Eligible(scene,reading,a) ||
-            !EvidenceHistory.Eligible(book, scene, reading, a) ||
-            !Correspondence.Eligible(book, scene, reading, a) ||
-            a.Inspection is { } inspection && !inspection.Accessible(book,scene,reading) ||
-            !Carriers.Eligible(book, scene, reading, a) || !Cooperation.Eligible(book,scene, reading, a) ||
-            !CharacterReality.Eligible(scene,reading,a) ||
-            !SceneContinuity.Matches(a.Held,reading) || !StoryProgress.Matches(book,scene,reading,a.Object) ||
-            !a.ArcRequires.All(r => StoryProgress.Meets(reading,r,scene.ViewpointId)) ||
-            !CharacterAccounts.Matches(reading,a.BeliefRequires) ||
-            !KnowledgeHistory.Matches(reading, scene.ViewpointId, a.KnowledgeRequires) ||
-            a.Handoff is { } handoff && (handoff.SourceEvent is {} occurred && facts.Contains(occurred) ||
-                !ScenePossessions.CanHandOver(scene,reading,handoff)) ||
-            a.Exchange is { } deal && !ScenePossessions.CanExchange(scene, reading, deal));
+        var visited = Visited(reading);
+        var choices = EligibleActions(book, scene, facts, visited);
+        FilterAuthored(book,scene,reading,facts,choices,includeReplies:true);
+        choices.RemoveAll(a=>!ExchangeRule.Eligible(book,scene,reading,a));
         if (scene.ReplyReturn != null)
             return choices.Where(a => scene.Actions.Any(local => local.Id == a.Id)).ToList();
         if (!scene.Ending)
@@ -83,6 +65,7 @@ public static class StoryEngine
             choices.AddRange(IncidentalActions.Reactions(scene, reading));
             choices.AddRange(CharacterExchanges.Requests(book, scene, reading));
             choices.AddRange(EmotionalContinuity.Followups(book,scene,reading));
+            book.ResponseIndex?.OfferRecalls(book,scene,reading,choices);
             choices.AddRange(PhysicalItems.Uses(book,scene,reading));
             if (book.FormatVersion >= 21) choices.AddRange(DeductionDialogue.Actions(book,scene,reading));
             choices.AddRange(CharacterAccounts.Reports(book,scene,reading));
@@ -98,9 +81,58 @@ public static class StoryEngine
             ConsequenceActions.Append(book,scene,reading,choices);
             ActionDiscovery.Append(book,scene,reading,choices);
             SocialInteractions.Append(book,scene,reading,choices);
+            InteriorLife.Offer(book,scene,reading,choices);
         }
         if (book.FormatVersion >= 20) Correspondence.ResolveAnswers(book,scene,reading,choices);
+        if (scene.HistoryScope != null && book.FormatVersion >= BookEdition.FutureFormat)
+            choices.RemoveAll(a => !HistoryReturn.Eligible(book,scene,reading,a,visited));
+        ParticipationRules.Filter(reading, choices);
+        book.Continuations?.Append(book, scene, reading, choices);
         return choices;
+    }
+
+    // Test an authored movement before exposing a response to an exchange.
+    // The exchange itself is still required by Available and ApplyResolved.
+    // Do not call Available here, since it is asking this very question.
+    internal static bool RouteFeasible(BookEdition book,Scene scene,Reading reading,StoryAction route)
+    {
+        var facts=reading.Facts.ToHashSet(StringComparer.Ordinal);
+        if (!scene.Actions.Contains(route) || !IsEligible(route,facts) ||
+            !ExchangeRule.CapabilityAllows(book,scene,reading,route)) return false;
+        var choices=new List<StoryAction>{route};
+        FilterAuthored(book,scene,reading,facts,choices,includeReplies:false);
+        return choices.Contains(route) && !ReadingConcepts.Denied(scene,reading,route) &&
+            Embodiment.Eligible(scene,reading,route) && HistoryReturn.Eligible(book,scene,reading,route);
+    }
+
+    private static void FilterAuthored(BookEdition book,Scene scene,Reading reading,HashSet<string> facts,
+        List<StoryAction> choices,bool includeReplies)
+    {
+        if (book.Ambitions is {} ambitions)
+            choices.RemoveAll(action=>!ambitions.Eligible(scene,reading,action));
+        PerspectiveHistory.Filter(book,scene,reading,choices);
+        if (includeReplies && book.FormatVersion >= ReplyHistory.SpokenFormat && reading.SocialHistory.Count > 0)
+            ReplyHistory.Append(book, scene, reading, choices);
+        if (book.ResponseIndex is { } responses)
+            choices.RemoveAll(a => !responses.Eligible(scene, reading, a));
+        if (book.FormatVersion >= 20) ActivityProgress.Project(book,scene,reading,choices);
+        choices.RemoveAll(a => !WorldRules.Eligible(book,scene,reading,a) || !Situations.Eligible(book,scene,reading,a) ||
+            a.Pursuit is { } pursuit && !EmergentThreads.Meets(book,scene,reading,pursuit) ||
+            !SocialDynamics.Eligible(scene,reading,a) || a.Hearing?.Eligible(scene,reading)==false ||
+            !ParticipationRules.Eligible(book,scene,reading,a) ||
+            !InteriorLife.Eligible(book,scene,reading,a) || !IndependentReaction.Eligible(book,scene,reading,a) ||
+            !EvidenceHistory.Eligible(book, scene, reading, a) ||
+            !Correspondence.Eligible(book, scene, reading, a) ||
+            a.Inspection is { } inspection && !inspection.Accessible(book,scene,reading) ||
+            !Carriers.Eligible(book, scene, reading, a) || !Cooperation.Eligible(book,scene, reading, a) ||
+            !CharacterReality.Eligible(scene,reading,a) ||
+            !SceneContinuity.Matches(a.Held,reading) || !StoryProgress.Matches(book,scene,reading,a.Object) ||
+            !a.ArcRequires.All(r => StoryProgress.Meets(reading,r,scene.ViewpointId)) ||
+            !CharacterAccounts.Matches(reading,a.BeliefRequires) ||
+            !KnowledgeHistory.Matches(reading, scene.ViewpointId, a.KnowledgeRequires) ||
+            a.Handoff is { } handoff && (handoff.SourceEvent is {} occurred && facts.Contains(occurred) ||
+                !ScenePossessions.CanHandOver(scene,reading,handoff)) ||
+            a.Exchange is { } deal && !ScenePossessions.CanExchange(scene, reading, deal));
     }
 
     public static IReadOnlySet<string> Visited(Reading reading)
@@ -151,6 +183,7 @@ public static class StoryEngine
         var due = ReaderIntentions.Visible(book,scene,reading,choices).Select(card => card.ReadyAction).OfType<string>()
             .ToHashSet(StringComparer.Ordinal);
         var pattern=ReaderPattern.Learn(reading);
+        var profile = choices.Count > 1 ? ProfileChoiceRanking.For(book, scene, reading) : null;
         var ranked = choices.Select(action =>
         {
             shared.TryGetValue(action.Id, out var rule);
@@ -162,11 +195,13 @@ public static class StoryEngine
             {
                 Action = action,
                 LastUse = lastUse.GetValueOrDefault(action.Id, -1),
-                BuildsOnDecision = recentEvidence?.Supports(action) == true,
+                BuildsOnDecision = action.ContinuationOf != null || recentEvidence?.Supports(action) == true ||
+                    !lastUse.ContainsKey(action.Id) && Wardrobe.RecalledChoice(scene,action),
                 Earned = book.ResponseIndex?.IsOpportunity(scene, action) == true,
                 Priority = due.Contains(action.Id) || StoryEvents.IsTimely(book,scene,reading,action),
                 Interest = action.Topic is null ? 0 : interests.GetValueOrDefault(action.Topic),
                 Personal = pattern.Interest(action),
+                Preference = profile?.Preference(action) ?? 0,
                 Skipped = recent.Count(t => t.ActionId != action.Id && t.FromSceneId == scene.Id && t.Offered?.Contains(action.Id) == true),
                 Quiet = quiet && action.Quiet,
                 Evidence = evidence,
@@ -174,7 +209,7 @@ public static class StoryEngine
                 Destination = destination,
                 NewDestination = destination && !visited.Contains(action.To!)
             };
-        }).OrderBy(choice => choice.Action.IsConversation)
+        }).OrderBy(choice => choice.Action.IsConversation && (choice.Preference <= 0 || choice.Skipped > 0))
           .ThenByDescending(choice => choice.Priority)
           .ThenByDescending(choice => choice.Action.Forecast?.Evaluate(reading, scene.ViewpointId).Score ?? 0)
           .ThenByDescending(choice => EncounterChoices.IsResponse(choice.Action))
@@ -183,7 +218,9 @@ public static class StoryEngine
           .ThenByDescending(choice => choice.Interest)
           .ThenByDescending(choice => choice.Quiet)
           .ThenBy(choice => choice.LastUse)
-          .ThenByDescending(choice=>choice.Personal)
+          // A recent pass over the same suggestion cancels its profile boost.
+          // Reader commitments, forecasts and previous use retain priority.
+          .ThenByDescending(choice => choice.Personal + ProfileChoiceRanking.Adjusted(choice.Preference, choice.Skipped > 0))
           .ThenBy(choice => choice.Skipped)
           .ThenByDescending(choice => choice.Evidence)
           .ThenByDescending(choice => choice.NewDestination)
@@ -200,8 +237,30 @@ public static class StoryEngine
                 ranked.FirstOrDefault(choice => choice.Destination && !choice.Earned) ?? forward;
         var menu = new List<StoryAction>(MaximumSuggestions);
         if (forward is not null) menu.Add(forward.Action);
+        if (reading.Turns.LastOrDefault()?.Participation?.Progress is { } sequence && sequence.Completed < sequence.Total)
+        {
+            void Keep(StoryAction? option)
+            {
+                if (option != null && !menu.Contains(option)) menu.Add(option);
+            }
+            Keep(choices.FirstOrDefault(a => a.Participation is { Kind:"withdrawn", ByPartner:false }));
+            Keep(choices.FirstOrDefault(a => a.Participation is { Kind:"withdrawn", ByPartner:true, Stage:not null }) ??
+                choices.FirstOrDefault(a => a.Participation?.Kind is "resumed" or "voluntary"));
+            Keep(choices.FirstOrDefault(a => a.Participation is { Kind:"suspended", ByPartner:false }));
+        }
+        // A visible attempt needs an immediate opportunity to resist,
+        // alongside the ordinary way onward and any mandatory stop controls.
+        foreach (var choice in choices.Where(a=>a.ExchangeRequires?.Stage is "resist" or "go" or "summoned")
+            .OrderByDescending(a=>a.ExchangeRequires!.Stage=="resist"))
+            if (menu.Count<MaximumSuggestions && !menu.Contains(choice)) menu.Add(choice);
         // Keep an earned invitation visible alongside the option to decline.
-        if (earned is not null && earned != forward) menu.Add(earned.Action);
+        if (earned is not null && menu.Count < MaximumSuggestions && !menu.Contains(earned.Action)) menu.Add(earned.Action);
+        if (reading.Turns.LastOrDefault()?.Participation is { Kind:"agreed", Progress:null })
+        {
+            foreach (var choice in new[] { choices.FirstOrDefault(a => a.Participation is { Kind:"withdrawn", ByPartner:false }),
+                choices.FirstOrDefault(a => a.Participation?.Kind == "voluntary") })
+            if (choice != null && menu.Count<MaximumSuggestions && !menu.Contains(choice)) menu.Add(choice);
+        }
         // ReplyHistory puts the nearest deadlines first. Reserve the decision
         // together so a crowded menu never shows acceptance without refusal.
         static bool OfferDecision(StoryAction action) => action.ReplyFollowUp?.Kind is "accept" or "decline";
@@ -212,6 +271,10 @@ public static class StoryEngine
         }
         var timely = OpportunityWindows.Timely(book, scene, reading, choices)
             .FirstOrDefault(action => !OfferDecision(action) && !menu.Contains(action));
+        foreach (var choice in choices.Where(a=>a.Interaction?.ExchangeFollowUp==true))
+            if (menu.Count < MaximumSuggestions && !menu.Contains(choice)) menu.Add(choice);
+        foreach (var choice in choices.Where(a=>a.AfterReaction!=null || a.AfterInterior!=null || a.IsInterior || a.ExchangeRequires!=null))
+            if (menu.Count < MaximumSuggestions && !menu.Contains(choice)) menu.Add(choice);
         var transfer = ranked.FirstOrDefault(choice => choice.Action.AnswersLoanRequest) ??
             ranked.FirstOrDefault(choice => choice.Action.FollowupOfRevision.HasValue) ??
             ranked.FirstOrDefault(choice => (choice.Action.Transfer is not null || choice.Action.CharacterReaction) && choice != forward);
@@ -219,8 +282,23 @@ public static class StoryEngine
         var exploration = ranked.FirstOrDefault(choice => choice.Action.Id == scene.Id + ".followed-up.action" ||
             choice.Action.Id == scene.Id + ".explored.action");
         if (menu.Count < MaximumSuggestions && timely != null && !menu.Contains(timely)) menu.Add(timely);
+        foreach (var choice in ranked.Where(c => c.Action.ContinuationOf != null))
+            if (menu.Count < MaximumSuggestions && !menu.Contains(choice.Action)) menu.Add(choice.Action);
+        if (menu.Count < MaximumSuggestions && book.ResponseIndex?.NextEncounter(book,scene,reading) != null &&
+            choices.FirstOrDefault(c=>c.Id=="clock:decision" && c.IsReaderControl) is { } pending &&
+            !menu.Contains(pending)) menu.Add(pending);
+        if (book.Ambitions is {} ambitions)
+        {
+            var local=choices.Where(c=>!menu.Contains(c) && ambitions.IsLocalChoice(scene,c)).ToArray();
+            if (local.Length<=MaximumSuggestions-menu.Count) menu.AddRange(local);
+            if (menu.Count<MaximumSuggestions && ambitions.NextVisible(book,scene,reading)!=null &&
+                choices.FirstOrDefault(c=>c.Id=="clock:decision" && c.IsReaderControl) is {} wait &&
+                !menu.Contains(wait)) menu.Add(wait);
+        }
         foreach (var reply in choices.Where(c => c.IsReplyFollowUp && !OfferDecision(c)))
             if (menu.Count < MaximumSuggestions && !menu.Contains(reply)) menu.Add(reply);
+        var pause = ranked.FirstOrDefault(c => c.Action.PauseFor != null && c.Skipped == 0);
+        if (menu.Count < MaximumSuggestions && pause != null && !menu.Contains(pause.Action)) menu.Add(pause.Action);
         if (menu.Count < MaximumSuggestions && exploration is not null && !menu.Contains(exploration.Action))
             menu.Add(exploration.Action);
         menu.AddRange(ranked.Where(choice => !OfferDecision(choice.Action) && !menu.Contains(choice.Action))
@@ -247,16 +325,27 @@ public static class StoryEngine
     {
         var origin = CurrentScene(book,before);
         var destination = CurrentScene(book,after);
-        if (before.Id != after.Id || after.Revision != before.Revision + 1 ||
+        ContinuationIndex.Verify(book, before, action);
+        if (!HistoryReturn.Eligible(book,origin,before,action) ||
+            before.Id != after.Id || after.Revision != before.Revision + 1 ||
             after.Turns.LastOrDefault() is not { } turn || turn.Revision != after.Revision ||
             turn.FromSceneId != origin.Id || turn.SceneId != destination.Id ||
-            turn.Minute != after.Minute || turn.Label != action.Label)
+            turn.Minute != after.Minute || turn.Label != action.Label || turn.ContinuationOf != action.ContinuationOf ||
+            turn.ReportedSpeech != action.ReportedSpeech ||
+            turn.Wear != (ActionTiming.WasInterrupted(turn) ? null : Wardrobe.Receipt(origin,before,action)) ||
+            turn.Participation != ParticipationRules.Receipt(book,origin,before,action) ||
+            turn.Interior != (ActionTiming.WasInterrupted(turn) ? null : InteriorLife.Receipt(book,origin,before,action)) ||
+            !IndependentReaction.Eligible(book,origin,before,action))
             throw new InvalidOperationException("The resolved turn does not match this reading and action.");
         var elapsed = turn.Minute - before.Minute;
         var duration = WorldRules.Duration(origin, action);
         var outcome = action.Result(book,origin,before);
         if (!(outcome.Response?.Matches(turn.Response) ?? turn.Response == null))
             throw new InvalidOperationException("The reaction does not match the witnessed choice.");
+        if (action.RememberedResponse!=null && turn.OfferRevision!=action.RememberedResponse ||
+            turn.OfferRevision is int offer && (book.ResponseIndex == null ||
+            !book.ResponseIndex.Eligible(origin,before,action,out var from) || offer != from))
+            throw new InvalidOperationException("The selected opportunity does not match the earlier reply.");
         if (action.Timing is { } timing && ActionTiming.WasInterrupted(turn))
         {
             if (action.Id != ActionTiming.SelectedActionId(turn) || destination.Id != origin.Id || elapsed <= 0 || elapsed > duration ||
@@ -285,14 +374,41 @@ public static class StoryEngine
     }
 
     internal static Reading ApplyResolved(BookEdition book, Reading reading, StoryAction action, int? sourceThrough = null,
-        WatchCondition? until = null)
+        WatchCondition? until = null) =>
+        Transition(book,reading,action,sourceThrough,until,routePreview:false);
+
+    // A proposed approach precedes its speech receipt. Test only approved
+    // route legs, without asking Available to plan this same route again.
+    internal static Reading? PreviewApproach(BookEdition book,Scene scene,Reading state,StoryAction route)
+    {
+        if (route.ExchangeRequires?.Stage is not ("go" or "summoned") ||
+            scene.Id!=state.SceneId || !RouteFeasible(book,scene,state,route)) return null;
+        try { return Transition(book,state,route,null,null,routePreview:true); }
+        catch (InvalidOperationException) { return null; }
+    }
+
+    private static Reading Transition(BookEdition book,Reading reading,StoryAction action,int? sourceThrough,
+        WatchCondition? until,bool routePreview)
     {
         if ((reading.Branch is not null || ReadingWorld.Position(reading) >= 0) &&
             action.Id != "reader-detour" && action.WorldAction == null)
             throw new InvalidOperationException("Fork before this decision to follow the original route.");
         var scene = CurrentScene(book, reading);
+        ContinuationIndex.Verify(book, reading, action);
+        if (!HistoryReturn.Eligible(book,scene,reading,action))
+            throw new InvalidOperationException("The reading has no verified return to this encounter.");
+        if (!ParticipationRules.Eligible(book,scene,reading,action))
+            throw new InvalidOperationException("That decision is unavailable in this encounter.");
+        if (!IndependentReaction.Eligible(book,scene,reading,action))
+            throw new InvalidOperationException("This reaction has not been observed.");
+        if (!routePreview && !ExchangeRule.Eligible(book,scene,reading,action))
+            throw new InvalidOperationException("This choice requires a different conversation.");
+        var interior = InteriorLife.Receipt(book,scene,reading,action);
+        if (book.Ambitions?.Eligible(scene,reading,action)==false)
+            throw new InvalidOperationException("That opportunity is unavailable in this reading.");
         var minutes = WorldRules.Duration(scene,action);
-        if (book.ResponseIndex?.Eligible(scene, reading, action) == false)
+        int? offeredBy = null;
+        if (book.ResponseIndex?.Eligible(scene,reading,action,out offeredBy) == false)
             throw new InvalidOperationException("This opportunity is no longer available.");
         if (action.Pursuit is { } pursuit && !EmergentThreads.Meets(book,scene,reading,pursuit))
             throw new InvalidOperationException("This character has not earned that choice.");
@@ -319,11 +435,19 @@ public static class StoryEngine
             firstSituationChange = reading.SituationHistory.Count;
             scene = scene.Canonical.At(reading);
             if (outcome.To == null) destination = scene;
+            if (action.Participation != null && (!ParticipationRules.Eligible(book,scene,reading,action) ||
+                !Situations.Eligible(book,scene,reading,action)))
+                throw new InvalidOperationException("The circumstances changed before this decision could be completed.");
         }
 
         var facts = reading.Facts.ToHashSet(StringComparer.Ordinal);
         facts.ExceptWith(action.EffectiveRemovals);
         facts.UnionWith(action.Add);
+        if (action.Hearing is {} hearing && (!scene.Actions.Contains(action) || !hearing.Eligible(scene,reading) ||
+            !outcome.Passage.StartsWith(action.Passage,StringComparison.Ordinal)))
+            throw new InvalidOperationException("The selected conversation is no longer available.");
+        if (scene.WearSources != null && firstSituationChange != null && !Embodiment.Eligible(scene,reading,action))
+            throw new InvalidOperationException("The physical conditions changed during this action.");
         var turn = new Turn
         {
             Revision = reading.Revision + 1,
@@ -334,15 +458,26 @@ public static class StoryEngine
             ActionId = action.Id,
             Attempt = action.Attempt,
             Label = action.Label,
+            ReportedSpeech = action.ReportedSpeech,
             Speech = book.ResponseIndex?.Speech(outcome.Response, outcome.Passage, action.Speech)
                 ?? (action.Speech.Count == 0 ? null : action.Speech),
             Passage = outcome.Passage,
+            Wear = Wardrobe.Receipt(scene,before,action),
+            Participation = ParticipationRules.Receipt(book,scene,before,action),
+            Interior = interior,
             Response = outcome.Response,
+            OfferRevision = offeredBy,
+            ContinuationOf = action.ContinuationOf,
             ReviewFocus = action.ReviewFocus,
             ReviewKey = action.ReviewKey,
             Topic = action.Topic
         };
 
+        // A private turn records only the decision. It cannot consume time,
+        // advance work, teach a bystander, move an item or grant permission.
+        if (interior!=null && ActionTiming.WasInterrupted(turn)) turn=turn with { Interior=null };
+        if (action.IsInterior)
+            return before with { Revision=turn.Revision, Turns=[..before.Turns,turn] };
         var items = action.Transfer is null ? reading.PersonalItems : reading.PersonalItems.Select(item =>
             item.Id == action.Transfer.ItemId ? item with { HolderId = action.Transfer.RecipientId, Container = null, Placement = null } : item).ToList();
         if (action.ItemUpdate is { } updated)
@@ -360,8 +495,10 @@ public static class StoryEngine
             memories.Add(new(action.Transfer.RecipientId, scene.ViewpointId, "received-item",
                 reading.PersonalItems.Single(item => item.Id == action.Transfer.ItemId).Name, scene.Id, turn.Revision,
                 scene.People.Single(person => person.Id == action.Transfer.RecipientId).SubjectName, action.Transfer.ItemId));
-        if (destination.ViewpointId == scene.ViewpointId && action.WitnessSummary is not null)
+        if (destination.ViewpointId == scene.ViewpointId && (action.WitnessSummary!=null || action.Hearing!=null))
             Attention.WitnessAction(scene, reading, action, turn.Revision, memories);
+        else if (book.VisibleActions.TryGetValue((scene.Id, action.Id), out var sight))
+            ActionSight.Record(sight, scene, reading, action, turn, memories);
         var beliefs = reading.CharacterBeliefs;
         if (action.Transfer is not null && action.SocialResponse is null)
         {
@@ -394,6 +531,7 @@ public static class StoryEngine
         if (action.Exchange is { } deal) result = ScenePossessions.Exchange(scene, result, deal);
         if (action.Handoff is { } handoff) result = ScenePossessions.HandOver(scene, result, handoff);
         if (action.Account is { } account) result = CharacterAccounts.Record(result,scene,account,book.FormatVersion);
+        if (action.Hearing is {} spoken) result=spoken.RecordReports(book,scene,result,action);
         if (action.Inspection is { } inspection) result = inspection.Record(book,scene,before,result,action);
         if (scene.SearchAccess?.Contains(action.Id)==true) result=Inspection.RecordAccess(scene,action,result);
         if (action.Discretion is { } discretion) result=discretion.Record(scene,before,result);
@@ -446,6 +584,15 @@ public static class StoryEngine
         if (book.FormatVersion >= 21)
             result = ObservableChanges.AfterTurn(book,scene,destination,before,result);
         result = ReaderIntentions.Notify(book,destination.At(result),before,result);
+        if (routePreview) return result;
+        if (action.Interaction==null && action.Id!="speak-to-character" && action.Listening==null)
+        {
+            result=ConfrontationPlan.OnVisit(book,destination.At(result),result);
+            if (result.SocialHistory.Count!=0 && (destination.Id!=scene.Id || destination.Voices!=null) &&
+                destination.People.Any(p=>p.CanConverse))
+                result=SocialInteractions.RecallWhenPossible(book,destination.At(result),result);
+            result=SocialInteractions.PursueObjective(book,scene,destination,result,action);
+        }
         if (action.Listening is { } pair) return SocialInteractions.Listen(book,scene.At(result),result,pair);
         return action.Interaction is { } interaction
             ? SocialInteractions.Resolve(book,scene,before,result,action.Id,interaction) : result;
@@ -472,14 +619,19 @@ public static class StoryEngine
 
     // Keep literal compound IDs for existing scripted readings. A bare verb
     // or a sentence that normalizes to an ID does not specify the target.
-    private static bool NamesAction(StoryAction action,string input,string desired) =>
-        MatchText(action.Label)==desired || action.Aliases.Any(alias=>MatchText(alias)==desired) ||
-        input.AsSpan().Trim().SequenceEqual(action.Id) && action.Id.AsSpan().IndexOfAny("-_:.")>=0;
+    private static bool NamesAction(StoryAction action,string input,string desired)
+    {
+        bool affirmative = action.Participation?.Kind is "agreed" or "voluntary" or "resumed";
+        if (affirmative && input.TrimEnd().EndsWith('?')) return false;
+        return MatchText(action.Label)==desired || action.Aliases.Any(alias=>MatchText(alias)==desired) ||
+            !affirmative && input.AsSpan().Trim().SequenceEqual(action.Id) && action.Id.AsSpan().IndexOfAny("-_:.")>=0;
+    }
 
     public static bool NamesPreparedAction(BookEdition book, Reading reading, string input)
     {
         var desired = MatchText(input);
         var scene = CurrentScene(book,reading);
+        if (scene.Interior is {} moment && InteriorLife.Choices(moment).Any(a=>NamesAction(a,input,desired))) return true;
         return desired.Length > 0 && scene.Actions.Concat(book.Rules.Where(r => r.AppliesTo(scene)).Select(r => r.Action))
             .Any(a => NamesAction(a,input,desired));
     }

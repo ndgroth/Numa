@@ -1,0 +1,201 @@
+@model ReviewModel
+@{
+    var review=Model.Direction!;
+    var published=Model.Project==null;
+}
+<section class="paper review-overview" aria-labelledby="editorial-scope">
+    <h3 id="editorial-scope">@(published ? "Published evidence" : "Evidence across the draft")</h3>
+    @if (published)
+    {
+        <p>These counts come from the verified manuscript, matching author profiles and routes in edition @Model.Edition.
+            The imported-book assessment does not apply to this publication.</p>
+    }
+    else
+    {
+        <p>Section coverage counts direct observations. Interpretations and unresolved questions are tracked separately.
+            A character can have a rich role without showing all five traits.</p>
+    }
+    <dl class="review-metrics">
+        @foreach (var metric in review.Metrics)
+        {
+            <div><dt>@metric.Label</dt><dd>@metric.Count.ToString("N0")</dd></div>
+        }
+    </dl>
+    @if (published)
+    {
+        <p>Studio samples up to three routes with the most scenes offering authored alternatives.
+            Each comparison starts from a reachable pair on a fresh preview. The current reading stays untouched.</p>
+        @if (review.Samples.Count>0)
+        {
+            <nav class="actions" aria-label="Replay sampled choices">
+                @foreach (var sample in review.Samples)
+                {
+                    <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="routes"
+                        asp-route-compareRole="@sample.Role" asp-route-compareScene="@sample.SceneId"
+                        asp-route-firstChoice="@sample.First.Id" asp-route-secondChoice="@sample.Second.Id"
+                        asp-fragment="compare-choices">Compare as @sample.Name · Chapter @Model.ChapterLabel(sample.Chapter)</a>
+                }
+            </nav>
+        }
+        else
+        {
+            <p class="hint">The preview did not reach a pair of available choices in the sampled openings.</p>
+        }
+    }
+    else
+    {
+        @if (review.ThemeStudy is {} themes)
+        {
+            <section aria-labelledby="theme-readings">
+                <h4 id="theme-readings">Theme readings</h4>
+                <p>Studio searched all sections and selected @themes.Readings passage pairs for closer study.
+                    These interpretations stay private. Each reviewed pair includes both readings and a separate judgement.</p>
+                <p><a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="themes">Review themes and relationships</a>
+                    to compare the evidence with a character’s approved responses.</p>
+                <dl class="review-metrics">
+                    @if (themes.Version>=4)
+                    {
+                        <div><dt>Evidence for</dt><dd>@themes.Findings.Count(f=>f.Decision=="supported" && f.Assessment?.Proposal.Position=="supports")</dd></div>
+                        <div><dt>Evidence against</dt><dd>@themes.Findings.Count(f=>f.Decision=="supported" && f.Assessment?.Proposal.Position=="counters")</dd></div>
+                    }
+                    else
+                    {
+                        <div><dt>Supported</dt><dd>@themes.Findings.Count(f=>f.Decision=="supported")</dd></div>
+                    }
+                    <div><dt>Ambiguous</dt><dd>@themes.Findings.Count(f=>f.Decision=="ambiguous")</dd></div>
+                    <div><dt>Withheld</dt><dd>@themes.Findings.Count(f=>f.Decision=="withheld")</dd></div>
+                    <div><dt>Disagreements</dt><dd>@themes.Disputes</dd></div>
+                </dl>
+                <nav class="actions" aria-label="Theme specialists">
+                    @foreach (var topic in LiterarySpecialists.ThemeAreas.Where(t=>themes.Disciplines!.Contains(t.Id)))
+                    {
+                        var count=themes.Findings.Count(f=>f.Area==topic.Id);
+                        var assigned=themes.Assignments!.Where(a=>a.Area==topic.Id).ToArray();
+                        if (count>0)
+                        {
+                            <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="editorial"
+                                asp-route-editorialView="@topic.Id" asp-fragment="editorial-filter">@topic.Label · @count</a>
+                        }
+                        else if (assigned.Length==0)
+                        {
+                            <span class="hint">@topic.Label · No qualifying pair of passages.</span>
+                        }
+                        @foreach (var attempt in assigned.Where(a=>a.Outcome!="reviewed"))
+                        {
+                            <span class="hint">@topic.Label · Sections @attempt.EarlierChapter–@attempt.Chapter · @EditorialReview.Outcome(attempt)</span>
+                        }
+                    }
+                </nav>
+            </section>
+        }
+        @if (review.Specialists is {} specialists)
+        {
+            <section aria-labelledby="specialist-readings">
+                <h4 id="specialist-readings">Specialist readings</h4>
+                <p>Each reading compares two passages. Agreement can guide a test of later choices or
+                    change how a character answers. Only reviewed encounters can affect play.</p>
+                <dl class="review-metrics">
+                    <div><dt>Readings requested</dt><dd>@specialists.Readings</dd></div>
+                    <div><dt>Supported</dt><dd>@specialists.Findings.Count(f=>f.Decision=="supported")</dd></div>
+                    <div><dt>Ambiguous</dt><dd>@specialists.Findings.Count(f=>f.Decision=="ambiguous")</dd></div>
+                    <div><dt>Withheld</dt><dd>@specialists.Findings.Count(f=>f.Decision=="withheld")</dd></div>
+                    <div><dt>Disagreements</dt><dd>@specialists.Disputes</dd></div>
+                    <div><dt>Format recoveries</dt><dd>@specialists.Recoveries</dd></div>
+                    @if (specialists.Assignments is {} assignments)
+                    {
+                        <div><dt>Extra passages requested</dt><dd>@assignments.Count(a=>a.Request!=null)</dd></div>
+                        <div><dt>Passages supplied</dt><dd>@assignments.Count(a=>a.Context!=null)</dd></div>
+                    }
+                </dl>
+                @if (specialists.Findings.Count==0)
+                {
+                    <p class="hint">No reading with verifiable source passages is available for this draft.</p>
+                }
+                @if (specialists.Assignments!=null || specialists.Findings.Count!=0)
+                {
+                    <nav class="actions" aria-label="Specialist areas">
+                        @foreach (var area in EditorialReview.SpecialistAreas)
+                        {
+                            var count=specialists.Findings.Count(f=>f.Area==area.Id);
+                            if (count>0)
+                            {
+                                <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="editorial"
+                                    asp-route-editorialView="@area.Id" asp-fragment="editorial-filter">@area.Label · @count</a>
+                            }
+                            else if (specialists.Assignments?.SingleOrDefault(a=>a.Area==area.Id) is {} assignment)
+                            {
+                                <span class="hint">@area.Label · Sections @assignment.EarlierChapter–@assignment.Chapter · @EditorialReview.Outcome(assignment)</span>
+                            }
+                        }
+                    </nav>
+                }
+                <p class="hint">A recovered answer still needs an evidence check. The counts for disagreements
+                    and recoveries can include the same reading.</p>
+            </section>
+        }
+        <div class="history-pair">
+            <section class="branch-comparison">
+                <h4>Character coverage</h4>
+                @if (review.RoleSample>0)
+                {
+                    <p>Across @review.RoleSample sampled @(review.RoleSample==1 ? "role" : "roles"), each desire, fear,
+                        personal boundary, intention or conflict counts at most once per character.</p>
+                    <dl class="review-fields">
+                        <dt>Before the second reading</dt><dd>@review.Before supported</dd>
+                        @if (review.Study!=null)
+                        {
+                            <dt>After the second reading</dt><dd>@review.After supported</dd>
+                        }
+                    </dl>
+                }
+                else
+                {
+                    <p>No character passages qualified for comparison.</p>
+                }
+                @if (review.Study is {} study)
+                {
+                    <p class="hint">Independent review covered @study.Reviewed of @study.Proposed proposals.
+                        Ambiguous and withheld readings do not increase coverage. A disputed reversal calls for an editor’s judgement.</p>
+                }
+                else
+                {
+                    <p class="hint">No current second reading is available. The listed questions can guide a review.</p>
+                }
+            </section>
+            <section class="branch-comparison">
+                <h4>Consequences in play</h4>
+                @if (review.Choices is {} choices)
+                {
+                    <p>Studio examined @choices.Tested choice @(choices.Tested==1 ? "pair" : "pairs") and proposed @choices.Proposed @(choices.Proposed==1 ? "change" : "changes").</p>
+                    <dl class="review-fields">
+                        <dt>Same later options at first</dt><dd>@choices.Cosmetic</dd>
+                        <dt>New opportunities verified after reload</dt><dd>@choices.Verified.Count</dd>
+                        @if (review.Replay is {} replay)
+                        {
+                            <dt>Confirmed in the finished edition</dt><dd>@replay.Verified of @replay.Tested</dd>
+                            <dt>Also shown in reader suggestions</dt><dd>@replay.Suggested</dd>
+                        }
+                    </dl>
+                    <p class="hint">A change counts when one path earns a later action and the other path cannot take it.</p>
+                    @if (choices.Verified.Count>0 && review.Replay?.Verified!=choices.Verified.Count)
+                    {
+                        <p>The draft rehearsal found these opportunities. The finished edition has yet to confirm all of them.</p>
+                    }
+                }
+                else
+                {
+                    <p>No current comparison of later choices is available.</p>
+                }
+            </section>
+        </div>
+    }
+    <nav class="actions" aria-label="Explore the editorial review">
+        @foreach (var view in review.Views)
+        {
+            if (review.Specialists!=null && EditorialReview.SpecialistAreas.Any(a=>a.Id==view.Id)) continue;
+            if (review.ThemeStudy!=null && LiterarySpecialists.ThemeAreas.Any(a=>a.Id==view.Id)) continue;
+            <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="editorial"
+               asp-route-editorialView="@view.Id" asp-fragment="editorial-filter">@view.Label</a>
+        }
+    </nav>
+</section>

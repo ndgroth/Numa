@@ -47,6 +47,19 @@ public static partial class NarrativeDepth
                 foreach(var e in r.Reports)Register(e.ToId,e.Key,"report");
                 foreach(var e in r.Groups)foreach(var member in e.Members)Register(member,e.Key,"group");
             }
+            foreach(var article in world.Body?.Wardrobe ?? [])
+            {
+                if (article.Sound?.When is { } audible) perceptions.Add((scene,audible));
+                if (article.Association?.When is { } meaning) perceptions.Add((scene,meaning));
+                foreach (var detail in article.Sensations ?? [])
+                    if (detail.When is {} condition) perceptions.Add((scene,condition));
+                foreach (var reminder in article.Reminders ?? [])
+                {
+                    if (reminder.Cue.When is { } other) perceptions.Add((scene,other));
+                    foreach (var variant in reminder.Associations ?? [])
+                        if (variant.Cue.When is {} memory) perceptions.Add((scene,memory));
+                }
+            }
             foreach(var cue in world.Perceptions)
             {
                 if(cue.When==null && cue.Evidence==null)continue;

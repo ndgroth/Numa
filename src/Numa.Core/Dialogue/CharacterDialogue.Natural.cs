@@ -2,6 +2,12 @@ using System.Text.RegularExpressions;
 
 namespace Numa.Core;
 
+public sealed partial class StoryAction
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal bool ReportedSpeech { get; init; }
+}
+
 public static partial class CharacterDialogue
 {
     // The comma or colon marks the start of the actual utterance. Everything
@@ -22,6 +28,76 @@ public static partial class CharacterDialogue
 
     public static bool IsDirectUtterance(string request) =>
         request.Length<=600 && !Quoted(request) && DirectLine().IsMatch(request.Trim());
+
+    // In a reported command the infinitives describe what the listener is
+    // being told to do. Neither one is an instruction to the story engine.
+    // Keep the entire report, including perspective, pronouns and purpose.
+    [GeneratedRegex(@"^(?:(?:please\s+)?(?:(?:i|i would like to|i want to|i['’]d like to)\s+)?(?:tell|instruct|order|command)\s+(?<address>[^,:;?!]{1,190}?)\s+(?:(?<negative>not|never)\s+)?to(?:\s+(?<body>.*))?|(?<fr>(?:(?:je\s+)?(?:dis|dire|ordonner)|j['’]ordonne)\s+à)\s+(?<address>[^,:;?!]{1,190}?)\s+(?:de\s+|d['’])(?<body>.*))$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex CommandReport();
+
+    // Explicit sequencing or a change back to the player is ambiguous.
+    // A purpose clause such as "so I can ..." stays with the report.
+    [GeneratedRegex(@"[;:]|[.!?]\s+\S|\b(?:then|afterwards|ensuite|puis)\b|(?:\b(?:and|but|or|while|whilst|et|mais|ou|pendant que|tandis que)\b|,|—)\s*(?:(?:also|now|next)\s+)*(?:i\b|we\b|je\b|nous\b|j['’])",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
+    private static partial Regex SeparateCommand();
+
+    public static bool IsCommandReport(string request) =>
+        request.Length<=600 && !Quoted(request) && CommandReport().IsMatch(request.Trim());
+
+    [GeneratedRegex(@"^(?:not|never|do not|don['’]?t|ne|n['’])\b",RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex NegativeInstruction();
+
+    internal static string? ReportedBody(string request)
+    {
+        if (request.Length>600 || Quoted(request)) return null;
+        var match=CommandReport().Match(request.Trim());
+        var body=match.Groups["body"].Value.Trim();
+        return match.Groups["negative"].Success || !body.Any(char.IsLetter) ||
+            NegativeInstruction().IsMatch(body) || SeparateCommand().IsMatch(body) ? null : body;
+    }
+
+    internal static (string Target,string? Mode) ReportedRecipient(Scene scene,Reading state,string request)
+    {
+        var text=request.Trim();
+        var match=CommandReport().Match(text);
+        var body=match.Groups["body"].Value;
+        if (!match.Success || text.Length>600 || Quoted(text) || text.Any(char.IsControl) ||
+            !body.Any(char.IsLetter) || SeparateCommand().IsMatch(body))
+            throw new InvalidOperationException("Give one instruction to the listener. Submit your own actions separately.");
+        var address=match.Groups["address"];
+        var (people,language)=Address(scene,address.Value.Trim(),strict:true);
+        if (people.Length==0) throw MissingListener();
+        if (people.Length==1) return (people[0].Id,Channel(scene,people[0],language));
+
+        // Disambiguate only the address. Never turn reported wording into
+        // an invented quotation or guess who a shared alias refers to.
+        bool french=match.Groups["fr"].Success;
+        var suffix=language==null ? "" : (french ? " en " : " in ")+language;
+        var choices=new List<string>();
+        foreach (var person in people)
+        {
+            try
+            {
+                var mode=ResolveMode(scene,person.Id,Channel(scene,person,language));
+                CheckDelivery(scene,state,person.Id,text,mode);
+                foreach (var label in person.Aliases.Prepend(person.Name))
+                {
+                    var name=label+suffix;
+                    var suggested=text[..address.Index]+name+text[(address.Index+address.Length)..];
+                    if (suggested.Length>600 || Quoted(suggested) ||
+                        CommandReport().Match(suggested).Groups["address"].Value!=name ||
+                        Address(scene,name,strict:true).People is not [var resolved] || resolved.Id!=person.Id) continue;
+                    choices.Add(suggested);
+                    break;
+                }
+            }
+            catch (InvalidOperationException) { continue; }
+            if (choices.Count==StoryEngine.MaximumSuggestions) break;
+        }
+        if (choices.Count==0) throw MissingListener();
+        throw new ClarificationNeeded(choices,french ? "À qui voulez-vous parler ?" : "Who do you want to speak to?");
+    }
 
     [GeneratedRegex(@"^(?:(?:i\s+)?(?:tell|answer|reply\s+to|say\s+to)|(?:je\s+)?(?:dis|dire|réponds|répondre)\s+à)\s+(?<rest>[^,;:]+)$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]

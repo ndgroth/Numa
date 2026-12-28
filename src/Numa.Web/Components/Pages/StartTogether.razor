@@ -6,7 +6,11 @@
 <PageTitle>Read together · Numa</PageTitle>
 <section class="pair-shell shared-setup">
     @if (error is not null) { <p class="feedback" role="alert">@error</p> }
-    @if (picker is { } options)
+    @if (!confirmed && picker?.Menu.Routes.FirstOrDefault() is { AudienceAge: >=18 } adult)
+    {
+        <ReadingConfirmation Title="@adult.Title" Age="@adult.AudienceAge.Value" Confirm="()=>confirmed=true" />
+    }
+    else if (picker is { } options)
     {
         var menu = options.Menu;
         <numa-backdrop-source hidden book="@BookId"></numa-backdrop-source>
@@ -185,8 +189,10 @@
     private static string Decisions(SharedBook route) =>
         $"{route.JointDecisions} joint {(route.JointDecisions == 1 ? "decision" : "decisions")}";
 
+    private bool confirmed;
     protected override async Task OnParametersSetAsync()
     {
+        confirmed=false;
         var version = ++load;
         picker = null;
         error = null;

@@ -45,7 +45,13 @@ dotnet $author rehearse $source $title $authorName
 
 The [rehearsal](../src/Numa.BookProcessing/Import/ConversionRehearsal.cs) imports the manuscript twice in separate temporary folders. It checks every chapter against the normalized imported text, including paragraph breaks. It prints aggregate JSON and removes its temporary editions. It disables OCR. A mismatched repeat or an invalid package fails the command.
 
-The [project trial](../tests/Numa.Checks/BookProcessing/Import/ImportRehearsalChecks.cs) uses the sibling *Nika* project or `NUMA_TEST_GOLD_RUSH_PROJECT`. It reopens a temporary Studio workspace after a cancelled batch and uses deterministic offline responses for the chapter cache. These responses stay separate from the playable source routes.
+The [project trial](../tests/Numa.Checks/BookProcessing/Import/ImportRehearsalChecks.cs) uses the independent 13-chapter *The Pier* project in `NumaData/tests/Numa.Checks/Fixtures/dock-study`. Set `NUMA_TEST_FIXTURES` to change the external fixture root. It reopens a temporary Studio workspace after a cancelled batch and uses deterministic offline responses for the chapter cache. These responses stay separate from the playable source routes. It compares all three builds and checks the approved cover, cast profiles, section reuse and playable opening. Use `--current-edition` to inspect the existing published *Nika* edition.
+
+To run independent checks against one isolated build, use `-CheckGroup` with a comma-separated list. The launcher runs each switch separately and reports all failing groups at the end. Use `-CheckArguments` for one command that needs additional arguments.
+
+```powershell
+pwsh -File scripts/Test-Isolated.ps1 -CheckGroup '--literary-specialists,--editorial-direction,--import-rehearsal'
+```
 
 ### Where inset placement comes from
 

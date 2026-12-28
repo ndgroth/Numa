@@ -24,6 +24,7 @@ if (checkDeployment && args.Skip(1).Any(option => option is not ("--replicas" or
 }
 var builder = WebApplication.CreateBuilder(checkDeployment ? [] : args);
 var command = args.FirstOrDefault() is "--create-administrator" or "--import-edition-teaser" or "--import-project-teasers" or "--import-shop-previews" or "--import-books" or "--store-editorial" or "--publish-book" or "--refresh-package" or "--apply-sound-sheet" or "--append-sound-sheet" or "--prepare-foley" or "--cast-foley" or "--apply-reader-media";
+command |= args.FirstOrDefault() is "--save-profile-estimates" or "--profile-survey";
 if (checkDeployment || builder.Environment.IsProduction())
 {
     var findings = command
@@ -152,6 +153,31 @@ static async Task RunMaintenanceAsync(WebApplication app, string[] args)
     await store.InitializeCatalogAsync();
     var foley=app.Services.GetRequiredService<FoleyImporter>();
     var token=app.Lifetime.ApplicationStopping;
+    if (args is ["--profile-survey", var surveyBook, var reportPath, .. var journals])
+    {
+        if (!app.Environment.IsDevelopment() ||
+            string.IsNullOrWhiteSpace(app.Configuration[$"Numa:Studio:ProfileSources:{surveyBook}"]))
+            throw new InvalidOperationException("Choose a local development title with a linked profile source.");
+        var catalog = new BookCatalog();
+        catalog.Replace(await store.LoadTitleAsync(surveyBook, token:token), token);
+        await ProfileSurvey.RunAsync(catalog.Current(surveyBook), app.Services.GetRequiredService<ProfileEditions>(),
+            app.Services.GetRequiredService<LinkedProfileAuthors>(), Path.GetFullPath(reportPath), journals, token);
+        return;
+    }
+    if (args is ["--save-profile-estimates", var profileId])
+    {
+        if (!app.Environment.IsDevelopment() ||
+            string.IsNullOrWhiteSpace(app.Configuration[$"Numa:Studio:ProfileSources:{profileId}"]))
+            throw new InvalidOperationException("Choose a local development title with a linked profile source.");
+        var catalog = new BookCatalog();
+        catalog.Replace(await store.LoadTitleAsync(profileId, token: token), token);
+        var edition = (await app.Services.GetRequiredService<ProfileEditions>()
+            .OpenAsync(catalog.Current(profileId), token)).Edition;
+        var source = app.Services.GetRequiredService<LinkedProfileAuthors>();
+        await ProfileEstimateImport.SaveAsync(edition, store, source,
+            app.Services.GetRequiredService<OllamaProfileReader>(), token);
+        return;
+    }
     if (args is ["--apply-reader-media",var mediaPath])
     {
         await store.ApplyReaderMediaAsync(Path.GetFullPath(mediaPath),token);

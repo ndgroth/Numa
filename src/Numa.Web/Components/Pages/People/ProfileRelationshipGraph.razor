@@ -1,0 +1,338 @@
+@namespace Numa.Web.Components.Pages
+@using Numa.Core
+@using Numa.Web.Services
+@using System.Globalization
+
+<section class="profile-overview profile-network" aria-label="Relationship graph" data-focus="@Data.ActorId"
+         data-metric="@source" data-dimension="@trait" data-direction="@direction">
+    <header class="timeline-heading-row">
+        <h3>Connections with @FocusName</h3>
+        <div class="profile-plot-controls">
+            <span>Ch. @Chapter · +@Minute min</span>
+            <button type="button" class="text-link" @onclick="Reset">Current moment</button>
+        </div>
+    </header>
+    <div class="network-filters">
+        <label>Relationship
+            <select id="profile-graph-trait" @bind="trait" @bind:after="Refresh">
+                @foreach (var category in dimensions.GroupBy(t => t.Group))
+                {
+                    <optgroup label="@category.Key">
+                        @foreach (var entry in category.OrderBy(t => t.Label))
+                        {
+                            <option value="@entry.Key">@entry.Label</option>
+                        }
+                    </optgroup>
+                }
+            </select>
+        </label>
+        <label>Scores
+            <select id="profile-graph-source" @bind="source" @bind:after="Filter">
+                @foreach (var metric in Metrics)
+                {
+                    <option value="@metric">@Label(metric)</option>
+                }
+            </select>
+        </label>
+        <label>Direction
+            <select id="profile-graph-direction" @bind="direction" @bind:after="Filter">
+                <option value="both">Both ways</option>
+                <option value="from">From @FocusName</option>
+                <option value="to">Toward @FocusName</option>
+            </select>
+        </label>
+        <label>Search cast
+            <input id="profile-graph-search" type="text" maxlength="96" placeholder="Filter by name" autocomplete="off"
+                   @bind="query" @bind:event="oninput" @bind:after="Search" />
+        </label>
+    </div>
+    @if (network.Owners.Count > 512)
+    {
+        <p class="profile-meta">At most 512 nearby characters are considered. Search by name to narrow the cast first.</p>
+    }
+    @if (query.Trim().Length != 0)
+    {
+        <div class="network-results">
+            <button type="button" class="text-link" @onclick="ClearSearch">Clear search</button>
+            @foreach (var person in Matches().Take(5))
+            {
+                <button type="button" @onclick="() => Focus(person.Key)">Focus @person.Value.Name</button>
+            }
+        </div>
+    }
+    <div class="network-tools">
+        <details>
+            <summary>Filters@(minimum != 0 || changedOnly ? " · active" : "")</summary>
+            <div class="network-options">
+                <label>Minimum score (%)
+                    <input id="profile-graph-minimum" type="number" min="0" max="100" step="1"
+                           @bind:get="minimum" @bind:set="SetMinimum" />
+                </label>
+                <label class="timeline-step"><input type="checkbox" @bind="changedOnly" @bind:after="Filter" /> Reading score changed since previous chapter</label>
+                <button type="button" class="text-link" @onclick="ClearFilters">Clear filters</button>
+            </div>
+        </details>
+        <div class="network-pages">
+            @if (contacts.Length > PageSize)
+            {
+                <button type="button" class="text-link" @onclick="() => Move(-1)" disabled="@(first == 0)">Previous</button>
+            }
+            <span aria-live="polite">
+                @if (contacts.Length > 0) { <span>@(first + 1)–@(first + page.Length) of </span> }
+                @contacts.Length @(contacts.Length == 1 ? "connection" : "connections")
+            </span>
+            @if (contacts.Length > PageSize)
+            {
+                <button type="button" class="text-link" @onclick="() => Move(1)" disabled="@(first + page.Length >= contacts.Length)">Next</button>
+            }
+        </div>
+    </div>
+    @if (page.Length == 0)
+    {
+        <p class="profile-placeholder">No links match these scores and filters at this moment. Try another date, trait or focus character. Missing scores never count as zero.</p>
+        <button type="button" class="text-link" @onclick="ClearFilters">Reset graph filters</button>
+    }
+    else
+    {
+        <p class="network-legend">
+            <b class="network-from">→ From @FocusName</b>
+            <b class="network-to">← Toward @FocusName</b>
+            <span>Thicker lines show higher scores. Select a name to refocus or a score to inspect.</span>
+        </p>
+        <div class="network-layout">
+            <div class="network-map" role="group" aria-label="Directed relationships" style="--neighbors:@(page.Length)">
+                <div class="network-hub" title="@FocusName"><span>Focus</span><strong>@FocusName</strong></div>
+                <div class="network-links">
+                    <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
+                        @foreach (var link in links)
+                        {
+                            var y = Number(link.Position * 10);
+                            var port = Number(link.Port * 10);
+                            <path class="@Color(link.Edge)" d="@($"M0 500 C140 500 100 {y} 235 {y} H800 C900 {y} 865 {port} 1000 {port}")"
+                                  stroke-width="@Number(1.4 + link.Value * .055)" vector-effect="non-scaling-stroke"
+                                  @onclick="() => Select(link.Edge)" />
+                        }
+                    </svg>
+                    @foreach (var link in links)
+                    {
+                        <i class="network-tip @Color(link.Edge)" aria-hidden="true"
+                           style="top:@Number(From(link.Edge) ? link.Port : link.Position)%"></i>
+                        <button type="button" class="network-edge @Color(link.Edge)"
+                                style="top:@Number(link.Position)%" aria-pressed="@(link.Edge == selected ? "true" : "false")"
+                                data-direction="@(From(link.Edge) ? "from" : "to")"
+                                aria-label="@Description(link.Edge)" title="@Description(link.Edge)" @onclick="() => Select(link.Edge)">
+                            <span>@(From(link.Edge) ? "" : "← ")@Percent(link.Edge, source)@(From(link.Edge) ? " →" : "")</span>
+                        </button>
+                    }
+                </div>
+                <div class="network-nodes">
+                    @foreach (var person in page)
+                    {
+                        <button type="button" class="network-node" title="@(string.Join(" · ", network.People[person.Id].SearchTerms))" aria-label="Focus @Name(person.Id)"
+                                @onclick="() => Focus(person.Id)"><span>@Name(person.Id)</span></button>
+                    }
+                </div>
+            </div>
+            @if (selected is { } edge)
+            {
+                <section class="network-detail" aria-live="polite" aria-label="Selected connection">
+                    <h4>@Name(edge.ActorId) → @Name(edge.TargetId)</h4>
+                    @if (Histories(edge) is { Length: > 1 } alternatives)
+                    {
+                        <label class="network-versions">Separate role histories
+                            <select @bind:get="Array.IndexOf(alternatives, edge)" @bind:set="ChooseHistory">
+                                @for (int i = 0; i < alternatives.Length; i++)
+                                {
+                                    var pair = alternatives[i];
+                                    <option value="@i">@Data.Names[pair.ActorId] → @Data.Names[pair.TargetId] · @Percent(pair, source)</option>
+                                }
+                            </select>
+                        </label>
+                    }
+                    <b>@definition.Label</b>
+                    <p class="profile-meta">@definition.Description</p>
+                    <dl>
+                        @foreach (var metric in Metrics)
+                        {
+                            <div class="@(metric == source ? "network-selected" : null)">
+                                <dt>@Label(metric)</dt><dd data-score="@metric">@Percent(edge, metric)</dd>
+                            </div>
+                        }
+                    </dl>
+                    @if (edge.Change is int change)
+                    {
+                        <p class="network-change">This reading · <b>@Signed(change) points</b> since the previous chapter at +@Minute min.</p>
+                    }
+                    else
+                    {
+                        <p class="profile-meta">No previous chapter score to compare at this minute.</p>
+                    }
+                    @if (ProfileTrack.Derived(edge.Reason)) { <p><b>Derived estimate</b> · @(edge.Reason!["Relationship estimate · ".Length..])</p> }
+                    else if (!string.IsNullOrWhiteSpace(edge.Reason)) { <p>@edge.Reason</p> }
+                    <button type="button" class="text-link" @onclick="() => Compare.InvokeAsync((edge.ActorId, edge.TargetId, trait))">Compare over time</button>
+                </section>
+            }
+        </div>
+        <p class="profile-meta">≈ marks an estimate. Only known scores appear as links. The receiver’s perception can differ from what the speaker expressed.</p>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public ProfileDashboard Data { get; set; } = null!;
+    [Parameter] public string? PreferredTrait { get; set; }
+    [Parameter] public int Chapter { get; set; }
+    [Parameter] public int Minute { get; set; }
+    [Parameter] public EventCallback<string> FocusChanged { get; set; }
+    [Parameter] public EventCallback<(string Actor, string Target, string Trait)> Compare { get; set; }
+    [Parameter] public EventCallback Reset { get; set; }
+
+    private enum Metric { Reading, Manuscript, Author, Expressed, Perceived }
+    private static readonly Metric[] Metrics = Enum.GetValues<Metric>();
+    private const int PageSize = 4;
+    private sealed record Neighbor(string Id, ProfileEdge[] Edges, int Strength);
+    private sealed record Link(ProfileEdge Edge, double Position, double Port, int Value);
+    private readonly ProfileCharacteristic[] dimensions = ProfileCharacteristic.Defaults.Where(t => t.Directed).ToArray();
+    private ProfileCharacteristic definition = null!;
+    private ProfileDashboard? previous;
+    private (int Chapter, int Minute) when;
+    private int first, minimum;
+    private bool changedOnly;
+    private string trait = "", direction = "both", query = "";
+    private Metric source;
+    private GraphView network = null!;
+    private IReadOnlyList<GraphLink> edges = [];
+    private Neighbor[] contacts = [], page = [];
+    private Link[] links = [];
+    private ProfileEdge? selected, preferred;
+
+    protected override void OnParametersSet()
+    {
+        if (trait.Length == 0)
+            trait = dimensions.FirstOrDefault(d => d.Key == PreferredTrait)?.Key ??
+                Data.Tracks.FirstOrDefault(t => t.Directed && ProfileTimeline.Evaluate(t.Reading, Chapter, Minute) != null)?.Key ??
+                dimensions[0].Key;
+        if (ReferenceEquals(previous, Data) && when == (Chapter, Minute)) return;
+        if (Data.ActorId != previous?.ActorId)
+        {
+            query = "";
+            selected = null;
+        }
+        network = Data.Graph(Chapter);
+        previous = Data;
+        when = (Chapter, Minute);
+        Refresh();
+    }
+
+    private string FocusName => network.People[network.Focus].Name;
+    private string Owner(string id) => network.Owners.GetValueOrDefault(id, id);
+    private string Name(string id) => network.People[Owner(id)].Name;
+    private bool From(ProfileEdge edge) => Owner(edge.ActorId) == network.Focus;
+    private string Color(ProfileEdge edge) => From(edge) ? "network-from" : "network-to";
+    private string Other(ProfileEdge edge) => Owner(From(edge) ? edge.TargetId : edge.ActorId);
+    private static string Number(double n) => n.ToString("0.###", CultureInfo.InvariantCulture);
+    private static string Signed(int value) => value.ToString("+0;-0;0", CultureInfo.InvariantCulture);
+    private string Description(ProfileEdge edge) =>
+        $"{Name(edge.ActorId)} toward {Name(edge.TargetId)}, {definition.Label}, {Percent(edge, source)}";
+    private static string Label(Metric metric) => metric switch
+    {
+        Metric.Reading => "This reading", Metric.Author => "Author baseline", _ => metric.ToString()
+    };
+    private static string Percent(ProfileEdge edge, Metric metric) => Value(edge, metric) is not int value ? "Unknown" :
+        metric is Metric.Perceived or Metric.Expressed || metric == Metric.Reading && ProfileTrack.Derived(edge.Reason)
+            ? $"≈{value}%" : $"{value}%";
+    private static int? Value(ProfileEdge edge, Metric metric) => metric switch
+    {
+        Metric.Reading => edge.Actual, Metric.Author => edge.Author, Metric.Manuscript => edge.Manuscript,
+        Metric.Expressed => edge.Expressed, _ => edge.Perceived
+    };
+    private bool Matches(GraphPerson person) => person.SearchTerms.Any(name =>
+        name.Contains(query.Trim(), StringComparison.OrdinalIgnoreCase));
+    private IEnumerable<KeyValuePair<string, GraphPerson>> Matches() =>
+        network.People.Where(pair => pair.Key != network.Focus && Matches(pair.Value));
+
+    private ProfileEdge[] Histories(ProfileEdge edge) =>
+        edges.First(link => link.Outgoing == From(edge) && link.Other == Other(edge)).Histories;
+
+    private void ChooseHistory(int index)
+    {
+        if (selected == null || Histories(selected).ElementAtOrDefault(index) is not { } pair) return;
+        preferred = selected = pair;
+        if (Value(pair, source) == null) source = Metrics.First(m => Value(pair, m) != null);
+        minimum = 0;
+        changedOnly = false;
+        Filter();
+        int position = Array.FindIndex(contacts, item => item.Id == Other(pair));
+        if (position >= 0)
+        {
+            selected = pair;
+            Move(position / PageSize);
+        }
+    }
+    private void Refresh()
+    {
+        definition = dimensions.FirstOrDefault(d => d.Key == trait) ?? dimensions[0];
+        trait = definition.Key;
+        preferred = null;
+        var include = network.Owners.Count > 512 && query.Trim().Length > 0
+            ? Matches().Select(p => p.Key).ToHashSet(StringComparer.Ordinal) : null;
+        edges = network.Edges(trait, Minute, include);
+        Filter();
+    }
+    private void Search()
+    {
+        if (network.Owners.Count > 512) Refresh();
+        else Filter();
+    }
+    private void Filter()
+    {
+        contacts = edges.Where(link => (direction == "both" || link.Outgoing == (direction == "from")) &&
+                Matches(network.People[link.Other]))
+            .Select(link => preferred != null && link.Histories.Contains(preferred) && Value(preferred, source) != null
+                ? preferred : link.Histories.FirstOrDefault(e => Value(e, source) != null))
+            .OfType<ProfileEdge>()
+            .Where(e => (!changedOnly || e.Change is not null and not 0) && Value(e, source) >= minimum)
+            .GroupBy(Other).Select(g => new Neighbor(g.Key, g.OrderByDescending(From).ToArray(),
+                g.Max(e => Value(e, source)!.Value)))
+            .OrderByDescending(n => n.Strength).ThenBy(n => Name(n.Id), StringComparer.CurrentCultureIgnoreCase).ToArray();
+        first = 0;
+        Move(0);
+    }
+    private void Move(int step)
+    {
+        first = Math.Clamp(first + step * PageSize, 0, Math.Max(0, (contacts.Length - 1) / PageSize * PageSize));
+        page = contacts.Skip(first).Take(PageSize).ToArray();
+        // Run parallel lanes past the score labels but meet the same node
+        // at two distinct attachment points, even when it is the only one.
+        double gap = 100d * .55 / Math.Max(12, page.Length * 5.75);
+        links = page.SelectMany((n, i) => n.Edges.Select((e, j) =>
+            new Link(e, 100d * (i + (j + .5) / n.Edges.Length) / page.Length,
+                100d * (i + .5) / page.Length + (n.Edges.Length == 1 ? 0 : j == 0 ? -gap : gap),
+                Value(e, source)!.Value))).ToArray();
+        selected = links.FirstOrDefault(l => l.Edge.ActorId == selected?.ActorId && l.Edge.TargetId == selected?.TargetId)?.Edge
+            ?? links.FirstOrDefault(l => Data.TargetId != null && Other(l.Edge) == Owner(Data.TargetId))?.Edge ?? links.FirstOrDefault()?.Edge;
+    }
+    private void Select(ProfileEdge edge) => selected = edge;
+    private Task Focus(string id)
+    {
+        direction = "both";
+        return FocusChanged.InvokeAsync(network.People[id].Roles[0]);
+    }
+    private void SetMinimum(int score)
+    {
+        minimum = Math.Clamp(score, 0, 100);
+        Filter();
+    }
+    private void ClearSearch()
+    {
+        query = "";
+        Search();
+    }
+    private void ClearFilters()
+    {
+        direction = "both";
+        source = Metric.Reading;
+        minimum = 0;
+        changedOnly = false;
+        ClearSearch();
+    }
+}

@@ -31,6 +31,23 @@ public sealed class EditModel(StudioWorkspace workspace) : PageModel
             return value;
         }
         List<string> Lines(string name) => Field(name).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+        Numa.Core.ContentNotice? Notice(Numa.Core.ContentNotice? current)
+        {
+            if (!form.ContainsKey("noticeText")) return current;
+            var text=Field("noticeText",180);
+            int Level(string axis) => int.TryParse(Field(axis,1),out var n) && n is >=0 and <=3
+                ? n : throw new InvalidDataException("Choose a level for each content notice setting.");
+            var notice=new Numa.Core.ContentNotice(text,Level("noticeIntensity"),Level("noticeLanguage"),Level("noticeDetail"))
+            {
+                AdultsOnly=form["noticeAdults"]=="yes",
+                Violence=form.ContainsKey("noticeViolence") ? Level("noticeViolence") : 0,
+                SexualContent=form.ContainsKey("noticeSex") ? Level("noticeSex") : 0,
+                Summary=Field("noticeSummary",600) is {Length:>0} brief ? brief : null
+            };
+            if (text.Length==0 && notice is {Intensity:0,Language:0,Detail:0,RequiresThematicFormat:false}) return null;
+            if (!notice.Valid) throw new InvalidDataException("Supply a single line of public guidance or clear the notice settings.");
+            return notice;
+        }
         CitedEmotionalReaction? EditedReaction(CitedEmotionalReaction? old,int index)
         {
             if (old is null || Field($"removeReaction{index}")=="yes") return null;
@@ -44,6 +61,19 @@ public sealed class EditModel(StudioWorkspace workspace) : PageModel
         }
         try
         {
+            bool expansion=kind=="scene" && Field("expansion.mode") is "approve" or "withdraw";
+            bool exchange=kind=="scene" && (Field("exchange.mode").Length>0 || VoiceEdit.Editing(form) ||
+                VoiceEdit.Affects(Draft,Draft.Scenes[index]) ||
+                ExchangeEdit.Affects(Draft,Draft.Scenes[index]));
+            bool hearing=kind=="scene" && (Field("hearing.mode").Length>0 ||
+                Draft.Scenes[index].Choices.Any(c=>c.Hearing!=null));
+            bool articleAttention=kind=="scene" && Field("articleEdit")=="yes" &&
+                (Field("articleRule")=="attention" || Field("articleGroup").Length>0 || Field("articlePull").Length>0);
+            bool privateDecision=kind=="scene" && (Field("audience.apply")=="yes" ||
+                Field("inner.kind").Length>0 || Field("inner.act").Length>0 ||
+                Field("inner.source").Length>0 || Field("inner.choice").Length>0 ||
+                Draft.PrivateDecisions?.Any(p=>p.Order==Draft.Scenes[index].Order && p.Viewpoint==Draft.Scenes[index].Viewpoint)==true);
+            bool localBuild=expansion || exchange || privateDecision || hearing || articleAttention;
             await workspace.EditAsync(id, expected, draft =>
             {
                 if (kind == "setting") return draft with
@@ -68,7 +98,7 @@ public sealed class EditModel(StudioWorkspace workspace) : PageModel
                 }
                 var scene = draft.Scenes[index];
                 var details = scene.Details.Select((v, i) => v with { Name = Field($"name{i}"), Description = Field($"detail{i}"), Basis = Field($"basis{i}") }).ToList();
-                var choices = scene.Choices.Select((v, i) => v with
+                var choices = scene.Choices.Select((v, i) => ParticipationEdit.Apply(scene,v with
                 {
                     Label = Field($"action{i}"),
                     Outcome = Field($"outcome{i}"),
@@ -78,22 +108,32 @@ public sealed class EditModel(StudioWorkspace workspace) : PageModel
                     RelationshipState = Field($"stance{i}") is { Length: > 0 } stance ? stance : null,
                     CallbackLabel = Field($"callback{i}"),
                     CallbackOutcome = Field($"later{i}")
-                }).ToList();
+                },i,form)).ToList();
+                ParticipationEdit.Append(scene,choices,form);
                 draft.Scenes[index] = scene with
                 {
                     Title = Field("title"),
+                    ContentNotice = Notice(scene.ContentNotice),
+                    Direction = SceneDirectionEdit.Read(scene with {Choices=choices},form,Field("passage",12000),draft),
+                    World = WardrobeEdit.Apply(scene,form),
                     Location = Field("location"),
                     Passage = Field("passage", 12000),
                     Traits = Lines("traits"),
                     Details = details,
                     Choices = choices,
+                    Speech = ParticipationEdit.Speech(scene,choices,form),
                     InterventionAfter = Field("interventionAfter",160) is {Length:>0} paragraph ? paragraph : null,
                     InterventionQuote = Field("interventionQuote",350) is {Length:>0} anchor ? anchor : null,
                     Ambience = Field("ambience") is {Length:>0} cue ? cue : null,
                     ReviewFindings = Field("resolve") == "yes" && Field("review") != "ai" ? [] : scene.ReviewFindings
                 };
-                return draft;
-            }, token, kind == "scene" && Field("review") == "ai" ? index : null);
+                draft.Scenes[index]=SceneAudienceEdit.Apply(draft,draft.Scenes[index],form);
+                if (hearing) draft.Scenes[index]=HearingEdit.Apply(draft.Scenes[index],draft.Cast,form);
+                if (privateDecision) draft=PrivateDecisionEdit.Apply(draft,index,form);
+                if (exchange) draft=VoiceEdit.Apply(ExchangeEdit.Apply(draft,index,form),index,form);
+                return expansion ? ExpansionEdit.Apply(draft,StudioSections.Select(workspace.Source(id),Book.Sections),index,form) : draft;
+            }, token, kind == "scene" && Field("review") == "ai" && !expansion && !exchange ? index : null,
+                requireBuild:localBuild, localBuild:localBuild);
             return RedirectToPage("/Project", new { id, scenePage = index / 10 + 1 });
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or FormatException or InvalidDataException)

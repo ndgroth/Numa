@@ -25,6 +25,12 @@ public sealed class ResponseModel(StudioWorkspace workspace) : PageModel
     public IReadOnlyList<SelectListItem> Effects { get; private set; } = [];
     public IReadOnlyList<SelectListItem> Causes { get; private set; } = [];
     public IReadOnlyList<SelectListItem> Repairs { get; private set; } = [];
+    public IReadOnlyList<SelectListItem> ExpectationSites { get; private set; } = [];
+    public IReadOnlyList<SelectListItem> AttentionSites { get; private set; } = [];
+    public IReadOnlyList<(string Title,string Outcome)> AttentionOutcomes { get; private set; } = [];
+    public IReadOnlyList<SelectListItem> ResponseObservers { get; private set; } = [];
+    public bool CanConceal => ResponseObservers.Count>0 && ExpectationSites.Count>=2;
+    public IReadOnlyList<(string Title,string Outcome)> SignalOutcomes { get; private set; } = [];
     public IReadOnlyList<SelectListItem> Opportunities { get; private set; } = [];
     public bool Limited { get; private set; }
     public IReadOnlyList<SelectListItem> Traits { get; private set; } = [];
@@ -41,6 +47,19 @@ public sealed class ResponseModel(StudioWorkspace workspace) : PageModel
     [BindProperty] public int? ExpiresMinutes { get; set; }
     [BindProperty] public bool Spoken { get; set; }
     [BindProperty] public bool FavorsTrust { get; set; }
+    [BindProperty] public string? WitnessId { get; set; }
+    [BindProperty] public int? RecallOrder { get; set; }
+    [BindProperty] public string? RecallCue { get; set; }
+    [BindProperty] public string? RecallLabel { get; set; }
+    [BindProperty] public string? RecallPassage { get; set; }
+    [BindProperty] public int RecallMinutes { get; set; }
+    [BindProperty] public ResponseDevelopmentForm Development { get; set; } = new();
+    public IReadOnlyList<SelectListItem> Encounters { get; private set; } = [];
+    public IReadOnlyList<SelectListItem> LaterObservers { get; private set; } = [];
+    public IReadOnlyList<SelectListItem> AudienceMembers { get; private set; } = [];
+    public IReadOnlyList<SelectListItem> MotiveReferences { get; private set; } = [];
+    public IReadOnlyList<SelectListItem> LaterScenes { get; private set; }=[];
+    public IReadOnlyList<SelectListItem> Witnesses { get; private set; } = [];
     [BindProperty] public string? Trait { get; set; }
     [BindProperty] public string? Passage { get; set; }
 
@@ -83,6 +102,42 @@ public sealed class ResponseModel(StudioWorkspace workspace) : PageModel
         var site = sites[selected];
         var route = draft.Scenes.Where(s => s.Viewpoint == site.SubjectRole).ToDictionary(s => s.Order);
         var scene = route[site.Order];
+        var later = route.Values.Where(s => s.Order > site.Order && s.Present.Contains(site.ActorRole))
+            .OrderBy(s=>s.Order).Take(Limit).ToArray();
+        var observing = later.SelectMany(s=>s.Participants).Where(p=>p.ObservesActions && p.PersonId!=site.ActorRole)
+            .Select(p=>p.PersonId).ToHashSet();
+        LaterObservers = draft.Cast.Where(c=>observing.Contains(c.Id)).Select(c=>new SelectListItem(c.Name,c.Id)).ToList();
+        var audience=later.SelectMany(s=>s.Participants).Where(p=>p.PersonId!=site.ActorRole &&
+            p.PersonId!=site.SubjectRole && p.Evidence.Count>0).Select(p=>p.PersonId).ToHashSet();
+        AudienceMembers=draft.Cast.Where(c=>audience.Contains(c.Id)).OrderBy(c=>c.Name)
+            .Select(c=>new SelectListItem(c.Name,c.Id)).ToList();
+        MotiveReferences = LaterObservers.Concat(draft.Facts.Where(f=>f.KnownTo.Contains(site.ActorRole) ||
+                f.Relationship?.From==site.ActorRole).Select(f=>new SelectListItem(f.Label,f.Id)))
+            .Concat(draft.Situations.Where(a=>a.SubjectId==site.ActorRole || a.CounterpartyId==site.ActorRole)
+                .Select(a=>new SelectListItem(a.Label,a.Id)))
+            .Concat(later.SelectMany(s=>s.Possessions).Select(i=>new SelectListItem(i.Name,i.Id)))
+            .Concat(later.SelectMany(s=>s.World?.Development ?? []).Where(t=>t.Rule.ActorId==site.ActorRole)
+                .Select(t=>new SelectListItem("Personal experience",t.Rule.Key)))
+            .DistinctBy(item=>item.Value).Take(320).ToArray();
+        Encounters = route.Values.Where(s => s.Order > site.Order && s.Chapter > site.Chapter &&
+                s.Present.Contains(site.ActorRole) && draft.CastIdentities?.ActorFor(s.Viewpoint,s.Chapter) == Profile.SubjectId &&
+                draft.CastIdentities.ActorFor(site.ActorRole,s.Chapter) == Profile.ActorId &&
+                report.RelationshipAt(Profile.ActorId,Profile.SubjectId,s.Chapter) != null)
+            .OrderBy(s=>s.Order).Take(Limit)
+            .Select(s=>new SelectListItem($"Ch. {s.Chapter} · {s.Title}",s.Order.ToString(System.Globalization.CultureInfo.InvariantCulture)))
+            .ToArray();
+        LaterScenes=route.Values.Where(s=>s.Order>site.Order && s.Chapter>site.Chapter &&
+                s.InterventionAfter==null && s.InterventionQuote==null &&
+                draft.CastIdentities?.ActorFor(s.Viewpoint,s.Chapter)==Profile.SubjectId)
+            .OrderBy(s=>s.Order).Take(Limit)
+            .Select(s=>new SelectListItem($"Ch. {s.Chapter} · {s.Title}",s.Order.ToString(System.Globalization.CultureInfo.InvariantCulture)))
+            .ToArray();
+        var observers=route.Values.Where(s=>s.Order<=site.Order).SelectMany(s=>s.Participants)
+            .Where(p=>p.ObservesActions && p.PersonId!=site.ActorRole && p.PersonId!=site.SubjectRole)
+            .Select(p=>p.PersonId).ToHashSet(StringComparer.Ordinal);
+        Witnesses=draft.Cast.Where(c=>observers.Contains(c.Id)).OrderBy(c=>c.Name)
+            .Select(c=>new SelectListItem(c.Name,c.Id)).ToArray();
+        ResponseObservers=Witnesses.Where(w=>scene.Participants.Any(p=>p.ObservesActions && p.PersonId==w.Value)).ToArray();
         var actor = scene.Participants.FirstOrDefault(p => p.PersonId == site.ActorRole);
         CanSee = actor?.ObservesActions == true;
         if (actor == null)
@@ -99,6 +154,17 @@ public sealed class ResponseModel(StudioWorkspace workspace) : PageModel
             p.PersonId == site.ActorRole && p.ObservesActions)).ToArray();
         Causes = Options(observable.Where(i => sites[i].CanPrecede(site)));
         Repairs = Options(observable);
+        var signals=observable.Where(i=>sites[i].Order>site.Order &&
+            route[sites[i].Order].Choices[sites[i].Choice-1] is {Participation:null,Account:null,Quiet:false}).ToArray();
+        ExpectationSites=Options(signals);
+        var sensory=sameRoute.Where(i=>sites[i].Order>site.Order &&
+            route[sites[i].Order].Participants.Any(p=>p.PersonId==site.ActorRole && p.Evidence.Count>0) &&
+            route[sites[i].Order].Choices[sites[i].Choice-1] is {Participation:null,Account:null,Quiet:false}).ToArray();
+        AttentionSites=Options(sensory);
+        AttentionOutcomes=sensory.Take(Limit).Select((i,n)=>(AttentionSites[n].Text,
+            route[sites[i].Order].Choices[sites[i].Choice-1].Outcome)).ToArray();
+        SignalOutcomes=signals.Take(Limit).Select((i,n)=>(ExpectationSites[n].Text,
+            route[sites[i].Order].Choices[sites[i].Choice-1].Outcome)).ToArray();
         Opportunities = Options(sameRoute.Where(i => site.CanPrecede(sites[i])));
         return Page();
 
@@ -138,9 +204,13 @@ public sealed class ResponseModel(StudioWorkspace workspace) : PageModel
                     throw new InvalidDataException("Choose a trait and write the response the reader will see.");
                 if (Observation != null && (Observation < 0 || Observation >= Observations.Count || Cause != null))
                     throw new InvalidDataException("Select the cited observation or an earlier action as the cause.");
+                if (RecallOrder==null && (RecallCue!=null || RecallPassage!=null || RecallLabel!=null || RecallMinutes!=0))
+                    throw new InvalidDataException("Choose a later scene for the recollection.");
                 return review.Approve(draft, Profile, Choice(Cause) ?? target, target,
                     Choice(Repair), Choice(Opportunity), Trait, Passage.Trim(), ExpiresMinutes, Spoken, FavorsTrust,
-                    Observation is int index ? Observations[index] : null);
+                    Observation is int index ? Observations[index] : null, witnessId:WitnessId,
+                    recall:RecallOrder is int order ? new(order,RecallCue?.Trim() ?? "",RecallLabel?.Trim() ?? "",
+                        RecallPassage?.Trim() ?? "",RecallMinutes) : null, development:Development.Plan(Choice));
             }, token);
             return RedirectToPage("/Response", Filters.WithFilters(new { id, entry, effect, Chapters, Q, Batch,
                 PageNumber = operation == "withdraw" ? PageNumber : 1 }));

@@ -1,0 +1,103 @@
+@model Numa.BookStudio.Pages.EditModel
+@using Numa.Core
+@{
+    var scene=Model.Draft.Scenes[Model.Index];
+    var current=scene.Direction;
+    var plan=current?.Revisit;
+    var earlier=Model.Draft.Scenes.Where(s=>s.Viewpoint==scene.Viewpoint && s.Chapter<scene.Chapter &&
+        s.Order<scene.Order && s.Evidence.Count>0).OrderByDescending(s=>s.Order)
+        .SelectMany(s=>s.Choices.Select((choice,i)=>(Scene:s,Choice:choice,Index:i)))
+        .Take(512).ToArray();
+}
+<details class="direction-edit" open="@(current!=null)">
+    <summary>Scene direction</summary>
+    <p>Choose how this passage reads. A setting can guide wording only when the viewpoint encounters the cited detail. Leave a field blank to follow the book’s voice.</p>
+    <label>Source evidence
+        <select name="directionEvidence">
+            <option value="">Select a passage</option>
+            @foreach (var (i,e) in scene.Evidence.Index())
+            {
+                <option value="@i" selected="@(current?.Evidence==e)">@e.Quote</option>
+            }
+        </select>
+    </label>
+    <label>Exact cue in the visible passage
+        <input name="directionCue" minlength="6" maxlength="240" value="@current?.Style.Cue" />
+    </label>
+    <div class="direction-fields">
+        @foreach (var (key,values) in SceneDirection.Vocabulary)
+        {
+            <label>@RelationshipsModel.TraitName(key)
+                <select name="@("style."+key)">
+                    <option value="">Book default</option>
+                    @foreach (var value in values)
+                    {
+                        <option value="@value" selected="@(value==current?.Style.Techniques.GetValueOrDefault(key))">@RelationshipsModel.TraitName(value)</option>
+                    }
+                </select>
+            </label>
+        }
+    </div>
+    <details>
+        <summary>Private scene notes</summary>
+        <p>These notes stay in Studio. An interpretation cannot give a participant knowledge, access or consent.</p>
+        <div class="direction-fields">
+            @foreach(var field in EditorialDirection.Fields)
+            {
+                <label>@field<textarea name="@("brief."+field)" maxlength="600" rows="3">@current?.Notes.GetValueOrDefault(field)</textarea></label>
+            }
+        </div>
+    </details>
+    @if (earlier.Length>0 || plan!=null)
+    {
+        <details open="@(plan!=null)">
+            <summary>Change this passage after an earlier decision</summary>
+            <p>Use the visible cue above. The reflection belongs to this viewpoint. It follows the existing outcome once, even with generation off. Preserve the facts of both decisions.</p>
+            <div class="pair">
+                <label>Earlier choice on this route
+                    <select name="returnFrom">
+                        <option value="">Choose from the most recent 512 decisions</option>
+                        @foreach(var (source,choice,i) in earlier)
+                        {
+                            <option value="@($"{source.Order}/{i}")" selected="@(plan?.EarlierOrder==source.Order && plan.EarlierChoice==i)">Ch. @source.Chapter · @choice.Label</option>
+                        }
+                    </select>
+                </label>
+                <label>Current decision
+                    <select name="returnTo">
+                        <option value="">Choose a decision</option>
+                        @foreach (var (i,choice) in scene.Choices.Index())
+                        {
+                            if (choice.Participation!=null || choice.ParticipationRequires!=null || choice.Inspection!=null || choice.Discretion!=null) continue;
+                            <option value="@i" selected="@(plan?.LaterChoice==i)">@choice.Label</option>
+                        }
+                    </select>
+                </label>
+            </div>
+            <label>Author-written reflection<textarea name="returnText" maxlength="600" rows="3">@plan?.Reflection</textarea></label>
+            <div class="direction-fields">
+                @foreach(var (key,values) in SceneDirection.Vocabulary.Where(p=>p.Key!="detail"))
+                {
+                    <label>@RelationshipsModel.TraitName(key)
+                        <select name="@("return."+key)">
+                            <option value="">Keep this scene’s setting</option>
+                            @foreach(var value in values)
+                            {
+                                <option value="@value" selected="@(plan?.Techniques.GetValueOrDefault(key)==value)">@RelationshipsModel.TraitName(value)</option>
+                            }
+                        </select>
+                    </label>
+                }
+            </div>
+            <label class="inline"><input name="returnReview" type="checkbox" value="yes" /> I reviewed the two choices and the reflection. Apply this change.</label>
+            @if (plan!=null)
+            {
+                <label class="inline"><input name="returnClear" type="checkbox" value="yes" /> Remove the link to the earlier decision</label>
+            }
+        </details>
+    }
+    @if (current!=null)
+    {
+        <label class="inline"><input name="clearDirection" type="checkbox" value="yes" /> Remove this direction and its private notes</label>
+    }
+</details>

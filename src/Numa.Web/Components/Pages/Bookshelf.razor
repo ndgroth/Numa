@@ -24,7 +24,7 @@
         {
             var home = new HomeShelf(FilteredBooks.ToArray(), feedback);
             var (featured, target) = home.Featured;
-            @if (target.Activity != null)
+            @if (target.Activity != null || featured.Teasers.Count > 0 && !featured.Private)
             {
                 <numa-backdrop-source hidden book="@featured.Id"></numa-backdrop-source>
             }
@@ -539,7 +539,7 @@ else
                 if (featured.Target.Link == null && featured.Book.Teasers.Count == 0)
                     readingSlides = Library.OpeningCast(featured.Book).Take(2)
                         .Select(person => new BookTeaser($"{person.Name} \u00b7 {person.Role}", featured.Book.CoverUrl)).ToArray();
-                if (featured.Target.Run is { } run)
+                if (featured.Book.Teasers.Count == 0 && featured.Target.Run is { } run)
                 {
                     try { readingSlides = await Library.ReadingTeasersAsync(run, lifetime.Token); }
                     catch (Exception ex) when (ex is KeyNotFoundException or InvalidOperationException or System.Data.Common.DbException)

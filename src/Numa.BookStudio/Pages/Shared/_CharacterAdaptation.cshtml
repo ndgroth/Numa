@@ -1,0 +1,42 @@
+@model ResponseModel
+<details open="@Model.Development.Adaptation.Enabled">
+    <summary>What changes through repetition?</summary>
+    <label class="inline"><input asp-for="Development.Adaptation.Enabled" /> Track @Model.Profile.Actor’s experience of a routine</label>
+    <p class="hint">A person can learn a routine and still find it distressing. Practice alone establishes no preference or agreement. Keep these notes private.</p>
+    <label>Routine<input asp-for="Development.Adaptation.Routine" maxlength="120"/></label>
+    <div class="pair">
+        <label>What does this routine come to mean to this person?<textarea asp-for="Development.Adaptation.Significance" maxlength="400"></textarea></label>
+        <label>How and why might they cope?<textarea asp-for="Development.Adaptation.CopingPurpose" maxlength="400"></textarea></label>
+        <label>Encounters for familiarity<input asp-for="Development.Adaptation.FamiliarAfter" min="2" max="8"/></label>
+        <label>Unresolved strain for a protective response<input asp-for="Development.Adaptation.SensitiveAfter" min="1" max="8"/></label>
+    </div>
+    <label>Optional story minutes to recover one point of strain<input asp-for="Development.Adaptation.RecoveryMinutes" min="1" max="525600"/></label>
+    <label class="inline"><input asp-for="Development.Adaptation.CopingRelieves" /> Carrying out the coping strategy provides one point of relief</label>
+    <p class="hint">Use the outcomes in the attention panel. Select different scenes between the initial reply and the later decision. Alternatives in one scene count once. You can also add later observations that change subsequent replies. Leave the decision scene itself separate.</p>
+    @for (int i=0;i<Math.Min(Model.Development.Adaptation.Experiences.Count,Numa.Core.ObserverAdaptation.Limit);i++)
+    {
+        <details open="@(i==0 || Model.Development.Adaptation.Experiences[i].Site!=null)">
+            <summary>Experience @(i+1)</summary>
+            <label>Action<select asp-for="Development.Adaptation.Experiences[i].Site" asp-items="Model.AttentionSites">
+                <option value="">Unused</option>
+            </select></label>
+            <div class="pair">
+                <label>Channel<select asp-for="Development.Adaptation.Experiences[i].Sense">
+                    <option value="">Choose one</option>
+                    <option value="sight">Sight</option>
+                    <option value="sound">Ordinary sound</option>
+                    <option value="words">Complete spoken words</option>
+                </select></label>
+                <label>Effect<select asp-for="Development.Adaptation.Experiences[i].Effect">
+                    <option value="">Choose one</option>
+                    <option value="routine">One step of practice</option>
+                    <option value="strain">One step of practice and one point of strain</option>
+                    <option value="relief">Reduce strain by one</option>
+                    <option value="break">Interrupt the routine, keeping strain</option>
+                </select></label>
+            </div>
+            <label>Exact cue from the action outcome<input asp-for="Development.Adaptation.Experiences[i].Cue" minlength="3" maxlength="240"/></label>
+        </details>
+    }
+    <p class="hint">Complete the practised method and coping strategy below. Give each a visible action, any cost and a different later choice. A coping action that provides relief uses one of the eight encounters.</p>
+</details>

@@ -55,6 +55,10 @@ internal static partial class BookValidator
                 when.Situations is not { Count: <= 16 } || when.Environment != null && !EnvironmentCondition.KnownKind(when.Environment) ||
                 scene.Interventions.Count != 0 && (when.Facts.Count != 0 || when.Items.Count != 0 || when.Situations.Count != 0))
                 return false;
+            if (when.Wearing is { } keys && (book.FormatVersion < BookEdition.EncounterFormat ||
+                keys.Count is < 1 or > 16 || keys.Distinct().Count() != keys.Count ||
+                keys.Any(key => string.IsNullOrWhiteSpace(key) ||
+                    scene.World?.Body?.Wardrobe?.Any(w => w?.Key == key && !w.Pictured) != true))) return false;
             return when.Facts.Distinct().Count() == when.Facts.Count &&
                 when.Facts.All(id => book.Facts.Any(f => f.Id == id && FactVisibility.ForViewpoint(f,scene))) &&
                 when.Items.All(p => p.Value is { Length: >0 and <= 80 } &&
@@ -85,7 +89,9 @@ internal static partial class BookValidator
                 image.Sha256 is not { Length:64 } || !image.Sha256.All(char.IsAsciiHexDigit) ||
                 image.Subjects is not { Count: <= 21 } || image.Subjects.Distinct().Count() != image.Subjects.Count ||
                 !image.Subjects.All(Present) || image.PortraitFor is { } actor && !image.Subjects.SequenceEqual([actor]) ||
-                image.Arrival is int arrival && (arrival < 0 || arrival >= scene.Arrivals.Count) || !Visible(image.When))
+                image.Arrival is int arrival && (arrival < 0 || arrival >= scene.Arrivals.Count) || !Visible(image.When) ||
+                image.When.Wearing?.Any(key => !image.Subjects.Contains(
+                    scene.World!.Body!.Wardrobe!.First(w => w.Key == key).WearerId ?? scene.ViewpointId)) == true)
                 throw new BookValidationException($"Invalid reviewed illustration in {scene.Id}.media.images.");
             Asset(image.File,$"{scene.Id}.media.images");
         }

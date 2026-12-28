@@ -8,13 +8,15 @@ public enum GenerationMode { Authored, Hybrid, FullyDynamic }
 public sealed record GenerationSettings(GenerationMode Mode, int TurnLimitCents, int ReadingLimitCents)
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Explicit { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool DiscoverActions { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool ReviewMemories { get; init; }
     public const int MaximumReadingLimitCents = 10_000;
     public static GenerationSettings Authored { get; } = new(GenerationMode.Authored, AiCreditAccess.PromptLimitCents, 500);
 
-    internal bool Valid() => Enum.IsDefined(Mode) && (!(DiscoverActions || ReviewMemories) || Mode == GenerationMode.FullyDynamic) &&
+    internal bool Valid() => Enum.IsDefined(Mode) && (!(Explicit || DiscoverActions || ReviewMemories) || Mode == GenerationMode.FullyDynamic) &&
         TurnLimitCents is > 0 and <= AiCreditAccess.PromptLimitCents &&
         ReadingLimitCents is > 0 and <= MaximumReadingLimitCents;
 
@@ -35,6 +37,8 @@ public sealed record GenerationSettings(GenerationMode Mode, int TurnLimitCents,
 
 public sealed partial class ReaderLibrary
 {
+    public bool UsesLocalWriting => writer.UsesLocalWriting;
+
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "BL0013", Justification = "Check the current account before authorizing automatic charges.")]
     private async Task RequireGenerationAccountAsync(string owner)
     {
@@ -62,11 +66,18 @@ public sealed partial class ReaderLibrary
         await using var lease = await creditAccess!.TryLockAsync(owner, id)
             ?? throw new InvalidOperationException("Another choice is being saved for this reading. Try again shortly.");
         var row = await store.GetAsync(owner, id, KnownRun);
-        var published = catalog.For(row.Save);
+        var published = await ForReadingAsync(catalog.For(row.Save));
         if (revision >= 0 && row.Revision - revision is 0 or 1 &&
             (row.Save.Generation ?? GenerationSettings.Authored) == settings)
             return View(published, row);
         CheckRevision(row, revision);
+        if (settings.Explicit && row.Save.Generation?.Explicit!=true)
+        {
+            if (!ExpansionPresentation.Available(published))
+                throw new InvalidOperationException("This edition has no approved adult passages to expand.");
+            if (!await writer.ExpansionReadyAsync())
+                throw new InvalidOperationException("Explicit prose is unavailable. The server needs two compatible adult text routes in OpenRouter.");
+        }
         return await SaveAsync(owner, published, row.Save with { Generation = settings }, revision);
     }
 
@@ -77,12 +88,9 @@ public sealed partial class ReaderLibrary
         if (oneShot && settings.Mode != GenerationMode.Authored)
             throw new AiCreditsException("A single paid prompt is only available in Authored mode.");
         var automatic = creditAccess != null && settings.Allows(save.State, submission, request);
-        if (automatic)
-        {
-            await RequireGenerationAccountAsync(owner);
-            if (submission.Id == Guid.Empty)
-                throw new AiCreditsException("Reload the reading before using automatic Live AI.");
-        }
+        if (automatic || oneShot) await RequireGenerationAccountAsync(owner);
+        if (automatic && submission.Id == Guid.Empty)
+            throw new AiCreditsException("Reload the reading before using automatic Live AI.");
 
         Task<SavedRun> Advance(StoryWriter? active, GenerationMode? mode = null)
         {
@@ -98,7 +106,8 @@ public sealed partial class ReaderLibrary
                     throw new AiCreditsException("Choose a saved action for free, or select Live AI and submit the next chapter prompt.");
                 return input == null ? active : RequestWriter();
             }
-            var turn = new ReaderTurn(RequestWriter, ChoicesAsync, DetourWriter, store as IWorldSearch, localInterpreter, stage);
+            var turn = new ReaderTurn(RequestWriter, ChoicesAsync, DetourWriter, store as IWorldSearch, localInterpreter,
+                stage, exchangeReader, conductReader);
             return turn.AdvanceAsync(book, save, submission, request, mode, DisplayPage, livePrompt: oneShot);
         }
 
@@ -114,7 +123,11 @@ public sealed partial class ReaderLibrary
         {
             using var approval = creditAccess!.AuthorizeReading(owner, submission.Id, settings.TurnLimitCents,
                 save.State.Id, settings.ReadingLimitCents);
-            return (await Advance(writer, settings.Mode), null);
+            var resolved=await Advance(writer, settings.Mode);
+            if (settings.Explicit && !SuppressExpansion && submission is { Intervention:null,ChoosingPersona:false,ChangeEnvironment:false,DialogueTarget:null } &&
+                ExpansionPresentation.OnTurn(book,save,resolved) is {} passage)
+                return await ExpandPassageAsync(book,resolved,passage);
+            return (resolved,null);
         }
         catch (AiCreditsException failure)
         {

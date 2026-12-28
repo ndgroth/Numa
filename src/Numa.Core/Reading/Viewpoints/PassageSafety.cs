@@ -9,6 +9,35 @@ public enum PassageIssue { InvalidText, Condition, Placement, Custody, Disclosur
 // line gets only the evidence available to the speaker or viewpoint.
 public static partial class PassageSafety
 {
+    // Both presentations earn the same citations. A shortened presentation
+    // must contain every passage anchor that would be credited on departure.
+    // Public guidance cannot be used to reveal a conditional discovery.
+    internal static bool AllowsBrief(BookEdition book,Scene scene,Reading state,string summary)
+    {
+        if (scene.Interior is {} moment && !summary.Contains(moment.Cue,StringComparison.Ordinal) ||
+            scene.LiteraryCues.Any(c=>!summary.Contains(c.Quote,StringComparison.Ordinal)) ||
+            scene.Perspectives.Any(p=>!summary.Contains(p.Quote,StringComparison.Ordinal))) return false;
+        return AllowsSupplement(book,scene,state,summary);
+    }
+
+    internal static bool AllowsSupplement(BookEdition book,Scene scene,Reading state,string text)
+    {
+        if (!Allows(book,scene,state,text)) return false;
+        if (book.EventRules.Count==0) return true;
+        var words=" "+Words(text)+" ";
+        var visible=SceneContinuity.Passage(scene,state);
+        foreach (var rule in book.EventRules)
+        foreach (var discovery in rule.Discoveries)
+        {
+            if (!words.Contains(" "+Words(discovery.Text)+" ",StringComparison.Ordinal) ||
+                visible.Contains(discovery.Text,StringComparison.Ordinal)) continue;
+            if (!state.CharacterMemories.TakeLast(4096).Any(m=>m.CharacterId==scene.ViewpointId &&
+                m.Kind=="event-observation" && m.EventId==rule.Id && m.Item==discovery.Text &&
+                m.Revision<=state.Revision && KnowledgeHistory.Current(state,m))) return false;
+        }
+        return true;
+    }
+
     // A reunion can refer to an encounter much older than the recent memories
     // checked for general prose. Neither private line belongs in its public cues.
     internal static bool AllowsReunion(BookEdition book, Scene scene, Reading state, CharacterMemory memory, string text)
@@ -24,7 +53,16 @@ public static partial class PassageSafety
         Check(book,scene,state,candidate,approvedOutcome,visiblePassage) is null;
 
     public static PassageIssue? Check(BookEdition book, Scene scene, Reading state, string candidate,
-        string? approvedOutcome = null, string? visiblePassage = null, ItemContinuity? items = null)
+        string? approvedOutcome = null, string? visiblePassage = null, ItemContinuity? items = null) =>
+        CheckText(book,scene,state,candidate,approvedOutcome,visiblePassage,items,null);
+
+    // Authorize only the selected gesture during its own exchange. Treating
+    // it as an approved outcome would also authorize facts hidden inside it.
+    internal static bool AllowsCue(BookEdition book,Scene scene,Reading state,ConversationSubtext cue) =>
+        CheckText(book,scene,state,cue.Cue,null,null,null,cue)==null;
+
+    private static PassageIssue? CheckText(BookEdition book,Scene scene,Reading state,string candidate,
+        string? approvedOutcome,string? visiblePassage,ItemContinuity? items,ConversationSubtext? delivering)
     {
         if (string.IsNullOrWhiteSpace(candidate) || candidate.Length > 2400 ||
             candidate.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t'))) return PassageIssue.InvalidText;
@@ -64,9 +102,11 @@ public static partial class PassageSafety
         }
         bool Hidden(string? text) => text!=null && Includes(Words(text)) && !Disclosed(text);
         if (CharacterReality.Concealed(scene,state,candidate,hideAbsent:false) ||
-            CharacterReality.ExposesPrivate(scene,state,Hidden)) return PassageIssue.Disclosure;
+            CharacterReality.ExposesPrivate(scene,state,Hidden,delivering)) return PassageIssue.Disclosure;
         if (scene.World is { } world)
         {
+            if (world.Body?.Wardrobe != null && Wardrobe.RevealsHidden(scene,state,text => Includes(Words(text))))
+                return PassageIssue.Disclosure;
             // Generated dialogue, detours and prose carry a physical frame.
             // They cannot claim the outcome of another possible operation.
             if (items!=null && world.Laws!=null && WorldLaws.OutcomeClaims(scene)
@@ -123,7 +163,9 @@ public static partial class PassageSafety
         foreach (var trait in book.PrivateTraits[token])
         {
             if (!Includes(trait) || Disclosed(trait)) continue;
-            if (!StoryEngine.ViewpointTraits(book,scene,state).Any(t => Words(t) == trait))
+            if (!StoryEngine.ViewpointTraits(book,scene,state).Any(t => Words(t) == trait) &&
+                (delivering==null || Words(delivering.Cue)!=trait) &&
+                !CharacterReality.RecallsSubtext(book,scene,state,line=>Words(line)==trait))
                 return PassageIssue.Disclosure;
         }
         foreach (var token in tokens)
@@ -185,6 +227,11 @@ public static partial class PassageSafety
     // a fact. Match complete phrases, never isolated adjectives or names.
     internal static ILookup<string,string> IndexTraits(BookEdition book) =>
         book.Characters.SelectMany(c => c.ViewpointTraits).Concat(book.Scenes.SelectMany(s => s.ViewpointTraits))
+            .Concat(book.Scenes.SelectMany(s=>s.World?.Reality is {} rules
+                ? rules.Subtext.SelectMany(c=>c.Observation==null ? new[]{c.Intention} :
+                    new[]{c.Intention,c.Cue,rules.Impressions.FirstOrDefault(i=>i.ObserverId==s.ViewpointId &&
+                        i.Key==c.Observation)?.Interpretation}.OfType<string>())
+                : []))
             .Select(Words).Where(t => t.Count(c => c == ' ') >= 2).Distinct(StringComparer.Ordinal)
             .ToLookup(t => t.Split(' ').MaxBy(word => word.Length)!,StringComparer.Ordinal);
 

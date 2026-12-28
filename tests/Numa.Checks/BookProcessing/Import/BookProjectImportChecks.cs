@@ -183,7 +183,7 @@ internal static class BookProjectImportChecks
 
                 ## Interaction with Ivo Frost
 
-                | Trait | Ch. 1-1 | Ch. 2-2 |
+                | Trait | Ch. 1 and 3 | Ch. 2-2 |
                 | --- | --- | --- |
                 | Trust | Low | High |
 
@@ -191,19 +191,20 @@ internal static class BookProjectImportChecks
                 **Motive and limits**  She recognises his postmark.
                 **Reader choices**  She gives him the letter.
 
-                ### Ch. 1-1
+                ### Ch. 1 and 3
                 **Motive and limits**  She needs proof.
                 **Reader choices**  She asks for a receipt.
 
                 ## Motivation and behaviour
-                [Chapter 2](text.md#return) [Chapter 1](text.md#arrival)
+                [Chapter 2 · Return](text.md#chapter-2-return) [Arrival](text.md#chapter-1-arrival)
                 """);
         var phased = await studio.ImportAsync(null, default, castPackage: Upload(periods, "phases.zip"),
             revisionOf: (uncertain.Id, "source"));
         Check.That(studio.Relationships(phased.Id) is { Findings.Count: 0, Records: [
                 { SubjectId: "ivo-frost", CitedChapters: [1], Response: "She asks for a receipt." } early,
                 { SubjectId: "ivo-frost", CitedChapters: [2], Response: "She gives him the letter." } late] } &&
-            early.Levels["trust"] == "Low" && late.Levels["trust"] == "High",
+            early.Levels["trust"] == "Low" && late.Levels["trust"] == "High" &&
+            early.Applies(1) && early.Applies(3) && !early.Applies(2) && !late.Applies(3),
             "period headings bind ratings and evidence even when the prose is written out of order");
         Console.WriteLine("Passed late relationship revisions, conflict review, privacy, partial ZIP and uncertain identities.");
     }
@@ -693,7 +694,8 @@ internal static class BookProjectImportChecks
             "the configured authored project imports its complete manuscript, cast, world evidence and story artwork");
         var cast = await CastPackage.LoadAsync(Path.Combine(studio.Folder(authored.Id), PersonalUploadInput.CastPackage),
             authored.CastDigest!, default);
-        if (published != null) CastIdentityChecks.CheckEdition(cast, published.Current("gold-rush"));
+        if (published != null && editionPath != null)
+            CastIdentityChecks.CheckEdition(cast, published.Current(authored.BookId), editionPath);
         if (editionPath != null && File.Exists(Path.Combine(editionPath, "authoring", "adaptation.json")))
             await ResponseApprovalChecks.CheckAdaptationAsync(cast, authoredSource, editionPath);
         cast.WriteIdentities(studio.Folder(authored.Id), authoredSource, default);

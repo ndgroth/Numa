@@ -148,7 +148,7 @@
 }
 <section class="paper reader">
 <numa-sound data-toolbar="reading-sound" data-plan="@Url.Page("/Preview","Sound",new {id=Model.Id,build=Model.Build,revision=Model.Run.Revision,part=Model.Segment})" data-reading="@Model.Run.Id" data-turn="@(Model.Run.Revision+1)" data-active="@(Model.Ended ? "no" : "yes")"></numa-sound>
-<script type="module" src="/sound-library/reading-sound.js?v=42"></script>
+<script type="module" src="/sound-library/reading-sound.js?v=44"></script>
 <script type="module" src="/sound-library/read-aloud.js?v=27"></script>
 @if(Model.Error!=null){<p class="error" role="alert">@Model.Error</p>}
 @if(Model.Clarifications.Count>0){

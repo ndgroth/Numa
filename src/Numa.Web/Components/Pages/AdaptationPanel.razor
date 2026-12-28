@@ -1,0 +1,28 @@
+@if (Note.Review.Reflection is {} reflection)
+{
+    <p>@reflection</p>
+}
+@if (Note.Position is {} position)
+{
+    <p>@position</p>
+}
+<details>
+    <summary>What led here · @Note.Review.Experiences.Count earlier @(Note.Review.Experiences.Count==1 ? "occasion" : "occasions")</summary>
+    @if (Note.PreviousTurn is int earlier)
+    {
+        <p>My earlier position on turn @earlier · @Note.PreviousPosition</p>
+    }
+    <ol>
+        @foreach(var entry in Note.Review.Experiences)
+        {
+            <li>
+                <small>Chapter @entry.Chapter · turn @entry.Revision</small>
+                <p><q>@entry.Cue</q></p>
+                <p>@entry.Meaning</p>
+            </li>
+        }
+    </ol>
+</details>
+@code {
+    [Parameter,EditorRequired] public AdaptationNote Note {get;set;}=null!;
+}

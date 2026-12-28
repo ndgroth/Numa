@@ -36,6 +36,20 @@ The comparison uses a bounded search. An unsuccessful search leaves open the pos
 
 The comparison excludes the immediate wording of the chosen actions. A difference may appear later. The stop message explains where the comparison ended.
 
+### Does an earned choice lead to another?
+
+Studio can try one additional local choice in each reading. In two copies of that reading it takes the choice in one and skips it in the other. It then follows the same character through up to eight identical moves. For example, signing a register might let you stamp a receipt. Studio checks whether you can redeem the voucher later if you signed but skipped the stamp.
+
+Studio shows the later action when the intermediate choice supplied a prerequisite or removed a blocker, the difference persisted and the action worked only in the copy that took the choice. The outcome must survive a reload. The check stops if the routes diverge. An absent result leaves other possible paths open.
+
+These extra checks appear in the interactive review. The [comparison download](comparison-replay.md) covers the original two readings and their exclusive actions.
+
+### Checking decisions automatically
+
+The **Earned decisions** measure in Story intelligence samples up to 24 authored character decisions, with at most two per viewpoint. It counts only pairs available at the same visit. Both readings follow the same character for up to 16 moves. If one choice stays in place, the reader then takes the same departure as the path that skipped it. An earned action must work after reload, be rejected on the other path and retain its outcome after reopening. The report distinguishes actions displayed as suggestions from additional eligible actions.
+
+An unvisited scene or a pair with a blocked option cannot establish an outcome. A change to the wording, the order of the four suggestions or a hidden state alone earns no credit. Paths that separate or reach the step limit are listed separately from comparisons that reached the same ending with no observed difference.
+
 ## Batch 4 · Review a playtest
 
 Open **Playtest** after taking a turn. In a browser with JavaScript enabled, these filters run locally on the retained history.
@@ -58,4 +72,4 @@ dotnet run --project tests/Numa.Checks --no-build -- --studio-routes
 node --test tests/browser/studio_history.mjs
 ```
 
-With the development editions installed, `--current-edition` checks Nika, including a late Max decision and Karla’s delayed callback. The `--reader-history` suite also checks the route counts against the scenes in War and Peace.
+With the development editions installed, `--current-edition` checks Nika, including a late Max decision and Karla’s delayed callback. Run `--route-review <edition-folder>` for the independent ferry example and the selected book’s character routes. The `--reader-history` suite also checks the route counts against the scenes in War and Peace.

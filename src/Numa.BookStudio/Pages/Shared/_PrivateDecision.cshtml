@@ -1,0 +1,221 @@
+@model EditModel
+@{
+    var scene=Model.Draft.Scenes[Model.Index];
+    var prior=Model.Draft.PrivateDecisions?.SingleOrDefault(p=>p.Viewpoint==scene.Viewpoint && p.Order==scene.Order);
+    var moment=prior?.Moment;
+    var plan=prior?.Reaction;
+    var review=prior?.Expectation;
+    string[] phases=["hopeful","wary","conflicted","reconsidered","resolved"];
+    var route=Model.Draft.Scenes.Where(s=>s.Viewpoint==scene.Viewpoint).OrderBy(s=>s.Order);
+    var earlier=route.Where(s=>s.Order<scene.Order && Model.Draft.PrivateDecisions?.Any(p=>p.Viewpoint==scene.Viewpoint && p.Order==s.Order && p.Moment!=null)==true).ToArray();
+}
+<details>
+    <summary>Private decisions and independent responses · scene @scene.Order</summary>
+    <p>A reader can pause once here. Only this viewpoint sees the paragraph and its competing wishes. Use a visible detail as the cue. A memory must point to a witnessed detail. Rehearsal can build on an imagined possibility.</p>
+    <div class="pair">
+        <label>Private moment
+            <select name="inner.kind">
+                <option value="">None</option>
+                @foreach(var kind in new[]{"imagined","rehearsed","witnessed","remembered"})
+                {<option value="@kind" selected="@(moment?.Kind==kind)">@kind</option>}
+                <option value="weighed" selected="@(moment?.Kind=="weighed")">Weigh earlier encounters</option>
+                <option value="intended" selected="@(moment?.Kind=="intended")">Set a private aim</option>
+                <option value="guarded" selected="@(moment?.Kind=="guarded")">Consider what they noticed</option>
+                <option value="watched" selected="@(moment?.Kind=="watched")">Notice where they are looking</option>
+                <option value="study" selected="@(moment?.Kind=="study")">Study the gesture quietly</option>
+                <option value="attention" selected="@(moment?.Kind=="attention")">A detail catches their attention</option>
+                <option value="adaptation" selected="@(moment?.Kind=="adaptation")">Reflect on a changing routine</option>
+            </select>
+        </label>
+        <label>Earlier experience
+            <select name="inner.earlier">
+                <option value="">Independent</option>
+                @foreach(var s in earlier){<option value="@s.Order" selected="@(prior?.EarlierOrder==s.Order)">@s.Order · @s.Title</option>}
+            </select>
+        </label>
+    </div>
+    <label>Exact phrase from this scene<input name="inner.cue" maxlength="200" value="@moment?.Cue" /></label>
+    <label>Private paragraph<textarea name="inner.thought" maxlength="900">@moment?.Thought</textarea></label>
+    <div class="pair">
+        <label>Hope<input name="inner.hope" maxlength="240" value="@moment?.Hope" /></label>
+        <label>Fear<input name="inner.fear" maxlength="240" value="@moment?.Fear" /></label>
+    </div>
+    <label>Private desire, optional<input name="inner.desire" maxlength="240" value="@moment?.Desire" /></label>
+    <partial name="_SelectiveAttention" model="Model" />
+    <partial name="_PersonalAdaptation" model="Model" />
+    <details open="@(moment?.Perception!=null)">
+        <summary>Body language and awareness of attention</summary>
+        <p>For <strong>Notice where they are looking</strong>, choose someone openly watching this viewpoint in the attention register. Use a short phrase from the evidence as the cue above. For <strong>Study the gesture quietly</strong>, cite a visible detail without assuming who is watching. Leave Earlier experience blank.</p>
+        <label>Whose gesture?<select name="inner.subject">
+            <option value="">Choose someone present</option>
+            @foreach(var id in scene.Present.Where(p=>p!=scene.Viewpoint))
+            {<option value="@id" selected="@(moment?.Perception?.PersonId==id)">@id</option>}
+        </select></label>
+        <p>Use the private paragraph for the viewpoint’s reading of the sign. Give another plausible explanation and their own reaction. A glance might embarrass one person and reassure another.</p>
+        <label>Felt response<textarea name="inner.feeling" maxlength="320">@moment?.Perception?.Reaction</textarea></label>
+        <label>Another possible meaning<textarea name="inner.otherReading" maxlength="480">@moment?.Perception?.Alternative</textarea></label>
+        <p>Use Required moment below to make a decision depend on this observation. Remembered or suspected attention never establishes another person’s agreement.</p>
+    </details>
+    <details open="@(prior?.Purpose!=null || prior?.Suspicion!=null)">
+        <summary>Private purpose and outward impression</summary>
+        <p>For <strong>Set a private aim</strong>, describe the real aim in Private desire above. Keep the earlier experience blank. Choose an ordinary visible action that can also be taken for an innocent reason. Its words and effects stay the same either way.</p>
+        <label>Outward action<select name="inner.move">
+            <option value="">Choose a visible action</option>
+            @foreach (var (i,c) in scene.Choices.Index())
+            {<option value="@(i+1)" selected="@(prior?.Purpose?.Choice==i+1)">@c.Label · @c.Outcome</option>}
+        </select></label>
+        <label>Exact visible gesture in the outcome, as a witness could remember it<input name="inner.gesture" maxlength="220" value="@prior?.Purpose?.Cue" /></label>
+        <label>Impression the viewpoint hopes to give<textarea name="inner.impression" maxlength="360">@prior?.Purpose?.Impression</textarea></label>
+        <p>For <strong>Consider what they noticed</strong>, choose the earlier private aim above. Cite a visible sign in this scene. Give the viewpoint’s suspicion in the private paragraph. The person must be in both scenes. They may have missed the original action.</p>
+        <label>Person whose reaction is in doubt<select name="inner.person">
+            <option value="">Choose someone present</option>
+            @foreach(var p in scene.Participants)
+            {<option value="@p.PersonId" selected="@(prior?.Suspicion?.PersonId==p.PersonId)">@p.PersonId</option>}
+        </select></label>
+        <label>Another explanation for the visible sign<textarea name="inner.alternative" maxlength="480">@prior?.Suspicion?.Alternative</textarea></label>
+        <p>Use the required moment below to offer a change of approach. An earlier aim needs its public action as well. A suspicion grants no knowledge of the other person’s thoughts.</p>
+    </details>
+    <details open="@(review!=null)">
+        <summary>Changing expectations · @(review?.Encounters.Count ?? 0) earlier decisions</summary>
+        <p>Choose <strong>Weigh earlier encounters</strong> above. Write the question in the private paragraph and keep it open enough for a reader who missed some evidence. This replaces the single earlier experience.</p>
+        <p>Cite two to eight decisions from earlier chapters in order. Copy a phrase from each outcome. Describe the interpretation at that time. A skipped decision contributes nothing.</p>
+        <details>
+            <summary>Earlier choices on this route</summary>
+            @foreach(var s in route.Where(s=>s.Chapter<scene.Chapter && s.Choices.Count>0).TakeLast(100))
+            {
+                <details>
+                    <summary>Scene @s.Order · chapter @s.Chapter · @s.Title</summary>
+                    <ol>@foreach(var c in s.Choices){<li>@c.Label · @c.Outcome</li>}</ol>
+                </details>
+            }
+            <p class="hint">Up to 100 recent scenes are shown. You can also use an earlier scene from the chapter list.</p>
+        </details>
+        @for(int i=0;i<8;i++)
+        {
+            var e=review?.Encounters.ElementAtOrDefault(i);
+            var key=$"inner.past{i}.";
+            <details open="@(e!=null || i<2)">
+                <summary>Encounter @(i+1) @e?.Cue</summary>
+                <div class="pair">
+                    <label>Scene order<input type="number" name="@(key+"order")" value="@e?.Order" /></label>
+                    <label>Choice number<input type="number" min="1" name="@(key+"choice")" value="@e?.Choice" /></label>
+                </div>
+                <label>Exact words of the outcome<input name="@(key+"cue")" maxlength="220" value="@e?.Cue" /></label>
+                <label>Effect on the question
+                    <select name="@(key+"effect")">
+                        <option value="supports" selected="@(e?.Effect=="supports")">Supports the hope</option>
+                        <option value="challenges" selected="@(e?.Effect=="challenges")">Gives weight to the fear</option>
+                        @if(i>0)
+                        {
+                            <option value="reconsiders" selected="@(e?.Effect=="reconsiders")">Reinterprets the earlier evidence</option>
+                            <option value="resolves" selected="@(e?.Effect=="resolves")">Settles the question so far</option>
+                        }
+                    </select>
+                </label>
+                <label>What it meant then<input name="@(key+"meaning")" maxlength="220" value="@e?.Meaning" /></label>
+            </details>
+        }
+        <p>Make different decisions available after the reader reflects. Opposing experiences leave the character conflicted even when one side has more evidence. A reinterpretation or resolution requires earlier evidence. A fresh experience can reopen the question. Leave a way onward without reflection.</p>
+        <details>
+            <summary>What the moment means now · optional</summary>
+            <p>Write only what this viewpoint can know on every path to that response. Each paragraph stays in the private reflection.</p>
+            @foreach(var phase in phases)
+            {
+                <label>When @phase<textarea name="@("inner.now."+phase)" maxlength="480">@review?.Reflections?.GetValueOrDefault(phase)</textarea></label>
+            }
+        </details>
+        @for(int i=0;i<5;i++)
+        {
+            var response=review?.Decisions.ElementAtOrDefault(i);
+            var key=$"inner.response{i}.";
+            <div class="pair">
+                <label>Response @(i+1)<select name="@(key+"choice")">
+                    <option value="">No condition</option>
+                    @foreach(var (j,c) in scene.Choices.Index())
+                    {<option value="@(j+1)" selected="@(response?.Choice==j+1)">@c.Label</option>}
+                </select></label>
+                <label>When<select name="@(key+"phase")">
+                    @foreach(var phase in phases){<option value="@phase" selected="@(response?.Condition.Phase==phase)">@phase</option>}
+                </select></label>
+                <label>Minimum experiences<input type="number" min="1" max="8" name="@(key+"minimum")" value="@response?.Condition.Minimum" /></label>
+            </div>
+        }
+    </details>
+    <p>Make one real decision depend on a private moment. Leave an independent route onward. A private moment gives no permission.</p>
+    <div class="pair">
+        <label>Required moment<select name="inner.source">
+            <option value="">None</option>
+            @foreach(var s in earlier.Append(scene)){<option value="@s.Order" selected="@(prior?.ActAfterOrder==s.Order)">@s.Order · @s.Title</option>}
+        </select></label>
+        <label>Required expectation, if any<select name="inner.phase">
+            <option value="">Any private moment above</option>
+            @foreach(var phase in phases){<option value="@phase" selected="@(prior?.ActCondition?.Phase==phase)">@phase</option>}
+        </select></label>
+        <label>Minimum experiences<input type="number" min="1" max="8" name="inner.minimum" value="@prior?.ActCondition?.Minimum" /></label>
+        <label>Required attention, if any<select name="inner.focus.required">
+            <option value="">Any response</option>
+            <option value="linger" selected="@(prior?.ActAttention?.Path=="linger")">Stay with the detail</option>
+            <option value="redirect" selected="@(prior?.ActAttention?.Path=="redirect")">Turn attention elsewhere</option>
+            <option value="conceal" selected="@(prior?.ActAttention?.Path=="conceal")">Keep the interest private</option>
+        </select></label>
+        <label>At the time of that response<select name="inner.focus.history">
+            <option value="">Either history</option>
+            <option value="recalled" selected="@(prior?.ActAttention?.Recalled==true)">Earlier experience came to mind</option>
+            <option value="fresh" selected="@(prior?.ActAttention?.Recalled==false)">No active recollection</option>
+        </select></label>
+        <label>Real decision<select name="inner.act">
+            <option value="">None</option>
+            @foreach(var (i,c) in scene.Choices.Index()){<option value="@(i+1)" selected="@(prior?.ActChoice==i+1)">@c.Label</option>}
+        </select></label>
+        <partial name="_AdaptationCondition" model='@(("inner.arc.required.",prior?.ActAdaptation))' />
+    </div>
+    <details>
+        <summary>Independent plan after a witnessed action</summary>
+        <p>Only someone who saw the action can respond. The character weighs two motives. Preparation spends a private resource shared across their plans with that resource name. A later boundary can stop the follow-up.</p>
+        <div class="pair">
+            <label>Trigger<select name="inner.choice">
+                <option value="">No plan</option>
+                @foreach(var (i,c) in scene.Choices.Index()){<option value="@(i+1)" selected="@(plan?.Choice==i+1)">@c.Label</option>}
+            </select></label>
+            <label>Observer<select name="inner.actor"><option value="">Choose someone watching</option>
+                @foreach(var p in scene.Participants.Where(p=>p.ObservesActions)){<option value="@p.PersonId" selected="@(plan?.ActorId==p.PersonId)">@p.PersonId</option>}
+            </select></label>
+        </div>
+        <label>Activity shared with any participation rules<input name="inner.topic" maxlength="80" value="@plan?.Topic" /></label>
+        <label>Exact evidence in this scene<input name="inner.evidence" maxlength="500" value="@plan?.Evidence" /></label>
+        <label>Visible signal quoted from the triggering outcome<input name="inner.signal" maxlength="240" value="@plan?.Signal" /></label>
+        <div class="pair">
+            <label>Private aim<input name="inner.aim" maxlength="500" value="@plan?.Aim" /></label>
+            <label>Strength<input type="number" min="1" max="100" name="inner.value" value="@plan?.Value" /></label>
+            <label>Reason to hold back<input name="inner.caution" maxlength="500" value="@plan?.Caution" /></label>
+            <label>Strength<input type="number" min="1" max="100" name="inner.reserve" value="@plan?.Reserve" /></label>
+            <label>Minutes to decide<input type="number" min="1" max="525600" name="inner.delay" value="@plan?.Delay" /></label>
+            <label>Additional minutes to follow through<input type="number" min="1" max="525600" name="inner.follow" value="@plan?.FollowAfter" /></label>
+        </div>
+        <label>Resource name<input name="inner.resource" maxlength="120" value="@plan?.Resource" /></label>
+        <div class="pair">
+            <label>Starting amount<input type="number" min="0" max="1000000" name="inner.budget" value="@plan?.Budget" /></label>
+            <label>Preparation cost<input type="number" min="1" max="1000000" name="inner.expense" value="@plan?.Expense" /></label>
+        </div>
+        <p>Describe only what a present witness could see.</p>
+        <label>Preparation<input name="inner.preparation" maxlength="600" value="@plan?.Preparation" /></label>
+        <label>Follow-through<input name="inner.completion" maxlength="600" value="@plan?.Completion" /></label>
+        <label>Holding back<input name="inner.defer" maxlength="600" value="@plan?.Defer" /></label>
+        <p>Optional change to this viewpoint’s trust in the actor, only if present and able to see the action. Keep the corresponding description within 240 characters.</p>
+        <div class="pair">
+            <label>On seeing follow-through<input type="number" min="-1" max="1" name="inner.completionTrust" value="@plan?.CompletionTrust" /></label>
+            <label>On seeing restraint<input type="number" min="-1" max="1" name="inner.deferralTrust" value="@plan?.DeferralTrust" /></label>
+        </div>
+        <label>Return to this place<select name="inner.return"><option value="">Choose a later scene</option>
+            @foreach(var s in route.Where(s=>s.Order>scene.Order && s.Location==scene.Location))
+            {<option value="@s.Order" selected="@(plan?.ReturnOrder==s.Order)">@s.Order · @s.Title · @string.Join(" / ",s.Choices.Select((c,i)=>$"{i+1}. {c.Label}"))</option>}
+        </select></label>
+        <p>Use a different surviving physical trace for each outcome. Choose two decisions from the numbered list above. A third option must remain available when neither trace is found.</p>
+        <div class="pair">
+            <label>Trace after follow-through<input name="inner.trace" maxlength="600" value="@plan?.Trace" /></label>
+            <label>Decision number<input type="number" min="1" name="inner.traceChoice" value="@plan?.TraceChoice" /></label>
+            <label>Trace after holding back<input name="inner.otherTrace" maxlength="600" value="@plan?.OtherTrace" /></label>
+            <label>Decision number<input type="number" min="1" name="inner.otherChoice" value="@plan?.OtherChoice" /></label>
+        </div>
+    </details>
+</details>

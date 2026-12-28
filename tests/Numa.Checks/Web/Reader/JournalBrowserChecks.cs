@@ -33,6 +33,13 @@ public sealed class JournalBrowserChecks : ComponentBase
         for (var i = 0; i < 14; i++)
             before = await library.CustomAsync(before.Id, before.Revision, "wait 1 minute", before.SubmissionId);
 
+        var catalog = new BookCatalog(Program.LatestBookPath("gold-rush"));
+        var personal = new ReaderLibrary(catalog,new MemoryStore(),new TestIdentity("reader-a"),writer,menus);
+        var karla = await personal.StartAsync("gold-rush","as-karla-reich");
+        foreach (var choice in new[] { "view-karla-reich-1-a","view-karla-reich-2-a","view-karla-reich-3-a","view-karla-reich-4-recall" })
+            karla = await personal.ChooseAsync(karla.Id,karla.Revision,choice,karla.SubmissionId);
+        var journal = personal.ReviewDecisions(await personal.GetAsync(karla.Id));
+
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
             EnvironmentName = Environments.Production,
@@ -46,7 +53,8 @@ public sealed class JournalBrowserChecks : ComponentBase
         builder.Services.AddRazorComponents().AddInteractiveServerComponents();
         builder.Services.AddSingleton(library);
         builder.Services.AddSingleton(before);
-        builder.Services.AddSingleton(new BookCatalog(Program.LatestBookPath("gold-rush")).Current("gold-rush"));
+        builder.Services.AddSingleton(catalog.Current("gold-rush"));
+        builder.Services.AddSingleton(journal);
         await using var app = builder.Build();
         app.UseStaticFiles();
         app.UseAntiforgery();
@@ -74,7 +82,9 @@ public sealed class JournalBrowserChecks : ComponentBase
         Check.That(after.Revision == before.Revision + 4 && after.Bookmarks.Count == 0 && after.Minute == before.Minute &&
             after.History.SequenceEqual(before.History) && after.Choices.SequenceEqual(before.Choices) && provider.Calls == 0,
             "only two bookmark additions and removals were saved, with no new turn or provider calls");
-        Console.WriteLine("Passed interactive journal navigation, bookmark focus, passage search and private shared pages.");
+        Check.That((await personal.GetAsync(karla.Id)).Revision == karla.Revision && (await personal.RunsAsync()).Count == 1,
+            "The browser replayed a saved suggestion without creating a path or changing the reading.");
+        Console.WriteLine("Passed interactive journal navigation, decision previews, bookmark focus, search and private shared pages.");
     }
 
     protected override void BuildRenderTree(RenderTreeBuilder builder)
@@ -96,7 +106,7 @@ public sealed class JournalBrowserChecks : ComponentBase
         builder.AddMarkupContent(2, """</div></main><script src="/_framework/blazor.web.js"></script></body></html>""");
     }
 
-    public sealed class JournalPanel(ReaderLibrary library, ReadingView opening) : ComponentBase
+    public sealed class JournalPanel(ReaderLibrary library, ReadingView opening, DecisionJournal journal) : ComponentBase
     {
         private ReadingView view = opening;
 
@@ -123,6 +133,16 @@ public sealed class JournalBrowserChecks : ComponentBase
             builder.CloseComponent();
             builder.OpenComponent<SharedPanel>(11);
             builder.CloseComponent();
+            builder.OpenElement(12,"div");
+            builder.AddAttribute(13,"class","decision-detail");
+            builder.OpenComponent<ConsequencePanel>(14);
+            builder.AddComponentParameter(15,nameof(ConsequencePanel.Entry),journal.Search("",true).Single(d => d.Turn == 1));
+            builder.AddComponentParameter(16,nameof(ConsequencePanel.Trace),journal.Trace(1));
+            builder.AddComponentParameter(17,nameof(ConsequencePanel.ChapterLabel),(Func<int,string>)(n => n.ToString()));
+            builder.AddComponentParameter(18,nameof(ConsequencePanel.Compare),
+                (Func<int,int,CancellationToken,Task<DecisionReplay>>)journal.CompareAsync);
+            builder.CloseComponent();
+            builder.CloseElement();
         }
 
         private async Task BookmarkAsync(ReadingJournal.BookmarkChange change)

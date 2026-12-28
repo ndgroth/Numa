@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.StaticFiles;
 using Numa.Core;
+using Numa.BookStudio;
 
 namespace Numa.Web.Services;
 
@@ -32,7 +33,7 @@ public static class ReaderSetup
                 var id = context.Principal.FindFirstValue(ClaimTypes.NameIdentifier);
                 if (id is null || !AccountEndpoints.AllowsAccount(id, env) ||
                     !await context.HttpContext.RequestServices.GetRequiredService<PostgresReadingStore>()
-                        .IsAccountActiveAsync(id, context.HttpContext.RequestAborted))
+                        .IsAccountActiveAsync(id, ReaderSession.PasswordVersion(context.Principal), context.HttpContext.RequestAborted))
                 {
                     context.RejectPrincipal();
                     await context.HttpContext.SignOutAsync(Scheme);
@@ -50,18 +51,37 @@ public static class ReaderSetup
         services.AddSingleton<AiCreditAccess>();
         services.AddSingleton<IModelSettingsRepository>(sp => sp.GetRequiredService<PostgresReadingStore>());
         services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<PasswordResetDelivery>();
+        services.AddReaderWorker<PasswordResetWorker>();
         services.AddSingleton<SoundDirector>();
         services.AddSingleton<ReaderMediaScope>();
         services.AddReaderWorker<ReaderImages>();
         services.AddSoundLibrary();
         services.AddSingleton<ModelSettingsCatalog>();
         services.AddSingleton<IModelTaskSettings>(sp => sp.GetRequiredService<ModelSettingsCatalog>());
-        services.AddHttpClient<IStoryProvider, OpenRouterClient>(client => client.Timeout = TimeSpan.FromSeconds(130));
-        services.AddStoryWriter(config, env.IsDevelopment());
+        services.AddHttpClient<IStoryProvider, OpenRouterClient>(client => client.Timeout = TimeSpan.FromSeconds(130))
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect=false,UseCookies=false });
+        services.AddRoutedStoryWriter(config, env.IsDevelopment());
         services.AddScoped<MenuComposer>();
         services.AddSingleton(new BookPromotions(config));
         services.AddScoped<ReaderLibrary>();
-        if (env.IsDevelopment()) services.AddScoped<ChapterJumpService>();
+        services.AddSingleton<ProfileEditions>(sp =>
+        {
+            var store = sp.GetRequiredService<PostgresReadingStore>();
+            var source = sp.GetService<LinkedProfileAuthors>();
+            return new(store, (IProfileAuthorStore?)source ?? store, (IProfileEstimateStore?)source ?? store,
+                sp.GetService<Numa.BookStudio.OllamaProfileReader>());
+        });
+        services.AddSingleton<IProfileEditionSource>(sp => sp.GetRequiredService<ProfileEditions>());
+        if (env.IsDevelopment() || env.IsEnvironment(HomeReader.EnvironmentName))
+            services.AddSingleton(sp => new LinkedProfileAuthors(sp.GetRequiredService<PostgresReadingStore>(), config, env));
+        if (env.IsDevelopment())
+        {
+            services.AddScoped<ChapterJumpService>();
+            services.AddScoped<CharacterProfileService>();
+            services.AddSingleton<IExchangeReader, Numa.BookStudio.OllamaExchangeReader>();
+            services.AddSingleton<IConductReader, Numa.BookStudio.OllamaConductReader>();
+        }
         services.AddScoped<SharedLibrary>();
         services.AddSingleton<Microsoft.AspNetCore.Identity.IPasswordHasher<string>, Microsoft.AspNetCore.Identity.PasswordHasher<string>>();
         services.AddScoped<AccountView>();

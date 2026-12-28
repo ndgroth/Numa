@@ -13,16 +13,29 @@ public sealed class PlaytestEdition
     private long revision = -1;
     public PublishedBook? Current { get; private set; }
     internal string? BookId { get; }
+    internal string? BenchmarkBookId { get; }
     internal string? LoadError { get; private set; }
 
-    public PlaytestEdition(IConfiguration configuration, IEditionEditorialFiles editorial)
+    internal string? RehearsalPath { get; }
+    internal string? ExpansionReference { get; }
+    public PlaytestEdition(IConfiguration configuration, IEditionEditorialFiles editorial,IHostEnvironment? environment=null)
     {
         this.editorial = editorial;
+        if (configuration["Numa:Studio:ExpansionReference"] is {Length:>0} reference)
+        {
+            if (Path.IsPathFullyQualified(reference)) ExpansionReference=reference;
+            else if (environment?.IsDevelopment()==true)
+                ExpansionReference=Path.GetFullPath(reference,environment.ContentRootPath);
+        }
         var bookId = configuration["Numa:Studio:PlaytestBook"];
+        BenchmarkBookId = BenchmarkReview.ReferenceId(configuration);
         if (string.IsNullOrWhiteSpace(bookId)) return;
         if (bookId.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not '-' and not '_'))
             throw new InvalidDataException("The playtest book must be a book identifier.");
         BookId = bookId;
+        if (environment?.IsDevelopment()==true &&
+            configuration["Numa:Studio:ResponseRehearsal"] is {Length:>0} path)
+            RehearsalPath=Path.GetFullPath(path,environment.ContentRootPath);
     }
 
     public void Load(IReadOnlyList<StoredEdition> editions)

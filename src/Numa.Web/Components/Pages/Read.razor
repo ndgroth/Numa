@@ -7,10 +7,10 @@
 @implements IDisposable
 
 @{
-    var departure = sourceSegment == 0 && view?.Departure is { } prior &&
+    var departure = !AlternateText && sourceSegment == 0 && view?.Departure is { } prior &&
         (CurrentSegment?.Blocks ?? view.Passage).Any(block => block.BeginsArrival) ? prior : null;
 }
-<PageTitle>@(view is null ? "Reading" : departure is null ? view.SceneTitle + " · " + view.BookTitle : view.BookTitle) · Numa</PageTitle>
+<PageTitle>@(view is null ? "Reading" : NeedsConfirmation || WaitingForNotice || departure != null ? view.BookTitle : view.SceneTitle + " · " + view.BookTitle) · Numa</PageTitle>
 <ReadingStatus @ref="status" @key="Id" ReadingId="Id" Loading="@(view is null && !missing && !recovery.Interrupted)" Completed="completedRequests" />
 @if (view is null)
 {
@@ -28,20 +28,51 @@
         }
     </section>
 }
+else if (NeedsConfirmation)
+{
+    <ReadingConfirmation Title="@view.BookTitle" Age="@(view.AudienceAge ?? 18)" Confirm="()=>confirmedReading=view.Id" />
+}
+else if (WaitingForNotice)
+{
+    <section class="notice-page" aria-live="polite">
+        @if (checkedNotice == (view.Id,view.Revision))
+        {
+            <h1>Before you read</h1>
+            @foreach (var note in view.Notices) { <p>@note.Text</p> }
+            @if (HasSavedExpansion)
+            {
+                <button type="button" class="button button-primary" @onclick="()=>OpenPassage(false)">Read AI expansion</button>
+                <button type="button" class="button button-secondary" @onclick="()=>OpenPassage(false,true)">Read the author’s original</button>
+            }
+            else
+            {
+                <button type="button" class="button button-primary" @onclick="()=>OpenPassage(false)">Read this passage</button>
+            }
+            @if (CanReadBrief)
+            {
+                <button type="button" class="button button-secondary" @onclick="()=>OpenPassage(true)">Read the brief version</button>
+            }
+            <a class="text-link" href="/bookshelf">Return to bookshelf</a>
+        }
+    </section>
+}
 else
 {
-    var blocks = CurrentSegment?.Blocks ?? view.Passage;
+    var blocks = PresentedBlocks(view);
     var displayed = view;
     @if (view.Personas.Count > 0)
     {
         <numa-backdrop-source hidden book="@view.BookId"></numa-backdrop-source>
     }
     var atCut = CurrentSegment?.AfterParagraph is not null;
-    var viewpoint = atCut ? null : view.Viewpoint;
-    var hasIllustration = illustration.Url is not null;
+    var viewpoint = atCut || HideArt ? null : view.Viewpoint;
+    var hasIllustration = !HideArt && illustration.Url is not null;
     <div class="reading-room @(FocusActive ? "is-focused" : "") @(view.Personas.Count > 0 ? "choosing-character" : "")"
          data-panel="@panel" data-revision="@view.Revision">
-        <AmbientLight View="displayed" Segment="sourceSegment" />
+        @if (!AlternateText)
+        {
+            <AmbientLight View="displayed" Segment="sourceSegment" />
+        }
         <header class="reader-heading">
             <div class="scene-title">
                 <p class="edition">
@@ -86,8 +117,8 @@ else
                     }
                 </div>
             }
-            <numa-reader-image @ref="imageLoader" @key="Id" data-url="@illustration.Url" hidden></numa-reader-image>
-            @if (illustration.Preparing)
+            <numa-reader-image @ref="imageLoader" @key="Id" data-url="@(HideArt ? null : illustration.Url)" hidden></numa-reader-image>
+            @if (!HideArt && illustration.Preparing)
             {
                 <p class="illustration-progress" role="status">Preparing illustration…</p>
             }
@@ -132,15 +163,18 @@ else
         </SectionContent>
         @* Keep modal dialogs and spending notices outside the collapsible book menu. *@
         <SectionOutlet SectionName="reading-recap-dialog" />
-        <ReaderGallery @key="view.Id" View="view" Busy="busy" SourceSegment="sourceSegment" MediaToken="@MediaToken" />
-        @if (view.Personas.Count == 0 && !view.Ended && (!atCut || view.Generation.Mode != GenerationMode.Authored))
+        @if (!HideArt)
+        {
+            <ReaderGallery @key="view.Id" View="view" Busy="busy" SourceSegment="sourceSegment" MediaToken="@MediaToken" />
+        }
+        @if (view.Personas.Count == 0 && (!view.Ended || view.Generation.Explicit) && (!atCut || view.Generation.Mode != GenerationMode.Authored))
         {
             <AuthorizeView>
                 <Authorized Context="account">
                     @if (account.User.HasClaim("numa.account", "true"))
                     {
                         <ReaderGeneration @key="PageKey" View="displayed" Busy="@(busy || review is not null || checkingReview)"
-                                          AtCut="atCut" @bind-OneShot="paidAi" PrepareChapter="PrepareChapter"
+                                          AtCut="atCut" ConfirmedAdult="ConfirmedAdult" Brief="brief" @bind-OneShot="paidAi" PrepareChapter="PrepareChapter"
                                           Save="settings => ChangeGeneration(displayed, settings)" />
                     }
                 </Authorized>
@@ -150,9 +184,12 @@ else
             @if (developer.User.HasClaim(ChapterJumpService.LocalDeveloper, "true"))
             {
                 <ChapterJump @key="view.Id" View="view" Busy="@(busy || review is not null || checkingReview || recovery.Interrupted)" />
+                <CharacterTimeline @key="(nameof(CharacterTimeline), view.Id)" View="view" Saved="Load"
+                                   Busy="@(busy || review is not null || checkingReview || recovery.Interrupted)" />
             }
         </AuthorizeView>
         <SectionContent SectionName="book-navigation">
+            <SectionOutlet SectionName="character-timeline-tool" />
             @if (displayed.History.Count >= 2)
             {
                 <button type="button" class="shelf-link" data-observe="reconsider" data-close-menu
@@ -199,8 +236,31 @@ else
                 </div>
             </dialog>
         }
-        <numa-sound data-toolbar="reading-sound" data-plan="@MediaUrl($"/readings/{Id:D}/sound/{view.Revision}")" data-reading="@Id"
-                        data-turn="@view.History.Count" data-active="@(panel == ReaderTab.Read && !view.Ended ? "yes" : "no")"></numa-sound>
+        @if (!AlternateText && !settings.MuteEffects)
+        {
+            <numa-sound data-toolbar="reading-sound" data-plan="@MediaUrl($"/readings/{Id:D}/sound/{view.Revision}")" data-reading="@Id"
+                            data-turn="@view.History.Count" data-active="@(panel == ReaderTab.Read && !view.Ended ? "yes" : "no")"></numa-sound>
+        }
+        @if (view.Treatments is {} options && !brief && !Expanded && panel==ReaderTab.Read)
+        {
+            <TreatmentPicker @key="(nameof(TreatmentPicker),view.Id,view.Revision)" Options="options" Levels="narrativeLevels" Selected="ShownTreatment"
+                Live="alternateWording" SignedIn="signedIn" Budget="view.Generation.TurnLimitCents"
+                Busy="@(busy || review!=null || checkingReview)" SaveLevels="SaveLevelsAsync"
+                Show="option=>SelectTreatment(option,false)" ShowLive="option=>SelectTreatment(option,true)" Rephrase="Rephrase" />
+        }
+        @if (CanPresentExpansion && panel==ReaderTab.Read && treatmentText==null)
+        {
+            <ReaderExpansion @key="(view.Id,view.Revision)" View="displayed" Showing="Expanded" Expanding="expanding"
+                Busy="@(busy || review!=null || checkingReview)" Toggle="()=>ToggleExpansion(displayed)"
+                Expand="()=>ExpandCurrent(displayed)" />
+        }
+        @if (CanReadBrief && panel==ReaderTab.Read)
+        {
+            <div class="brief-passage">
+                @if (!CanPresentExpansion) { <span>@(brief ? "Brief version" : "Full passage")</span> }
+                <button type="button" class="text-link" disabled="@busy" @onclick="ToggleBrief">@(brief ? "Read full passage" : "Read brief version")</button>
+            </div>
+        }
 
         @if (recovery.Interrupted)
         {
@@ -224,7 +284,7 @@ else
 
         @* Keep the actual picture mounted across turns. A no-store plate may
            be unavailable if a new image and the network both fail. *@
-        <div class="scene-grid @(hasIllustration ? "" : viewpoint is null ? "text-only" : "portrait-only")" @key="(view.Id, view.ViewpointId)"
+        <div class="scene-grid @(hasIllustration ? "" : viewpoint is null ? "text-only" : "portrait-only")" @key="(view.Id, view.ViewpointId,brief,Expanded,TreatmentPage)"
              hidden="@(panel is ReaderTab.Journal or ReaderTab.Explore)">
             @if (hasIllustration || viewpoint is not null)
             {
@@ -248,18 +308,33 @@ else
             }
             <div class="scene-column" @key="(view.Id, view.History.Count, sourceSegment)" data-paginate @ref="passageColumn"
                  data-page-turn="@view.History.Count"
+                 data-alternate-passage="@(Expanded ? "expanded" : brief ? "brief" : TreatmentPage)"
                  data-chapter-outcome="@(departure is null ? null : "")"
                  data-voice-cut="@(CurrentSegment?.AfterParagraph is null ? null : "")"
                  data-page-key="@PageKey" data-chapter-opening="@(sourceSegment == 0 && view.OpensChapter ? view.ChapterLabel(view.Chapter) : null)">
-                <numa-read-aloud data-toolbar="reading-playback" data-narrator="@blocks.FirstOrDefault()?.Narrator"
-                                 data-busy="@(busy || panel != ReaderTab.Read ? "yes" : "no")"></numa-read-aloud>
+                @if (!AlternateText && !settings.MuteVoice)
+                {
+                    <numa-read-aloud data-toolbar="reading-playback" data-narrator="@blocks.FirstOrDefault()?.Narrator"
+                                     data-busy="@(busy || panel != ReaderTab.Read ? "yes" : "no")"></numa-read-aloud>
+                }
                 <article class="scene-text" aria-label="Story text">
                     <div data-passage>
-                        <PassageText Blocks="@blocks" ReadingId="@view.Id" Turn="@(view.History.Count - 1)" Source="@MediaToken" />
+                        @if (treatmentText!=null)
+                        {
+                            <ExpandedPassage Text="@treatmentText" />
+                        }
+                        else if (Expanded)
+                        {
+                            <ExpandedPassage Text="@(view.ExplicitPassage!)" />
+                        }
+                        else
+                        {
+                            <PassageText Blocks="@blocks" ReadingId="@view.Id" Turn="@(view.History.Count - 1)" Source="@MediaToken" />
+                        }
                     </div>
                     <div data-page-text tabindex="-1" hidden></div>
                 </article>
-                @if (view.Insets.Count > 0 && blocks.Count > 0)
+                @if (!HideArt && view.Insets.Count > 0 && blocks.Count > 0)
                 {
                     var end = blocks[^1].TextStart + blocks[^1].Text.Length;
                     <div class="passage-insets" hidden>
@@ -287,7 +362,26 @@ else
                         <ReaderIcon Name="@ReaderIconName.Restart" /> <span>Reread</span>
                     </button>
                 </nav>
-                @if (panel == ReaderTab.Read && view.Connections.Count > 0)
+                @if (!AlternateText && panel==ReaderTab.Read && view.Routine is {} routine)
+                {
+                    <aside class="first-impression" aria-label="Private reflection on a routine">
+                        <small>@routine.Review.Routine · private</small>
+                        <p>@routine.Question</p>
+                        <AdaptationPanel Note="routine" />
+                    </aside>
+                }
+                @if (!AlternateText && panel==ReaderTab.Read && view.FirstImpression is {} impression)
+                {
+                    <aside class="first-impression" aria-label="Private first impression">
+                        <small>What caught your attention · private</small>
+                        <p>@impression.Meaning</p>
+                    </aside>
+                }
+                @if (!AlternateText && panel == ReaderTab.Read && view.Interior is {} thought)
+                {
+                    <InteriorNotePanel Note="thought" />
+                }
+                @if (!AlternateText && panel == ReaderTab.Read && view.Connections.Count > 0)
                 {
                     <PassageConnections View="view" Segment="CurrentSegment" />
                 }
@@ -373,13 +467,13 @@ else
                             }
                             else if (view.Personas.Count > 0)
                             {
-                                <ReaderOpening View="view" Busy="busy" Choose="ChoosePersona" />
+                                <ReaderOpening View="view" Busy="busy" HideArt="HideArt" Choose="ChoosePersona" />
                             }
                             else
                             {
                                 @if (ConversationPartner is { } partner)
                                 {
-                                    <ReaderConversation View="view" Person="partner" Busy="busy" Start="conversationStart"
+                                    <ReaderConversation View="view" Person="partner" Busy="busy" Start="conversationStart" HideArt="HideArt"
                                                         Acting="@(dialogueTarget.Length == 0 || alternatives is not null)"
                                                         MediaToken="@MediaToken" SourceSegment="sourceSegment" End="EndConversation"
                                                         ToggleAction="ToggleConversationAction" Run="ContinueSequence" Choose="UseChoice" />
@@ -403,7 +497,7 @@ else
                                     <details class="action-targets" open="@(dialogueTarget.Length > 0 || ConversationPartner is not null)">
                                         <summary>@(ChangingEnvironment ? "Change environment" : CurrentContact is { } contact ? $"Contact · {contact.Name}" :
                                             view.Contacts.Count > 0 ? (view.CanChangeEnvironment ? "Talk or change the scene" : "Talk to someone") : "Change environment")</summary>
-                                        <ReaderContacts View="view" Busy="busy" MediaToken="@MediaToken" Target="@dialogueTarget" Conversing="@(ConversationPartner != null)"
+                                        <ReaderContacts View="view" Busy="busy" HideArt="HideArt" MediaToken="@MediaToken" Target="@dialogueTarget" Conversing="@(ConversationPartner != null)"
                                                         TargetChanged="SelectTarget" Mode="@dialogueMode" ModeChanged="SelectMode" />
                                     </details>
                                     @if (ChangingEnvironment)
@@ -507,7 +601,10 @@ else
                 }
             </ReaderMapDialog>
         }
-        <PersonalNotes @key="(nameof(PersonalNotes), PageKey)" View="view" SourceSegment="sourceSegment" />
+        @if (!AlternateText)
+        {
+            <PersonalNotes @key="(nameof(PersonalNotes), PageKey)" View="view" SourceSegment="sourceSegment" />
+        }
         <ReaderNotebook @ref="notebook" @key="PageKey" View="view" Busy="busy" SourceSegment="sourceSegment"
                         MediaToken="@MediaToken" Contact="ContactFromExplore" Choose="UseChoice" />
     </div>
@@ -582,8 +679,44 @@ else
     private int? InputPart => CurrentSegment==null ? null : sourceSegment;
     private ElementReference passageColumn;
     private ReaderNotebook notebook = null!;
-    private string? PageKey => view is null ? null : $"{view.Id:N}/{view.Revision}/{sourceSegment}";
+    private string? PageKey => view is null ? null : $"{view.Id:N}/{view.Revision}/{sourceSegment}" +
+        (brief ? "/brief" : Expanded ? "/expanded" : TreatmentPage!=null ? "/"+TreatmentPage : "");
     private string? boundPage;
+    private (Guid,int)? checkedNotice,openedNotice;
+    private Guid? confirmedReading;
+    private bool NeedsConfirmation => view is {AudienceAge:>=18} && confirmedReading!=view.Id;
+    private bool WaitingForNotice => view!=null && (view.Notices.Count>0 || view.AudienceAge>=18 || view.Treatments!=null) && openedNotice!=(view.Id,view.Revision);
+    private bool CanReadBrief => view is { BriefPassage:not null, ChoiceWindows:null,SourceSegments.Count:0 };
+    private bool brief;
+    private bool HideArt => AlternateText || settings.HideArt;
+    private PassageSettings settings=new();
+    private sealed record PassageSettings(bool Pause=false,bool Brief=false,bool HideArt=false,bool MuteVoice=false,bool MuteEffects=false);
+    private void OpenPassage(bool shortVersion,bool original=false)
+    {
+        if (view==null || checkedNotice!=(view.Id,view.Revision) || NeedsConfirmation) return;
+        openedNotice=checkedNotice;
+        brief=shortVersion && CanReadBrief;
+        preferOriginal=original || brief;
+        var treatment=brief || original || Expanded ? null :
+            view.Treatments?.Select(narrativeLevels.GetValueOrDefault("all"),narrativeLevels);
+        ApplyTreatment(treatment,false);
+        if (AlternateText) ResetPresentation();
+    }
+    private void ToggleBrief()
+    {
+        if (!CanReadBrief || busy || review!=null || checkingReview) return;
+        brief=!brief;
+        ApplyTreatment(null,false);
+        preferOriginal=true;
+        ResetPresentation();
+    }
+    private IReadOnlyList<PassageBlock> PresentedBlocks(ReadingView reading)
+    {
+        if (brief && reading.BriefPassage is {} text) return [new(text,0)];
+        if (Expanded || treatmentText!=null) return [];
+        var source=CurrentSegment?.Blocks ?? reading.Passage;
+        return HideArt ? source.Select(b=>b with {Portrait=null}).ToArray() : source;
+    }
     private IReadOnlyDictionary<string,ReadingSubject> subjects = new Dictionary<string,ReadingSubject>();
     private ElementReference imageLoader;
     private DotNetObjectReference<Read>? imageReceiver;
@@ -656,6 +789,23 @@ else
 
     private void SetView(ReadingView result)
     {
+        if (view?.Id==result.Id && view.Revision!=result.Revision && openedNotice==(view.Id,view.Revision) &&
+            view.History.Count==result.History.Count && view.ViewpointId==result.ViewpointId &&
+            view.Notices.SequenceEqual(result.Notices) && view.Paragraphs.SequenceEqual(result.Paragraphs) &&
+            view.BriefPassage==result.BriefPassage && view.ExplicitPassage==result.ExplicitPassage)
+        {
+            // A settings or bookmark save can change the revision while the
+            // same approved wording, reader and notice remain on screen.
+            openedNotice=checkedNotice=(result.Id,result.Revision);
+        }
+        else if (view?.Id!=result.Id || view.Revision!=result.Revision)
+        {
+            settings=new();
+            brief=false;
+            preferOriginal=false;
+            ApplyTreatment(null,false);
+            openedNotice=checkedNotice=null;
+        }
         actionBrowser = null;
         if (view?.Revision != result.Revision) alternatives = null;
         // A conflict reload may have moved to another turn or viewpoint in a
@@ -671,7 +821,11 @@ else
             !ReadingRecovery.Changed(prior, result);
         if (view?.Generation != result.Generation) paidAi = false;
         view = result;
-        illustration.Show(view,sourceSegment,MediaToken);
+        // A mode change can withdraw live wording without changing the
+        // canonical moment. Rebuild the display from the new eligible set.
+        if (treatmentKey!=null) ApplyTreatment(ShownTreatment,alternateWording);
+        if (AlternateText) illustration.Show(null);
+        else illustration.Show(view,sourceSegment,MediaToken);
         if (CurrentMode is null && !keepEnvironmentDraft)
         {
             dialogueTarget = "";
@@ -704,6 +858,15 @@ else
         panel = ReaderTab.Read;
         illustration.Show(null);
         view = null;
+        signedIn=false;
+        confirmedReading=null;
+        var visit=recovery;
+        if (Authentication!=null)
+        {
+            var principal=(await Authentication).User;
+            if (visit!=recovery) return;
+            signedIn=principal.Identity?.IsAuthenticated==true && principal.HasClaim("numa.account","true");
+        }
         if (await Load()) await RestoreDrafts();
     }
 
@@ -771,6 +934,27 @@ else
             try { await JS.InvokeVoidAsync("numaStartup.ready"); }
             catch (JSDisconnectedException) { }
         }
+        if (NeedsConfirmation) return;
+        if (view is {} arriving && WaitingForNotice)
+        {
+            var key=(arriving.Id,arriving.Revision);
+            if (checkedNotice==key) return;
+            var preference=new PassageSettings(Pause:arriving.Notices.Count>0);
+            try
+            {
+                var levels=arriving.Notices.Select(n=>new[]{n.Intensity,n.Language,n.Detail,n.Violence,n.SexualContent}).ToArray();
+                preference=await JS.InvokeAsync<PassageSettings?>("numaPassageSettings",(object)levels) ?? preference;
+                if (arriving.Treatments!=null) await LoadLevelsAsync();
+            }
+            catch (JSDisconnectedException) { return; }
+            catch (JSException) { /* Let the reader open the marked passage manually. */ }
+            if (!ReferenceEquals(view,arriving)) return;
+            checkedNotice=key;
+            settings=preference;
+            if (!settings.Pause && !HasSavedExpansion) OpenPassage(settings.Brief);
+            StateHasChanged();
+            return;
+        }
         // Opening a saved reading awaits browser state. The loading screen can
         // finish rendering after the data arrives but before the passage mounts.
         if (view is null || string.IsNullOrEmpty(imageLoader.Id)) return;
@@ -778,7 +962,7 @@ else
         {
             var turn = reading.History.Count-1;
             imageRequested = illustration.Request;
-            if (illustration.CanRequest)
+            if (!HideArt && illustration.CanRequest)
             {
                 imageReceiver ??= DotNetObjectReference.Create(this);
                 try { await JS.InvokeVoidAsync("numaReaderImage.start",imageLoader,$"/readings/{reading.Id:D}/media/{turn}/image",imageReceiver,reading.Id,turn,imageRequested); }
@@ -794,7 +978,7 @@ else
         {
             var binding = PageKey;
             boundPage = binding;
-            subjects = ReaderSubjects.For(active, sourceSegment);
+            subjects = AlternateText ? new Dictionary<string,ReadingSubject>() : ReaderSubjects.For(active, sourceSegment);
             imageReceiver ??= DotNetObjectReference.Create(this);
             try { await JS.InvokeVoidAsync("numaPages.bindProse", passageColumn, imageReceiver, subjects.Keys.ToArray()); }
             catch (JSDisconnectedException)
@@ -831,7 +1015,8 @@ else
         var accepted = false;
         await InvokeAsync(() =>
         {
-            accepted = illustration.Receive(reading,turn,request,url,pending,useAuthored);
+            accepted = !NeedsConfirmation && !WaitingForNotice && !AlternateText &&
+                illustration.Receive(reading,turn,request,url,pending,useAuthored);
             if (accepted) StateHasChanged();
         });
         return accepted;
@@ -890,7 +1075,7 @@ else
     [JSInvokable]
     public async Task OpenReference(string key, string term)
     {
-        if (busy || view is null || panel != ReaderTab.Read || key != PageKey || boundPage != key ||
+        if (busy || AlternateText || view is null || panel != ReaderTab.Read || key != PageKey || boundPage != key ||
             !subjects.TryGetValue(term, out var selected)) return;
         await notebook.Open(selected.Section, selected.Name, selected);
     }
@@ -1093,7 +1278,8 @@ else
                     ?? throw new InvalidOperationException("Wait for the passage to finish opening.");
                 if (visit != recovery) return;
             }
-            var result = await status.RunAsync(reader => operation(reader.WithSnapshot(current, page), current));
+            var suppressExpansion=brief || settings.Brief || !ConfirmedAdult;
+            var result = await status.RunAsync(reader => operation(reader.WithSnapshot(current,page,suppressExpansion),current));
             if (visit != recovery) return;
             if (result.Id != Id)
             {

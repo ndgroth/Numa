@@ -44,6 +44,18 @@ public static partial class ReaderSubjects
         left.Length >= 3 && (left + "s").Equals(right, StringComparison.OrdinalIgnoreCase) ||
         right.Length >= 3 && (right + "s").Equals(left, StringComparison.OrdinalIgnoreCase);
 
+    // Notebook and conversation shortcuts have no physical page position.
+    // End-of-passage choices stay in the paginated menu and action browser.
+    private static IEnumerable<ChoiceCard> Shortcuts(ReadingView view)
+    {
+        foreach (var card in view.Choices)
+            if (view.DecisionHints.GetValueOrDefault(card.Id)?.RequiresFinalPage != true) yield return card;
+        if (view.Plans is not { } plans) yield break;
+        foreach (var card in plans.RelatedActions)
+            if (view.ChoiceWindows?.ContainsKey(card.Id) != true ||
+                plans.RelatedHints?.Value.GetValueOrDefault(card.Id)?.RequiresFinalPage != true) yield return card;
+    }
+
     // Keep earned responses together, including those outside the saved main menu.
     // Only ordinary dialogue labels need a name match. The terms of an offer can
     // mention someone entirely different from the person who made it.
@@ -53,7 +65,7 @@ public static partial class ReaderSubjects
         if (view.Ended || view.Personas.Count != 0 || segment < 0 ||
             segment >= Math.Max(1, view.SourceSegments.Count) || view.SourceSegments.ElementAtOrDefault(segment)?.AfterParagraph != null ||
             !view.Contacts.Any(p => p.Id == person.Id && p.Name == person.Name)) return [];
-        return view.Choices.Concat(view.Plans?.RelatedActions ?? [])
+        return Shortcuts(view)
             // Scope the calendar to the selected agreement before limiting the
             // list. Other replies to the same person can fill an entire menu.
             .Where(choice => agreementOrigin == null ||
@@ -91,7 +103,7 @@ public static partial class ReaderSubjects
         var segment = view.SourceSegments.ElementAtOrDefault(part);
         var complete = segment?.AfterParagraph is null;
         IReadOnlyList<ChoiceCard> choices = !complete ? segment!.Choices :
-            view.Ended ? [] : [..view.Choices, ..view.Plans?.RelatedActions ?? []];
+            view.Ended ? [] : [..Shortcuts(view)];
         var blocks = segment?.Blocks ?? view.Passage;
         var visible = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var block in blocks)

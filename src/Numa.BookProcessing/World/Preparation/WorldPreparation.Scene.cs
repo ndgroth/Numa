@@ -68,6 +68,12 @@ public static partial class WorldPreparation
         A q-reference in evidence.quote is expanded verbatim by the application before validation.
         For quantities, stages and replacements copy the precise literal clause. For source-narrator
         use the section samples for situations. Identity entries are candidates for reuse only.
+        Reconstruct the present instant before proposing an interaction. Distinguish an arrival from a
+        remembered place. Check exits, privacy, distance, visibility and audible speech for this viewpoint.
+        Mention, testimony and recollection establish neither presence nor permission. A listener may hear
+        without seeing or believing. Check what is held, merely visible, out of reach or behind a barrier.
+        Prefer an opportunity that serves an evidenced immediate aim. Preserve the cost of disclosure,
+        the chance to abstain and any expiring condition. Never infer a new route from an apparent exit.
         First establish place, surfaces, props and custody. Next check actions against reach and storage.
         Separately check changing conditions, other people and later effects of existing choices.
         Prefer a specific interaction with a supported effect. Mark plausible everyday additions invented.
@@ -77,7 +83,9 @@ public static partial class WorldPreparation
     private const string IndividualReview = """
 
         Check each element independently, including whether omitted restrictions would make a retained
-        action unsafe or impossible. Distinguish grounded mundane invention from invented plot evidence.
+        action unsafe or impossible. Reject impossible sightlines, distant or blocked speech, unsupported
+        possession and future knowledge. Check whether a claimed witness was physically present when the
+        event occurred. Distinguish grounded mundane invention from invented plot evidence.
         On rejection include "issues":[{"field":"elements","index":0}] for the offending parts only.
         Fields are elements, situations, itemUses, phrasings (zero-based index), capabilities, world,
         or world.social (omit index). Omit issues only if the entire proposal is unsuitable.

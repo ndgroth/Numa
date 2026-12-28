@@ -30,6 +30,19 @@ internal static class SpeakerModel
         NumberHandling = JsonNumberHandling.Strict,
         PropertyNameCaseInsensitive = false
     };
+    private static readonly JsonElement LocalSchema = JsonSerializer.SerializeToElement(new
+    {
+        type = "object",
+        properties = new
+        {
+            first = new { type = "integer", minimum = 0, maximum = 6 },
+            second = new { type = "integer", minimum = 0, maximum = 6 },
+            firstClue = new { type = "integer", minimum = 0, maximum = 24 },
+            secondClue = new { type = "integer", minimum = 0, maximum = 24 }
+        },
+        required = new[] { "first", "second", "firstClue", "secondClue" },
+        additionalProperties = false
+    });
 
     internal static async Task<SpeakerDecision?> CachedAsync(string cache, string revisionKey, SpeakerInput input,
         CancellationToken token)
@@ -49,21 +62,32 @@ internal static class SpeakerModel
         }
     }
 
-    internal static async Task<SpeakerDecision?> AskAsync(IStoryProvider provider, string cache, string revisionKey,
-        SpeakerInput input, CancellationToken token)
+    internal static Task<SpeakerDecision?> AskAsync(IStoryProvider provider, string cache, string revisionKey,
+        SpeakerInput input, CancellationToken token) =>
+        AskAsync(cache, revisionKey, input, token, () => provider.Enabled
+            ? provider.AskAsync(StoryTask.Reasoning, Prompt, input, 160, token)
+            : Task.FromResult<JsonElement?>(null));
+
+    internal static Task<SpeakerDecision?> AskAsync(OllamaTextClient local, string cache, string revisionKey,
+        SpeakerInput input, CancellationToken token) =>
+        AskAsync(cache, revisionKey, input, token,
+            () => local.AskAsync(LocalTextTask.SpeakerReview, Prompt, input, 160, token, LocalSchema));
+
+    private static async Task<SpeakerDecision?> AskAsync(string cache, string revisionKey, SpeakerInput input,
+        CancellationToken token, Func<Task<JsonElement?>> request)
     {
         token.ThrowIfCancellationRequested();
         if (!ValidInput(input)) return null;
         var saved = await CachedAsync(cache, revisionKey, input, token);
-        if (saved != null || !provider.Enabled) return saved;
+        if (saved != null) return saved;
         try
         {
             // ReadAsync(singleAttempt: true) would memoize a rejected response.
             // Only a valid answer or deliberate abstention should survive this request.
-            var reply = await provider.AskAsync(StoryTask.Reasoning, Prompt, input, 160, token);
+            var reply = await request();
             token.ThrowIfCancellationRequested();
             if (reply == null || Decode(input, reply.Value) is not { } decision) return null;
-            var calls = new StudioModelCalls(provider, Directory.CreateDirectory(cache).FullName, revisionKey);
+            var calls = new StudioModelCalls(StudioModelCalls.CacheOnly, Directory.CreateDirectory(cache).FullName, revisionKey);
             await calls.SaveCheckpointAsync(Stage, StoryTask.Reasoning, Prompt, input, decision, token);
             return decision;
         }

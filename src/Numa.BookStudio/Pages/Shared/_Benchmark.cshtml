@@ -1,0 +1,249 @@
+@model ReviewModel
+@{
+    var report=Model.Benchmark;
+}
+<section class="review-results benchmark" aria-labelledby="benchmark-title">
+    <h2 id="benchmark-title">Edition benchmark</h2>
+    @if (report==null)
+    {
+        <div class="paper">
+            <h3>No current benchmark</h3>
+            @if (Model.Project!=null)
+            {
+                <p>Build the complete draft to measure its playable scenes and compare the results.</p>
+                <a asp-page="/Project" asp-route-id="@Model.Id">Return to manuscript</a>
+            }
+            else
+            {
+                <p>Studio needs a current, listed edition to run these checks.</p>
+            }
+        </div>
+    }
+    else
+    {
+        var subject=report.Subject;
+        var reference=report.Reference;
+        var history=report.History;
+        var rows=report.Rows;
+        var priorities=rows.Where(r=>r.Priority>0).OrderBy(r=>r.Priority).ToArray();
+        <section class="paper" aria-labelledby="bench-book">
+            @if (Model.Project==null && report.Titles.Count>1)
+            {
+                <form method="get" class="benchmark-picker">
+                    <input type="hidden" name="tab" value="benchmark" />
+                    <label>Published book
+                        <select name="compareBook">
+                            @foreach (var book in report.Titles)
+                            {
+                                <option value="@book.Id" selected="@(subject.BookId==book.Id)">@book.Title · @book.Edition</option>
+                            }
+                        </select>
+                    </label>
+                    <button type="submit">Compare edition</button>
+                </form>
+            }
+            <p class="kicker">@(report.Saved ? "Saved playtest" : "Read-only playtest") · Edition @subject.Edition</p>
+            <h3 id="bench-book">@report.Title</h3>
+            @if (reference!=null)
+            {
+                <p>Reference edition <strong>@report.ReferenceTitle · @reference.Edition</strong></p>
+            }
+            else if (Model.Project!=null)
+            {
+                <p class="hint">No reference edition is available. You can still review this build’s coverage.</p>
+            }
+            <dl class="review-metrics">
+                <div><dt>Character routes</dt><dd>@subject.Routes.ToString("N0")</dd></div>
+                <div><dt>With authored alternatives</dt><dd>@subject.EligibleRoutes.ToString("N0")</dd></div>
+                <div><dt>Openings sampled</dt><dd>@subject.Sampled.ToString("N0")</dd></div>
+                <div><dt>Opening pairs played</dt><dd>@subject.Played of @subject.Sampled</dd></div>
+            </dl>
+            @if (reference!=null)
+            {
+                <p class="hint">@report.ReferenceTitle has @reference.Routes.ToString("N0") character routes.
+                    The reference playtest reached @reference.Played of @reference.Sampled sampled openings
+                    from @reference.EligibleRoutes.ToString("N0") routes with authored alternatives.</p>
+            }
+            <p>Each measure counts a specific feature in the edition or a result seen in play.
+                The sample spans short and long routes. A pair counts as played only when both choices were available together.</p>
+            <p class="hint">Small samples can change sharply with one choice. A difference in coverage can reflect
+                genre, cast size or route design. It does not settle whether a character or scene rings true.</p>
+            @if (priorities.Length>0)
+            {
+                <nav class="benchmark-priorities" aria-label="Review priorities">
+                    <strong>Review first</strong>
+                    @foreach (var row in priorities)
+                    {
+                        <a href="#benchmark-@row.Priority">@row.Priority · @row.Subject.Area</a>
+                    }
+                </nav>
+            }
+        </section>
+
+        @if (report.Hierarchy is {} map)
+        {
+            var support=map.Chapters.Count(c=>c.Supported>0);
+            var open=map.Chapters.Count(c=>c.Ambiguous>0);
+            var incomplete=map.Sequences.Count(s=>s.Unverified>0 || s.Reviewed<s.Proposals);
+            <section class="paper" aria-labelledby="chapter-map">
+                <p class="kicker">@map.Depth · @map.Panels selections · @incomplete incomplete</p>
+                <h3 id="chapter-map">How much of the manuscript reached review?</h3>
+                <dl class="review-metrics">
+                    <div><dt>Sections indexed</dt><dd>@map.Chapters.Count</dd></div>
+                    <div><dt>With direct evidence</dt><dd>@map.Chapters.Count(c=>c.Scenes.Any(s=>s.Direct>0))</dd></div>
+                    <div><dt>In whole-book selections</dt><dd>@map.Chapters.Count(c=>c.Sampled)</dd></div>
+                    <div><dt>With a supported reading</dt><dd>@support</dd></div>
+                    <div><dt>With competing readings</dt><dd>@open</dd></div>
+                    <div><dt>Recurring names tracked</dt><dd>@map.Journeys.Count</dd></div>
+                </dl>
+                <p>Each finding counts once in each section it cites. A section can support one reading and leave another open.
+                    A selection can still lack a usable model response.</p>
+                <details>
+                    <summary>Sections to revisit</summary>
+                    <p class="hint">Up to 24 gaps, starting with missing direct evidence.</p>
+                    <dl class="review-fields">
+                        @foreach (var section in map.Chapters.Where(c=>c.Supported==0)
+                            .OrderBy(c=>c.Scenes.Any(s=>s.Direct>0)).ThenBy(c=>c.Sampled).Take(24))
+                        {
+                            <dt>Section @(section.Number)</dt>
+                            <dd>@(section.Ambiguous>0 ? "Competing readings" : !section.Sampled ? "Outside the selection" :
+                                "No supported comparison") · @(section.Observations) observations</dd>
+                        }
+                    </dl>
+                    <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="analysis">Inspect the citations</a>
+                </details>
+            </section>
+        }
+        @if (report.Effort is {} usage)
+        {
+            <section class="paper" aria-labelledby="import-effort">
+                <h3 id="import-effort">Processing during this run</h3>
+                <dl class="review-metrics">
+                    <div><dt>Elapsed</dt><dd>@TimeSpan.FromMilliseconds(usage.Milliseconds).ToString(@"d\d\ hh\h\ mm\m\ ss\s")</dd></div>
+                    <div><dt>Analysis attempts</dt><dd>@usage.ModelAttempts.ToString("N0")</dd></div>
+                    <div><dt>Validated checkpoints reused</dt><dd>@usage.Reused.ToString("N0")</dd></div>
+                    <div><dt>Provider requests</dt><dd>@usage.Requests.ToString("N0")</dd></div>
+                    <div><dt>Retries</dt><dd>@usage.Retries.ToString("N0")</dd></div>
+                    <div><dt>Reported input / output tokens</dt><dd>@usage.InputTokens.ToString("N0") / @usage.OutputTokens.ToString("N0")</dd></div>
+                    <div><dt>Reported provider cost</dt><dd>@(usage.PricedResponses==0 ? "Unavailable" : $"USD {usage.ReportedUsd:N5}")</dd></div>
+                </dl>
+                <p class="hint">@usage.PricedResponses responses reported a price. These figures exclude earlier runs and any unreported usage.
+                    Account charges follow the credit ledger.</p>
+            </section>
+        }
+
+        @if (history!=null)
+        {
+            <section class="paper benchmark-history" aria-labelledby="benchmark-history">
+                <h3 id="benchmark-history">Changes since the first pass</h3>
+                <p>@history.Revisited passage pairs revisited · @history.WorldAdditions world details added ·
+                    @(history.Repairs-history.WorldAdditions-history.ExchangeAdditions) choice repairs ·
+                    @history.ExchangeAdditions earned comparisons</p>
+                @if (history.Priorities.Count>0)
+                {
+                    <p>Original priorities · @string.Join(" · ",history.Priorities)</p>
+                }
+                @if (history.Reverted)
+                {
+                    <p>The revision failed to reproduce every original decision. Studio kept the prior scenes.
+                        @history.Preserved of @history.Before.Played original openings were confirmed before stopping.</p>
+                }
+                else if (history.Preserved>0)
+                {
+                    <p>Replayed @history.Preserved original openings with the same actions and earlier verified opportunities intact.</p>
+                }
+                @if (history.Rounds is {Count:>0} rounds)
+                {
+                    <h4>World review</h4>
+                    <ol>
+                        @foreach (var round in rounds)
+                        {
+                            <li>@round.Before → @round.After prepared scenes · @round.Kept of @round.Proposed additions retained.
+                                @round.Outcome</li>
+                        }
+                    </ol>
+                }
+                @if (history.Reference!=null && history.Reference.Digest!=reference?.Digest)
+                {
+                    <p class="hint">The original reference is no longer current. Reference comparisons below use only the edition available now.</p>
+                }
+                <p class="hint">Compare the first pass with the finished build below. The sampled routes can change as new alternatives become available.</p>
+            </section>
+        }
+
+        <h3 class="benchmark-subheading">Evidence by area</h3>
+        @if (reference!=null)
+        {
+            <p class="hint">Differences are in percentage points, subtracting the reference from the selected book.</p>
+        }
+        <div class="benchmark-grid">
+            @foreach (var row in rows)
+            {
+                var measure=row.Subject;
+                var before=history?.Before.Measures.FirstOrDefault(b=>b.Area==measure.Area);
+                var values=new (string Label,BenchmarkMeasure? Measure,string Kind)[] {
+                    (history==null ? report.Title : "Finished build",measure,"current"),
+                    ("First pass",before,"before"),
+                    (report.ReferenceTitle ?? "Reference",row.Reference,"reference") };
+                <article class="paper" id="@(row.Priority>0 ? "benchmark-"+row.Priority : null)">
+                    <div class="benchmark-label">
+                        <span>@(measure.Sample ? "Opening sample" : "Full count")</span>
+                        @if (row.Priority>0) { <strong>Priority @row.Priority</strong> }
+                    </div>
+                    <h4>@measure.Area</h4>
+                    <p>@measure.Evidence.</p>
+                    @if (measure.Area=="Psychological credibility")
+                    {
+                        <p class="hint">Only evidence encoded in playable scenes counts here. An author’s character profiles
+                            can establish motives and relationships that the engine never has to resolve.</p>
+                    }
+                    else if (measure.Area=="Continuity")
+                    {
+                        <p class="hint">Only pairs that reached a shared later step enter this count. Paths that separate
+                            immediately cannot show what changed after the same action.</p>
+                    }
+                    @foreach (var (label,value,kind) in values)
+                    {
+                        if (value==null) continue;
+                        <div class="benchmark-value @kind">
+                            <div><span>@label</span>
+                                @if (value.Total>0)
+                                {
+                                    <span>@value.Passed.ToString("N0") / @value.Total.ToString("N0")
+                                        <strong>@((100m*value.Passed/value.Total).ToString("0.#"))%</strong></span>
+                                }
+                                else { <strong>Unmeasured</strong> }
+                            </div>
+                            @if (value.Total>0)
+                            {
+                                <meter aria-label="@measure.Area · @label" min="0" max="@value.Total" value="@value.Passed"></meter>
+                            }
+                        </div>
+                    }
+                    @if (reference!=null)
+                    {
+                        <p class="benchmark-result">
+                            <strong>@row.Status</strong>
+                            @if (row.Difference is decimal gap)
+                            {
+                                <span> · @gap.ToString("+0.#;-0.#;0") pp</span>
+                            }
+                        </p>
+                    }
+                    <p class="hint">@measure.NextCheck</p>
+                </article>
+            }
+        </div>
+        @if (subject.BookId==Model.Id || Model.Project!=null)
+        {
+            <nav class="actions benchmark-links" aria-label="Inspect the evidence">
+                @if (Model.NetworkAvailable)
+                {
+                    <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="editorial">Editorial review</a>
+                    <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="network">Social network</a>
+                }
+                <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="routes">Compare routes</a>
+            </nav>
+        }
+    }
+</section>

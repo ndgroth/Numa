@@ -27,8 +27,10 @@ public sealed record InitiativeRequest(string Evidence)
 
 // The value of pursuing a private objective belongs to the actor. A strategy,
 // forecast or scheduled exchange can supply the actual consequences.
-public sealed record Initiative(int Value)
+public sealed partial record Initiative(int Value)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? AfterResult { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public InitiativeRequest? Request { get; init; }
     public int Cost { get; init; }
@@ -40,18 +42,26 @@ public sealed record Initiative(int Value)
 
     internal void Validate(BookEdition book, StoryEventRule rule, Scene site, IReadOnlyDictionary<string,Scene> scenes)
     {
+        if (Relationship is { } move && (book.FormatVersion < BookEdition.ThematicDevelopmentFormat ||
+            book.Responses?.Any(r => r?.Id == move.ResponseId && r?.DevelopmentPlan is { Pursue:not null, Reconsider:not null } plan &&
+                plan.Plans(r).Any(p => p.Id == rule.Id && p.Initiative!.Relationship == move)) != true))
+            throw new BookValidationException($"'{rule.Id}' needs a validated relationship plan.");
         if (book.FormatVersion < 18 || Value is < 1 or > 100 || Cost is < 0 or > 100 ||
             DisclosureCost is < 0 or > 100 || GraceMinutes is < 0 or > 525600 ||
             rule.Delay < 1 || rule.LocationIndependent || rule.Appointment != null ||
             rule.AtMinute != null || rule.Repetitions != 1 || rule.Recurrence != null ||
             rule.Forecast?.WaitMinutes != null || rule.Crossing != null || rule.Expectation != null ||
-            rule.Hint != null || rule.Opportunity != null || rule.AfterEvent != null ||
+            rule.Hint != null || rule.Opportunity != null ||
             rule.OnEntry.Any(id => id != site.Id) ||
-            rule.Trigger == null && rule.OnEntry.Count == 0 ||
+            rule.Trigger == null && rule.OnEntry.Count == 0 && rule.AfterEvent == null ||
             rule.ActorId == site.ViewpointId && MessageId == null ||
             rule.Trigger is { } trigger && MessageId == null && trigger.SceneId != site.Id ||
             rule.AlsoTriggeredBy.Count != 0 || rule.ResetBy.Count != 0)
             throw new BookValidationException($"'{rule.Id}' needs a local, time-bounded format 18 initiative.");
+        ValidateFollowUp(book,rule);
+        Reaction?.Validate(book,rule,site,scenes);
+        ValidateAlignment(book,rule,site);
+        Relay?.Validate(book,rule,site);
         if (Inquiry != null && (MessageId != null || rule.Exchange != null || !Inquiry.Valid(site,rule.ActorId)))
             throw new BookValidationException($"'{rule.Id}' needs a question with one supported observation or contact.");
         Inquiry?.Decision?.Validate(book,rule,site,Inquiry);
@@ -71,6 +81,8 @@ public sealed record Initiative(int Value)
 
     internal decimal Score(BookEdition book, StoryEventRule rule, Reading perspective, bool travelling=false)
     {
+        if (Relationship != null) return book.ResponseIndex?.RelationshipScore(book, rule, perspective, travelling) ?? 0;
+        if (Reaction != null) return Reaction.Score(book,rule,perspective);
         var site = book.ScenesById[rule.SiteSceneId];
         decimal value = Value;
         if (Inquiry?.Decision is { } decision)
@@ -101,7 +113,17 @@ public sealed record Initiative(int Value)
                     KnowledgeHistory.InCompany(site,perspective,rule.ActorId,source,
                         absent:travelling || site.Id != perspective.SceneId ? book.ScenesById[perspective.SceneId].ViewpointId : null));
         }
-        return value + forecast + confidence - Cost - DisclosureCost;
+        if (AlignmentScore(perspective,rule.ActorId) is not decimal alignment) return 0;
+        var net = value + forecast + confidence + alignment - Cost - DisclosureCost;
+        if (net <= 0 || rule.PlanId == null || book.FormatVersion < BookEdition.PsychologyFormat ||
+            ReaderIntentions.Freedom(perspective) != NarrativeFreedom.Free) return net;
+
+        // An inclination can change the order of competing plans, never
+        // make an unaffordable plan viable or eliminate the sole fallback.
+        var adjustment = Preference(book,site,rule,perspective,source) +
+            (Resumption?.Inclination(book,rule,site,perspective) ?? 0) +
+            (Ambition==null ? 0 : book.Ambitions!.Preference(book,rule,site,perspective));
+        return net + Math.Clamp((decimal)adjustment,-net/2,net/2);
     }
 
     internal AppointmentDecision? Reschedule(BookEdition book, StoryEventRule rule,
@@ -126,7 +148,7 @@ public sealed record Initiative(int Value)
                 inquiry != null && !inquiry.Open(state, option.ActorId))) return null;
             if (book.Schedules == null) return earliest;
             int? slot;
-            if (inquiry?.SourceId is string source)
+            if ((inquiry?.SourceId ?? option.Initiative?.Relay?.ToId) is string source)
                 slot = book.Schedules.NextMeeting(state,site,[option.ActorId,source],earliest,deadline);
             else if (option.Exchange is { } lines)
             {
@@ -152,10 +174,13 @@ public sealed record Initiative(int Value)
     {
         var atTime = result with { Minute = minute, Facts = [..facts], CharacterMemories = memories };
         var local = site.At(atTime);
+        if (Resumption!=null && !GoalResumption.Allows(book,rule,local,atTime)) return null;
+        if (Ambition!=null && !book.Ambitions!.Allows(book,rule,local,atTime)) return null;
         if (!CharacterReality.ActorPresent(local,atTime,rule.ActorId) || Score(book,rule,atTime,travelling) <= 0 ||
             rule.Forecast?.Outcomes.All(effect => effect.Chance(atTime,rule.ActorId) == null) == true)
             return null;
-        var updated = MessageId != null ? Correspondence.Respond(book,local,atTime,this) :
+        var updated = Relay != null ? Relay.Share(book,local,atTime,rule,travelling) :
+            MessageId != null ? Correspondence.Respond(book,local,atTime,this) :
             Inquiry != null ? Inquiry.Pursue(book,local,atTime,rule,travelling) : atTime;
         return updated == null ? null : updated with
         {
@@ -166,6 +191,8 @@ public sealed record Initiative(int Value)
 
 public sealed record Inquiry(string Topic, string Question)
 {
+    public static bool ValidQuestion(string question) => question is { Length: >= 1 and <= 240 } &&
+        question.Trim() == question && CommunicationProfile.ValidSignal(question);
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public InquiryDecision? Decision { get; init; }
     public string? Observation { get; init; }
@@ -178,7 +205,7 @@ public sealed record Inquiry(string Topic, string Question)
         static bool Text(string value, int bound) => !string.IsNullOrWhiteSpace(value) && value.Length <= bound &&
             value.Trim() == value && !value.Any(char.IsControl);
         bool Speaker(string id) => site.People.Any(p => p.Id == id && p.CanConverse);
-        if (!Text(Topic,80) || !Text(Question,240) || !CommunicationProfile.ValidSignal(Question) ||
+        if (!Text(Topic,80) || !ValidQuestion(Question) ||
             MaxAge is < 1 or > 5256000) return false;
         if (SourceId != null)
             return SourceId != actor && Speaker(SourceId) && Speaker(actor) && Observation == null && Sense == null;
@@ -229,6 +256,7 @@ public sealed record Inquiry(string Topic, string Question)
         // The decision to ask cannot inspect the source's knowledge or attitude.
         // Only the source decides whether to volunteer an answer.
         bool receives = account != null && Current(state,account) && account.ReportedBy != actor &&
+            (book.FormatVersion < BookEdition.SocietyFormat || SocialRelay.CanForward(account,actor)) &&
             Negotiations.Willing(state,SourceId,actor) &&
             CharacterDialogue.TryLanguage(site,SourceId,actor,out language) &&
             CommunicationProfile.ValidSignal(account.Item);
@@ -251,7 +279,8 @@ public sealed record Inquiry(string Topic, string Question)
             .Select(m => m.CharacterId).Distinct(StringComparer.Ordinal).ToList();
         if (listeners.Count == 0) return Remember(heard,false);
         var after = CharacterAccounts.Record(heard,site,new(SourceId,Topic,account!.Item,"reported")
-            { Origin=account, HeardBy=listeners, Language=language },recipient:actor,
+            { Origin=account, HeardBy=listeners, Language=language },
+            format:book.FormatVersion >= BookEdition.SocietyFormat ? book.FormatVersion : 0,recipient:actor,
             absent:travelling || state.SceneId != site.Id ? book.ScenesById[state.SceneId].ViewpointId : null);
         return Remember(after,listeners.Contains(actor));
     }

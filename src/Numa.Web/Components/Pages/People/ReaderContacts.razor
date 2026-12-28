@@ -62,7 +62,7 @@
                     aria-label="@($"{Verb(person)} {ReaderName.Display(person.Name)}")" aria-describedby="@($"contact-methods-{index}")"
                     aria-pressed="@(selected ? "true" : "false")" aria-controls="prompt-mode custom-action"
                     @onclick="() => TargetChanged.InvokeAsync(selected ? string.Empty : person.Id)">
-                @if (portraits.TryGetValue(person.Id, out var portrait) && !string.IsNullOrEmpty(portrait))
+                @if (!HideArt && portraits.TryGetValue(person.Id, out var portrait) && !string.IsNullOrEmpty(portrait))
                 {
                     <span class="dialogue-portrait" data-full-length="@(portrait.EndsWith("-full-length.png", StringComparison.Ordinal) ? "true" : "false")">
                         <img @key="portrait" src="@(MediaToken is null ? portrait : $"{portrait}?source={MediaToken}")"
@@ -110,6 +110,7 @@
 </div>
 
 @code {
+    [Parameter] public bool HideArt { get; set; }
     [Parameter, EditorRequired] public ReadingView View { get; set; } = null!;
     [Parameter] public bool Busy { get; set; }
     [Parameter] public bool Conversing { get; set; }

@@ -52,6 +52,8 @@ internal static class EventConsequences
         if(rule.Preference is { } preference && (rule.PlanId==null || !Track(preference.Track) ||
             preference.Weight is not (-1 or 1)) ||
             rule.Practice is { } practice && (rule.LocationIndependent || !Track(practice.Track) ||
+                site.World!.Development!.Any(t=>t.Key==practice.Track && t.Actor(site)==rule.ActorId &&
+                    t.Adaptation?.Encounter!=null) ||
                 practice.Delta is not (-1 or 1)))
             throw new BookValidationException($"'{rule.Id}' needs the planning actor's own experience and a unit change.");
         if(rule.Reactions is { } reactions && (rule.LocationIndependent || reactions.Count is 0 or >16 ||
@@ -125,7 +127,7 @@ internal static class EventConsequences
     internal readonly record struct Alternative(StoryEventRule Rule, decimal? Score, string? Reason);
 
     internal static IEnumerable<Alternative> InOrder(BookEdition book, string plan, Reading state, StoryOccurrence occurrence,
-        bool travelling=false)
+        bool travelling=false, Reading? completedHistory=null)
     {
         var pool = book.Plans[plan];
         Alternative Assess(StoryEventRule option)
@@ -145,7 +147,8 @@ internal static class EventConsequences
             var track=site.World!.Development!.First(t=>t.Key==preference.Track && t.Actor(site)==option.ActorId);
             // Cross from disfavoured to preferred on the same step as the
             // learned ability or change in habit. Ties keep authored order.
-            int distance=CharacterGrowth.Level(site,state,track)-track.Threshold;
+            var when=state.Minute>occurrence.DueMinute ? state with { Minute=occurrence.DueMinute } : state;
+            int distance=CharacterGrowth.Level(site,when,track)-track.Threshold;
             return preference.Weight*(2*distance+1);
         }
 
@@ -165,7 +168,7 @@ internal static class EventConsequences
                 c.Minute <= state.Minute)?.Response == "unanswered";
 
         if (pool.First().Forecast == null && !pool.Any(r => r.Preference != null || r.Initiative != null)) return pool.Select(Assess);
-        return pool.Where(option => option.Forecast?.WaitMinutes is not int delay ||
+        var ranked = pool.Where(option => option.Forecast?.WaitMinutes is not int delay ||
                 occurrence.Cycle == 0 && occurrence.DueMinute <= int.MaxValue - delay)
             // A response supported only by an interpretation needs evidence.
             // Otherwise a tie at zero could select a revealing response.
@@ -175,17 +178,109 @@ internal static class EventConsequences
                 option.Forecast?.Schedule?.Fits(book,state,option,occurrence) != false)
             .Select(Assess).OrderByDescending(option => option.Score).ThenByDescending(option => Preference(option.Rule))
             .ThenBy(option => Due(option.Rule)).ThenBy(option => Tried(option.Rule));
+
+        // A final tie only, between two contacts for the same question
+        // or the same permitted report. Never alter scores or eligibility.
+        if (completedHistory == null || travelling || pool.Count() != 2 ||
+            pool.First().Initiative is not ({ Inquiry: not null } or { Relay: not null }) ||
+            book.FormatVersion < BookEdition.PsychologyFormat || state.Minute != occurrence.DueMinute ||
+            completedHistory.SceneId != state.SceneId || completedHistory.Minute > state.Minute ||
+            ReaderIntentions.Freedom(state) != NarrativeFreedom.Free || !ProfileTimeline.Enabled(book, completedHistory))
+            return ranked;
+        var pair = ranked.ToArray();
+        if (pair is [var first, var second] && first.Score is > 0 && first.Score == second.Score &&
+            !Tried(first.Rule) && !Tried(second.Rule) &&
+            PreferContact(book, state, completedHistory, first.Rule, second.Rule))
+            return [second, first];
+        return pair;
     }
 
-    internal static bool Witnessed(BookEdition book,Scene site,Reading state,string observer,string? sense = null)
+    private static bool PreferContact(BookEdition book, Reading now, Reading history, StoryEventRule first, StoryEventRule second)
+    {
+        static bool Simple(StoryEventRule rule) => rule is
+        {
+            Forecast: null, Preference: null, Fulfils: null, Strategy: null, Contest: null, Routine: null,
+            Practice: null, Reactions: null, Add.Count: 0, Remove.Count: 0, SituationChanges.Count: 0,
+            Discoveries.Count: 0,
+            Initiative: { Resumption: null, Reaction: null, Relationship: null, Request: null,
+                MessageId: null, Ambition: null, Alignment: null }
+        };
+        if (!Simple(first) || !Simple(second) || first.ActorId != second.ActorId ||
+            first.SiteSceneId != now.SceneId || second.SiteSceneId != now.SceneId ||
+            book.FindScene(now.SceneId) is not { Ending: false, Interventions.Count: 0, ReplyReturn: null } site ||
+            site.ViewpointId == first.ActorId || CharacterReality.Interrupted(now)) return false;
+        var left = first.Initiative!;
+        var right = second.Initiative!;
+        if (left.Value != right.Value || left.Cost != right.Cost || left.DisclosureCost != right.DisclosureCost ||
+            left.GraceMinutes != right.GraceMinutes || left.AfterResult != right.AfterResult ||
+            first.AfterEvent != second.AfterEvent || !first.Maintain.SequenceEqual(second.Maintain) ||
+            !first.Requires.SequenceEqual(second.Requires)) return false;
+
+        var here = site.At(now);
+        string actor = first.ActorId;
+        bool Present(string id) => id != here.ViewpointId &&
+            here.People.Find(p => p.Id == id && p.CanConverse) is { } person &&
+            SocialInteractions.Identified(here, now, person) && !DiscreetAddress.Restricted(here, now, id);
+        bool Open(string id) => Present(id) && ProfileTimeline.UsesBaseline(history, actor, id) &&
+            CharacterReality.Identity(now, actor, id) is not { State: not "recognized" } &&
+            CharacterReality.Identity(now, id, actor) is not { State: not "recognized" } &&
+            CharacterDialogue.CanConvey(here, actor, id) && Attention.SoundReaches(here, now, actor, id) &&
+            !CharacterDeliberation.Withdrawn(book, now, actor, id);
+
+        if (!Present(actor)) return false;
+        if (left.Relay is { Circle: null, MisunderstoodAs: null, Support: false } original &&
+            right.Relay is { Circle: null, MisunderstoodAs: null, Support: false } alternate)
+        {
+            if (first.Topic != second.Topic || original.Expected != alternate.Expected ||
+                original.ToId == alternate.ToId || !Open(original.ToId) || !Open(alternate.ToId) ||
+                original.OfferedAccount(book, here, now, first, out _) is not { } account ||
+                !ReferenceEquals(account, alternate.OfferedAccount(book, here, now, second, out _))) return false;
+            return ProfileTimeline.PrefersContact(book, history, actor, original.ToId, alternate.ToId);
+        }
+
+        if (left.Inquiry is not { Decision: null } a || right.Inquiry is not { Decision: null, SourceId: { } source } b ||
+            left.AfterResult != null || a.Topic != b.Topic || a.Question != b.Question || a.MaxAge != b.MaxAge ||
+            a.SourceId == source || !b.Open(now, first.ActorId) || !Open(source) ||
+            a.SourceId != null && !Open(a.SourceId)) return false;
+        bool Familiar(string id)
+        {
+            // This actor's actual positive history can favour approaching a
+            // familiar source. It cannot predict their answer or permission.
+            var plans = ProfileTimeline.Intentions(book, history, actor, id);
+            return plans.Any(p => p is { Kind: "reciprocate", Status: "pending" }) &&
+                !plans.Any(p => p.Status == "pending" && p.Kind != "reciprocate") &&
+                ProfileTimeline.Forecasts(book, history, actor, id).Any(f =>
+                    f is { Samples: >= 2, Confidence: >= 60, Expected: "Support" or "Thanks" or "Repair" });
+        }
+        if (Familiar(source) && (a.SourceId == null || !Familiar(a.SourceId))) return true;
+        return a.SourceId != null && !Familiar(a.SourceId) &&
+            ProfileTimeline.PrefersContact(book, history, actor, a.SourceId, source);
+    }
+
+    internal static bool Witnessed(BookEdition book,Scene site,Reading state,string observer,string? sense = null,
+        StoryEventRule? action=null)
     {
         var current=book.ScenesById[state.SceneId];
         if(observer==current.ViewpointId && state.SceneId!=site.Id &&
             (site.PlaceId==null || current.PlaceId!=site.PlaceId))return false;
+        if (action?.Initiative?.Relationship!=null && observer!=action.ActorId)
+        {
+            // A spectator can see the acting person without being able to
+            // see the viewpoint. Older editions checked both sightlines.
+            if (!SeesActor(site,state,action,observer,state.Minute)) return false;
+            if (book.FormatVersion>=BookEdition.PerceptionFormat) return true;
+        }
         var here=site.At(state);
         return observer==here.ViewpointId ? WorldRules.CanSense(here,observer,sense ?? "sight") :
             here.People.Any(p=>p.Id==observer &&
                 (sense == "hearing" ? WorldRules.Listens(here,p) : WorldRules.Watches(here,p)));
+    }
+
+    internal static bool SeesActor(Scene site,Reading state,StoryEventRule rule,string observer,int minute)
+    {
+        var current = state with {Minute=minute};
+        return Attention.Sees(site.At(current),rule.ActorId,observer) &&
+            CharacterReality.Identity(current,observer,rule.ActorId) is not {State:not "recognized"};
     }
 
     internal static Reading Experience(BookEdition book,StoryEventRule rule,Scene site,Reading state,int minute,
@@ -202,7 +297,10 @@ internal static class EventConsequences
         foreach(var response in rule.Reactions)
         {
             var observer=response.ObserverId;
-            if(observer == traveller || !Witnessed(book,site,book.FormatVersion >= 25 ? state with { Minute=minute } : state,observer))continue;
+            if(observer == traveller || !Witnessed(book,site,book.FormatVersion >= 25 ? state with { Minute=minute } : state,
+                observer,action:rule)) continue;
+            if (rule.Initiative?.Reaction!=null && !IndependentReaction.Visible(book,site,state,rule,minute))
+                continue;
             var prior=SocialDynamics.Attitude(state,observer,rule.ActorId);
             var attitude=SocialDynamics.Adjust(prior,response.Trust,response.Suspicion,response.Loyalty,response.Reputation);
             changes.Add(new(state.Revision,site.Id,rule.Id,observer,rule.ActorId,"reaction")

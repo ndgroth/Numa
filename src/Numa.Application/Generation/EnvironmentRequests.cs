@@ -169,6 +169,7 @@ public sealed partial class StoryWriter
     {
         var state = reading.State;
         var scene = book.Scene(state.SceneId);
+        if (KeepAuthored(scene)) return null;
         var passage = Clip(PassageLayout.VisibleText(book,reading),1400);
         var context = new
         {
@@ -204,7 +205,8 @@ public sealed partial class StoryWriter
             kind == "rain" && ambient != "rain" || kind == "wind" && ambient != "wind" ||
             kind == "quiet" && ambient != StorySound.Silence) return null;
         var description = $"{title}. {summary} {onset}";
-        if (!EnvironmentRequests.Plain(description) || EnvironmentRequests.ActorOrInstruction().IsMatch(description)) return null;
+        if (!EnvironmentRequests.Plain(description) || EnvironmentRequests.ActorOrInstruction().IsMatch(description) ||
+            CharacterConsistency.Prose(description, "") != null) return null;
         foreach (var name in scene.People.SelectMany(p => p.Aliases.Append(p.Name)).Append(scene.ViewpointName).OfType<string>().Take(80))
             if (name.Length > 1 && Regex.IsMatch(description,@"(?<!\p{L})" + Regex.Escape(name) + @"(?!\p{L})",
                 RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100))) return null;

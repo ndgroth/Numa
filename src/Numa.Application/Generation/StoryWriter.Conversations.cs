@@ -12,7 +12,9 @@ public sealed partial class StoryWriter
         var scene = book.Scene(reading.State.SceneId);
         if (!scene.People.Any(p => p.CanConverse) || reading.Moments[^1].Menu is not { } menu) return null;
         return StoryEngine.Available(book.Book,reading.State).FirstOrDefault(a =>
-            a.Interaction is { Mode.Signal: false, Reviewed: false } && menu.Any(c => c.Id == a.Id && c.Label == a.Label));
+            a.Interaction is { Mode.Signal: false, Reviewed: false, ExchangeFollowUp:false } contact &&
+            !DiscreetAddress.Restricted(scene,reading.State,contact.Target) &&
+            menu.Any(c => c.Id == a.Id && c.Label == a.Label));
     }
 
     private async Task<SavedRun> DiscoverQuestionAsync(PublishedBook book, SavedRun reading, Scene scene,
@@ -53,7 +55,9 @@ public sealed partial class StoryWriter
             action, or supply an answer. Avoid repeating a question or duplicating another option.
             """;
         progress?.Invoke(ReadingStage.WritingDialogue);
-        var draft = await AskWritingAsync(StoryTask.Reasoning, limits + """
+        var viewpoint = ProfileTimeline.WritingView(book.Book, scene, state, action: action);
+        var draft = await AskWritingAsync(StoryTask.Reasoning, limits +
+            ViewpointPhrasing(viewpoint, dialogue: true) + SpokenStyleDirections(viewpoint, question: true) + """
 
             Propose a more specific alternative to the opening. Nothing has happened yet.
             Return {"words":"one question ending in ? without quotes, at most 110 characters",
@@ -67,7 +71,10 @@ public sealed partial class StoryWriter
             return reading;
         var words = line.GetString()!;
         var evidence = quote.GetString()!;
-        if (StoryEngine.MatchText(words) == StoryEngine.MatchText(contact.Words)) return reading;
+        if (StoryEngine.MatchText(words) == StoryEngine.MatchText(contact.Words) ||
+            CharacterConsistency.Prose(words, contact.Words) != null ||
+            ProfileTimeline.ReusesDelivery(book.Book, state, scene.ViewpointId, partner.Id,
+                viewpoint.Speech, words, reply: false)) return reading;
         progress?.Invoke(ReadingStage.CheckingContinuity);
         var verdict = await AskWritingAsync(StoryTask.Reasoning, limits + """
 

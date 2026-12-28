@@ -67,7 +67,7 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<ModelSettingsCatalog>();
 builder.Services.AddSingleton<IModelTaskSettings>(sp => sp.GetRequiredService<ModelSettingsCatalog>());
 builder.Services.AddStudioBookProcessing();
-builder.Services.AddStoryWriter(builder.Configuration, builder.Environment.IsDevelopment());
+builder.Services.AddRoutedStoryWriter(builder.Configuration, builder.Environment.IsDevelopment(), studio: true);
 builder.Services.AddSingleton<PlaytestEdition>();
 builder.Services.AddSingleton<SoundDirector>();
 builder.Services.AddSoundLibrary();

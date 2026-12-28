@@ -12,7 +12,7 @@ internal static class StudioCompilerChecks
     {
         PossessionChecks.Run();
         const string first = "Ada folded the chart. Liv stood by the hatch. Liv watched Ada and declined the offer.";
-        const string next = "At dawn Ada counted two ferries where there should have been three.";
+        const string next = "At dawn Ada counted two ferries where there should have been three. Liv watched the ropes loosen at the landing.";
         var source = new ImportedBook("ferries.pdf", new string('a',64), 2, [
             new(1, "At the quay", [new("p1", 1, 1, first)]),
             new(2, "At dawn", [new("p2", 2, 2, next)])
@@ -51,7 +51,13 @@ internal static class StudioCompilerChecks
         try
         {
             var directory = Path.Combine(temp.FullName, "edition");
-            EditionCompiler.Write(directory, "ferries", "1.0.0", "Ferries", "A. Writer", draft, source, roles);
+            // The reader filters isolated cameos in a book with longer
+            // routes. Exercise both an advertised role and the original cameo.
+            var landing = new AdaptedScene(2,2,"liv","At the ropes","Landing","Liv watched the ropes loosen at the landing.",
+                [],[],[new("p2","Liv watched the ropes loosen at the landing.")],[],
+                [new("Secure the ropes", "Liv secured the ropes.", "", null, null, "", "")]);
+            EditionCompiler.Write(directory, "ferries", "1.0.0", "Ferries", "A. Writer",
+                draft with { Scenes=[..draft.Scenes,landing] }, source, roles);
             var paid = Path.Combine(temp.FullName, "paid-edition");
             EditionCompiler.Write(paid, "private-ferries", "1.0.0", "Private Ferries", "A. Writer", draft, source, roles);
             File.WriteAllText(Path.Combine(paid, "catalog.json"), """{"catalogueOnly":true,"priceCents":999}""");
@@ -94,7 +100,10 @@ internal static class StudioCompilerChecks
                 (await reader.StartAsync(paidBook)).BookId == paidBook,
                 "a valid promotion adds one readable book to the redeeming account");
             var started = await reader.StartAsync("ferries", "as-liv");
-            Check.That(started.ViewpointName == "Liv", "a previously registered reader can start a newly included edition");
+            Check.That(started.ViewpointName == "Liv" && started.Choices.Any(a=>a.Label=="Listen for the bell"),
+                "a previously registered reader can start a newly included edition");
+            await Check.ThrowsAsync<InvalidOperationException>(()=>reader.StartAsync(paidBook, "as-liv"),
+                "owning the book cannot turn an incidental encounter into a selectable route");
             var book = published.Book;
             var open = published.StartReading(null);
             Check.That(StoryEngine.Available(book, open).Select(o => o.Label).ToHashSet().SetEquals(["Follow Ada", "Follow Liv"]),

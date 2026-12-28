@@ -80,6 +80,44 @@ public static partial class LiteraryReview
         return source.Length>0 && StoryEngine.MatchText(text)==source ? "cosmetic" : null;
     }
 
+    // A turn rewrite may vary sentence structure but cannot become a
+    // continuation. Keep this bound specific to action narration, separate
+    // from the deliberately longer expansion and treatment modes.
+    internal static int ActionWordLimit(string approved, NarrationPlan plan) =>
+        Math.Max(16, Math.Max(2 * NarrationPatterns.Shape(approved).Words, plan.TargetWords + 4));
+
+    internal static string? ActionDrift(string text, string approved, string visible, string previous, int limit)
+    {
+        if (NarrationPatterns.Shape(text).Words > limit) return "overlong";
+        // A whole clause copied out of the setup can slip through a
+        // paragraph-level repetition check when the rest is fresh. Exempt
+        // any phrasing the author deliberately carried into this action.
+        var source = Phrases(approved).ToHashSet(StringComparer.Ordinal);
+        var background = Phrases(visible).ToHashSet(StringComparer.Ordinal);
+        if (visible != previous) background.UnionWith(Phrases(previous));
+        background.ExceptWith(source);
+        if (background.Count > 0 && Phrases(text).Any(background.Contains)) return "repetition";
+        if (source.Count > 0 && (" " + StoryEngine.NormalizeWords(text) + " ").Contains(
+            " " + StoryEngine.NormalizeWords(approved) + " ", StringComparison.Ordinal)) return "verbatim";
+        return null;
+    }
+
+    // A listener without shared evidence cannot claim a previous exchange.
+    // An open question about the past makes no such assertion.
+    [GeneratedRegex(@"^(?:you (?:ve |have )?(?:mentioned|said|told me) (?:it|that|this) (?:before|earlier|already)|you (?:ve |have )?already (?:told me|said|mentioned)|we (?:ve |have )?(?:already (?:discussed|talked about)|talked about (?:this|that) before)|vous m en avez déjà parlé|tu m en as déjà parlé)\b", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
+    private static partial Regex SharedClaim();
+
+    [GeneratedRegex(@"\b(?:(?:the \p{L}+|that|as|what) we (?:discussed|agreed|planned|talked about)|our (?:earlier|last|previous) conversation|notre (?:dernière|précédente) conversation)\b", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
+    private static partial Regex AssumedConversation();
+
+    internal static bool ClaimsPriorExchange(string line) =>
+        line.Split(['.', '!', ';', '…'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Any(s =>
+            {
+                var words = StoryEngine.NormalizeWords(s);
+                return AssumedConversation().IsMatch(words) || !s.EndsWith('?') && SharedClaim().IsMatch(words);
+            });
+
     // Prose matching deliberately tolerates short phrases. In dialogue a
     // whole repeated line can be short enough to evade that check.
     internal static bool RepeatsReply(BookEdition book, Scene scene, Reading state,
@@ -99,6 +137,8 @@ public static partial class LiteraryReview
         }
         return Evaluate(Profile(scene,state),line,answers.Select(m => m.Item)).Repeated;
     }
+
+    internal static bool RequestsRepetition(string words) => AsksForRepeat(StoryEngine.NormalizeWords(words));
 
     private static bool AsksForRepeat(string text)
     {

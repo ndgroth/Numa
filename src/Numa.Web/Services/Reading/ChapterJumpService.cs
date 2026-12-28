@@ -7,7 +7,7 @@ internal sealed record JumpChapter(int Number, IReadOnlyList<JumpViewpoint> View
 internal sealed record JumpViewpoint(string Id, string Name);
 
 internal sealed class ChapterJumpService(ReaderLibrary library, IReadingStore store, BookCatalog catalog,
-    AuthenticationStateProvider identity)
+    AuthenticationStateProvider identity, IProfileEditionSource? profiles = null)
 {
     internal const string LocalDeveloper = "numa.local-developer";
 
@@ -15,11 +15,11 @@ internal sealed class ChapterJumpService(ReaderLibrary library, IReadingStore st
         context.RequestServices.GetRequiredService<IWebHostEnvironment>().IsDevelopment();
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "BL0013", Justification = "Validate the current interactive connection for each operation.")]
-    private async Task<string> OwnerAsync(CancellationToken token)
+    internal async Task<string> OwnerAsync(CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (!(await identity.GetAuthenticationStateAsync()).User.HasClaim(LocalDeveloper, "true"))
-            throw new InvalidOperationException("Chapter jumps require a local development session.");
+            throw new InvalidOperationException("Playtest tools require a local development session.");
         return await library.OwnerAsync();
     }
 
@@ -47,6 +47,7 @@ internal sealed class ChapterJumpService(ReaderLibrary library, IReadingStore st
         var owner = await OwnerAsync(token);
         var source = await store.ReadWindowAsync(owner, readingId, null, 1, token).ConfigureAwait(false);
         var edition = catalog.For(source.Save);
+        if (profiles != null) edition = await profiles.ForReadingAsync(edition, token);
         var replay = await ChapterReading.ReplayAsync(edition, chapter, viewpointId, token);
         var debug = replay with { DebugSourceId = source.Save.DebugSourceId ?? readingId };
         var saved = await store.WriteAsync(owner, edition, debug, null, token);

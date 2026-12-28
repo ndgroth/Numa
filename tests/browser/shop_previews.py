@@ -38,6 +38,31 @@ def rotation_timeout(image, photo_timeout):
     return 40000 if image.evaluate("img => !!img.parentElement.dataset.video") else photo_timeout
 
 
+def numbered_scenes(book):
+    frames = book.get("teaser") or [
+        {"image": i, "text": text} for i, text in enumerate(book["captions"], 1)]
+    scenes = {}
+    for frame in frames:
+        if frame["image"] > 0:
+            scenes.setdefault(frame["image"], frame)
+    return [scenes[n] for n in sorted(scenes)]
+
+
+def check_featured_sequences(page, books):
+    # Before choosing a cover, every featured preview should still include
+    # all of its scenes together, even across a former eight-frame boundary.
+    images = page.locator("numa-spotlight [data-frame] .feature-picture:not([data-under]) img")
+    sources = images.evaluate_all("imgs => imgs.map(i => i.getAttribute('src') || i.dataset.src)")
+    for book in books:
+        prefix = f'/shop-art/{book["id"]}/'
+        positions = [i for i, src in enumerate(sources) if src.startswith(prefix)]
+        if not positions:
+            continue
+        expected = [prefix + str(frame["image"]) for frame in numbered_scenes(book)]
+        start = positions[0]
+        assert len(positions) == len(expected) and sources[start:start + len(expected)] == expected
+
+
 def check(base, package):
     listing = json.loads((package / "shop.json").read_text(encoding="utf-8"))
     with sync_playwright() as pw:
@@ -47,6 +72,7 @@ def check(base, package):
         shelf = page.locator(".home-row[aria-label='Also featured']")
         expect(shelf).to_be_visible()
         expect(page.locator("#startup-splash")).to_have_count(0)
+        check_featured_sequences(page, listing["books"])
         first = shelf.locator("button").first
         first_title = first.locator("strong").inner_text()
         first.click()
@@ -151,12 +177,10 @@ def check(base, package):
                 expect(slide).to_have_attribute("src", f'/shop-art/{book["id"]}/2')
                 card.click()
                 expect(slide).to_have_attribute("src", opening)
-            frames = book.get("teaser") or [{"image": 0, "text": book["tagline"]},
-                *({"image": i, "text": text} for i, text in enumerate(book["captions"], 1))]
+            ordered = numbered_scenes(book)
             if listing["version"] == 3:
-                assert sorted(f["image"] for f in frames) == list(range(1, 9))
-            ordered = sorted(frames, key=lambda frame: (frame["image"] == 0, frame["image"]))
-            expect(page.locator("numa-spotlight [data-frame]")).to_have_count(len(frames))
+                assert [f["image"] for f in ordered] == list(range(1, 9))
+            expect(page.locator("numa-spotlight [data-frame]")).to_have_count(len(ordered))
             expect(page.locator("numa-spotlight [data-under]")).to_have_count(0)
             for position, frame in enumerate(ordered):
                 if position:
@@ -165,7 +189,7 @@ def check(base, package):
                 path = image.get_attribute("src")
                 number = frame["image"]
                 assert path == f'/shop-art/{book["id"]}/{number}', f"Out of order teaser: {path}"
-                name = f"scene-{number}.jpg" if number else "cover.jpg"
+                name = f"scene-{number}.jpg"
                 expect(active.locator(".feature-description")).to_have_text(frame["text"])
                 image.evaluate("img => img.decode()")
                 assert page.request.get(base + path).body() == (package / book["id"] / name).read_bytes()

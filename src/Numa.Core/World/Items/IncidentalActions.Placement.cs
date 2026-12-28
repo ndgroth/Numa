@@ -62,10 +62,14 @@ public static partial class IncidentalActions
         if (LocalContainer(scene,name) is {} prepared) return prepared;
         if (!infer || !scene.AllowInferredPersonalStorage || !intent.PersonalStorageRequest ||
             scene.ViewpointId=="source-narrator" || scene.Containers.Any(c=>ShortNameMatches(c,name))) return null;
-        return name is "pocket" or "apron pocket" or "coat pocket" or "jacket pocket" or "trouser pocket" or
-            "shirt pocket" or "skirt pocket" or "pouch" or "bag" or "handbag" or "satchel" or "backpack" or
-            "poche" or "sac" or "sac à main" or "sac à dos" or "sacoche" or "pochette" ? name : null;
+        return IsPersonalStorageName(name) ? name : null;
     }
+
+    // Recognition alone grants neither ownership nor access to a container.
+    public static bool IsPersonalStorageName(string name) =>
+        name is "pocket" or "apron pocket" or "coat pocket" or "jacket pocket" or "trouser pocket" or
+        "shirt pocket" or "skirt pocket" or "pouch" or "bag" or "handbag" or "satchel" or "backpack" or
+        "poche" or "sac" or "sac à main" or "sac à dos" or "sacoche" or "pochette";
 
     internal static IEnumerable<PersonalItem> PlacedHere(Scene scene, Reading state)
     {

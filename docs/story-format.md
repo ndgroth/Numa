@@ -7,6 +7,202 @@ not need a new implementation for each genre.
 Publishing imports the edition into PostgreSQL. At startup the reader loads
 the published edition. Each saved reading records the edition and its digest.
 
+## Format 58
+
+The optional `conversationVoices` collection gives a listener a [reusable way of speaking](conversation-periods.md) to one viewpoint character during a cited period. Each entry identifies a real conversation in its first chapter, a last chapter, a purpose and public wording. Studio verifies the affected encounters on approval and compiles the source reference. The engine indexes the pairs on load. A more specific approved scene reply takes priority.
+
+An exchange can record a pending intention on its receipt. A delivered reminder points back to the originating turn through `reminderFor`. A separately reviewed physical plan can have [intermediate stops and alternate routes](confrontation-routes.md). Only actual choices spend resources or advance a route. Existing editions keep their original format. New fields on saved exchanges are optional. Older receipts have no pending intention by default.
+
+## Format 57
+
+Studio compiles approved exchanges into a character scene’s `exchanges` list. Each of up to 16 rules names a conversation partner, an exact cue in the current passage, the speech act, the topic and the listener’s decision. A book can supply its own opening expression. The same listener cannot have two rules for the same normalised expression. [Reported instructions](indirect-commands.md) preserve what the reader said. The exchange records the delivered words, reply and any visible gesture. It grants no [participation or permission](participation-rules.md).
+
+An optional [appraisal](exchange-appraisal.md) can vary a refusal by the listener’s current mood and evidence. A claim concerns a particular act. A local physical choice can reference its rule by the one-based `capabilityRule` index. An active limit can block that choice even when the listener has no idea why. A separate `address` rule keeps recognition, shared disclosure and the form of address used in company distinct.
+
+A later choice can use `exchangeRequires` to identify the originating scene, one-based rule and required stage on the same viewpoint and history scope. A [conditional approach or summons](demand-replies.md#what-can-happen-later) also needs its own authored choices. The history records which exchange earned them. Neither a proposed destination nor a spoken demand moves the characters.
+
+Earlier editions remain readable without these fields. An [unpublished comparison](themes.md#rehearsing-a-spoken-demand) can test a reply against an existing edition without adding a rule to the package. Studio selects format 57 when it compiles a draft with reviewed exchanges.
+
+## Format 56
+
+[Private routine reflections](routine-reflections.md) follow practice and strain independently. An earlier position can be reconsidered without changing the prior journal. [Independent characters](character-adaptation.md) can adopt a practised method or a protective strategy. [Development tracks](character-development.md) can require distinct occasions and specific witnessed evidence. Practice cannot establish a preference, identity, increased willingness or an agreement. Older editions keep the original repetition rules.
+
+## Format 55
+
+[Selective attention](selective-attention.md) links a private first impression to a current sensory cue and optionally to an earlier decision. Staying with the detail, turning away and concealing interest can each open different choices. [Wardrobe associations](wardrobe.md) can compete for attention and respond to deliberate focus or avoidance. [Independent characters](character-attention.md) can anticipate a familiar signal, adapt to repetition and redirect their attention around a witness. Earlier editions retain their existing fields and behavior.
+
+## Format 54
+
+[Social perception](social-perception.md) separates open scrutiny from concealed attention and a viewpoint's interpretation of a gesture. A visible act and [spoken lines](hearing-actions.md) can have different audiences. Listeners can receive a fragment, a full statement or no words. [Audience-dependent decisions](audience-behaviour.md) let characters hold back, reveal or divert based on who they recognise and what they have grounds to believe. Older editions retain their original response and action rules.
+
+## Format 53
+
+A [private purpose](private-purpose.md) can give the same visible action two meanings. A later sign can prompt a change of approach without revealing another person's thoughts. [Concealed motives](concealed-motives.md) let an independent character respond to a third person's apparent suspicion, including a false alarm or an unseen correction. [Conversation cues](character-reality.md) can lead to observer-specific impressions that change with further evidence. Private notes stay out of public prose and provider context. Older saves and packages keep their original fields.
+
+## Format 52
+
+[Changing expectations](changing-expectations.md) connect private reflections and later choices to several earlier decisions. The same earlier event can be understood differently after a correction. The receipt records the interpretation and contributing turns at the moment of reflection. [Other characters](npc-expectations.md) can accumulate their own witnessed evidence, act on conflicting expectations and respond differently after an observed repair. Both paths use the existing story history and work offline. Earlier editions retain their original format.
+
+## Format 51
+
+[Literary treatments](literary-treatments.md) offer optional, reviewed paragraphs at a scene opening or after an exact outcome. An opening may require a particular earlier decision. The reading retains its original passage, history and choices. Optional non-explicit rewording is separately authorised, metered and checked against the approved voice and meaning.
+
+[Private decisions and independent responses](private-decisions.md) separate possibilities and rehearsals from witnessed events. A private moment can make a later decision available. An observer can act after a witnessed gesture, draw on their own resources and leave a discoverable trace. [Sensory associations](wardrobe.md) can depend on an article, class, material, wearer, place or depiction and be revised by perception. The [literary chapter map](literary-map.md) distinguishes these authored rules from proposals and verified play. Earlier formats and saves remain readable.
+
+## Format 50
+
+[Optional adult prose expansion](expansion-review.md) binds an editor-approved narrative cue to two specific adults and their attributed statements. A scene opening or voluntary stage can carry `expansion`. The compiler verifies the draft, its source and the participants. The runtime verifies the actual reading before requesting an additional paragraph. The separately configured [OpenRouter text route](adaptive-routing.md#optional-prose-expansion) requires a personal opt-in and budget. All other editions retain their existing contract.
+
+The optional `generation.explicit` switch defaults to false. A versioned personal receipt on a moment records the new paragraph or a declined attempt, the reading and turn, the originating action if applicable and the insertion position. The original moment and resolved action remain authoritative for forks, dialogue, later decisions, illustrations, sound, annotations and exports. A new reading or fork requires a fresh opt-in.
+
+## Format 49
+
+[Motives and power](motive-development.md) adds evidence of competing wishes, inhibition, authority, an optional third action, social consequences, cost and recovery to the existing initiative system. [Agreed roles](participation-rules.md) apply only within their negotiated limits. [Personal associations](wardrobe.md) allow an earlier encounter, an absence or an anticipated return to affect the meaning of an article. A change in the wearer's gait can end an acquired benefit.
+
+A scene direction can include a [narrative return](narrative-returns.md). It binds one earlier choice on the same route to an author-written reflection following a later decision. When the character missed the earlier choice the ordinary outcome stands. A return can adjust emphasis but cannot increase the scene's approved level of detail. Earlier editions and saves need no conversion.
+
+## Format 48
+
+[Relationship development](relationship-development.md) adds two competing motives to an approved reply. The initiative uses observed experience, costs, authority and boundaries at a later encounter. Only its actual outcome can open the corresponding follow-up decision. [Wardrobe and movement](wardrobe.md) adds cited posture, gait, fatigue, footwear clearances and audible contact. A sound alone does not grant sight.
+
+An optional scene `direction` contains a local `cue` and controlled `techniques`. The words of the cue must occur in the published passage. The source citation and private motivations stay in the editorial draft. A `contentNotice` can include `violence`, `sexualContent`, `adultsOnly` and an author-written `summary`. An adult flag or sexual content level 3 sets a minimum audience age of 18. The [theme guide](themes.md) describes the reader controls and circumstances in which a short version can be displayed. No reader preferences enter story state.
+
+## Format 47
+
+The [theme workspace](themes.md) can test a reply that unlocks a private choice in a later chapter. Its optional `recall` names a later scene on the same route, a cue present there, a label, a short passage and story minutes. A missing cue or a reply that never happened leaves the later menu unchanged. The saved turn points to the exact earlier reply.
+
+An edition can also use [agreements in stages](participation-rules.md) with a defined audience, a pause and renewed agreement, a time limit and a separate recorded response to refusal. [Wardrobe encounters](wardrobe.md) can change a later association with an article, with additional physical requirements for particular conditions. Earlier formats retain their original contract.
+
+## Format 46
+
+[Themes and relationships](themes.md) separates private character assessments, source comparisons and verified consequences. Directed `desire-rises` and `desire-falls` use the same observer and counterpart rules as the other directed changes. Neither can grant permission.
+
+An approved response can require an additional `witnessId` when the triggering choice is made. [Participation rules](participation-rules.md) record agreement, withdrawal, pressure and refusal for a specific pair, activity and circumstances. [Wearable objects](wardrobe.md) connect cited clothing, movement requirements, custody, sensory cues and approved images. A scene may supply a public `contentNotice` with `text`, `intensity`, `language` and `detail`. The three levels run from 0 to 3 and affect presentation only.
+
+## Format 45
+
+A character can now develop a different outlook toward a specific person. A directed change requires a distinct, present, recognizable counterpart. The additional dimensions are affection, respect, dependence, suspicion, resentment, obligation, influence, rivalry, admiration, authority, cooperation and opposition. Vulnerability, resolve and internal conflict can also be personal. Each uses the existing `-rises` or `-falls` evidence form. An eligible quote belongs to the current passage and subject. An earlier request or claim does not prove that another person accepted or believed it.
+
+The reading keeps its existing observations and turn receipts. A recurring trend needs at least two distinct, observed passages across chapters. A recent reversal suspends the new conversational effect. A change toward one person grants nothing to a different person. The response is still subject to character policy, the topic, disclosure and identity checks. Confidence, fear, loyalty, boundaries, risk and assertiveness remain readable in their original formats. Older packages do not acquire any new outlook evidence.
+
+## Format 44
+
+Several separately approved encounters can share the same reading history. The private ambition study uses version 4, with up to three segments of one or two encounters each. The combined study binds the order, evidence, identities, source revision and fingerprints of its segments. Earlier studies retain their existing formats. Each segment compiles to ordinary local plans and, when supported, a report or personal change.
+
+The history still records each decision, its observation and the listener's own judgement. In a linked decision a second credited report about a different act can help overcome caution. It needs a distinct earlier event, the same observer and subject, current testimony, a prior decision and positive standing with that observer. A repeated account of the same act cannot earn another point. An expired or corrected account cannot supply the additional influence. No cast network, group interpretation or future chapter summary goes into the reading.
+
+## Format 43
+
+The optional `initiative.relay.circle` links two reviewed competitions by `earlierCompetition` and `laterCompetition`. The person with first priority can make room for a second person. In the later encounter that second person can tell a third, previously absent participant about the help. The third person has first priority at the new opportunity, and the original helper is their rival. The viewpoint stays the same across the four scenes.
+
+The one-time report is due one story minute after entry, before the next decision. Its source is the beneficiary's own observation of the original help. An authored misunderstanding must name the exact expected observation. The report uses the ordinary language, attention, origin and confidentiality checks. It cannot grant an event discovery, change the world directly or stand in for the listener's own decision.
+
+Version 3 of the private ambition study binds both competitions and the evidence for the conversation, credibility, shared aim and response. Earlier study versions retain their existing formats. Reading saves use ordinary event, account, reputation and relationship records.
+
+## Format 42
+
+The optional `initiative.ambition.previousCompetition` connects the current opportunity to a different earlier one. The two encounters have the same viewpoint and the same two competitors in either order. The earlier discovery must precede the next competition by chapter. Every method on both sides must agree on the reference. An encounter can have at most one successor. These checks reject cycles, branching references, unrelated actors and reuse of the same resource.
+
+After both decisions resolve, each actor who observed the successful use can form a private plan. The earlier event stores `preparation.approach` and `preparation.observationIndex` in the reading. The next decision checks this observation against the actual claim, observer, rule, place, time and revision. Missing, cancelled or incomplete events cannot supply that experience. Relationship changes use the ordinary directional social history. No future resource, location or private interpretation is needed to form the plan.
+
+The corresponding version 2 private study contains the two competing aims at each encounter, the approved link and citations for responses to both outcomes. Unlinked studies retain version 1. Earlier editions and readings omit these optional fields.
+
+## Format 41
+
+An edition with [competing character ambitions](autonomous-world.md#competing-character-ambitions) uses two permanent local plans. Each option identifies its competition, rival, method and encouragement action through `initiative.ambition`. Each plan has three methods, `claim`, `help` and `withdraw`. The two claims are mutually exclusive. Both competitors have the same site, subject and later observation scene. The second decision follows the first by one story minute.
+
+The claim links to a one-use action at the later site. Its availability requires the actual claim in this reading and a matching observation by the returning viewpoint. An observation in the opening scene cannot replace that later evidence. The two signals share a private use marker, and the two later actions share a separate marker. Neither marker identifies the winner. The event receipts and observations are part of the ordinary save.
+
+The version 1 private study binds the source, participants, both scenes and approved actions. Its interpreted aims remain in Studio. Earlier editions omit the feature and retain their original format and save rules.
+
+## Format 40
+
+A [goal that continues into a later encounter](autonomous-world.md#goals-across-chapters) uses a four-option initiative plan. Each option has the same `resumption` with `earlierRuleId` and `maxAgeMinutes`. The reference identifies a permanent local question by the same actor on the same subject in an earlier chapter of the same viewpoint. The optional `localInquiryId` identifies an independently approved question at the new site. It remains available when the earlier encounter did not establish the continuing goal.
+
+The original question records its actual consultation. The later occurrence links to the earlier occurrence and its consultation index. Its own time starts on arrival. The engine verifies both saved records at execution and applies only one eligible option. No option can supply an invented answer, force the reader to cooperate, or add facts as a side effect of silence.
+
+The importer writes this format only for editions with these plans. Older editions and their saved readings retain their original semantics. The private goal study uses version 3 and binds the earlier and later source evidence, participants, timing and wording. Versions 1 and 2 retain their previous approval checks.
+
+## Format 39
+
+An edition with a reviewed alternative future uses format 39. An optional local action can carry `historyReturn` with the exact `commit` trigger and its private `commitmentFact`. The intervention establishes this fact once. Returning retains it, along with everything else the reader actually experienced. Earlier formats keep their existing rules.
+
+The compiler can use the viewpoint's own visible action as the condition for two different openings at a replaced encounter. An independent passage keeps its reviewed wording. Each future offers a separate ending inside its history. A [return to the original route](history-scope.md#returning-to-the-original-route) needs an independently reviewed destination and a successful rehearsal. The justification and evidence remain in Studio.
+
+## Format 38
+
+Format 38 enables [character psychology and planning](autonomous-world.md#character-psychology) in free readings. New complete imports with a version 2 whole-book review use this format. Earlier editions retain their previous dialogue and initiative rules. Existing saves require no conversion.
+
+The engine combines the speaker's own witnessed encounters, directed relationships, current obligations, applicable response policy and perspective history. It recomputes these from saved evidence. The edition contains no additional free-text psychological profile. A feeling cannot supply access, knowledge, an accepted agreement or a new inventory item.
+
+Use the existing response policies, emotional effects, character perspectives and competing initiative rules to supply evidence. An optional later action can still depend on a specific earlier decision. The importer tests that dependency in two separate readings before accepting an automatic correction. See [the decision review](import-quality.md#decision-review).
+
+## Format 37
+
+Format 37 extends [independent decisions](#format-36) with voluntary reports and competing loyalties. Add `relay` to an initiative to let the actor tell another named local speaker what they currently know about the event’s `topic`. For example, this initiative could follow a successful inspection.
+
+```json
+{
+  "value": 10,
+  "afterResult": "completed",
+  "relay": { "toId": "porter" }
+}
+```
+
+The recipient must actually hear and understand the account. To let that person decide what to do next, use the preceding event’s ID in `afterEvent`, the same site and topic, the recipient as actor, and `initiative.afterResult` set to `received`. A later correction, loss of the original evidence or expired information can stop the pending action. Receiving a report cannot recruit anyone or transfer another person’s strategy.
+
+An edition can supply an exact `relay.expected` statement and an optional `relay.misunderstoodAs` reading. The speaker must have the expected account at delivery. Only the addressed listener acquires the interpretation. An overhearing witness receives the words they actually heard. An onward report can transmit the changed version while retaining its original source, version and observation time. No automatic import invents a misunderstanding.
+
+For a decision that benefits one person at another’s expense, add `initiative.alignment` with `backId` and `rivalId`. Both must be distinct local people other than the actor and viewpoint. The actor weighs their own current relationships and reputation evidence. Competing options share a plan ID. If an option offers concrete aid by passing information, `relay.support` can be true only for the named beneficiary without a scripted misunderstanding. The recipient’s response does not imply a reciprocal commitment.
+
+See [reports between characters](autonomous-world.md#reports-between-characters) for timing, privacy and limits.
+
+## Format 36
+
+An independent character can start a new decision in response to a previous initiative. Set the child’s `afterEvent` to the exact parent rule ID and set `initiative.afterResult` on the child. Use the same site and a positive `delay` in story minutes. Omit other triggers. The parent must also have an initiative.
+
+| Parent outcome | When a child can start |
+|---|---|
+| `answered` | A source inquiry produced a complete answer received by the investigator. |
+| `unanswered` | The investigator asked a source but received no complete answer. A cancelled encounter never qualifies. |
+| `completed` | An initiative other than a source inquiry succeeded, including an inspection or agreed request for help. |
+
+Use one decision per actor and outcome. To offer competing methods, give two to eight child rules the same `planId`, parent, outcome, actor, site and timing. They enter the queue once and compete when due. The winning alternative determines which rule ID can trigger the next stage. A strategy continues only from the parent’s resulting stage. A different actor can act only after a supported invitation names them in `strategy.delegateTo` and they agree. Their first stage is `recruited` under the same strategy key.
+
+The reading retains the parent occurrence and, for a question, a reference to the exact consultation. A stale or missing receipt cannot justify another action. See [autonomous decisions](autonomous-world.md#decisions-after-an-initiative) for timing, replay and privacy.
+
+## Format 35
+
+Format 35 adds changes in outlook to a character’s existing `perspectives`. A row describes a change at the time of the quoted passage. Each row has a literal `topic`, `quote` and `kind`. Set `towardId` for a change concerning a particular person. That person must be present and identifiable. Omit both earlier reference fields.
+
+| Dimension | Strengthening | Weakening |
+|---|---|---|
+| Belief in one’s own ability | `confidence-rises` | `confidence-falls` |
+| Fear | `fear-rises` | `fear-falls` |
+| Allegiance | `loyalty-rises` | `loyalty-falls` |
+| Personal or moral limit | `boundary-rises` | `boundary-falls` |
+| Willingness to take risks | `risk-rises` | `risk-falls` |
+| Readiness to speak up | `assertiveness-rises` | `assertiveness-falls` |
+
+An optional `experienceKey` makes personal evidence conditional on an actual local action. It identifies a confidence development track without adaptation, or a fear or boundary disposition without a stimulus or decay. The rule must belong to this viewpoint, have a compatible action and change in the stated direction. A disposition requires an action that stays in the scene. The reading must contain the witnessed passage, the action and the resulting change. A visit alone cannot qualify.
+
+An action can also change the outlook of a companion. Set `participantId` to an identifiable person named in the quotation and present in the scene. The companion must have their own matching `experienceKey` and actually experience the action. Omit `towardId`. This change can inform a later reply. The viewpoint character cannot use it as their own evidence or decision prerequisite.
+
+The reader recomputes patterns from witnessed turns in this history, using the most recent eight distinct chapter observations per subject, dimension and counterpart. An observation in the opposite direction offsets a previous one. Two net observations in one direction establish a pattern. In free play it can affect an improvised reply about that subject. Authored dialogue, response policies, pressure limits and refusals still apply. No change grants knowledge, ability or consent. Earlier formats retain their behavior.
+
+## Format 34
+
+Format 34 extends the [format 33](#format-33) rules for `perspectives`. Studio selects this format when a playable passage carries a reviewed attempt at concealment from the [social influence study](import-quality.md#social-influence) or any of the four new kinds. Earlier editions retain their existing dialogue rules.
+
+| Observer’s experience | Kinds | Required evidence |
+|---|---|---|
+| The speaker suspects or knows the listener found out | `suspects-exposure`, `knows-exposure` | `towardId` names the listener. Both `earlierSceneId` and zero-based `earlierIndex` must identify a `pretends` or `withholds` entry with exactly the same topic and listener. |
+| The listener’s trust in the speaker changed | `trust-rises`, `trust-falls` | `towardId` names the speaker. The listener’s own passage supplies the evidence. Omit both earlier reference fields. |
+
+Both people must be identifiable in the relevant passage. The earlier concealment must belong to the same viewpoint and history in a previous chapter. A reading must witness that specific concealment and the later clue. A new statement or concealment on the same subject to the same listener retires the earlier assessment of discovery. A supported admission can appear as `tells`. Trust has its own history for each subject and person.
+
+In free narration, a character can also respond to feedback they actually received about the same claim from that listener. For example, a speaker who suspects discovery might ask for evidence. A listener’s private change of mind cannot trigger that response. Authored response policies, refusals and pressure limits take priority. Private editorial conclusions about the speaker’s goal, the listener’s reaction or who benefited stay out of the package.
+
 ## Format 33
 
 A playable character scene can contain up to 12 `perspectives`. The scene determines the observer. Each entry has a `kind`, an exact 8–240 character `quote` unique in that passage and a `topic` of 3–80 characters taken from complete words in the quote.

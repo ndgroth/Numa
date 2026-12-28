@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
@@ -14,7 +15,8 @@ internal static class HomeReaderChecks
 {
     private static void CheckProfiles()
     {
-        var saved = new DeviceProfiles(new EphemeralDataProtectionProvider(), TimeProvider.System);
+        var protection = new EphemeralDataProtectionProvider();
+        var saved = new DeviceProfiles(protection, TimeProvider.System);
         static DefaultHttpContext Client(string? cookie = null, string host = "tv.example.com")
         {
             var ctx = new DefaultHttpContext();
@@ -24,6 +26,16 @@ internal static class HomeReaderChecks
             return ctx;
         }
         static string Grant(HttpContext ctx) => ctx.Response.Headers.SetCookie.ToString().Split(';')[0];
+
+        var legacy = protection.CreateProtector("Numa.DeviceProfiles.v1", "tv.example.com:5443").ToTimeLimitedDataProtector()
+            .Protect(JsonSerializer.Serialize(new
+            {
+                Guest = (string?)null,
+                Profiles = new[] { new { Id = "legacy", Name = "Existing reader", Until = DateTimeOffset.UtcNow.AddDays(1) } },
+                Version = Guid.NewGuid()
+            }), TimeSpan.FromDays(1));
+        Check.That(saved.Read(Client("__Host-numa.profiles=" + legacy)).Profiles is [{ Id: "legacy", PasswordVersion: 0 }],
+            "a protected profile saved before password resets belongs to the initial password version");
 
         var first = Client();
         saved.Remember(first, "one", "Test reader", true);
@@ -37,13 +49,13 @@ internal static class HomeReaderChecks
             "saved profiles are protected and scoped to the paired address");
         var second = Client(cookie);
         var before = saved.Read(second);
-        saved.Remember(second, "two", "Second reader", true);
+        saved.Remember(second, "two", "Second reader", true, passwordVersion: 2);
         var both = Client(Grant(second));
         Check.That(saved.Read(both).Profiles.Length == 2 && before.Version != saved.Read(both).Version,
             "adding a profile invalidates an older selection form");
         saved.Forget(both, "one");
-        Check.That(saved.Read(Client(Grant(both))).Profiles is [{ Id:"two" }],
-            "forgetting one local profile preserves the other");
+        Check.That(saved.Read(Client(Grant(both))).Profiles is [{ Id:"two", PasswordVersion: 2 }],
+            "forgetting one local profile preserves the other profile's password version");
     }
 
     internal static async Task RunAsync()

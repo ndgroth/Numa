@@ -40,8 +40,9 @@ customElements.define("numa-backdrop", class extends HTMLElement {
             image.remove();
         };
         this.readyForPage = () => settled && (!current || selected() === currentSource);
+        const paused = () => motion.matches || hovering || title.matches(":focus");
         const schedule = () => {
-            const stopped = motion.matches || !running() || hovering || title.matches(":focus");
+            const stopped = !running() || paused();
             for (const pan of cameras.values()) {
                 if (stopped && pan.playState !== "paused") pan.pause();
                 if (!stopped && pan.playState === "paused") pan.play();
@@ -62,7 +63,7 @@ customElements.define("numa-backdrop", class extends HTMLElement {
             }
             return image;
         };
-        const show = (image, photo, restore = false) => {
+        const show = (image, photo) => {
             const still = image.querySelector("img") ?? image;
             // The splash provides the initial dissolve. For subsequent changes
             // keep a fading picture over its predecessor, even during rapid clicks.
@@ -72,7 +73,7 @@ customElements.define("numa-backdrop", class extends HTMLElement {
                 image.style.setProperty("--fade-time", (2500 + Math.random() * 1500) + "ms");
                 cameras.set(image, startPan(still));
             }
-            if (initial || restore) {
+            if (initial) {
                 image.classList.add("showing");
                 [...stage.children].forEach(discard);
                 stage.append(image);
@@ -95,7 +96,6 @@ customElements.define("numa-backdrop", class extends HTMLElement {
             title.title = "View " + photo.title + " in the Shop";
             credit.hidden = false;
             document.body.classList.add("with-backdrop");
-            try { sessionStorage.setItem("numa.backdrop", photo.url); } catch {}
         };
 
         const advance = async () => {
@@ -104,7 +104,8 @@ customElements.define("numa-backdrop", class extends HTMLElement {
             if (incoming) videos.discard(incoming);
             incoming = null;
             const source = selected();
-            const stale = () => ticket !== request || !running() || source !== selected();
+            const changing = !current || source !== currentSource || source !== poolSource;
+            const stale = () => ticket !== request || !running() || source !== selected() || (!changing && paused());
             pendingSource = source;
             videos.cancelAdvance();
             try {
@@ -114,39 +115,17 @@ customElements.define("numa-backdrop", class extends HTMLElement {
                 });
                 const books = await catalogue;
                 if (stale()) return;
-                let restarting = false;
                 if (source !== poolSource || !photos.length) {
-                    const book = source && books.find(b => b.id === source.book || b.libraryId === source.book);
-                    const all = books.flatMap(b => b.photos.map(url => ({url, id:b.id, title:b.title, video:b.videos?.[url]})));
-                    restarting = !!book;
-                    photos = book ? all.filter(p => p.id === book.id) : shuffle(all);
-                    if (!photos.length) return;
-                    // On full document navigations, restore only an image still in the public list.
-                    if (!book && !current && !document.getElementById("startup-splash")) {
-                        let last;
-                        try { last = sessionStorage.getItem("numa.backdrop"); } catch {}
-                        const previous = all.find(p => p.url === last);
-                        if (previous) {
-                            const image = new Image();
-                            image.alt = "";
-                            image.src = previous.url;
-                            try { await image.decode(); } catch {}
-                            if (stale()) return;
-                            if (image.naturalWidth) show(layerFor(image, previous), previous, true);
-                        }
-                    }
-                    // When a book is closed, let another title introduce the general rotation.
-                    const first = photos.findIndex(p => p.id !== currentBook);
-                    if (first > 0) [photos[0], photos[first]] = [photos[first], photos[0]];
+                    photos = backdropPhotos(books, source, currentBook);
                     poolSource = source;
                     position = 0;
                 }
+                // Commit the next position only after showing the photo. A hidden tab
+                // or an interrupted decode must retry this scene when it resumes.
+                let next = position;
                 for (let tries = 0; tries < Math.min(3, photos.length); tries++) {
-                    const photo = photos[position++ % photos.length];
-                    if (!restarting && current && (current.querySelector("img") ?? current).getAttribute("src") === photo.url) {
-                        if (photos.length === 1) { currentSource = source; return; }
-                        continue;
-                    }
+                    const photo = photos[next++ % photos.length];
+                    if (!changing && (current.querySelector("img") ?? current).getAttribute("src") === photo.url) continue;
                     const image = new Image();
                     image.alt = "";
                     image.fetchPriority = "high";
@@ -162,8 +141,10 @@ customElements.define("numa-backdrop", class extends HTMLElement {
                     if (stale()) { videos.discard(layer); return; }
                     show(layer, photo);
                     currentSource = source;
-                    return;
+                    break;
                 }
+                // Also move past a bounded batch of unavailable artwork.
+                position = next;
             } catch {
                 catalogue = null;
             } finally {
@@ -213,6 +194,17 @@ customElements.define("numa-backdrop", class extends HTMLElement {
         document.body.classList.remove("with-backdrop");
     }
 });
+
+// The server supplies each title's public scenes in playback order. Only
+// shuffle whole titles, never individual photos or the cached catalogue.
+function backdropPhotos(books, source, currentBook) {
+    const selected = source && books.find(b => b.id === source.book || b.libraryId === source.book);
+    const titles = selected ? [selected] : shuffle([...books]);
+    if (!selected && titles.length > 1 && titles[0].id === currentBook)
+        titles.push(titles.shift());
+    return titles.flatMap(book => book.photos.map(url =>
+        ({url, id:book.id, title:book.title, video:book.videos?.[url]})));
+}
 
 // Start partway through an eased drift, independently for speed and zoom.
 function driftCurve(random, target, duration) {

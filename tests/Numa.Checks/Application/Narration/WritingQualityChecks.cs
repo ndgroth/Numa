@@ -109,6 +109,53 @@ internal static class WritingQualityChecks
             Check.That(refused.Moments[^1].Text==Outcome+"\n\n"+Later && events.Single()==new WritingDiagnostic(1,stage,reason,true),
                 "an unavailable or unsafe "+stage+" stops immediately with an exact authored result");
         }
+        var noDialogue = Literary.Replace("\"dialogue\":true", "\"dialogue\":false");
+        var terms = SentenceRepair.FixedDescriptions("There was a ring of brass on the lid. There were two rows of red tiles.");
+        var located = SentenceRepair.FixedDescriptions("There was a strip of tape where the seam opened.");
+        Check.That(terms.Select(d => d.Text).SequenceEqual(["ring of brass", "two rows of red tiles"]) &&
+            SentenceRepair.KeepsDescriptions(located, "A strip of tape marked the open seam.") &&
+            !SentenceRepair.KeepsDescriptions(located, "A strip of tape remained.") &&
+            SentenceRepair.KeepsDescriptions(terms, "Two rows of red tiles surrounded the ring of brass.") &&
+            SentenceRepair.KeepsDescriptions(terms, "Red tiles stood in two rows around a ring of brass.") &&
+            !SentenceRepair.KeepsDescriptions(terms, "Red tiles covered the roof. Two rows of pegs held the ring of brass.") &&
+            !SentenceRepair.KeepsDescriptions(terms, "Two rows of red tiles surrounded a ring of wood.") &&
+            SentenceRepair.FixedDescriptions("Il y avait une rangée de tuiles rouges sur le toit.")
+                .Select(d => d.Text).SequenceEqual(["rangée de tuiles rouges"]) &&
+            SentenceRepair.FixedDescriptions("There was no sound. I let the door close.").Length == 0,
+            "An explicit material or grouping is held constant without locking the sentence around it.");
+        var setup = "The old stone house stood beside the mill.";
+        var result = "Jo passed the key to Nell.";
+        Check.That(LiteraryReview.ActionDrift("The old stone house stood beside the mill. Jo handed Nell the key.",
+                result, setup, "", 24) == "repetition" &&
+            LiteraryReview.ActionDrift("Jo handed Nell the key.", result, setup, setup, 16) == null &&
+            LiteraryReview.ActionDrift("Jo gave Nell the key beside the old stone house on the bank.",
+                "Jo handed Nell the key beside the old stone house on the bank.", "",
+                "They waited beside the old stone house on the bank.", 18) == null,
+            "The previous setting cannot be pasted into a rewrite. A description repeated in the approved result remains available.");
+        const string continuation = "I raised the latch and crossed the courtyard. A man at the well was drawing water. " +
+            "I stopped to ask him for the time, then ran up the stairs to the top of the tower. " +
+            "From the parapet I could see the last of the fishing boats returning to the quay.";
+        var lengthy = new Controlled(Passage(continuation), Passage(Draft), Literary);
+        Check.That((await Try(11, lengthy)).Moments[^1].Source == "ai" &&
+            events.First() is { Reason: "overlong", Final: false } && lengthy.Calls.Count == 3,
+            "An oversized continuation is rejected locally. Only the corrected action reaches the reviewer.");
+        var different = Edition(11);
+        var origin = different.StartReading(null);
+        var lifted = StoryEngine.Apply(different.Book, origin, "raise");
+        var history = new Controlled(Passage(Draft), Literary);
+        await new StoryWriter(history).NarrateWithSpeakersAsync(different, origin, different.Scene("pier").Actions[0],
+            lifted, "I stepped up to the gate.");
+        Check.That(history.Calls[0].Input.GetProperty("previous").GetString() == "I stepped up to the gate." &&
+            history.Calls[0].Input.GetProperty("currentPublishedPassage").GetString() == different.Scene("pier").Passage,
+            "A distinct preceding passage and the published passage are both retained.");
+        var silent = new Controlled(Passage(Draft), noDialogue, Passage(Draft), noDialogue);
+        var kept = await Try(11, silent);
+        Check.That(kept.Moments[^1].Source == "authored" && kept.Moments[^1].Text == Outcome+"\n\n"+Later &&
+            silent.Calls.Count == 4 && silent.Calls[1].Prompt.Contains("narration-only") &&
+            silent.Calls[2].Prompt.Contains("no lines of speech") &&
+            silent.Calls[1].Prompt == silent.Calls[3].Prompt &&
+            events.Last() == new WritingDiagnostic(2, "review", "dialogue", true),
+            "A speech-free draft receives explicit review criteria. A negative judgment still vetoes it.");
         var literary=new Controlled(Passage(Draft),Literary.Replace("\"emotion\":true","\"emotion\":false"),Passage(Draft),Literary);
         var checkedAgain=await Try(12,literary);
         Check.That(checkedAgain.Moments[^1].Source=="ai" && literary.Calls.Count==4 &&

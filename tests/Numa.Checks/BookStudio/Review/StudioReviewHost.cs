@@ -22,15 +22,18 @@ internal sealed class StudioReviewHost : IAsyncDisposable
     internal ISession Session { get; }
     internal IHeaderDictionary Headers { get; private set; } = new HeaderDictionary();
 
-    internal StudioReviewHost(DirectoryInfo root, FoleyPackIndex? packs = null)
+    internal StudioReviewHost(DirectoryInfo root, FoleyPackIndex? packs = null,
+        string? title=null,string? plans=null,IEditionEditorialFiles? editorial=null,string? expansionReference=null)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
-            EnvironmentName = Environments.Production,
+            EnvironmentName = plans==null ? Environments.Production : Environments.Development,
             ApplicationName = typeof(PreviewModel).Assembly.GetName().Name
         });
         builder.Configuration["Numa:Studio:Path"] = root.FullName;
-        builder.Configuration["Numa:Studio:PlaytestBook"] = "";
+        builder.Configuration["Numa:Studio:PlaytestBook"] = title ?? "";
+        if (expansionReference!=null) builder.Configuration["Numa:Studio:ExpansionReference"]=Path.GetFullPath(expansionReference);
+        if (plans!=null) builder.Configuration["Numa:Studio:ResponseRehearsal"]=Path.GetFullPath(plans);
         builder.Logging.ClearProviders();
         builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
         builder.Services.AddRazorPages();
@@ -40,7 +43,7 @@ internal sealed class StudioReviewHost : IAsyncDisposable
         builder.Services.AddSingleton<StudioWorkspace>();
         // Preview reads only a local draft and never opens a database connection.
         builder.Services.AddSingleton(_ => new PostgresReadingStore("Host=127.0.0.1;Port=1;Database=numa_reader_test;Username=numa_reader_app"));
-        builder.Services.AddSingleton<IEditionEditorialFiles>(services => services.GetRequiredService<PostgresReadingStore>());
+        builder.Services.AddSingleton<IEditionEditorialFiles>(services => editorial ?? services.GetRequiredService<PostgresReadingStore>());
         builder.Services.AddSingleton<PlaytestEdition>();
         if (packs != null)
         {
@@ -59,6 +62,8 @@ internal sealed class StudioReviewHost : IAsyncDisposable
         request = pipeline.Build();
     }
 
+    internal void LoadTitle(IReadOnlyList<StoredEdition> editions) =>
+        app.Services.GetRequiredService<PlaytestEdition>().Load(editions);
     internal Task<string> GetAsync(string url, int status = 200) => SendAsync(url, status);
 
     internal async Task<string> PostEvidenceAsync(string url, string json, string digest, string token, string cookie)

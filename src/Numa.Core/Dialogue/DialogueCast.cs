@@ -23,7 +23,8 @@ public static class DialogueCast
 {
     public static string? Portrait(Scene scene,Reading state,string characterId,string? original)
     {
-        if (!WorldRules.CanSense(scene,scene.ViewpointId,"sight") || CharacterReality.Masked(scene,state,characterId)) return null;
+        if (!WorldRules.CanSense(scene,scene.ViewpointId,"sight") || CharacterReality.Masked(scene,state,characterId) ||
+            scene.People.Exists(p => p.Id == characterId && p.ReviewedSpeaker && p.Portrait == null)) return null;
         var portrait = scene.ReviewedPortrait(characterId,original);
         return scene.Media is null ? portrait : scene.Media.Image(scene,state,characterId,portrait);
     }
@@ -48,7 +49,8 @@ public static class DialogueCast
         var people = new Dictionary<string, SceneSpeaker>(StringComparer.Ordinal);
         if (Viewpoint(book,scene) is { } actor) people.Add(actor.Id,actor);
         foreach (var p in scene.People)
-            people.TryAdd(p.Id,new(p.Id,p.Name,p.Masked ? null : p.Portrait ?? book.Characters.Find(c=>c.Id==p.Id)?.Portrait));
+            people.TryAdd(p.Id,new(p.Id,p.Name,p.Masked ? null : p.Portrait ??
+                (p.ReviewedSpeaker ? null : book.Characters.Find(c=>c.Id==p.Id)?.Portrait)));
         foreach (var p in scene.Speakers)
             if (speech?.Any(s => s.CharacterId == p.Id) == true &&
                 (!scene.Canonical.People.Any(person=>person.Id==p.Id) || scene.People.Any(person=>person.Id==p.Id && !person.Masked)))

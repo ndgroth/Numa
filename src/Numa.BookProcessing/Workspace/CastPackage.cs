@@ -47,7 +47,7 @@ public sealed partial class CastPackage
         var records = relationships.ForActor(ActorId(p)).ToArray();
         return new RevisionProfile(p.Name, aliases.Prepend(p.Name).Concat(scoped.Select(pair => pair.Key)).ToArray(),
             ManuscriptCast.Hash(new { Text = p.Text.ReplaceLineEndings("\n"), aliases, scoped, p.Entry.Introduction,
-                Actor = ActorId(p), Identity = p.Entry.Origin?.Identity,
+                Actor = ActorId(p), Identity = p.Entry.Origin?.Identity, Psychology = p.Entry.Origin?.Psychology,
                 relationships = records.Select(r => r with { RegisterSha256 = null, RegisterPath = null, SourcePath = "", SourceSha256 = "" }) }),
             p.Portraits.Length == 0 ? null : ManuscriptCast.Hash(p.Portraits.Select(portrait => new
             {
@@ -140,12 +140,18 @@ public sealed partial class CastPackage
     public static async Task<CastPackage> LoadAsync(string path, string expectedDigest, CancellationToken token)
     {
         await using var stream = File.OpenRead(path);
+        return await LoadAsync(stream,expectedDigest,token);
+    }
+
+    internal static async Task<CastPackage> LoadAsync(Stream stream,string expectedDigest,CancellationToken token)
+    {
+        stream.Position=0;
         if (stream.Length is <= 0 or > MaximumUploadBytes ||
             !Convert.ToHexString(await SHA256.HashDataAsync(stream, token)).Equals(expectedDigest, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("The cast archive has changed since import.");
         stream.Position = 0;
         var package = new CastPackage();
-        using var zip = new ZipArchive(stream, ZipArchiveMode.Read);
+        using var zip = new ZipArchive(stream, ZipArchiveMode.Read,leaveOpen:true);
         if (zip.Entries.Count > 4096) throw new InvalidDataException("Too many cast archive entries.");
         long total = 0;
         foreach (var entry in zip.Entries)

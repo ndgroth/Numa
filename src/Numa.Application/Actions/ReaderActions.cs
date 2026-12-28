@@ -102,7 +102,7 @@ public static class ReaderActions
     }
 
     public static async Task<(StoryAction Action, Reading State)> SpeakAsync(PublishedBook book, SavedRun save,
-        string target, string words, Func<StoryWriter?> writerForRequest, string? mode = null)
+        string target, string words, Func<StoryWriter?> writerForRequest, string? mode = null,bool reported=false)
     {
         if (save.Moments[^1].Detour is not null) throw new InvalidOperationException("Return to the encounter to speak to this character.");
         if (ReaderIntentions.Freedom(save.State) == NarrativeFreedom.Faithful) writerForRequest = () => null;
@@ -117,17 +117,31 @@ public static class ReaderActions
             if (writerForRequest() is { Enabled:true } reviewer)
                 reviewed = await reviewer.CanSignalAsync(book,save,words);
         }
-        var spoken = CharacterDialogue.Speak(book.Book,save.State,target,words,null,channel.Id,reviewed);
-        if (SocialInteractions.Resolved(spoken.State,target) ||
+        var spoken = CharacterDialogue.Speak(book.Book,save.State,target,words,null,channel.Id,reviewed,reported);
+        if (SocialDynamics.Transcript(spoken.State)?.Exchange!=null)
+        {
+            var listener=scene.People.Single(p=>p.Id==target);
+            var options=SocialInteractions.ExchangeLines(book.Book,scene,spoken.State,listener);
+            if (options.Count<2 || writerForRequest() is not { Enabled:true } artist) return spoken;
+            var selected=await artist.SelectDemandReplyAsync(book,spoken.State,listener,words.Trim(),options);
+            return (spoken.Action,SocialInteractions.SelectExchangeLine(book.Book,scene,spoken.State,listener,selected));
+        }
+        if (reported) return spoken;
+        if (spoken.Action.Participation != null || SocialInteractions.Resolved(spoken.State,target) ||
             spoken.State.SituationHistory.Count != save.State.SituationHistory.Count ||
             !CharacterDialogue.CanReply(scene,spoken.State,target,out _)) return spoken;
         var partner = scene.People.Single(p => p.Id == target);
         var reaction = SocialInteractions.ReactToSpeech(book.Book,scene,save.State,spoken.State,partner,words,local:false);
         if (!ReferenceEquals(reaction,spoken.State)) return (spoken.Action,reaction);
-        if (writerForRequest() is not { Enabled:true } writer)
+        if (DiscreetAddress.Restricted(scene,spoken.State,target) || writerForRequest() is not { Enabled:true } writer)
             return (spoken.Action,SocialInteractions.ReactToSpeech(book.Book,scene,save.State,spoken.State,partner,words,local:true));
-        var reply = await writer.ReplyAsync(book,spoken.State,partner,words);
-        return reply is null ? spoken : CharacterDialogue.WithReply(book.Book,spoken,partner.Id,reply);
+        var reply = await writer.ReactionAsync(book, spoken.State, partner, words, spokenOnly:true);
+        if (reply?.Words is string line) return CharacterDialogue.WithReply(book.Book,spoken,partner.Id,line);
+        // Respect deliberate silence. A rejected or unavailable draft can
+        // only fall back to the same eligible local response as offline play.
+        if (reply != null || !SocialInteractions.CanPhraseFallback(book.Book, scene, spoken.State, partner))
+            return spoken;
+        return (spoken.Action, SocialInteractions.ReactToSpeech(book.Book,scene,save.State,spoken.State,partner,words,local:true));
     }
 
     public static async Task<(StoryAction? Action, Reading? State, ReaderDetour? Detour, ActionSequence? Sequence)> CustomTurnAsync(PublishedBook book, SavedRun save,
@@ -150,6 +164,11 @@ public static class ReaderActions
         try
         {
             var result=await ResolveCustomAsync(book,save,available,request,writerForRequest,search,localInterpreter);
+            // A rephrasing or a queued instruction cannot accept terms on
+            // behalf of either participant. Ask for the specific choice.
+            if (result.Action is { Participation.Kind: "agreed" or "voluntary" or "resumed" } step &&
+                StoryEngine.MatchAction(available,request) != step.Id)
+                throw SuggestedInterpretation(available,step.Id);
             RequestReview.Emit(request,null,marked);
             return result;
         }
@@ -169,6 +188,23 @@ public static class ReaderActions
         available=SourceReading.VisibleChoices(book,save,available);
         var exact = StoryEngine.MatchAction(available,request);
         var named = exact != null || StoryEngine.NamesPreparedAction(book.Book,save.State,request);
+        if (!named && CharacterDialogue.IsCommandReport(request))
+        {
+            var scene=book.Scene(save.State.SceneId).At(save.State);
+            if (!ReaderIntentions.Available(scene,save.State))
+                throw new InvalidOperationException("Choose a present listener in a character scene.");
+            ReaderIntentions.CheckConstraints(ReaderIntentions.Capture(scene,save.State,available,request));
+            var report=CharacterDialogue.ReportedRecipient(scene,save.State,request);
+            // A complete answer to a pending question keeps its authored
+            // interpretation. Addressed requests never become action queues.
+            if (SocialDynamics.AnswerTarget(scene,save.State,request) is {} answerTo && answerTo.Target==report.Target)
+            {
+                var answerTurn=await SpeakAsync(book,save,answerTo.Target,answerTo.Words,writerForRequest,answerTo.Mode);
+                return (answerTurn.Action,answerTurn.State,null,null);
+            }
+            var speech=await SpeakAsync(book,save,report.Target,request.Trim(),writerForRequest,report.Mode,reported:true);
+            return (speech.Action,speech.State,null,null);
+        }
         if (!named && ReaderConnections.Request(request))
         {
             var result = await ReaderConnections.CompareAsync(book,save,available,request,writerForRequest);
@@ -437,7 +473,7 @@ public static class ReaderActions
         List<SpokenSpan>? speech = null;
         // A selected action has no typed prompt. Only an explicit reading preference
         // can request prose for it. A viewpoint change hides the departing outcome.
-        if ((request is null ? fullyDynamic : CanPersonalize(request,action)) &&
+        if (action.ContinuationOf == null && (request is null ? fullyDynamic : CanPersonalize(request,action)) &&
             origin.ViewpointId == destination.ViewpointId && ReaderIntentions.Freedom(save.State) != NarrativeFreedom.Faithful &&
             StoryWriter.CanNarrate(book.Book,origin,action,turn,next,fullyDynamic) &&
             writerForRequest() is { Enabled:true } writer)
@@ -484,7 +520,7 @@ public static class ReaderActions
         var start = text.Length + 2;
         var lines = combined ?? new List<SpokenSpan>(speech ?? next.Turns[^1].Speech ?? []);
         if (record.Speech != null) lines.AddRange(record.Speech.Select(line=>line with { Start=start+line.Start }));
-        return ($"{text}\n\n{exchange}",source,lines);
+        return ($"{text}\n\n{exchange}",record.GeneratedWording ? "ai" : source,lines);
     }
 
     private sealed record PassagePlan(string Prefix, string Following, string[] Discoveries)

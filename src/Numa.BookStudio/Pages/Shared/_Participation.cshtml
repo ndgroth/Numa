@@ -1,0 +1,118 @@
+@model ValueTuple<StudioDraft,AdaptedScene,int,HashSet<string>>
+@{
+    var (draft,scene,index,earlierPartners)=Model;
+    var choice=index<0 ? new SceneChoice("","","",null,null,"","") { Local=true } : scene.Choices[index];
+    var decision=choice.Participation;
+    var scope=decision?.Scope ?? choice.ParticipationRequires?.Scope;
+    var prefix=index<0 ? "decisionNEW." : $"decision{index}.";
+}
+<details open="@(index<0)">
+    <summary>Participation and boundaries @(decision==null ? "" : "· "+decision.Kind)</summary>
+    <p class="hint">Only mark an agreement after checking both speakers’ words in context. This needs a local decision, a matching withdrawal choice and a separate route onward.</p>
+    @if (index<0)
+    {
+        <input type="hidden" name="@(prefix+"edit")" value="yes" />
+    }
+    else
+    {
+        <label class="inline"><input name="@(prefix+"edit")" type="checkbox" value="yes" /> Apply changes to this rule</label>
+    }
+    <div class="pair">
+        <label>Decision
+            <select name="@(prefix+"kind")">
+                <option value="">No participation rule</option>
+                @foreach(var (key,label) in ParticipationEdit.Decisions)
+                {
+                    <option value="@key" selected="@(key==decision?.Kind)">@label</option>
+                }
+            </select>
+        </label>
+        <label>Other participant
+            <select name="@(prefix+"partner")">
+                <option value="">Choose a participant</option>
+                @foreach(var person in draft.Cast.Where(p=>(scene.Present.Contains(p.Id) || earlierPartners.Contains(p.Id)) && p.Id!=scene.Viewpoint))
+                {
+                    <option value="@person.Id" selected="@(person.Id==scope?.PartnerId)">@person.Name @(scene.Present.Contains(person.Id) ? "" : "(earlier decisions only)")</option>
+                }
+            </select>
+        </label>
+    </div>
+    <label>Scene evidence
+        <select name="@(prefix+"source")">
+            <option value="">Choose a source quotation</option>
+            @foreach(var (i,quote) in scene.Evidence.Index())
+            {
+                <option value="@i" selected="@(choice.ChoiceEvidence==quote)">@quote.Quote</option>
+            }
+        </select>
+    </label>
+    <div class="pair">
+        <label>Activity<input name="@(prefix+"activity")" maxlength="100" value="@scope?.Activity" /></label>
+        <label>Exact circumstances<input name="@(prefix+"circumstances")" maxlength="100" value="@scope?.Circumstances" /></label>
+    </div>
+    <label>Exact words from the outcome, including quotation marks for speech
+        <input name="@(prefix+"evidence")" maxlength="240" value="@decision?.Evidence" />
+    </label>
+    <label class="inline"><input name="@(prefix+"other")" type="checkbox" value="yes" checked="@(decision?.ByPartner==true)" /> The other participant refuses, pauses or withdraws</label>
+    <p class="hint">To agree or resume, enter the viewpoint’s words above and the other person’s answer below. For an individual stage, the answer must name that stage.</p>
+    <label>Other participant’s exact answer<input name="@(prefix+"answer")" maxlength="240" value="@decision?.PartnerEvidence" /></label>
+    <label class="inline"><input name="@(prefix+"attribute")" type="checkbox" value="yes" /> Attribute the quoted lines to these speakers</label>
+    <div class="pair">
+        <label>Agreement limit in minutes<input name="@(prefix+"minutes")" type="number" min="1" max="1440" value="@decision?.ValidForMinutes" /></label>
+        <label>Choice duration in minutes<input name="@(prefix+"duration")" type="number" min="0" max="1440" value="@choice.Minutes" /></label>
+    </div>
+    @if (!choice.OptionalInteraction && choice.TargetOrder == null)
+    {
+        <label>After this decision<select name="@(prefix+"stay")"><option value="yes" selected="@choice.Local">Stay here</option>
+            <option value="no" selected="@(!choice.Local)">Move on</option></select></label>
+    }
+    <details open="@(decision?.UsesSequence==true)">
+        <summary>Agreed stages and witnesses</summary>
+        <p class="hint">For a sequence, name two to eight distinct steps in the agreement. Add one choice for each stage, a pause, a fresh exchange to resume, and a withdrawal.</p>
+        <label>On the agreement, enter each step in order on a separate line
+            <textarea name="@(prefix+"stages")" rows="3" maxlength="820">@string.Join("\n",decision?.Stages ?? [])</textarea>
+        </label>
+        <fieldset><legend>Witnesses named in the agreement</legend>
+            <p class="hint">Leave all unchecked for a private sequence. Other observers interrupt the agreement.</p>
+            @foreach(var person in draft.Cast.Where(p=>scene.Present.Contains(p.Id) && p.Id!=scene.Viewpoint))
+            {
+                <label class="inline"><input name="@(prefix+"witnesses")" type="checkbox" value="@person.Id"
+                    checked="@(decision?.Witnesses?.Contains(person.Id)==true)" /> @person.Name</label>
+            }
+        </fieldset>
+        <label>On a voluntary step or a partner’s withdrawal, enter its stage
+            <input name="@(prefix+"stage")" maxlength="100" value="@decision?.Stage" />
+        </label>
+        <p class="hint">A partner’s withdrawal tied to a stage prevents that step as soon as the withdrawal becomes available.</p>
+        <fieldset>
+            <legend>Voluntary roles</legend>
+            <label class="inline"><input name="@(prefix+"roles")" type="checkbox" value="yes" checked="@(decision?.Roles!=null)" /> Set roles on the agreement</label>
+            <p class="hint">Each person names their role in their own words. Include the limit and stop phrase in the exchange. Confirm both roles and the same limit when resuming.</p>
+            <div class="pair">
+                <label>Viewpoint role<input name="@(prefix+"selfRole")" maxlength="100" value="@decision?.Roles?.ViewpointRole" /></label>
+                <label>Partner role<input name="@(prefix+"partnerRole")" maxlength="100" value="@decision?.Roles?.PartnerRole" /></label>
+                <label>Agreed limit<input name="@(prefix+"limit")" maxlength="100" value="@decision?.Roles?.Limit" /></label>
+                <label>Stop phrase<input name="@(prefix+"stopSignal")" maxlength="100" value="@decision?.Roles?.StopSignal" /></label>
+            </div>
+            <label class="inline"><input name="@(prefix+"intimate")" type="checkbox" value="yes" checked="@(decision?.Roles?.Intimate==true)" /> Adult intimacy. Require confirmation on opening the edition.</label>
+            <label class="inline"><input name="@(prefix+"adults")" type="checkbox" value="yes" /> I verified that both participants are adults</label>
+            <label>On each voluntary stage, which role leads?
+                <input name="@(prefix+"leads")" maxlength="100" value="@decision?.Leads" />
+            </label>
+            <p class="hint">Use the role named with that stage in the partner’s answer. A check-in after stopping cannot restart the sequence.</p>
+        </fieldset>
+    </details>
+    <details open="@(choice.ParticipationRequires!=null)">
+        <summary>Earlier decision required</summary>
+        <label class="inline"><input name="@(prefix+"guard")" type="checkbox" value="yes" /> Update the requirement using the participant, activity and circumstances above</label>
+        <label>Required outcome<select name="@(prefix+"requires")">
+            <option value="">No earlier decision required</option>
+            @foreach(var (key,label) in ParticipationEdit.Decisions.Where(o=>o.Key!="agreed"))
+            {
+                <option value="@key" selected="@(key==choice.ParticipationRequires?.Kind)">@label</option>
+            }
+            <option value="completed" selected="@(choice.ParticipationRequires?.Kind=="completed")">Completed every agreed stage</option>
+        </select></label>
+    </details>
+    <label class="inline"><input name="@(prefix+"reviewed")" type="checkbox" value="yes" /> I verified that both people freely agreed to these terms</label>
+</details>

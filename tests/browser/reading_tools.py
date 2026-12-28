@@ -9,6 +9,14 @@ from playwright.sync_api import expect, sync_playwright
 from first_reader import expect_centred, open_book_menu, open_more_tools, reach_scene, register_reader, show_actions, show_cast
 
 
+def confirm_reading(page):
+    gate = page.locator(".reading-confirmation")
+    expect(gate.or_(page.locator(".reading-room"))).to_be_visible()
+    if gate.is_visible():
+        expect(page.locator("[data-paginate], #generation-explicit")).to_have_count(0)
+        gate.get_by_role("button", name=re.compile(r"or older and want to read$")).click()
+
+
 def check_gallery_filters(gallery, actor):
     gallery.get_by_label("Chapter").select_option(index=1)
     gallery.get_by_label("Order").select_option("Reading")
@@ -64,6 +72,7 @@ def check_generation(page, button, snap):
     expect(field).to_have_value("draft1")
     expect(passage).to_have_attribute("data-page-turn", turn)
     page.reload()
+    confirm_reading(page)
     expect(active).to_contain_text("Hybrid · up to €0.25")
     active.click()
     expect(mode).to_have_value("Hybrid")
@@ -78,7 +87,11 @@ def check_generation(page, button, snap):
     open_more_tools(page)
     button("Live AI options").click()
     expect(mode).to_have_value("FullyDynamic")
-    expect(panel.get_by_role("checkbox")).to_have_count(0)
+    expect(panel.get_by_role("checkbox")).to_have_count(2)
+    explicit = panel.get_by_role("switch", name="Explicit", exact=True)
+    expect(explicit).not_to_be_checked()
+    if not explicit.is_enabled():
+        expect(panel.locator("#expansion-help")).to_contain_text("no passages approved")
     expect(button("Save spending limits")).to_be_disabled()
     whole.fill("1.50")
     expect(button("Save spending limits")).to_be_enabled()
@@ -93,6 +106,7 @@ def check_generation(page, button, snap):
     expect(active).to_have_count(0)
     page.set_viewport_size({"width": 1440, "height": 900})
     page.reload()
+    confirm_reading(page)
     expect(passage).to_have_attribute("data-page-turn", turn)
     open_more_tools(page)
     button("Live AI options").click()
@@ -123,6 +137,7 @@ def run(base, generation_only=False):
 
         register_reader(page, base, "Modes")
         button("Start a new reading of Nika").click()
+        confirm_reading(page)
         # The latest edition lists both Max and Max Morrow. The first is
         # the linked chapter route with the chapter plate and full narration.
         expect(page.locator(".persona-picker")).to_be_visible()
@@ -204,6 +219,7 @@ def run(base, generation_only=False):
         expect(text.locator(".book-leaf")).to_have_count(2)
         snap("spread")
         page.reload()
+        confirm_reading(page)
         expect(text.locator(".book-leaf")).to_have_count(2)
         button("Reading text size").click()
         expect(mode).to_have_value("saved-0")
@@ -272,8 +288,10 @@ def run(base, generation_only=False):
         open_more_tools(page)
         button("Reconsider last decision").click()
         expect(page).not_to_have_url(original)
+        confirm_reading(page)
         expect(heading).to_have_text(title)
         page.goto(original)
+        confirm_reading(page)
         expect(heading).to_have_text(outcome, use_inner_text=True)
         expect(button("Resume draft")).to_have_count(0)
         page.set_viewport_size({"width": 360, "height": 760})

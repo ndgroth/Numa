@@ -50,12 +50,13 @@ public static partial class AccountEndpoints
         // select deleted, locked, disallowed or administrator accounts.
         if (!profiles.Current(selected) || !AllowsAccount(selected.Id, environment) ||
             await store.AccountAsync(selected.Id, cancellationToken: ctx.RequestAborted) is not { } account ||
-            account.LockedUntil > DateTimeOffset.UtcNow || await store.IsAdministratorAsync(selected.Id, ctx.RequestAborted))
+            selected.PasswordVersion != account.PasswordVersion || account.LockedUntil > DateTimeOffset.UtcNow ||
+            await store.IsAdministratorAsync(selected.Id, ctx.RequestAborted))
         {
             profiles.Forget(ctx, selected.Id);
             return Results.LocalRedirect(picker + "&status=expired");
         }
-        await SignIn(ctx, account.Id, account.Name, account.Country);
+        await SignIn(ctx, account.Id, account.Name, account.Country, account.PasswordVersion);
         return Results.LocalRedirect(Destination(ctx));
     }
 
@@ -72,18 +73,13 @@ public static partial class AccountEndpoints
         return Results.LocalRedirect("/bookshelf");
     }
 
-    private static IResult ProfileFormPage(string action, string next, string token, string password, string confirm,
-        string countries, string error, string links)
+    private static IResult ProfileFormPage(string title, string intro, string body, string links)
     {
-        var create = action == "register";
-        var title = create ? "Add profile" : "Sign in";
-        var intro = create ? "Choose a username and a password of at least 12 characters." :
-            "Use your Numa username or email. This device will remember your profile.";
         return Results.Content($"""
             <!doctype html>
             <html lang="en"><head>
               <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-              <meta name="theme-color" content="#000000"><title>{title} · Numa</title>
+              <meta name="theme-color" content="#000000"><title>{E(title)} · Numa</title>
               <script src="/reader-text-size.js"></script>
               <link rel="stylesheet" href="/startup.css">
               <link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/navigation.css">
@@ -95,16 +91,10 @@ public static partial class AccountEndpoints
                     <img class="brand-symbol" src="/images/corporate/numa-symbol.svg#on-dark" alt="" width="240" height="272">
                     <img class="brand-wordmark" src="/images/corporate/numa-wordmark.svg" alt="Numa" width="645" height="92">
                   </header>
-                  <h1 id="account-title">{title}</h1>
-                  <p class="login-intro">{intro}</p>
-                  {error}
-                  <form method="post" action="/account/{action}{next}" class="account-form">
-                    {token}
-                    <label>Username or email<input name="email" type="text" data-remote-start autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="254" required></label>
-                    {password}{confirm}{countries}
-                    <button class="button button-primary" type="submit">{(create ? "Create profile" : "Sign in")}</button>
-                  </form>
-                  <footer class="login-links"><a href="/profiles{next}" data-remote-back>Profiles</a>{links}</footer>
+                  <h1 id="account-title">{E(title)}</h1>
+                  <p class="login-intro">{E(intro)}</p>
+                  {body}
+                  <footer class="login-links">{links}</footer>
                 </dialog>
               </main>
             </body></html>

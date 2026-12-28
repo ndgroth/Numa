@@ -18,7 +18,7 @@ A review of a draft, a new operation, a continuing commitment or a large context
 
 ## Adult fiction
 
-[Alternate model settings](../README.md#alternate-models-for-adult-fiction) are independent for prose, reasoning and action selection. The database columns default to null. The reader always tries the normal model first. Live sound direction also uses the action selection alternate when the primary declines a passage. Speech, sound effects and illustrations each have a separate alternate. Voice analysis and manuscript imports retain their own paths. Prepared menu selections and saved turns still work locally.
+[Alternate model settings](../README.md#alternate-models-for-adult-fiction) are independent for prose, reasoning and action selection. The database columns default to null. Ordinary interactive writing tries the normal model first. Live sound direction also uses the action selection alternate when the primary declines a passage. Speech, sound effects and illustrations each have a separate alternate. Voice analysis and manuscript imports retain their own paths. Prepared menu selections and saved turns still work locally.
 
 If a model declines a writing request, Numa can retry once with the configured alternate for that task. It recognises model-level `content_filter` and `refusal` completion reasons, explicit refusal fields and a limited set of English and French messages declining adult writing. A provider can also decline in unrecognised language. The [OpenRouter guide](https://openrouter.ai/blog/tutorials/llm-refusal-fallback/) describes the different response formats. A character declining an in-world request or a reviewer finding that an action is impossible does not cause a model switch. Explicit safety stops, service access restrictions and HTTP 403 responses stay terminal.
 
@@ -27,6 +27,25 @@ The second model receives the same instructions, visible context, response contr
 The independent reviewer still evaluates generated prose. A refusal from the reviewer can use the separate reasoning alternate. A negative verdict remains a negative verdict. Failed composition falls back to the prepared text when available. An unresolved custom action can be declined without changing the saved reading. The model switch itself never creates a second story turn. A later prompt starts with the normal model again.
 
 The route metric records `AdultFiction` and `model-refusal` without recording the submitted text. [Controlled tests](../tests/Numa.Checks/Providers/FictionRoutingChecks.cs) cover primary success, explicit refusals, French and English messages, credit settlement, a rejected alternate and a full preview decision with independent review.
+
+## Optional prose expansion
+
+Expansion is disabled by default. It requires an eligible passage, the reader’s explicit choice, a spending authorization and a separately enabled server route. Book Studio, manuscript analysis, personal imports, action selection and media generation cannot use the expansion route.
+
+| Server setting | Required value |
+|---|---|
+| `Numa:Ai:Enabled` and `Numa:Ai:Expansion:Enabled` | Both true. Keep the OpenRouter API key in server secrets. |
+| `Numa:Ai:Endpoint` | Unset or exactly `https://openrouter.ai/api/v1/chat/completions`. The reader text client disables redirects and cookies. |
+| `Numa:Ai:StructuredWriting` | Enabled for both Prose and Reasoning. Each task can override the default via `Numa:Ai:Tasks:<Task>:StructuredWriting`. |
+| Prose and Reasoning adult model settings | Two different concrete `publisher/model` IDs in the existing task rows. Each must differ from its own primary. Routing aliases, variant suffixes and image settings are ineligible. Only the adult reasoning effort applies. |
+
+Use `pwsh -File scripts/Set-ModelTask.ps1 -List` to inspect the local task rows. `IStoryProvider.ExpansionReadyAsync` checks the server configuration and both task settings without sending a passage, querying a model or holding credits. It cannot confirm live model capabilities, availability, pricing or the reader’s remaining balance. A provider without explicit support declines this operation.
+
+The Reasoning model first checks the approved passage. A positive assessment permits one Prose request. The Reasoning model then checks the proposed insertion. Numa pins the pair for the metered operation. Each stage permits a single dispatch, uses a strict JSON schema and requests the [OpenRouter routing controls](https://openrouter.ai/docs/guides/routing/provider-selection) `allow_fallbacks=false`, `require_parameters=true`, `data_collection="deny"` and `zdr=true`. These requests still send the approved visible excerpt to an external service. No ordinary writing model, automatic fallback or payment retry takes over.
+
+Each dispatch uses the existing gate, timeout, active adaptive limits and reading and turn credit limits. The price ceilings in USD per million tokens are 5 for input and 25 for output on Prose, and 8 for input and 40 for output on Reasoning. The request fee ceiling is zero. Verified usage can incur a charge even if the answer is refused or rejected. Missing or excessive usage releases the hold without charging the reader. A change of model, incomplete completion, refusal, invalid payload or negative review leaves the original passage in place.
+
+Run `dotnet run --project tests/Numa.Checks -- --expansion-routing` for [in-memory HTTP checks](../tests/Numa.Checks/Providers/ExpansionRoutingChecks.cs), including all three application stages, billing, privacy controls, cancellation and terminal failures. Run `--expansion-reader` to check the saved reading and replay. Neither group sends traffic to OpenRouter.
 
 ## Audio
 

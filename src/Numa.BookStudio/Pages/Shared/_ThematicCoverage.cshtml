@@ -1,0 +1,559 @@
+@model Numa.BookStudio.Pages.ReviewModel
+@{
+    var t=Model.Themes!;
+    var chapters=t.Index.GroupBy(s=>s.Scene.Chapter).ToArray();
+    var notes=t.WardrobeNotes.ToLookup(t.ChapterOf);
+    var periods=t.Periods.SelectMany(p=>p.Record.CitedChapters).ToLookup(n=>n);
+    var window=Math.Max(0,Array.FindIndex(chapters,c=>c.Key==t.SelectedChapter)-10);
+}
+<details class="theme-coverage" open="@(t.Walk!=null)">
+    <summary>Chapter coverage · @chapters.Length chapters · @t.Index.Sum(s=>s.Decisions) authored choices</summary>
+    <details>
+        <summary>Audience coverage · @t.Index.Sum(s=>s.ViewpointSpeech) decisions with attributed viewpoint speech</summary>
+        <p>Across @t.Index.Length character scenes, @t.Index.Count(s=>s.VisualRole) list someone who can watch and @t.Index.Count(s=>s.HearingRole) list someone who can listen. There are @t.Index.Sum(s=>s.DeliberateObservers) directed attention rules and @t.Index.Sum(s=>s.VisibleSummaries) choices with a witness summary.</p>
+        <p>@t.Index.Sum(s=>s.UnassignedSpeech) spoken decisions lack a line addressed to a named listener in the action rules. Some speech can be private or remembered. These are review leads. Presence and attribution alone cannot prove reception.</p>
+        <div class="chapter-questions" aria-label="Speech to review">
+            @foreach(var entry in t.Index.Where(s=>s.UnassignedSpeech>0 && s.Scene.Chapter>=(t.SelectedChapter ?? 1))
+                .DistinctBy(s=>s.Scene.Chapter).Take(12))
+            {
+                <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="themes" asp-route-compareChapter="@entry.Scene.Chapter" asp-fragment="history-results">
+                    <small>Ch. @entry.Scene.Chapter</small> @entry.Scene.ViewpointName
+                </a>
+            }
+        </div>
+        @if (t.SelectedChapter is int number)
+        {
+            @foreach (var entry in t.Index.Where(s=>s.Scene.Chapter==number && s.ViewpointSpeech>0).Take(12))
+            {
+                <p><strong>@entry.Scene.ViewpointName</strong> · @entry.UnassignedSpeech of @entry.ViewpointSpeech spoken decisions to review</p>
+                @foreach(var choice in entry.Scene.Actions.Where(a=>RouteReview.IsSceneChoice(a) && !a.IsIncidental &&
+                    ThematicSite.Speaks(entry.Scene,a)).Take(12))
+                {
+                    <details>
+                        <summary>@choice.Label</summary>
+                        <blockquote>@choice.Passage</blockquote>
+                        <p>@(choice.WitnessSummary ?? "No visual summary")</p>
+                        @foreach(var line in choice.Hearing?.Lines ?? [])
+                        {
+                            <p>@line.SpeakerId → @line.Listener.PersonId · @line.Overhearers.Count potential overhearers</p>
+                        }
+                    </details>
+                }
+            }
+        }
+    </details>
+    @if (t.Annotations.Count>0)
+    {
+        <p>Private editorial readings cover @t.Annotations.DistinctBy(x=>x.Chapter).Count() chapters.
+            <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="themes" asp-route-q="Chapter interpretation">Browse the evidence</a>
+        </p>
+        <div class="chapter-questions" aria-label="Questions by chapter">
+            @foreach(var entry in t.Annotations.Where(c=>c.Chapter>=(t.SelectedChapter ?? 1)).Take(8))
+            {
+                <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="themes" asp-route-compareChapter="@entry.Chapter" asp-fragment="history-results">
+                    <small>Ch. @entry.Chapter</small> @entry.Focus
+                </a>
+            }
+        </div>
+        @if (t.Annotations.Any(a=>a.Exchange!=null))
+        {
+            <details>
+                <summary>Spoken demands · @t.Annotations.Count(a=>a.Exchange!=null) private comparisons</summary>
+                <div class="chapter-questions">
+                    @foreach (var entry in t.Annotations.Where(a=>a.Exchange!=null))
+                    {
+                        <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="themes" asp-route-compareChapter="@entry.Chapter" asp-fragment="history-results">
+                            <small>Ch. @entry.Chapter</small> @entry.Focus
+                        </a>
+                    }
+                </div>
+            </details>
+        }
+        @if (t.Annotations.Any(a=>a.Adaptation!=null))
+        {
+            <details>
+                <summary>Routine and self-perception · @t.Annotations.Count(a=>a.Adaptation!=null) private comparisons</summary>
+                <div class="chapter-questions">
+                    @foreach (var entry in t.Annotations.Where(a=>a.Adaptation!=null))
+                    {
+                        <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="themes" asp-route-compareChapter="@entry.Chapter" asp-fragment="history-results">
+                            <small>Ch. @entry.Chapter · @entry.Adaptation!.Experiences.Count earlier choices</small> @entry.Adaptation.Routine
+                        </a>
+                    }
+                </div>
+            </details>
+        }
+        @if (t.Annotations.Any(a=>a.Attention!=null))
+        {
+            <details>
+                <summary>Selective attention · @t.Annotations.Count(a=>a.Attention!=null) private readings</summary>
+                <div class="chapter-questions">
+                    @foreach (var entry in t.Annotations.Where(a=>a.Attention!=null))
+                    {
+                        <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="themes" asp-route-compareChapter="@entry.Chapter" asp-fragment="history-results">
+                            <small>Ch. @entry.Chapter · @entry.Attention!.Sense</small> @entry.Attention.Pull · @entry.Attention.Resistance
+                        </a>
+                    }
+                </div>
+            </details>
+        }
+        @if (t.Annotations.Any(a=>a.Subtext!=null))
+        {
+            <details>
+                <summary>Concealed motives · @t.Annotations.Count(a=>a.Subtext!=null) private comparisons</summary>
+                <div class="chapter-questions">
+                    @foreach (var entry in t.Annotations.Where(a=>a.Subtext!=null))
+                    {
+                        <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="themes" asp-route-compareChapter="@entry.Chapter" asp-fragment="history-results">
+                            <small>Ch. @entry.Chapter · @entry.Subtext!.Observer</small> @entry.Focus
+                        </a>
+                    }
+                </div>
+            </details>
+        }
+        @if (t.Annotations.Any(a=>a.Expectation!=null))
+        {
+            <details>
+                <summary>Changing expectations · @t.Annotations.Count(a=>a.Expectation!=null) private comparisons</summary>
+                <div class="chapter-questions">
+                    @foreach (var entry in t.Annotations.Where(a=>a.Expectation!=null))
+                    {
+                        <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="themes" asp-route-compareChapter="@entry.Chapter" asp-fragment="history-results">
+                            <small>Ch. @entry.Chapter</small> @entry.Expectation!.Question
+                        </a>
+                    }
+                </div>
+            </details>
+        }
+    }
+    <p>Across character routes, @t.Index.Count(s=>s.Decisions==0) of @t.Index.Length scenes have no authored scene choice.
+        @t.Index.Count(s=>s.Scene.Direction!=null) have scene directions. @t.Index.Count(s=>s.Scene.ContentNotice!=null) carry a notice.</p>
+    <p class="hint">A prerequisite may be used elsewhere. Only a playtest can show what it changes.
+        Profile citations follow the selected character. Choice counts cover all viewpoints.</p>
+    <form method="get" class="actions">
+        <input type="hidden" name="tab" value="themes" />
+        <input type="hidden" name="member" value="@t.Member" />
+        <label>Chapter to compare
+            <input name="compareChapter" type="number" value="@(t.SelectedChapter ?? chapters[0].Key)"
+                   min="@chapters[0].Key" max="@chapters[^1].Key" required />
+        </label>
+        <button type="submit">Play both histories</button>
+    </form>
+    @if (t.Walk is {} result)
+    {
+        <h3 id="history-results">Chapter @t.SelectedChapter · @result.Pairs.Count comparisons from real openings</h3>
+        @if (Model.FocusedAttitude is {} link)
+        {
+            <h4>Two private accounts · @link.From and @link.To</h4>
+            <p class="hint">Only the replayed choice and its outcome come from this visit. A general attitude does not establish what someone knew at this point.</p>
+            <div class="history-pair">
+                @foreach(var (i,view) in Model.PairedViews.Index())
+                {
+                    <section class="branch-comparison">
+                        <strong>@(i==0 ? link.From : link.To)</strong>
+                        <p>@(i==0 ? link.Text : link.Reverse ?? "No reverse account supplied")</p>
+                        @if (view!=null)
+                        {
+                            <p class="review-kind">Played and reloaded · @view.Name</p>
+                            <strong>@view.Choice</strong><p>@view.Passage</p>
+                        }
+                        else { <p>This route could not be verified from an opening.</p> }
+                    </section>
+                }
+            </div>
+        }
+        @foreach(var (note,trace,revisit,change,subtext,attention,adaptation,exchange) in Model.ChapterExamples)
+        {
+            <h4>@trace.Viewpoint · @note.Question</h4>
+            @if (note.Exchange is {} proposalExchange)
+            {
+                <section class="branch-comparison">
+                    <p class="review-kind">Spoken demand · Unpublished comparison</p>
+                    <blockquote>@proposalExchange.Cue</blockquote>
+                    <p>@proposalExchange.Appraisal</p>
+                    <p><strong>Another reading</strong> @proposalExchange.Alternative</p>
+                    @if (Model.ReplayDigest!=null && Model.ChapterExamples.Count(e=>e.Note.Exchange!=null)==1)
+                    {
+                        var tried=Model.SpeechSite==note;
+                        <details open="@tried" id="try-speech">
+                            <summary>Try different words on this visit</summary>
+                            <p class="hint">Use the same listener. Enter an instruction or just the words spoken. The people present and what they know stay fixed. This local trial saves no changes.</p>
+                            <form method="post" asp-page-handler="TrySpeech" asp-fragment="try-speech">
+                                <input type="hidden" name="digest" value="@Model.ReplayDigest" />
+                                <input type="hidden" name="trialChapter" value="@note.Chapter" />
+                                <label>What the viewpoint character says
+                                    <input name="trialWords" maxlength="600" autocomplete="off" required
+                                        value="@(tried ? Model.TrialWords : proposalExchange.Request)" />
+                                </label>
+                                @if (proposalExchange.Capability!=null)
+                                {
+                                    <label>Listener’s mood for this trial
+                                        <select name="trialMood">
+                                            <option value="">As recorded</option>
+                                            <option value="amused" selected="@(Model.TrialMood=="amused")">Amused</option>
+                                            <option value="angry" selected="@(Model.TrialMood=="angry")">Angry</option>
+                                        </select>
+                                    </label>
+                                }
+                                <button>Try these words</button>
+                            </form>
+                            @if (tried && Model.SpeechExample is {} sample)
+                            {
+                                <p class="review-kind">Private trial · @(sample.Reported ? "Reported instruction" : "Direct speech")</p>
+                                <blockquote>@sample.Answer</blockquote>
+                                @if (sample.Blocked==true)
+                                {<p>Claimed means blocked · Listener knows · @(sample.Known==true ? "yes" : "unconfirmed")</p>}
+                            }
+                            else if (tried)
+                            {<p role="status">No matching response could be verified for this listener and these words. No action was taken.</p>}
+                        </details>
+                    }
+                    <details>
+                        <summary>Review the request and its possible consequences</summary>
+                        <p>@proposalExchange.Request</p>
+                        @if (exchange!=null)
+                        {
+                            <p><strong>Response</strong> @exchange.Reply</p>
+                            <dl>
+                                <dt>After insistence</dt><dd>@exchange.Pressed</dd>
+                                <dt>After an apology</dt><dd>@exchange.Apology</dd>
+                                <dt>After retraction</dt><dd>@exchange.Withdrawal</dd>
+                                <dt>After clarification</dt><dd>@exchange.Explained</dd>
+                            </dl>
+                            <p class="hint">All four paths replayed independently. No agreement or physical act was recorded.</p>
+                        }
+                        else { <p>A complete exchange could not be verified.</p> }
+                        <p><strong>Later possibility</strong> @proposalExchange.Later</p>
+                        @if (proposalExchange.Address is {} identity)
+                        {
+                            <strong>Address and disclosure · private editorial evidence</strong>
+                            <p>@identity.Rule</p>
+                            <p>Private recognition · Ch. @identity.RecognitionChapter <q>@identity.RecognitionEvidence</q></p>
+                            <p>Direct acknowledgment · Ch. @identity.DisclosureChapter <q>@identity.DisclosureEvidence</q></p>
+                            <p>Address for this exchange · @identity.PublicName</p>
+                            @if(identity.CompanyCue!=null)
+                            {<p>Company at this point · <q>@identity.CompanyCue</q> Hearing remains unconfirmed.</p>}
+                        }
+                        @if (proposalExchange.Capability is {} capability)
+                        {
+                            <strong>Feasibility of the claimed act · private assessment</strong>
+                            <blockquote>@capability.Evidence</blockquote>
+                            <p>@capability.Authority</p>
+                            <p>@capability.Device</p>
+                            @if (capability.Earlier is {} prior)
+                            {
+                                <details>
+                                    <summary>Separate physical limits · @(exchange?.Timeline.Count ?? 0) restored visits</summary>
+                                    <p>Earlier restriction · Ch. @prior.FromChapter <q>@prior.Evidence</q></p>
+                                    <p>Change · Ch. @prior.ReleaseChapter <q>@prior.ReleaseEvidence</q></p>
+                                    <p class="hint">Only full chapters between those changes count towards the earlier restriction. The other limit applies from chapter @(capability.AppliesFrom ?? capability.SourceChapter). These are private continuity checks. No listener learns the findings.</p>
+                                    @if (exchange!=null)
+                                    {
+                                        <ul>
+                                            @foreach (var visit in exchange.Timeline)
+                                            {
+                                                <li>Ch. @visit.Chapter · @(visit.Temporary ? "temporary restriction" : "no temporary restriction recorded") · @(visit.Permanent ? "permanent limit" : visit.Ongoing ? "ongoing limit" : "no lasting limit recorded")</li>
+                                            }
+                                        </ul>
+                                    }
+                                </details>
+                            }
+                            <p>@capability.Knowledge</p>
+                            @if (exchange?.Judgment is {} reaction)
+                            {
+                                <p>Specific means blocked · @(reaction.Blocked?"yes":"unconfirmed") · Listener knows · @(reaction.Known?"yes":"unconfirmed")</p>
+                                <dl>
+                                    <dt>If amused and alone</dt><dd>@reaction.Amused</dd>
+                                    <dt>If angry and alone</dt><dd>@reaction.Angry</dd>
+                                    <dt>If amused in company</dt><dd>@reaction.InCompany</dd>
+                                    <dt>If angry in company</dt><dd>@reaction.AngryInCompany</dd>
+                                    @if (reaction.Informed!=null)
+                                    {<dt>After a hypothetical private disclosure</dt><dd>@reaction.Informed</dd>}
+                                </dl>
+                                <p class="hint">These alternate trials vary the mood and audience. No attitude or knowledge has been assigned to the published scene.</p>
+                            }
+                        }
+                        @if (proposalExchange.FollowThrough is {} risk)
+                        {
+                            <p><strong>Proposed destination</strong> @risk.Location · Chapter @risk.EvidenceChapter</p>
+                            <blockquote>@risk.Evidence</blockquote>
+                            <p><strong>Conditional attempt</strong> @risk.Attempt</p>
+                            <p><strong>If delayed</strong> @risk.Summons</p>
+                            <p><strong>Limits</strong> @risk.Constraint</p>
+                            <p><strong>Possible resistance</strong> @risk.Resistance</p>
+                        }
+                    </details>
+                </section>
+            }
+            @if (note.Adaptation is {} arc)
+            {
+                <section class="branch-comparison">
+                    <p class="review-kind">Routine and self-perception · Editorial hypothesis</p>
+                    <h5>@arc.Routine</h5>
+                    <blockquote>@arc.Cue</blockquote>
+                    <strong>@arc.Question</strong>
+                    @if (adaptation!=null)
+                    {
+                        <table>
+                            <thead><tr><th>History</th><th>Familiar</th><th>Sensitive to strain</th><th>Current reading</th></tr></thead>
+                            <tbody>
+                                <tr><th>All cited decisions</th><td>@(adaptation.Full.Familiar?"Yes":"No")</td><td>@(adaptation.Full.Sensitive?"Yes":"No")</td><td>@adaptation.Full.Phase</td></tr>
+                                <tr><th>Without the chapter @adaptation.OmittedChapter choice</th><td>@(adaptation.Control.Familiar?"Yes":"No")</td><td>@(adaptation.Control.Sensitive?"Yes":"No")</td><td>@adaptation.Control.Phase</td></tr>
+                            </tbody>
+                        </table>
+                        <ol>
+                            @foreach(var experience in adaptation.Full.Experiences)
+                            {
+                                <li>Ch. @experience.Chapter · @experience.Status · <q>@experience.Cue</q>
+                                    <p>@experience.Meaning</p></li>
+                            }
+                        </ol>
+                        <p class="hint">Both histories reached the decision after reload. Familiarity and strain cannot establish anyone’s wishes or agreement.</p>
+                    }
+                    else { <p>Two distinct histories could not be verified.</p> }
+                    <p><strong>Possible self-image</strong> @arc.SelfView</p>
+                    <p><strong>Another explanation</strong> @arc.Alternative</p>
+                    <p><strong>Possible coping strategy</strong> @arc.Strategy</p>
+                </section>
+            }
+            @if (note.Attention is {} detail)
+            {
+                <section class="branch-comparison">
+                    <p class="review-kind">Selective attention · @detail.Sense · Editorial hypothesis</p>
+                    <blockquote>@detail.Cue</blockquote>
+                    <p><strong>Drawn by</strong> @detail.Pull · <strong>Held back by</strong> @detail.Resistance</p>
+                    <div class="history-pair">
+                        <section>
+                            <strong>First impression</strong>
+                            <p>@detail.First</p>
+                            <strong>Another explanation</strong>
+                            <p>@detail.Alternative</p>
+                        </section>
+                        <section>
+                            @if (detail.EarlierChapter is int previousChapter)
+                            {
+                                <strong>After the chapter @previousChapter decision</strong>
+                                @if (attention?.EarlierCue is {} earlierCue){<p><q>@earlierCue</q></p>}
+                                <p>@detail.Changed</p>
+                            }
+                            <strong>Possible response</strong>
+                            <p>@detail.Response</p>
+                        </section>
+                    </div>
+                    <p class="hint">@(attention==null ? "The proposed reading could not be verified." :
+                        attention.Recalled==null ? "Cue and choice verified after reload." :
+                        "The same detail carried a different meaning on the two restored histories.")
+                        These are private readings. No motive or action was added to the published book.</p>
+                </section>
+            }
+            @if (note.Subtext is {} motive)
+            {
+                var previous=t.Annotations.Single(r=>r.Chapter==motive.EarlierChapter);
+                <p class="review-kind">Concealed motives · Editorial hypothesis</p>
+                <div class="history-pair">
+                    <section class="branch-comparison">
+                        <strong>What @trace.Viewpoint might intend</strong>
+                        <p>Ch. @previous.Chapter · <q>@previous.OutcomeCue</q></p>
+                        <dl>
+                            <dt>Apparent reason</dt><dd>@motive.Surface</dd>
+                            <dt>Possible private aim</dt><dd>@motive.Purpose</dd>
+                            <dt>Another reading</dt><dd>@motive.Alternative</dd>
+                        </dl>
+                    </section>
+                    <section class="branch-comparison">
+                        <strong>Possible observer · @motive.Observer</strong>
+                        <dl>
+                            <dt>Outward evidence</dt><dd>@motive.Observable</dd>
+                            <dt>What @trace.Viewpoint might suspect</dt><dd>@motive.Suspicion</dd>
+                            <dt>Possible change of approach</dt><dd>@motive.Adjustment</dd>
+                        </dl>
+                    </section>
+                </div>
+                @if(subtext!=null)
+                {
+                    @if (motive.Perception is {} study)
+                    {
+                        var receipt=subtext.Audience;
+                        <section class="branch-comparison">
+                            <strong>Social perception · @motive.Observer · @study.Kind</strong>
+                            <p>Source <q>@study.Source</q></p>
+                            <p>Outcome <q>@study.Outcome</q></p>
+                            <table>
+                                <thead><tr><th>Evidence</th><th>Sight</th><th>Hearing</th></tr></thead>
+                                <tbody>
+                                    <tr><th>Editorial reading</th><td>@study.Sight</td><td>@study.Hearing</td></tr>
+                                    <tr><th>Scene participant</th><td>@(receipt.Watches ? "Can watch" : receipt.Listed ? "No visual role" : "Unlisted")</td><td>@(receipt.Listens ? "Can listen" : receipt.Listed ? "No listening role" : "Unlisted")</td></tr>
+                                    <tr><th>Recorded in play</th><td>@(receipt.Seen ? "Witnessed" : "Unconfirmed")</td><td>@receipt.Hearing</td></tr>
+                                </tbody>
+                            </table>
+                            <p>Proposed attention · @study.Attention · Viewpoint awareness · @study.Awareness</p>
+                            <p>@study.Evidence</p>
+                            <p><strong>Another explanation</strong> @study.Alternative</p>
+                            <p><strong>Possible consequence</strong> @study.Consequence</p>
+                            <p class="hint">@receipt.Recommendation</p>
+                            @if (study.Spoken is {} line)
+                            {
+                                <details>
+                                    <summary>Rehearse a proposed listener · private trial</summary>
+                                    <p>@line</p>
+                                    @if (study.Gesture!=null){<p>Visible gesture <q>@study.Gesture</q></p>}
+                                    @if (receipt.Trial is {} trial)
+                                    {
+                                        <p>With the proposed listener present in both histories, the line was @(trial.HeardWords ? "heard" : "not heard in full").</p>
+                                        @if (study.Gesture!=null){<p>The gesture was @(trial.SawGesture ? "visible" : "unseen").</p>}
+                                    }
+                                    else { <p>The proposed observation could not be verified on both paths.</p> }
+                                    <p class="hint">This trial assumes the cited participant and tests the delivery rules without awarding anyone a memory.</p>
+                                </details>
+                            }
+                        </section>
+                    }
+                    <p>The same public outcome survived both replays, with and without the chapter @previous.Chapter choice.</p>
+                    <blockquote>@subtext.Outcome</blockquote>
+                    <p class="hint">@(subtext.WitnessRecorded ? "The reading records that this person saw the action. Their interpretation remains open." : "This replay does not establish that the proposed observer witnessed the action.") Neither reading changes the publication.</p>
+                }
+                else {<p>Two matching outcomes could not be verified.</p>}
+            }
+            @if (note.Expectation is {} question)
+            {
+                <section class="branch-comparison">
+                    <p class="review-kind">Changing expectations · Editorial proposal</p>
+                    <strong>@question.Question</strong>
+                    <dl><dt>Hope</dt><dd>@question.Hope</dd><dt>Fear</dt><dd>@question.Fear</dd></dl>
+                    <ol>
+                        @foreach (var signal in question.Signals)
+                        {
+                            var earlier=t.Annotations.Single(r=>r.Chapter==signal.Chapter);
+                            <li>Ch. @signal.Chapter · @signal.Effect · <q>@earlier.OutcomeCue</q><p>@signal.Meaning</p></li>
+                        }
+                    </ol>
+                    <p>@question.Interpretation</p>
+                    <p><strong>Another reading</strong> @question.Alternative</p>
+                    @if (change!=null)
+                    {
+                        <p>With all the cited decisions the proposed reading is <strong>@change.Full</strong>. Without the choice in chapter @change.OmittedChapter it is <strong>@change.Control</strong>.</p>
+                        <p class="hint">Both paths reached this outcome after reload. These interpretations are private. The published decision remains available on both paths.</p>
+                    }
+                    else { <p>Two distinct histories could not be verified.</p> }
+                </section>
+            }
+            <div class="history-pair">
+                <section class="branch-comparison">
+                    <p class="review-kind">Published passage</p>
+                    <blockquote>@trace.Quote</blockquote>
+                    @if (note.Interior is {} moment && trace.InteriorAvailable)
+                    {
+                        <details>
+                            <summary>Possible private moment · @moment.Kind</summary>
+                            <p>@moment.Thought</p>
+                            <dl>
+                                <dt>Hope</dt><dd>@moment.Hope</dd>
+                                <dt>Fear</dt><dd>@moment.Fear</dd>
+                                @if (moment.Desire!=null) { <dt>Desire</dt><dd>@moment.Desire</dd> }
+                            </dl>
+                            <p class="hint">The cue was available before this decision. The proposed thought is private and was never added to the reading.</p>
+                        </details>
+                    }
+                    <strong>@trace.Decision</strong>
+                    @if (trace.Played?.Contains(note.OutcomeCue,StringComparison.Ordinal)==true)
+                    {
+                        <p>@trace.Played</p>
+                        @foreach(var option in trace.Compared)
+                        {
+                            <details>
+                                <summary>Proposed @Numa.Core.LiteraryTreatment.Kinds[option.Kind] · Level @option.Level</summary>
+                                <p class="hint">Private comparison after the same decision. The published outcome remains intact.</p>
+                                <blockquote>@option.Paragraph</blockquote>
+                            </details>
+                        }
+                        @if (trace.Compared.Count<note.Treatments.Count)
+                        {
+                            <p>Some proposed wording was unavailable on this path.</p>
+                        }
+                        <p class="hint">Played and reloaded · @(trace.Suggested ? "suggested" : "available by request")</p>
+                    }
+                    else
+                    {
+                        <p>@(trace.Unverified ?? "The result differed on this route.")</p>
+                    }
+                </section>
+                <section class="branch-comparison">
+                    <p class="review-kind">Proposed interpretation · @note.Focus</p>
+                    <p>@note.Reading</p>
+                    <strong>Another reading</strong>
+                    <p>@note.Alternative</p>
+                    @if (note.Revisit is {} proposal)
+                    {
+                        <strong>Proposed reflection · Unpublished</strong>
+                        @if (revisit!=null)
+                        {
+                            <p>After “@revisit.Earlier” in chapter @revisit.Chapter, this paragraph could follow the same outcome.</p>
+                            <blockquote>@proposal.Reflection</blockquote>
+                            <p>Taking “@revisit.Control” instead would leave the original text. Both paths replayed and reloaded.</p>
+                        }
+                        else { <p>The proposed change could not be verified on both paths.</p> }
+                    }
+                </section>
+            </div>
+        }
+        <p>Reached @result.Visits scenes with @result.Eligible eligible choices and tested @result.Contexts additional histories. @result.Rejected trials failed verification.</p>
+        @if (result.ParallelReadings().Any())
+        {
+            <details>
+                <summary>What changes with the viewpoint?</summary>
+                <p>The routes below share a chapter. Each decision was independently played and reloaded. A character can still be unaware of events on the other route.</p>
+                @foreach(var moment in result.Viewpoints.Where(v=>v.Actor!=null).DistinctBy(v=>v.Actor).Take(8))
+                {
+                    <article><strong>@moment.Name · @moment.Choice</strong><p>@moment.Passage</p></article>
+                }
+            </details>
+        }
+        <p class="hint">Up to eight comparisons follow a shared route for sixteen steps. Each later choice shown here passed a reload and a check that the other path could not use it.</p>
+        @foreach (var trial in result.Pairs)
+        {
+            var outcome=trial.Outcome;
+            <article>
+                <h4>@trial.Scene.ViewpointName · @trial.Scene.Title</h4>
+                @if (trial.After!=null) { <p class="hint">Both paths follow the earlier decision “@trial.After”.</p> }
+                <p>1. @trial.Choice<br />2. @trial.Control @(trial.Skipped ? "(skip)" : "")</p>
+                @if (outcome.Verified)
+                {
+                    <strong>Path @(outcome.FirstEarned ? 1 : 2) unlocked a choice after @outcome.Steps steps</strong>
+                    <p>@(trial.Earned ?? "Verified rule action") · @(outcome.Suggested ? "suggested" : "available on request")</p>
+                }
+                else
+                {
+                    <p>@(outcome.Status switch {
+                        "separated"=>"The routes diverged before a shared test.",
+                        "limited"=>"The comparison reached its limit.",
+                        "observed"=>"A later difference was visible.",
+                        _=>"No distinct later action was verified." })</p>
+                }
+                @if (trial.AfterReload.Personal){<p>Personal knowledge or possessions differed after reload.</p>}
+                @if (trial.AfterReload.Interpersonal){<p>Visible social behaviour or relationships differed after reload.</p>}
+                @if (trial.AfterReload.Structural){<p>The endings differed after reload.</p>}
+            </article>
+        }
+    }
+    <div class="theme-matrix" tabindex="0" role="region" aria-label="Chapter coverage">
+        <table>
+            <caption>Showing up to 24 chapters around the selection</caption>
+            <thead><tr><th>Chapter</th><th>Profile citations</th><th>Material notes</th><th>Scenes with choices</th>
+                <th>Choices</th><th>Set prerequisites</th><th>Emotional effects</th><th>Participation</th></tr></thead>
+            <tbody>
+            @foreach(var row in chapters.Skip(window).Take(24))
+            {
+                var count=row.Count(s=>s.Decisions>0);
+                <tr>
+                    <th scope="row"><a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="themes"
+                        asp-route-member="@t.Member" asp-route-compareChapter="@row.Key" asp-fragment="history-results">@row.Key</a></th>
+                    <td>@periods[row.Key].Count()</td><td>@notes[row.Key].Count()</td>
+                    <td><meter value="@count" max="@row.Count()"></meter> @count / @row.Count()</td>
+                    <td>@row.Sum(s=>s.Decisions)</td><td>@row.Sum(s=>s.Dependencies)</td>
+                    <td>@row.Sum(s=>s.Reactions)</td><td>@row.Sum(s=>s.Boundaries)</td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+</details>

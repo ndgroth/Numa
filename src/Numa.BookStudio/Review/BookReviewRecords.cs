@@ -5,6 +5,7 @@ namespace Numa.BookStudio;
 
 public sealed record ReviewCitation(string Label, string? Quote = null, string? Paragraph = null, int? Chapter = null);
 public sealed record ReviewField(string Label, string? Value);
+internal sealed record ReviewedPath(string Label, IReadOnlyList<ReviewField> Fields,string? Caption=null);
 public sealed record ReviewEdit(string Kind, int Index = 0);
 public sealed record ReviewEntry(string Title, string Kind, string? Id = null, string? Summary = null)
 {
@@ -12,23 +13,32 @@ public sealed record ReviewEntry(string Title, string Kind, string? Id = null, s
     public IEnumerable<ReviewField> Fields { get; init; } = [];
     public IEnumerable<ReviewCitation> Evidence { get; init; } = [];
     public ReviewEdit? Edit { get; init; }
+    internal int? Relationship { get; init; }
+    internal Scene? CompareEncounter { get; init; }
     internal bool CompareRoute { get; init; }
     internal string? HistoryThread { get; init; }
     internal int? HistorySection { get; init; }
     internal RouteDetails? Route { get; init; }
+    internal IReadOnlyList<ReviewedPath> PlannedPaths { get; init; } = [];
 
     internal bool Matches(string query, int? chapter, Func<string, int?> sectionFor)
     {
         return (!chapter.HasValue || Chapters.Contains(chapter.Value) ||
             Evidence.Any(source => source.Chapter == chapter || source.Paragraph is { } paragraph && sectionFor(paragraph) == chapter)) &&
         (query.Length == 0 || Contains(Title) || Contains(Id) || Contains(Kind) || Contains(Summary) ||
-            Fields.Any(field => Contains(field.Label) || Contains(field.Value)) ||
+            Fields.Any(MatchesField) ||
+            PlannedPaths.Any(path => Contains(path.Label) || Contains(path.Caption) || path.Fields.Any(MatchesField)) ||
             Evidence.Any(source => Contains(source.Label) || Contains(source.Quote) || Contains(source.Paragraph)));
+        bool MatchesField(ReviewField field) => Contains(field.Label) || Contains(field.Value);
         bool Contains(string? value) => value?.Contains(query, StringComparison.OrdinalIgnoreCase) == true;
     }
 }
 
-internal sealed partial class BookReviewRecords(StudioDraft? draft, BookEdition? book, WorldGuide? guide, AuthoredReview? authored)
+internal sealed partial class BookReviewRecords(StudioDraft? draft, BookEdition? book, WorldGuide? guide,
+    AuthoredReview? authored, WholeBookReview? wholeBook, ConsequencePlanReview? consequencePlans = null,
+    CausalStudy? causality = null, EditorialRouting? routing = null, InitiativeStudy? reviewedGoals = null,
+    GoalRevisitCoverage? goalCoverage = null, AmbitionStudy? reviewedAmbitions = null,
+    AmbitionCoverage? ambitionCoverage = null)
 {
     private IEnumerable<AdaptedScene> DraftScenes => draft?.Scenes ?? [];
     private IReadOnlyList<Scene> Scenes => book?.Scenes ?? [];
@@ -78,7 +88,36 @@ internal sealed partial class BookReviewRecords(StudioDraft? draft, BookEdition?
 
     private IEnumerable<ReviewEntry> Analysis()
     {
-        if (draft?.Histories is { } histories)
+        if (draft != null && routing != null)
+            foreach (var record in SpecialistEntries(draft, routing)) yield return record;
+        if (draft != null && causality != null)
+            foreach (var record in CausalEntries(draft, causality, routing != null)) yield return record;
+        if (draft != null && consequencePlans != null)
+            foreach (var record in ConsequenceEntries(draft, consequencePlans)) yield return record;
+        if (draft?.DecisionReview is { } decisions && wholeBook != null && decisions.Matches(draft))
+        {
+            yield return new("Decision review","Character choices",
+                Summary:"These counts describe the automatic rehearsal before publication. Open the two cited scenes to check the proposed motivation and opportunity.")
+            {
+                Fields=[F("Pairs tested",decisions.Tested.ToString()),F("Same later options",decisions.Cosmetic.ToString()),
+                    F("Approved proposals",decisions.Proposed.ToString()),F("Verified after reload",decisions.Verified.Count.ToString())]
+            };
+            foreach (var row in decisions.Verified)
+            {
+                var name = draft.Cast.FirstOrDefault(c => c.Id == row.Viewpoint)?.Name;
+                yield return new(name ?? "Character","Decision review · Earned opportunity",Summary:row.Opportunity)
+                {
+                    Fields=[F("Earlier choice",row.Choice),F("Alternative",row.Alternative),
+                        F("Possible motivation",row.Motivation),F("What the alternative gives up",row.Cost),
+                        F("Moves to the opportunity",row.Steps.ToString()),
+                        F("Available after reload",row.Suggested ? "Shown as a suggestion" : "Available beyond the suggestions")],
+                    Evidence=Cite([row.Earlier],"Earlier evidence").Concat(Cite([row.Later],"Later evidence")).ToArray()
+                };
+            }
+        }
+        if (wholeBook != null)
+            foreach (var record in WholeBookEntries(wholeBook)) yield return record;
+        if (draft?.Histories is { } histories && (draft.Causality == null || causality != null))
         {
             yield return new("Alternative histories", "Private analysis",
                 Summary:"An optional intervention can replace the normal sequence. A source link alone does not establish that the route was reached.")

@@ -172,6 +172,13 @@ html:not([data-clock=false]) .reading-room:has(.scene-grid:not([hidden]) .scene-
     padding-block: .7rem;
     font: 400 1.15rem/1.4 var(--serif);
 }
+.first-impression {
+    margin: .8rem 0;
+    padding: .2rem 1rem;
+    border-inline-start: .2rem solid currentColor;
+}
+.first-impression p { margin: .35rem 0 }
+[data-paginate]:is(:not([data-sound-end]), [data-before-arrival], [data-more-pages]) > .first-impression { display: none }
 [data-more-pages] .scene-decisions:has(.unread-actions) .action-section:has([data-unread]):not(:has(.choice:not([data-unread]))) :is(.decision-heading, .choice-list) {
     display: none;
 }

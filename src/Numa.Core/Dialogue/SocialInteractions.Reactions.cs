@@ -52,7 +52,8 @@ internal static partial class SocialInteractions
     {
         var partner = CharacterDialogue.Addressee(scene,interaction.Target,interaction.Words,interaction.Mode.Id);
         CharacterDialogue.CheckDelivery(scene,before,partner.Id,interaction.Words,interaction.Mode);
-        next = CharacterDialogue.Deliver(book,scene,before,next,id,partner,interaction.Words,interaction.Mode);
+        next = CharacterDialogue.Deliver(book,scene,before,next,id,partner,interaction.Words,interaction.Mode,
+            followUp:interaction.ExchangeFollowUp);
         scene = scene.At(next);
         if (!CanRespond(scene,before,next,partner)) return next;
         return (!interaction.Mode.Signal ? Deliberate(book,scene,next,partner,interaction.Words) : null)
@@ -86,14 +87,104 @@ internal static partial class SocialInteractions
             _ when book.FormatVersion < BookEdition.SimulationFormat && prior != null &&
                 StoryEngine.MatchText(prior.Item) == StoryEngine.MatchText(opening) =>
                 fr ? "Qu’est-ce qui a changé depuis la dernière fois ?" : "What’s changed since you last asked?",
-            Response.Open => fr ? "Je vous écoute. Qu’est-ce qui vous préoccupe ?" : "I’m listening. What’s on your mind?",
+            Response.Open => Phrase(book, scene, next, partner, SocialDecision.Invite,
+                fr ? "Je vous écoute. Qu’est-ce qui vous préoccupe ?" : "I’m listening. What’s on your mind?"),
             _ when KnowledgeHistory.InCompany(scene,next,partner.Id,scene.ViewpointId) =>
                 fr ? "Vous voulez en parler ici ?" : "Do you want to get into it here?",
             _ when SharedTopic(book,scene,next,scene.ViewpointId,partner.Id) != null =>
                 fr ? "Qu’est-ce qui vous paraît le plus pressé ?" : "What do you think needs doing first?",
-            _ => fr ? "Pourquoi cette question ?" : "What makes you ask?"
+            _ => Phrase(book, scene, next, partner, SocialDecision.Clarify,
+                fr ? "Pourquoi cette question ?" : "What makes you ask?")
         };
         return Record(book,scene,next,partner,words,stance.ToString());
+    }
+
+    // Choose only between equivalent local lines. Scripted exchanges, fixed
+    // gestures, pauses, known topics and public deferrals never come here.
+    private static string Phrase(BookEdition book, Scene scene, Reading state, ScenePerson partner,
+        SocialDecision decision, string original)
+    {
+        if (decision is not (SocialDecision.Invite or SocialDecision.Clarify or SocialDecision.Decline or
+            SocialDecision.AskForEvidence or SocialDecision.WeighRisk or SocialDecision.Probe or
+            SocialDecision.Defer)) return original;
+        var cadence = ProfileTimeline.ReplyCadence(book, scene, state, partner.Id);
+        bool fr = StoryEnvironment.French(book);
+        var pace = cadence & ProfileCadence.Pace;
+        var emphasis = cadence & ~(ProfileCadence.Pace | ProfileCadence.Learned);
+        var learned = VoiceLine(decision, cadence, fr);
+        // Keep verified forms of address and a live pattern learned from
+        // this listener. Otherwise use the speaker's published construction.
+        if (learned == null && ProfileTimeline.PublishedStyle(book, scene.At(state), state, partner.Id) is { } register &&
+            InRegister(decision, register, fr, false) is { } preferred)
+        {
+            var previous = state.CharacterMemories.TakeLast(64).LastOrDefault(m =>
+                m.Revision > 0 && m.Revision < state.Revision && m.Revision <= state.Turns.Count &&
+                m.SceneId == scene.Id && m.Kind == "said-to" && !m.Confidential &&
+                m.CharacterId == partner.Id && m.SubjectId == scene.ViewpointId && KnowledgeHistory.Current(state, m));
+            if (previous?.Item == preferred && ExchangeReceipt.DirectDelivery(state.CharacterMemories,
+                previous.Revision, previous.SceneId, state.Turns[previous.Revision - 1].Minute,
+                partner.Id, scene.ViewpointId, preferred))
+                preferred = InRegister(decision, register, fr, true) ?? preferred;
+            if (PassageSafety.AllowsSupplement(book, scene, state, preferred))
+                learned = preferred;
+        }
+        if (learned == null && emphasis is not (ProfileCadence.Guarded or ProfileCadence.Contrasting or
+            ProfileCadence.Indirect) && pace != ProfileCadence.Measured)
+            learned = StructuredLine(decision, ProfileTimeline.SentenceStyle(book, scene.At(state), state, partner.Id), fr);
+        if (learned == null && (cadence & ~ProfileCadence.Learned) == 0) return original;
+        var line = learned ?? (decision, emphasis, pace) switch
+        {
+            (SocialDecision.Invite, ProfileCadence.Conversational, ProfileCadence.Measured) =>
+                fr ? "Prenez votre temps. Je vous écoute." : "Take your time. I’m listening.",
+            (SocialDecision.Invite, ProfileCadence.Conversational, _) =>
+                fr ? "Je vous écoute. Par où voulez-vous commencer ?" : "I’m listening. Where would you like to start?",
+            (SocialDecision.Invite, ProfileCadence.Precise, _) =>
+                fr ? "Commencez par le détail qui compte." : "Start with the detail that matters.",
+            (SocialDecision.Invite, ProfileCadence.Purposeful, _) =>
+                fr ? "Dites-moi ce qui compte le plus." : "Tell me what matters most.",
+            (SocialDecision.Invite, ProfileCadence.Indirect or ProfileCadence.Guarded, _) =>
+                fr ? "Qu’aimeriez-vous me dire au juste ?" : "What would you like to tell me, exactly?",
+            (SocialDecision.Invite, ProfileCadence.Polished, _) =>
+                fr ? "Je vous en prie, dites-moi ce qui vous préoccupe." : "Please, tell me what’s on your mind.",
+            (SocialDecision.Invite, ProfileCadence.Light, _) =>
+                fr ? "Alors, par quel bout commencer ?" : "So, where shall we start?",
+            (SocialDecision.Invite, _, ProfileCadence.Brisk) => fr ? "Dites-m’en plus." : "Tell me more.",
+            (SocialDecision.Invite, _, _) =>
+                fr ? "Par où aimeriez-vous commencer ?" : "Where would you like to begin?",
+            (SocialDecision.Clarify, ProfileCadence.Indirect or ProfileCadence.Polished, _) =>
+                fr ? "Qu’est-ce qui vous amène à me poser cette question, si je puis me permettre ?" :
+                     "What prompted the question, if I may ask?",
+            (SocialDecision.Clarify, ProfileCadence.Guarded, _) =>
+                fr ? "Pourquoi me poser la question à moi ?" : "Why put that question to me?",
+            (SocialDecision.Clarify, ProfileCadence.Precise, _) =>
+                fr ? "Pourquoi me poser cette question, au juste ?" : "What exactly prompted the question?",
+            (SocialDecision.Clarify, _, ProfileCadence.Brisk) => fr ? "Pourquoi demander ?" : "Why ask?",
+            (SocialDecision.Clarify, _, _) =>
+                fr ? "Qu’est-ce qui vous amène à me demander ça ?" : "What led you to ask me that?",
+            (SocialDecision.Decline, _, ProfileCadence.Measured) =>
+                fr ? "Non. Je préfère en rester là." : "No. I’d rather leave it there.",
+            (SocialDecision.Decline, ProfileCadence.Precise, ProfileCadence.Brisk) =>
+                fr ? "Non. La question est close." : "No. The matter is closed.",
+            (SocialDecision.Decline, ProfileCadence.Indirect or ProfileCadence.Polished, _) =>
+                fr ? "Non, merci. Restons-en là." : "No, thank you. Let’s leave it there.",
+            (SocialDecision.Decline, _, ProfileCadence.Brisk) => fr ? "Non. Ça suffit." : "No. That’s enough.",
+            (SocialDecision.Decline, _, _) => fr ? "Non. Restons-en là." : "No. Let’s leave it there.",
+            (SocialDecision.Defer, ProfileCadence.Indirect or ProfileCadence.Guarded, _) =>
+                fr ? "C’est une chose que je préfère garder pour moi." : "That’s something I’d rather keep to myself.",
+            (SocialDecision.AskForEvidence, ProfileCadence.Indirect or ProfileCadence.Guarded, _) =>
+                fr ? "Puis-je vous demander sur quoi vous vous fondez ?" : "May I ask what you’re basing that on?",
+            (SocialDecision.AskForEvidence, ProfileCadence.Precise, _) =>
+                fr ? "Quels sont les faits précis ?" : "Which facts are you relying on?",
+            (SocialDecision.Probe, ProfileCadence.Indirect or ProfileCadence.Guarded or ProfileCadence.Polished, _) =>
+                fr ? "Que pensez-vous que je sache déjà, si je puis me permettre ?" :
+                     "What do you imagine I already know, if I may ask?",
+            (SocialDecision.Probe, ProfileCadence.Precise, _) =>
+                fr ? "Que pensez-vous que je sache, au juste ?" : "What exactly do you think I know?",
+            (SocialDecision.WeighRisk, _, ProfileCadence.Measured) =>
+                fr ? "Quel serait le risque ?" : "What would the risk be?",
+            _ => null
+        };
+        return line != null && PassageSafety.Allows(book, scene, state, $"“{line}”") ? line : original;
     }
 
     private static bool CanRespond(Scene scene, Reading before, Reading next, ScenePerson partner) =>
@@ -113,12 +204,18 @@ internal static partial class SocialInteractions
         var stance = Stance(scene,next,partner.Id,scene.ViewpointId);
         if (stance is Response.Guarded or Response.Withdraw || local && words.TrimEnd().EndsWith('?') &&
             (stance == Response.Open || SocialHabits.Observed(book,scene,next,partner.Id).Count > 0 ||
+             CanPhraseFallback(book, scene, next, partner) ||
              StoryEngine.MatchText(words) == StoryEngine.MatchText(Opening(book,scene,before,partner)) ||
              before.Turns.LastOrDefault()?.Starter is { } starter && starter.Target == partner.Id &&
                  StoryEngine.MatchText(words) == StoryEngine.MatchText(starter.Words)))
             return Respond(book,scene,next,partner,words,false);
         return next;
     }
+
+    internal static bool CanPhraseFallback(BookEdition book, Scene scene, Reading state, ScenePerson partner) =>
+        ProfileTimeline.Enabled(book, state) && Negotiations.OfferedNow(scene, state, partner.Id) == null &&
+        (partner.ReviewedSpeaker && !partner.Masked ||
+            ProfileTimeline.ReplyCadence(book, scene, state, partner.Id) != ProfileCadence.Original);
 
     private static Reading Silence(BookEdition book, Scene scene, Reading state, ScenePerson partner, bool reviewed=false,
         bool deliberate=false)
@@ -130,7 +227,7 @@ internal static partial class SocialInteractions
     }
 
     private static Reading Record(BookEdition book, Scene scene, Reading state, ScenePerson partner, string words,
-        string response, bool deliberate=false)
+        string response, bool deliberate=false, ProfileReaction? reaction=null)
     {
         bool signal = response is "signal" or "reviewed-signal";
         string? language = null;
@@ -140,15 +237,16 @@ internal static partial class SocialInteractions
         var memories = new List<CharacterMemory>(state.CharacterMemories);
         CharacterDialogue.Remember(scene,partner,state.Revision,memories,words,language,signal,answer:true,state);
         return Exchange(state with { CharacterMemories=memories },scene,partner,line,response,
-            signal ? null : [new(0,line.Length,partner.Id)],deliberate);
+            signal ? null : [new(0,line.Length,partner.Id)],deliberate,reaction);
     }
 
     private static Reading Exchange(Reading state, Scene scene, ScenePerson partner, string line,
-        string response, List<SpokenSpan>? speech, bool deliberate)
+        string response, List<SpokenSpan>? speech, bool deliberate, ProfileReaction? reaction=null)
     {
         var change = new SocialChange(state.Revision,scene.Id,"interaction/" + state.Turns[^1].ActionId,
             partner.Id,scene.ViewpointId,"exchange")
-            { Minute=state.Minute, Detail=line, Speech=speech, Response=response, DeliberateReply=deliberate };
+            { Minute=state.Minute, Detail=line, Speech=speech, Response=response, DeliberateReply=deliberate,
+                ProfileReaction=reaction };
         return state with { SocialHistory=[..state.SocialHistory,change] };
     }
 

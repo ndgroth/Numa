@@ -68,9 +68,9 @@
         try
         {
             var user = (await Authentication).User;
-            registered = user.HasClaim("numa.account","true");
-            if (registered && user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value is { } owner)
-                balance = await Store.AvailableAiCreditsAsync(owner);
+            var owner = await ReaderSession.ActiveAccountIdAsync(user, Store);
+            registered = owner is not null;
+            if (owner is not null) balance = await Store.AvailableAiCreditsAsync(owner);
         }
         catch (System.Data.Common.DbException) { unavailable = true; }
         finally { loading = false; }

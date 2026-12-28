@@ -4,10 +4,33 @@ param(
     [switch]$BuildOnly,
     [switch]$Offline,
     [ValidateSet('Debug', 'Release')][string]$Configuration = 'Debug',
-    [string[]]$CheckArguments = @()
+    [string[]]$CheckArguments = @(),
+    [object[]]$CheckGroup = @()
 )
 
 $ErrorActionPreference = 'Stop'
+# A comma-delimited list also works with pwsh -File, which accepts only
+# one string per named array parameter. Run each group in its own process.
+$groups = [System.Collections.Generic.List[string[]]]::new()
+foreach ($item in $CheckGroup) {
+    if ($item -is [array]) {
+        $groups.Add([string[]]$item)
+    } else {
+        foreach ($switchName in ([string]$item -split ',')) {
+            $groups.Add([string[]]@($switchName.Trim()))
+        }
+    }
+}
+if ($groups.Count -gt 0) {
+    if ($BuildOnly -or $CheckArguments.Count -gt 0) {
+        throw 'Use -CheckGroup on its own for multiple checks, or -CheckArguments for one check.'
+    }
+    foreach ($group in $groups) {
+        if ($group.Count -eq 0 -or $group[0] -cnotmatch '^--[a-z][a-z0-9-]*$') {
+            throw 'Each check group must begin with a switch such as --book-context.'
+        }
+    }
+}
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $local = Join-Path $root 'local'
 $work = Join-Path $local 'isolated-checks'
@@ -66,8 +89,19 @@ try {
         if ($nested) { throw "Nested build output found at $($nested.FullName)" }
         if (!$BuildOnly) {
             $configurationFolder = $Configuration.ToLowerInvariant()
-            dotnet (Join-Path $bin "Numa.Checks/$configurationFolder/Numa.Checks.dll") @CheckArguments
-            if ($LASTEXITCODE) { throw "Checks exited with $LASTEXITCODE" }
+            $checks = Join-Path $bin "Numa.Checks/$configurationFolder/Numa.Checks.dll"
+            if ($groups.Count -eq 0) {
+                dotnet $checks @CheckArguments
+                if ($LASTEXITCODE) { throw "Checks exited with $LASTEXITCODE" }
+            } else {
+                $failed = [System.Collections.Generic.List[string]]::new()
+                foreach ($group in $groups) {
+                    Write-Host "Running $($group[0])"
+                    dotnet $checks @group
+                    if ($LASTEXITCODE) { $failed.Add("$($group[0]) (exit $LASTEXITCODE)") }
+                }
+                if ($failed.Count -gt 0) { throw "Failed checks: $($failed -join ', ')" }
+            }
         }
     } finally {
         Pop-Location

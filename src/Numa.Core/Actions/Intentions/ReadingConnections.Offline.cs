@@ -39,6 +39,12 @@ internal static partial class ReadingConnections
     // unused alternatives, or the outcome of the choice still on screen.
     internal static string? EarlierChoice(BookEdition book, Scene scene, Reading state, StoryAction action)
     {
+        if (action.ContinuationOf is > 0 and int revision && revision <= state.Turns.Count &&
+            state.Turns[revision - 1] is { Label.Length: <= 120 } earlier && earlier.Revision == revision &&
+            book.FindScene(earlier.FromSceneId) is { } source && source.ViewpointId == scene.ViewpointId &&
+            source.HistoryScope == scene.HistoryScope && source.Actions.Find(a => a.Id == earlier.ActionId) is { } prior &&
+            PersonalSignal.Performed(source, prior, earlier) && PassageSafety.Allows(book, scene, state, earlier.Label))
+            return earlier.Label;
         if (action.Requires is not [var fact] || scene.Interventions.Count != 0 ||
             scene.Id != state.SceneId || state.Branch != null || ReadingWorld.Position(state) >= 0 ||
             !scene.Actions.Any(a => a.Id == action.Id) || ReadingControls.Utility(action) ||

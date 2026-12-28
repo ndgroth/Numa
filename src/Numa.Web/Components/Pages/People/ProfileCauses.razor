@@ -1,0 +1,173 @@
+@namespace Numa.Web.Components.Pages
+@using Numa.Core
+@using Numa.Web.Services
+
+<section class="profile-overview profile-causes" aria-label="Score causes">
+    <header class="timeline-heading-row">
+        <h3>What shaped @Data.Actor’s score?</h3>
+        <span class="profile-meta">Ch. @Data.Psychology.Chapter · +@Data.Psychology.Minute min</span>
+    </header>
+    <label>Characteristic
+        <select id="causes-trait" @bind="address" @bind:after="Read">
+            @foreach (var group in Data.Tracks.GroupBy(t => t.Directed))
+            {
+                <optgroup label="@(group.Key ? $"Toward {Data.Target}" : "Personal")">
+                    @foreach (var entry in group.OrderBy(t => t.Label))
+                    {
+                        <option value="@entry.Address">@entry.Label</option>
+                    }
+                </optgroup>
+            }
+        </select>
+    </label>
+    @if (current is { } view)
+    {
+        @if (focus is { } selected)
+        {
+            var parentEvent = view.Causes.FirstOrDefault(e => e.Revision == selected.ParentRevision);
+            var effects = view.Causes.Where(e => e.ParentRevision == selected.Revision).Take(3).ToArray();
+            var replies = view.Consequences.Where(e => e.ParentRevision == selected.Revision).Take(3).ToArray();
+            <div class="cause-chain" role="group" aria-label="Linked events" data-cause-flow>
+                @if (parentEvent != null)
+                {
+                    <button class="cause-link" type="button" @onclick="() => Reveal(parentEvent.Revision)">
+                        <small>Earlier event · Turn @parentEvent.Revision</small><span>@parentEvent.Reason</span>
+                    </button>
+                    <span class="cause-arrow" aria-hidden="true">→</span>
+                }
+                <div class="cause-link cause-focus">
+                    <small>Turn @selected.Revision · Ch. @selected.Chapter</small>
+                    <span>@selected.Reason</span>
+                </div>
+                <span class="cause-arrow" aria-hidden="true">→</span>
+                <div class="cause-branches">
+                    <button type="button" class="cause-link" @onclick="() => Open(selected.Chapter, selected.Minute)">
+                        <small>@(ProfileCharacteristic.Find(view.Trait)?.Label ?? view.Trait) · Open chart</small>
+                        <span>@Percent(selected.Before) → @Percent(selected.After)</span>
+                    </button>
+                    @foreach (var child in effects)
+                    {
+                        <button class="cause-link" type="button" @onclick="() => Reveal(child.Revision)">
+                            <small>Turn @child.Revision</small><span>@child.Reason</span>
+                        </button>
+                    }
+                    @foreach (var reply in replies)
+                    {
+                        <div class="cause-link">
+                            <small>@reply.Kind · Turn @reply.Revision</small><span>@reply.Reason</span>
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+        <div class="profile-columns">
+            <section>
+                <h4>How the score adds up</h4>
+                <dl class="score-sum">
+                    @Row("Manuscript", Percent(view.Manuscript))
+                    @Row("With author edits", Percent(view.Author))
+                    @Row("With reading edits", Percent(view.Edited))
+                    @if (view.Components is { } parts)
+                    {
+                        @Row(view.Estimate != null ? "Derived estimate" : view.Edited == null ? "Estimated starting value" : "Starting value", Percent(parts.Reference))
+                        @Row("Retained from repetition", Signed(parts.Retained))
+                        @Row("Lasting change", Signed(parts.Lasting))
+                        @Row("Recent change", Signed(parts.Temporary))
+                        @if (parts.Measured != 0) { @Row("Measured state", Signed(parts.Measured)) }
+                        @if (parts.Limits != 0) { @Row("Limits and rounding", Signed(parts.Limits)) }
+                    }
+                    <div class="network-selected"><dt>Effective now</dt><dd data-effective>@Percent(view.Actual)</dd></div>
+                </dl>
+                @if (view.Estimate != null) { <p class="profile-meta">@view.Estimate</p> }
+                <p class="profile-meta">The first three rows compare sources. The calculation uses one starting value. Changes are in percentage points.</p>
+                <button class="text-link" type="button" @onclick="() => Open(Data.Psychology.Chapter, Data.Psychology.Minute)">Compare over time</button>
+            </section>
+            <section>
+                <h4>Events and responses</h4>
+                <p class="profile-meta">Select an event to inspect its cause. Only recorded links are shown.</p>
+                @if (view.Causes.Count == 0 && view.Consequences.Count == 0)
+                {
+                    <p class="profile-placeholder">No recorded event or reply used this score on the current path.</p>
+                }
+                @foreach (var decision in view.Consequences.Take(6))
+                {
+                    <article class="cause-response">
+                        <b>@decision.Kind · Ch. @decision.Chapter · Turn @decision.Revision</b>
+                        <p>@decision.Reason</p>
+                        @if (decision.Value != null) { <p class="profile-meta">Score when used · @Percent(decision.Value)</p> }
+                        @if (decision.ParentRevision is int revision && view.Causes.Any(e => e.Revision == revision))
+                        {
+                            <button type="button" class="text-link" @onclick="() => Reveal(revision)">Trace to turn @revision</button>
+                        }
+                    </article>
+                }
+                <div class="cause-tree">
+                    @foreach (var e in view.Causes.Skip(offset).Take(5))
+                    {
+                        <button type="button" class="cause-node" data-event-turn="@e.Revision"
+                                aria-pressed="@(focus == e ? "true" : "false")" @onclick="() => focus = e">
+                            <small>Turn @e.Revision · Ch. @e.Chapter · +@e.Minute min</small>
+                            <b>@Percent(e.Before) → @Percent(e.After)</b>
+                            <span>@e.Reason</span>
+                        </button>
+                    }
+                </div>
+                @if (view.Causes.Count > 5)
+                {
+                    <div class="timeline-heading-row">
+                        <button type="button" class="text-link" disabled="@(offset == 0)" @onclick="() => offset -= 5">Newer events</button>
+                        <button type="button" class="text-link" disabled="@(offset + 5 >= view.Causes.Count)" @onclick="() => offset += 5">Older events</button>
+                    </div>
+                }
+                @if (focus is { } point)
+                {
+                    <article class="profile-drive" data-cause-details>
+                        <b>Turn @point.Revision · @(point.Lasting ? "Lasting change" : point.Easing ? "Relief" : "Recorded event")</b>
+                        @if (point.ParentRevision is int parent)
+                        {
+                            <p>Earlier event → Turn @parent</p>
+
+                        }
+                        @if (point.Confidence.HasValue) { <p>Evidence confidence · @Percent(point.Confidence)</p> }
+                        <button type="button" class="text-link" @onclick="() => Open(point.Chapter, point.Minute)">Open this moment on the chart</button>
+                    </article>
+                }
+            </section>
+        </div>
+    }
+</section>
+@code {
+    [Parameter, EditorRequired] public ProfileDashboard Data { get; set; } = null!;
+    [Parameter] public EventCallback<ProfileFocus> Selected { get; set; }
+    private string? address;
+    private ProfileBreakdown? current;
+    private ProfileCause? focus;
+    private int offset;
+    protected override void OnInitialized()
+    {
+        var relevant = Data.Events.FirstOrDefault(e => e.TargetId == Data.TargetId || e.TargetId == null);
+        address = (Data.Tracks.FirstOrDefault(t => t.Key == relevant?.Trait && t.Directed == (relevant?.TargetId != null))
+            ?? Data.Tracks.FirstOrDefault(t => t.Reading.Any(p => p.Evidence?.StartsWith("This reading · ", StringComparison.Ordinal) == true))
+            ?? Data.Tracks.FirstOrDefault(t => t.Reading.Count > 0) ?? Data.Tracks.FirstOrDefault())?.Address;
+        Read();
+    }
+    private void Read()
+    {
+        current = Data.Tracks.FirstOrDefault(t => t.Address == address) is { } entry ?
+            Data.Breakdown(entry.Key, entry.Directed) : null;
+        offset = 0;
+        focus = current?.Causes.FirstOrDefault();
+    }
+    private void Reveal(int revision)
+    {
+        if (current == null) return;
+        var index = current.Causes.ToList().FindIndex(c => c.Revision == revision);
+        if (index < 0) return;
+        offset = index / 5 * 5;
+        focus = current.Causes[index];
+    }
+    private Task Open(int chapter, int minute) => Selected.InvokeAsync(new(address!, chapter, minute));
+    private static string Percent(int? n) => n is int score ? $"{score}%" : "Unknown";
+    private static string Signed(int n) => n > 0 ? $"+{n}" : n.ToString();
+    private RenderFragment Row(string description, string value) => @<div><dt>@description</dt><dd>@value</dd></div>;
+}

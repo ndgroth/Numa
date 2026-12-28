@@ -100,6 +100,8 @@ public sealed record PlanDecision(int Revision, string RuleId, bool Feasible, st
 public sealed record StoryOccurrence(string RuleId, int CauseRevision, int CauseMinute, int DueMinute,
     string CauseActor, List<string> Witnesses)
 {
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public int? EarlierResponse { get; init; }
     // The list position is a stable causal reference. Execution can occur
     // in a different order because of contests, travel or postponements.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -114,12 +116,20 @@ public sealed record StoryOccurrence(string RuleId, int CauseRevision, int Cause
     public int Cycle { get; init; }
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
     public int? ParentOccurrence { get; init; }
+    // A source inquiry can lead to different decisions at the same time.
+    // Preserve the actual receipt even when the reading is saved mid-plan.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ConsultationIndex { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public int? RelayIndex { get; init; }
     public EventOutcome Outcome { get; init; }
     public int? ResolvedRevision { get; init; }
     public int? ResolvedMinute { get; init; }
     public List<int>? ContributingRevisions { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<PlanDecision>? Decisions { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public AmbitionPreparation? Preparation { get; init; }
 }
 
 public static class StoryEvents
@@ -142,7 +152,7 @@ public static class StoryEvents
             SceneId=origin.Id, Location=origin.Location, ActionId="initiative:elapsed" };
         var elapsed = before with { Revision=turn.Revision, Minute=turn.Minute, Turns=[..before.Turns,turn] };
         return Advance(book,origin,origin,elapsed,duringAction:true,
-            travelling:leavingSite || InTransit(book,origin,destination.Id)) with
+            travelling:leavingSite || InTransit(book,origin,destination.Id), completedHistory:before) with
             { Revision=before.Revision, Minute=before.Minute, Turns=before.Turns };
     }
 
@@ -151,14 +161,16 @@ public static class StoryEvents
         book.Plans[plan].Any(option=>option.Forecast?.Schedule?.Execution!=null);
 
     internal static Reading Advance(BookEdition book, Scene origin, Scene destination, Reading result, bool starting = false,
-        bool duringAction = false, int? firstSituationChange = null, bool travelling = false)
+        bool duringAction = false, int? firstSituationChange = null, bool travelling = false,
+        Reading? completedHistory = null)
     {
         bool resolveTurn = !starting && !duringAction;
         if (resolveTurn) result = PredictionLearning.Observe(book, origin, result);
         if (book.EventRules.Count == 0) return resolveTurn ? Negotiations.Advance(book,origin,result) : result;
         // A batch boundary is private. Finish the same queue before exposing
         // choices, producing prose or saving the single committed revision.
-        foreach (var batch in AdvanceBatches(book,origin,destination,result,starting,duringAction,firstSituationChange,travelling))
+        foreach (var batch in AdvanceBatches(book,origin,destination,result,starting,duringAction,firstSituationChange,
+                     travelling,completedHistory))
             if (batch.Completed != null) return batch.Completed;
         throw new InvalidOperationException("The event queue ended without a completed reading.");
     }
@@ -170,7 +182,7 @@ public static class StoryEvents
     // and priority queue. Resuming it never runs the original triggers twice.
     internal static IEnumerable<EventBatch> AdvanceBatches(BookEdition book, Scene origin, Scene destination,
         Reading result, bool starting = false, bool duringAction = false, int? firstSituationChange = null,
-        bool travelling = false)
+        bool travelling = false, Reading? completedHistory = null)
     {
         bool resolveTurn = !starting && !duringAction;
         var turn = starting ? new Turn { Revision=result.Revision,Minute=result.Minute,FromSceneId=origin.Id } : result.Turns[^1];
@@ -191,22 +203,39 @@ public static class StoryEvents
         int? NextOrder() => ordered ? ++ordinal : null;
         // All appointments in this advancement share the same private
         // timeline, including work begun earlier within one long wait.
-        if (book.Schedules != null) result = result with { Events = history };
+        if (book.Schedules != null || book.Ambitions!=null) result = result with { Events = history };
         if (resolveTurn && book.FormatVersion>=23 && book.Schedules!=null)
             CharacterSchedules.Reconsider(book,result,history,origin.Canonical,origin.ViewpointId,turn.Minute,action:turn.ActionId);
         var facts = result.Facts.ToHashSet(StringComparer.Ordinal);
+        bool AlreadyScheduled(StoryEventRule candidate) => history.Exists(e =>
+            (e.Outcome == EventOutcome.Pending || candidate.Permanent && e.Outcome == EventOutcome.Applied) &&
+            (e.RuleId == candidate.Id ||
+             candidate.PlanId != null && book.EventsById[e.RuleId].PlanId == candidate.PlanId));
         foreach (var rule in triggers)
         {
+            if (rule.Initiative?.Reaction is {} reaction && !reaction.Saw(origin,rule,result,turn)) continue;
+            int? earlierResponse = null;
+            if (rule.Initiative?.Relationship != null)
+            {
+                earlierResponse = book.ResponseIndex?.RelationshipSource(book, rule, result);
+                if (earlierResponse == null || turn.Minute > int.MaxValue - rule.Delay) continue;
+            }
+            if (book.ResumedInquiries.TryGetValue(rule.Id,out var resumed) &&
+                resumed.Initiative!.Resumption!.ReplacesLocal(book,resumed,result,history)) continue;
             // The first encounter starts a finite schedule. Re-entering the
             // site must not restart it after the last slot or a missed shift.
             if (rule.Routine != null && history.Any(e => e.RuleId == rule.Id)) continue;
+            if (rule.Initiative?.Relay?.Circle!=null && (turn.Minute>int.MaxValue-rule.Delay ||
+                history.Any(e=>e.InitialRule==rule.Id))) continue;
             if (rule.PlanId is { } plan)
             {
                 if (book.Plans[plan].First().Id != rule.Id) continue;
-                if (!rule.ResetBy.Any(t => t.Matches(turn)) && history.Any(e =>
-                    (e.Outcome == EventOutcome.Pending || rule.Permanent && e.Outcome == EventOutcome.Applied) &&
-                    book.EventsById[e.RuleId].PlanId == plan)) continue;
+                if (rule.Initiative?.Ambition!=null && (turn.Minute>int.MaxValue-rule.Delay ||
+                    history.Any(e=>book.EventsById[e.RuleId].PlanId==plan))) continue;
+                if (!rule.ResetBy.Any(t => t.Matches(turn)) && AlreadyScheduled(rule)) continue;
             }
+            else if (book.FormatVersion >= BookEdition.AgencyFormat && rule.Initiative != null &&
+                AlreadyScheduled(rule)) continue;
             if (rule.ResetBy.Any(t => t.Matches(turn)))
             {
                 history.Add(new(rule.Id,turn.Revision,turn.Minute,turn.Minute,origin.ViewpointId,[])
@@ -224,12 +253,25 @@ public static class StoryEvents
             var ready = contributions.Count == rule.Repetitions - 1;
             var due = rule.AtMinute is int appointment ? Math.Max(appointment,turn.Minute) :
                 (int)Math.Min(int.MaxValue,(long)turn.Minute + rule.Delay);
+            (int Parent,int Receipt)? earlier=null;
+            if (rule.Initiative?.Resumption is {} link)
+            {
+                if (turn.Minute>int.MaxValue-rule.Delay ||
+                    !CharacterReality.ActorPresent(destination.At(result),result,rule.ActorId)) continue;
+                foreach (var old in link.Superseded(book,destination,history))
+                    history[old]=history[old] with { Outcome=EventOutcome.Cancelled,ResolvedRevision=turn.Revision,
+                        ResolvedMinute=turn.Minute,ResolutionOrder=NextOrder() };
+                earlier=link.Find(book,rule,result,history,due);
+                if (earlier==null) continue;
+            }
             var witnesses = rule.Crossing == null ?
                 origin.People.Where(p => WorldRules.Watches(origin,p)).Select(p => p.Id).ToList() : [];
             if (rule.Initiative?.Request != null && !witnesses.Contains(rule.ActorId)) witnesses.Add(rule.ActorId);
             history.Add(new(rule.Id,turn.Revision,turn.Minute,due,origin.ViewpointId,witnesses)
             {
                 InitialRule = rule.Initiative != null || ExecutesWork(book,rule) ? rule.Id : null,
+                EarlierResponse = earlierResponse,
+                ParentOccurrence=earlier?.Parent,ConsultationIndex=earlier?.Receipt,
                 Outcome = ready ? EventOutcome.Pending : EventOutcome.Counting,
                 ContributingRevisions = ready && contributions.Count > 0 ? [..contributions,turn.Revision] : null
             });
@@ -283,9 +325,25 @@ public static class StoryEvents
             var due = occurrence.DueMinute <= turn.Minute;
             if (!obsolete && rule.Initiative is { } initiative)
             {
+                if (initiative.Relationship != null && (destination.Id != rule.SiteSceneId || travelling) ||
+                    initiative.Reaction != null && !duringAction && IndependentReaction.Interrupted(book,rule,destination,turn))
+                {
+                    history[i] = occurrence with { Outcome=EventOutcome.Cancelled, ResolvedRevision=turn.Revision,
+                        ResolvedMinute=turn.Minute, ResolutionOrder=NextOrder() };
+                    continue;
+                }
                 // Commit an independent decision only when its opportunity
                 // actually arrives. A reader taking the role owns the choice.
-                if (!due) continue;
+                if (!due)
+                {
+                    if ((initiative.Resumption!=null || initiative.Ambition!=null || initiative.Relay?.Circle!=null || initiative.Reaction!=null) &&
+                        (rule.ActorId==origin.ViewpointId || rule.ActorId==destination.ViewpointId ||
+                        initiative.Relay is { Circle:not null } report &&
+                        (report.ToId==origin.ViewpointId || report.ToId==destination.ViewpointId)))
+                        history[i]=occurrence with { Outcome=EventOutcome.Cancelled,ResolvedRevision=turn.Revision,
+                            ResolvedMinute=turn.Minute,ResolutionOrder=NextOrder() };
+                    continue;
+                }
                 var atDecision = result with { Minute=occurrence.DueMinute, CharacterMemories=memories };
                 if (rule.ActorId == origin.ViewpointId || rule.ActorId == destination.ViewpointId)
                     obsolete = true;
@@ -302,7 +360,14 @@ public static class StoryEvents
                     }
                 }
                 if (!obsolete)
-                    result = Correspondence.Deliver(book, atDecision) with { Minute=result.Minute };
+                {
+                    atDecision = Correspondence.Deliver(book, atDecision);
+                    obsolete = !initiative.StillRelevant(book,rule,occurrence,history,atDecision);
+                    if (initiative.Relationship != null && (occurrence.EarlierResponse == null ||
+                        book.ResponseIndex?.RelationshipSource(book,rule,atDecision) != occurrence.EarlierResponse))
+                        obsolete = true;
+                    result = atDecision with { Minute=result.Minute };
+                }
             }
             if (rule.Expectation is { } watch && (!watch.CanObserve(book, result, rule) ||
                 due && !watch.Missing(book.ScenesById[rule.SiteSceneId], result, rule, occurrence, history, memories,
@@ -317,7 +382,7 @@ public static class StoryEvents
                 // Recheck the selected job at its actual finish. A lost
                 // prerequisite cannot buy a different option for free.
                 rule=rule with { ActorId=job.ActorId };
-                applied=TryOption(book,destination,result,rule,facts,memories,occurrence.DueMinute,travelling,finishing:true);
+                applied=TryOption(book,origin,destination,result,rule,facts,memories,occurrence.DueMinute,travelling,finishing:true);
             }
             else if (!obsolete && rule.PlanId is { } plan)
             {
@@ -329,7 +394,11 @@ public static class StoryEvents
                 AppointmentDecision? reservation=null;
                 var perspective = rule.Forecast == null && rule.Initiative == null ? result :
                     result with { CharacterMemories = memories, Minute = Math.Min(result.Minute, occurrence.DueMinute) };
-                foreach (var choice in EventConsequences.InOrder(book, plan, perspective, occurrence, travelling))
+                // While a long action is still in progress, consult only the
+                // last completed reading. The temporary clock turn is not evidence.
+                var earlier = !travelling && origin.Id == destination.Id && destination.Id == rule.SiteSceneId
+                    ? duringAction ? completedHistory : perspective : null;
+                foreach (var choice in EventConsequences.InOrder(book, plan, perspective, occurrence, travelling, earlier))
                 {
                     var option = choice.Rule;
                     var worker=option;
@@ -344,7 +413,7 @@ public static class StoryEvents
                         worker=option with { ActorId=slot.ActorId };
                         if (slot.Status=="postponed") at=slot.Due;
                     }
-                    applied = TryOption(book,destination,result,worker,facts,memories,at,travelling);
+                    applied = TryOption(book,origin,destination,result,worker,facts,memories,at,travelling);
                     if (applied == null) continue;
                     rule = option;
                     expectedValue = choice.Score;
@@ -388,7 +457,7 @@ public static class StoryEvents
                     {
                         // Check ordinary prerequisites before reserving time
                         // or displacing another job. Discard projected effects.
-                        var possible = TryOption(book,destination,result,rule,facts,memories,occurrence.DueMinute,travelling) != null;
+                        var possible = TryOption(book,origin,destination,result,rule,facts,memories,occurrence.DueMinute,travelling) != null;
                         booking = possible ? book.Schedules!.Decide(book,result,rule,occurrence,history) :
                             new(turn.Revision,rule.ActorId,occurrence.DueMinute,occurrence.DueMinute,occurrence.DueMinute,"missed");
                         history[i] = occurrence = occurrence with { DueMinute=booking.Due,
@@ -407,7 +476,7 @@ public static class StoryEvents
                     }
                     if (booking.ActorId != rule.ActorId) rule = rule with { ActorId=booking.ActorId };
                 }
-                applied = TryOption(book,destination,result,rule,facts,memories,occurrence.DueMinute,travelling);
+                applied = TryOption(book,origin,destination,result,rule,facts,memories,occurrence.DueMinute,travelling);
             }
             obsolete = applied == null;
             history[i] = occurrence with { Outcome = obsolete ? EventOutcome.Cancelled : EventOutcome.Applied,
@@ -439,13 +508,22 @@ public static class StoryEvents
             }
             if(rule.Contest is { } success)taken.Add((success.Resource,occurrence.DueMinute));
             var priorChanges=result.SituationHistory.Count;
+            var firstChange=result.SocialHistory.Count;
             var site = book.ScenesById[rule.SiteSceneId];
+            if (book.FormatVersion>=BookEdition.ResumptionFormat && rule.PlanId==null &&
+                rule.OnEntry.Count!=0 && rule.Initiative?.Inquiry?.SourceId!=null)
+            {
+                var receipt=Initiative.ResultOf(rule,applied!,firstChange,occurrence.DueMinute);
+                history[i]=history[i] with { ConsultationIndex=receipt.Receipt };
+            }
             if (rule.Forecast is { Learns: true } forecast)
                 applied = PredictionLearning.Begin(forecast, rule.ActorId, site.Id, occurrence.DueMinute,
                     result with { CharacterMemories = memories, Minute = occurrence.DueMinute }, applied!);
             if (rule.Strategy is { } step)
                 applied = step.Advance(rule, applied!, occurrence.DueMinute);
             result = EventConsequences.Experience(book,rule,site,applied!,occurrence.DueMinute,travelling ? origin.ViewpointId : null);
+            if (rule.Initiative?.Ambition!=null)
+                result=book.Ambitions!.Accept(book,rule,site,result,occurrence.DueMinute,origin.ViewpointId);
             if(rule.Exchange!=null || rule.Initiative != null)memories=[..result.CharacterMemories];
             if (rule.Expectation is { } missed)
                 memories.Add(new(rule.ActorId, rule.ActorId, "event-observation", missed.Text, site.Id, turn.Revision)
@@ -468,10 +546,21 @@ public static class StoryEvents
             foreach (var child in book.EventChildren[rule.Id].Concat(
                 EventConsequences.Crossings(book,result,priorChanges)))
             {
-                if (child.Permanent && history.Any(e=>e.RuleId==child.Id && e.Outcome==EventOutcome.Applied)) continue;
+                int? consultation = null, relay = null;
+                if (child.Initiative is { } followUp)
+                {
+                    if (child.PlanId is { } group && book.Plans[group].First().Id != child.Id ||
+                        occurrence.DueMinute > int.MaxValue-child.Delay || AlreadyScheduled(child)) continue;
+                    var decision = Initiative.ResultOf(rule,applied!,firstChange,occurrence.DueMinute);
+                    if (followUp.AfterResult != decision.Outcome) continue;
+                    if (decision.Outcome == "received") relay = decision.Receipt;
+                    else consultation = decision.Receipt;
+                }
+                else if (child.Permanent && history.Any(e=>e.RuleId==child.Id && e.Outcome==EventOutcome.Applied)) continue;
                 var at=(int)Math.Min(int.MaxValue,(long)occurrence.DueMinute+child.Delay);
                 history.Add(new(child.Id,turn.Revision,occurrence.DueMinute,at,rule.ActorId,[])
-                    { ParentOccurrence=i,Outcome=EventOutcome.Pending });
+                    { ParentOccurrence=i,ConsultationIndex=consultation,RelayIndex=relay,
+                        InitialRule=child.Initiative == null ? null : child.Id,Outcome=EventOutcome.Pending });
                 Schedule(history.Count-1);
             }
             var observation = rule.Discoveries.FirstOrDefault(d => d.SceneId == site.Id);
@@ -483,17 +572,23 @@ public static class StoryEvents
                 if (!observation.Perceptible(site,witness)) continue;
                 if (witness != rule.ActorId && book.Schedules != null &&
                     !book.Schedules.Available(result,witness,site,occurrence.DueMinute)) continue;
+                if (witness!=rule.ActorId && rule.Initiative?.Reaction!=null &&
+                    !IndependentReaction.Visible(book,site,result,rule,occurrence.DueMinute)) continue;
+                if (rule.Initiative?.Ambition!=null && witness!=rule.ActorId &&
+                    !Attention.Sees(site.At(result with {Minute=occurrence.DueMinute}),rule.ActorId,witness)) continue;
                 if ((ordered && (witness != rule.ActorId || witness == destination.ViewpointId) ||
                     witness != rule.ActorId && rule.Reactions?.Any(r=>r.ObserverId==witness)==true) &&
                     (travelling && witness == origin.ViewpointId ||
                         !EventConsequences.Witnessed(book,site,ordered ? result with { Minute=occurrence.DueMinute } : result,
-                            witness,observation.Sense)))
+                            witness,observation.Sense,rule)))
                     continue;
                 memories.Add(new(witness,rule.ActorId,"event-observation",observation.Text,site.Id,turn.Revision)
                     { EventId = rule.Id, Topic = rule.Topic, ObservedAt = occurrence.DueMinute });
                 if (book.FormatVersion >= 21 && witness != rule.ActorId)
                     ObservableChanges.ObserveEvent(book,site,result,rule,witness,"witnessed",occurrence.DueMinute,memories);
             }
+            if (rule.Initiative?.Ambition!=null && book.FormatVersion>=BookEdition.DevelopmentFormat)
+                result=book.Ambitions!.Reflect(book,rule,result,memories,occurrence.DueMinute);
         }
         var next = result with { Events = history, CharacterMemories = memories,
             Facts = changed ? facts.Order(StringComparer.Ordinal).ToList() : result.Facts };
@@ -538,10 +633,17 @@ public static class StoryEvents
         return chain;
     }
 
-    private static Reading? TryOption(BookEdition book, Scene destination, Reading result, StoryEventRule rule,
+    private static Reading? TryOption(BookEdition book, Scene origin, Scene destination, Reading result, StoryEventRule rule,
         HashSet<string> facts, List<CharacterMemory> memories, int minute, bool travelling, bool finishing=false)
     {
         var site = book.ScenesById[rule.SiteSceneId];
+        if (book.FormatVersion >= BookEdition.AgencyFormat && rule.Initiative != null)
+        {
+            bool Controlled(string? actor) => actor == origin.ViewpointId || actor == destination.ViewpointId;
+            if (Controlled(rule.Initiative.Inquiry?.SourceId) || Controlled(rule.Initiative.Relay?.ToId) ||
+                rule.Initiative.Ambition is { Method:"help" } ambition && Controlled(ambition.RivalId) ||
+                rule.Exchange?.Any(beat => Controlled(beat.SpeakerId) || Controlled(beat.ToId)) == true) return null;
+        }
         if ((rule.Appointment != null || finishing) && (destination.ViewpointId == rule.ActorId ||
                 !CharacterReality.InEncounter(site, result, rule.ActorId)) ||
             !finishing && rule.Appointment == null && !rule.LocationIndependent && book.Schedules != null &&
@@ -561,12 +663,21 @@ public static class StoryEvents
             rule.ActorBelieves != null && !CharacterAccounts.Matches(result with { CharacterMemories=memories,
                 Minute=book.FormatVersion >= 19 || rule.Initiative != null ? minute : result.Minute },rule.ActorBelieves) ||
             rule.WhenEnvironment is { } kind && !WorldRules.Active(result,kind) ||
-            rule.AfterDevelopment is { } key && !CharacterGrowth.Meets(site,result,
+            rule.AfterDevelopment is { } key && !CharacterGrowth.Meets(site,
+                result.Minute>minute ? result with { Minute=minute } : result,
                 site.World!.Development!.First(t=>t.Actor(site) == rule.ActorId && t.Key == key)) ||
             !rule.LocationIndependent && destination.ViewpointId == rule.ActorId && destination.Id != site.Id &&
                 (site.PlaceId is null || destination.PlaceId != site.PlaceId) && !site.Fixtures.Intersect(destination.Fixtures).Any())
             return null;
         if (rule.Routine is { } routine) return routine.Perform(book,rule,site,destination,result,minute,travelling);
+        // A relationship initiative must evaluate authority against the
+        // available balance before paying for the chosen path. Failed
+        // reservations leave both the account and the actor unchanged.
+        if (rule.Initiative?.Relationship != null)
+        {
+            var decision=rule.Initiative.Resolve(book,site,result,rule,minute,facts,memories,travelling);
+            return decision==null ? null : Situations.ApplyEvent(book,decision,rule,minute);
+        }
         var applied=Situations.ApplyEvent(book,result,rule,minute);
         if(applied!=null && rule.Fulfils is { } duty)
         {
@@ -589,12 +700,19 @@ public static class StoryEvents
         var found = new List<CharacterMemory>();
         foreach (var (rule, discovery) in book.Discoveries[scene.Id])
         {
+            // This gesture is transient. A later arrival cannot discover it.
+            if (rule.Initiative?.Relationship != null || rule.Initiative?.Reaction != null && scene.Id==rule.SiteSceneId) continue;
             if (!(discovery.Requires ?? []).All(reading.Facts.Contains) || !discovery.Perceptible(scene,scene.ViewpointId) ||
                 book.FormatVersion >= 25 && !PassageSafety.Allows(book,scene,reading,discovery.Text)) continue;
             var occurrence = reading.Events.FindLast(e => e.Outcome == EventOutcome.Applied &&
                 (e.RuleId == rule.Id || rule.PlanId != null && book.EventsById[e.RuleId].PlanId == rule.PlanId));
+            // A present observer can see the act. A returning observer
+            // instead learns from its distinct, surviving physical trace.
+            if (rule.Initiative?.Ambition!=null && scene.Id==rule.SiteSceneId &&
+                (occurrence?.ResolvedRevision!=reading.Revision || reading.Turns.LastOrDefault()?.FromSceneId!=scene.Id)) continue;
             if (occurrence?.ResolvedRevision is not int revision || occurrence.RuleId != rule.Id ||
                 reading.CharacterMemories.Any(m => m.CharacterId == scene.ViewpointId && m.Revision >= revision &&
+                    (rule.Initiative?.Ambition==null && rule.Initiative?.Reaction==null || m.SceneId==scene.Id) &&
                     Observed(m,rule))) continue;
             found.Add(new(scene.ViewpointId,scene.ViewpointId,"event-observation",discovery.Text,scene.Id,reading.Revision)
                 { EventId = rule.Id, Topic = rule.Topic, ObservedAt = book.FormatVersion >= 25 ? reading.Minute : null });

@@ -35,10 +35,12 @@ public sealed class OllamaActionInterpreter(HttpClient http, IConfiguration conf
                 properties=new { action=new { type="string", @enum=ids } },
                 required=new[]{"action"}, additionalProperties=false
             };
+            if (http.BaseAddress is not { IsLoopback: true, UserInfo.Length: 0 }) return null;
+            var installed = await OllamaStoryEmbeddings.InstalledAsync(http, model);
             using var response = await http.PostAsJsonAsync("api/generate",new
             {
-                model, system=Instruction, prompt, format, stream=false, think=false,
-                options=new { temperature=0, num_ctx=4096, num_predict=48 }
+                model=installed.Name, system=Instruction, prompt, format, stream=false, think=false, truncate=false,
+                options=new { temperature=0, num_ctx=OllamaTextClient.Context, num_predict=48 }
             });
             if (!response.IsSuccessStatusCode) return null;
             var envelope = await response.Content.ReadFromJsonAsync<JsonElement>();
@@ -51,7 +53,8 @@ public sealed class OllamaActionInterpreter(HttpClient http, IConfiguration conf
             var index = Array.IndexOf(ids,answer.GetString());
             return index>0 ? index-1 : null;
         }
-        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException or IOException)
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException or IOException
+            or InvalidOperationException or InvalidDataException)
         {
             return null;
         }

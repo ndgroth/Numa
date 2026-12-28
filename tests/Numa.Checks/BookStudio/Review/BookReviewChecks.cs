@@ -53,7 +53,8 @@ internal static class BookReviewChecks
             }
             Check.That(pair.Role == route.Id && pair.Result.Reloaded && pair.First.Id != pair.Second.Id &&
                 pair.Result.Steps.Count <= MatchedHistory.CallbackDepth + 1,
-                "comparison reloads independent previews and stops within the continuation budget");
+                $"Comparison for {route.Id} returned {pair.Role}, restored {pair.Result.Reloaded}, " +
+                $"separate actions {pair.First.Id != pair.Second.Id}, shared steps {pair.Result.Steps.Count - 1}.");
             if (played++ == 0)
             {
                 var compare = Page();

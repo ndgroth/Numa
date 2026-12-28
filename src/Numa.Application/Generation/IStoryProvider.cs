@@ -24,6 +24,7 @@ public interface IModelSettingsRepository
 public interface IStoryProvider
 {
     bool Enabled { get; }
+    bool UsesLocalWriting => false;
     Task<JsonElement?> AskAsync(StoryTask task, string instruction, object input, int maxTokens,
         CancellationToken cancellationToken = default);
 
@@ -38,6 +39,18 @@ public interface IStoryProvider
     Task<JsonElement?> AskStoryAsync(StoryTask task, string instruction, object input, int maxTokens,
         CancellationToken cancellationToken = default) =>
         AskAsync(task,instruction,input,maxTokens,cancellationToken);
+
+    // Providers must opt in explicitly. Even an ordinary structured writer
+    // cannot inherit access to this separate kind of reader request.
+    Task<bool> ExpansionReadyAsync(CancellationToken cancellationToken=default) => Task.FromResult(false);
+
+    Task<JsonElement?> AskExpansionAsync(StoryTask task,string instruction,object input,JsonElement schema,
+        int maxTokens,CancellationToken cancellationToken=default) => Task.FromResult<JsonElement?>(null);
+
+    // Non-explicit alternatives use their own opt-in. Never inherit access
+    // to adult expansion or generic fallback routes.
+    Task<JsonElement?> AskTreatmentAsync(StoryTask task,string instruction,object input,JsonElement schema,
+        int maxTokens,CancellationToken cancellationToken=default) => Task.FromResult<JsonElement?>(null);
 }
 
 internal static class OptionalProviderRequest

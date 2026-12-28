@@ -9,33 +9,43 @@ namespace Numa.Web.Services;
 
 public sealed partial class ReaderLibrary(BookCatalog catalog, IReadingStore store, AuthenticationStateProvider identity, StoryWriter writer,
     MenuComposer menus, AiCreditAccess? creditAccess = null, ILocalActionInterpreter? localInterpreter = null,
-    BookPromotions? promotions = null)
+    BookPromotions? promotions = null, IProfileEditionSource? profiles = null, IExchangeReader? exchangeReader = null,
+    IConductReader? conductReader = null)
 {
     private sealed record PendingTurn(IReadingStore Store, string Owner, Guid ReadingId, TurnSubmission Submission, string? Request, bool PaidAi);
     private static readonly ConcurrentDictionary<PendingTurn, Lazy<Task<ReadingView>>> InFlight = new();
     private Action<ReadingStage>? Progress { get; init; }
     private StoredRun? KnownRun { get; init; }
     private ChoicePage? DisplayPage { get; init; }
+    private bool SuppressExpansion { get; init; }
+
+    // Load the same validated contacts for display and submission. A reload
+    // retains the saved menu and never calls a model.
+    private Task<PublishedBook> ForReadingAsync(PublishedBook book, CancellationToken token = default) =>
+        profiles?.ForReadingAsync(book, token) ?? Task.FromResult(book);
 
     // Keep progress local to one operation. An older response can complete after
     // the reader has navigated to a different book in the same Blazor circuit.
     public ReaderLibrary WithProgress(Action<ReadingStage> report) =>
-        new(catalog, store, identity, writer.WithProgress(report), menus, creditAccess, localInterpreter, promotions)
-        { Progress = report, KnownRun = KnownRun, DisplayPage = DisplayPage };
+        new(catalog, store, identity, writer.WithProgress(report), menus, creditAccess, localInterpreter, promotions, profiles,
+            exchangeReader, conductReader)
+        { Progress = report, KnownRun = KnownRun, DisplayPage = DisplayPage, SuppressExpansion=SuppressExpansion };
 
-    public ReaderLibrary WithSnapshot(ReadingView? view, ChoicePage? page = null) => view?.Snapshot is not { } snapshot ? this :
-        new(catalog, store, identity, writer, menus, creditAccess, localInterpreter, promotions)
-        { Progress = Progress, KnownRun = snapshot, DisplayPage = page };
+    public ReaderLibrary WithSnapshot(ReadingView? view, ChoicePage? page = null,bool suppressExpansion=false) =>
+        view?.Snapshot is not { } snapshot ? this :
+        new(catalog, store, identity, writer, menus, creditAccess, localInterpreter, promotions, profiles,
+            exchangeReader, conductReader)
+        { Progress = Progress, KnownRun = snapshot, DisplayPage = page, SuppressExpansion=SuppressExpansion || suppressExpansion };
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "BL0013", Justification = "Read the current principal at each operation boundary. No authentication state is cached by this service.")]
     public async Task<string> OwnerAsync()
     {
         var user = (await identity.GetAuthenticationStateAsync()).User;
-        var id = user.FindFirstValue(ClaimTypes.NameIdentifier)
+        if (user.HasClaim("numa.account", "true"))
+            return await ReaderSession.ActiveAccountIdAsync(user, store)
+                ?? throw new InvalidOperationException("This session has expired. Sign in again.");
+        return user.FindFirstValue(ClaimTypes.NameIdentifier)
             ?? throw new InvalidOperationException("Open the shelf again to establish this browser’s reading profile.");
-        if (user.HasClaim("numa.account", "true") && !await store.IsAccountActiveAsync(id))
-            throw new InvalidOperationException("This account is no longer available. Reload the page.");
-        return id;
     }
 
     public IReadOnlyList<BookCard> Books() => Catalogue().Where(b => !b.CatalogueOnly).ToList();
@@ -72,7 +82,7 @@ public sealed partial class ReaderLibrary(BookCatalog catalog, IReadingStore sto
         p.Metadata.Description ?? p.Book.Description, p.AssetUrl(p.Book.Cover)!, p.Book.Edition,
         p.Book.Scenarios.Where(s => s.Scene != p.Book.StartScene && s.Id != picker &&
             (!hasPicker || !s.Id.StartsWith("as-", StringComparison.Ordinal))).Select(s => new ScenarioCard(s.Id, s.Title)).ToList(),
-        p.Metadata.MinimumAge, p.Metadata.Genres, p.Metadata.CountryRatings, p.Metadata.CatalogueOnly || p.Metadata.RequiresPurchase, p.Metadata.Sample,
+        p.AudienceAge, p.Metadata.Genres, p.Metadata.CountryRatings, p.Metadata.CatalogueOnly || p.Metadata.RequiresPurchase, p.Metadata.Sample,
         p.Metadata.PriceCents, p.Metadata.Currency, p.Metadata.Tagline)
         {
             Personal = p.UploadStatus is not null, Shareable = p.UploadStatus == "approved", PickerScenario = picker,
@@ -226,6 +236,7 @@ public sealed partial class ReaderLibrary(BookCatalog catalog, IReadingStore sto
         DescribeEdition(activity, published);
         Progress?.Invoke(ReadingStage.Opening);
         var state = continuation ?? published.StartReading(scenario);
+        published = await ForReadingAsync(published);
         activity?.SetTag("reading", state.Id);
         var save = ReaderTurn.Open(published, state, await ChoicesAsync(published, state));
         return await SaveAsync(owner, published, save with { DebugSourceId = debugSourceId }, null);
@@ -257,7 +268,7 @@ public sealed partial class ReaderLibrary(BookCatalog catalog, IReadingStore sto
         Progress?.Invoke(ReadingStage.Loading);
         var owner = await OwnerAsync();
         var row = await store.GetAsync(owner, id, KnownRun);
-        var book = catalog.For(row.Save);
+        var book = await ForReadingAsync(catalog.For(row.Save));
         DescribeEdition(activity, book);
         activity?.SetTag("revision", row.Revision);
         var reading = View(book, row);
@@ -350,20 +361,20 @@ public sealed partial class ReaderLibrary(BookCatalog catalog, IReadingStore sto
         // preserve the last turn's receipt. Story turns replace or clear it.
         bool Committed(StoredRun run) => token != Guid.Empty && run.Revision > revision &&
             run.Save.LastSubmission == submission && run.Save.Moments[^1].Request == request;
-        ReadingView Replay(StoredRun run)
+        async Task<ReadingView> ReplayAsync(StoredRun run)
         {
             activity?.SetTag("replayed", true);
-            return View(catalog.For(run.Save), run);
+            return View(await ForReadingAsync(catalog.For(run.Save)), run);
         }
 
         await using var turnLock = creditAccess is null ? null : await creditAccess.TryLockAsync(owner,id)
             ?? throw new InvalidOperationException("Another choice is being saved for this reading. Try again shortly.");
         var row = await store.GetAsync(owner, id, KnownRun);
-        if (Committed(row)) return Replay(row);
+        if (Committed(row)) return await ReplayAsync(row);
         CheckRevision(row, revision);
         activity?.SetTag("generationMode", (row.Save.Generation ?? GenerationSettings.Authored).Mode.ToString());
         Progress?.Invoke(ReadingStage.CheckingKnowledge);
-        var published = catalog.For(row.Save);
+        var published = await ForReadingAsync(catalog.For(row.Save));
         DescribeEdition(activity, published);
 
         // The studio and saved histories retain every authored route. A fresh
@@ -396,7 +407,7 @@ public sealed partial class ReaderLibrary(BookCatalog catalog, IReadingStore sto
             // The write may have succeeded before a timeout or been completed by another server.
             var stored = await store.GetAsync(owner, id);
             if (!Committed(stored)) throw;
-            return Replay(stored);
+            return await ReplayAsync(stored);
         }
     }
 
@@ -425,11 +436,11 @@ public sealed partial class ReaderLibrary(BookCatalog catalog, IReadingStore sto
             run.Revision - 1 == revision && run.Save.Moments.Count - 1 == head &&
             (run.Save.Bookmarks.BinarySearch(index) >= 0) == saved;
 
-        if (Confirmed(row)) return View(catalog.For(row.Save), row);
+        if (Confirmed(row)) return View(await ForReadingAsync(catalog.For(row.Save)), row);
         CheckRevision(row, revision);
         if (expectedTurn is int turn && turn != latest)
             throw new InvalidOperationException("That passage is no longer current.");
-        var book = catalog.For(row.Save);
+        var book = await ForReadingAsync(catalog.For(row.Save));
         var position = row.Save.Bookmarks.BinarySearch(index);
         if ((position >= 0) == saved) return View(book, row);
         var marks = new List<int>(row.Save.Bookmarks);
@@ -453,13 +464,23 @@ public sealed partial class ReaderLibrary(BookCatalog catalog, IReadingStore sto
         Progress?.Invoke(ReadingStage.Forking);
         var owner = await OwnerAsync();
         var original = (await store.GetAsync(owner, id)).Save;
-        var book = catalog.For(original);
+        var book = await ForReadingAsync(catalog.For(original));
+        var fork = ForkSnapshot(original, turnIndex);
+        return View(book, await store.WriteAsync(owner, book, fork, null));
+    }
+
+    // Only ForkAsync persists this snapshot. Journal comparisons use the same
+    // historical facts, pending events and viewpoint without creating a path.
+    internal static SavedRun ForkSnapshot(SavedRun original, int turnIndex)
+    {
         if (turnIndex < 0 || turnIndex >= original.Moments.Count)
             throw new InvalidOperationException("That point is outside this reading.");
         var moment = original.Moments[turnIndex];
+        var profileEdits = original.State.ProfileEdits?.Where(p => p.EditRevision == null || p.EditRevision <= turnIndex).ToArray();
         var state = original.State with
         {
             Id = Guid.NewGuid(), Revision = turnIndex, SceneId = moment.SceneId, Minute = moment.Minute,
+            ProfileEdits = profileEdits is { Length: > 0 } ? profileEdits : null,
             Facts = [.. moment.Facts], PersonalItems = [.. (moment.PersonalItems ?? [])],
             CharacterMemories = [.. (moment.CharacterMemories ?? [])], CharacterBeliefs = [.. (moment.CharacterBeliefs ?? [])],
             CharacterTraits = [.. (moment.CharacterTraits ?? [])],
@@ -482,12 +503,12 @@ public sealed partial class ReaderLibrary(BookCatalog catalog, IReadingStore sto
             ItemConditions = WorldRules.ConditionsAt(original.State,turnIndex),
             Turns = original.State.Turns.Take(turnIndex).ToList()
         };
-        var moments=original.Moments.Take(turnIndex+1).ToList();
-        moments[^1]=moment with {ReadThrough=null};
-        var fork = new SavedRun(state, original.EditionDigest, moments,
-            original.Bookmarks.Where(i => i <= turnIndex).ToList(), id, turnIndex)
+        var moments=original.Moments.Take(turnIndex+1).Select(m=>m.Expansion==null && m.Wording==null ? m :
+            m with {Expansion=null,Wording=null}).ToList();
+        moments[^1]=moments[^1] with {ReadThrough=null};
+        return new SavedRun(state, original.EditionDigest, moments,
+            original.Bookmarks.Where(i => i <= turnIndex).ToList(), original.State.Id, turnIndex)
             { DebugSourceId = original.DebugSourceId };
-        return View(book, await store.WriteAsync(owner, book, fork, null));
     }
 
     public static string Export(SavedRun save)
@@ -536,7 +557,7 @@ public sealed partial class ReaderLibrary(BookCatalog catalog, IReadingStore sto
         var state = save.State;
         var scene = published.Scene(state.SceneId).At(state);
         var last = save.Moments[^1];
-        var visible = published.Book.Facts.Where(f => FactVisibility.ForViewpoint(f, scene) && state.Facts.Contains(f.Id)).ToList();
+        var visible = ReadingContext.VisibleFacts(published.Book, scene, state);
         var history = new JournalProjection<HistoryCard>(save.Moments.Count, index =>
             HistoryCardFor(published.Book, save, index, state.Revision));
         IReadOnlyList<PersonaCard> roles = [];
@@ -646,6 +667,7 @@ public sealed partial class ReaderLibrary(BookCatalog catalog, IReadingStore sto
         var origin = prior is null ? null : published.Book.FindScene(prior.SceneId);
         var fromPicker = origin is not null && PovChoices.IsPicker(published.Book, origin);
         var opensChapter = roles.Count == 0 && last.Chapter > 0 && (prior?.Chapter != last.Chapter || fromPicker);
+        var expansion=ExpansionPresentation.Present(published,save);
         return new(state.Id, row.Revision, state.BookId, published.Book.Title, last.Detour?.Title ?? scene.Title, last.Location, last.Chapter,
             state.Minute, published.AssetUrl(PassageLayout.CurrentIllustration(published,save),state.Id), scene.Ending || last.Detour?.Ending == true,
             last.Text.Split("\n\n", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
@@ -658,8 +680,30 @@ public sealed partial class ReaderLibrary(BookCatalog catalog, IReadingStore sto
                 .Concat(SceneObservation.AccessibleInventory(scene, state).Select(item =>
                     InventoryLabel(published.Book,scene,state,item))).ToList(), scene.ViewpointName)
         {
-            Snapshot = row, Generation = save.Generation ?? GenerationSettings.Authored,
+            Snapshot = row, ReadingEdition = published, Generation = save.Generation ?? GenerationSettings.Authored,
             Personas = roles, ChapterLabels = published.Metadata.ChapterLabels,
+            AudienceAge=published.AudienceAge,
+            ExpansionAvailable=ExpansionPresentation.Available(published),
+            CanExpand=expansion.CanRequest, ExplicitPassage=expansion.Text,
+            Interior=InteriorNote.For(published,save,state.Revision),
+            PrivateAim=PrivateAimPreview.For(scene,liveChoices),
+            Routine=AdaptationNote.Before(published,scene,state,liveChoices,last.Text),
+            FirstImpression=scene.Interior is {Attention:{} focus} attention &&
+                liveChoices.Any(a=>a.IsInterior && a.AttentionPath!=null) &&
+                last.Text.Contains(attention.Cue,StringComparison.Ordinal)
+                ? focus.Current(published.Book,scene,state,attention) : null,
+            Treatments=ReadingTreatments.For(published,save),
+            BriefPassage=scene.ContentNotice?.Summary is {} summary && last.Detour==null && last.Narration==null &&
+                last.SourceOffset==null && last.ReadThrough==null && last.ChangedClaims is not {Count:>0} &&
+                scene.ReplyReturn==null && published.Metadata.ChoiceWindows?.ContainsKey(scene.Id)!=true &&
+                roles.Count==0 && state.Branch==null && ReadingWorld.Position(state)<0 &&
+                scene.Interventions.Count==0 && last.Text==scene.Passage && last.ArrivalIndex==null &&
+                (fromPicker || origin?.ContentNotice==null) && PassageSafety.AllowsBrief(published.Book,scene,state,summary)
+                    ? summary : null,
+            Participation = last.Detour == null && roles.Count == 0 ? ParticipationRules.Visible(scene, state) : null,
+            Notices = new[] { fromPicker ? null : origin?.ContentNotice, scene.ContentNotice,
+                expansion.Text==null ? null : ExpansionPresentation.Notice }
+                .OfType<ContentNotice>().Select(note=>note with { Summary=null }).Distinct().ToArray(),
             TotalChapters = published.TotalChapters,
             OpensChapter = opensChapter,
             // A navigation link already asked for the next chapter. Only an

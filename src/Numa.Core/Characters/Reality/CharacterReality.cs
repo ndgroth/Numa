@@ -18,7 +18,10 @@ public static partial class CharacterReality
 
     private static int Deadline(int minute,int delay) => (int)Math.Min(int.MaxValue,(long)minute+delay);
 
-    public static IReadOnlyList<string> Visible(BookEdition book,Scene scene,Reading state)
+    public static IReadOnlyList<string> Visible(BookEdition book,Scene scene,Reading state) =>
+        Visible(book,scene,state,includeEvidence:false);
+
+    internal static IReadOnlyList<string> Visible(BookEdition book,Scene scene,Reading state,bool includeEvidence)
     {
         if (state.SceneId!=scene.Id || scene.ViewpointId=="source-narrator") return [];
         var viewer = scene.ViewpointId;
@@ -30,7 +33,17 @@ public static partial class CharacterReality
             if (e.ActorId!=viewer || e.Revision>state.Revision || e.Minute>state.Minute ||
                 e.Narrative!=null || e.Kind is "identity" or "encounter" or "arrival" || !seen.Add(e.Key) ||
                 !Current(state,e) || e.Detail==null) continue;
-            if (PassageSafety.Allows(book,scene,state,e.Detail)) lines.Add(e.Detail);
+            if (!PassageSafety.Allows(book,scene,state,e.Detail)) continue;
+            if (includeEvidence && e is { Kind:"impression",State:"interpreted" } &&
+                book.FindScene(e.SceneId) is {} source &&
+                source.World?.Reality?.Subtext.FirstOrDefault(c=>c.Observation==e.Key) is {} cue)
+            {
+                if (source.HistoryScope==scene.HistoryScope && source.ViewpointId==viewer &&
+                    PassageSafety.Allows(book,scene,state,cue.Cue))
+                    lines.Add($"Observed · {cue.Cue} Viewpoint interpretation · {e.Detail}");
+                continue;
+            }
+            lines.Add(e.Detail);
         }
         if (scene.World?.Reality?.Reasoning.FirstOrDefault(r=>r.ActorId==viewer) is { } style &&
             PassageSafety.Allows(book,scene,state,style.Approach)) lines.Add(style.Approach);
@@ -91,6 +104,29 @@ public static partial class CharacterReality
         return next.ExperienceHistory.Count==state.ExperienceHistory.Count ? state : next;
     }
 
+    // The local action has already run. Only the exchange that actually
+    // survived delivery can contribute this clue. Never repeat the original
+    // action's movement, report, or disposition changes.
+    internal static Reading ObserveSubtext(Scene scene,Reading state,string key,out string? interpretation)
+    {
+        interpretation=null;
+        var rules=scene.World!.Reality!;
+        int start=state.ExperienceHistory.Count;
+        var next=state with { ExperienceHistory=[..state.ExperienceHistory] };
+        var local=new Encounter(scene.Canonical,next,rules,null);
+        local.Observe(key);
+        if (next.ExperienceHistory.Count==start) return state;
+        local.Revise(start);
+        local.Infer();
+        if (rules.Calculations!=null || rules.Claims!=null || rules.Investigations!=null) local.Calculate();
+        local.Feel(start);
+        local.Meet();
+        local.Recognize();
+        if (Latest(next,scene.ViewpointId,key) is { State:"interpreted" } belief)
+            interpretation=belief.Detail;
+        return next;
+    }
+
     private sealed partial class Encounter(Scene scene,Reading state,CharacterRealityRules rules,string? action)
     {
         private bool Present(string actor) => ActorPresent(scene,state,actor);
@@ -116,14 +152,19 @@ public static partial class CharacterReality
             state.ExperienceHistory.Add(entry);
         }
 
-        public void Observe()
+        public void Observe(string? delivered=null)
         {
             foreach (var cue in rules.Impressions)
             {
+                if (delivered!=null ? cue.ObserverId!=scene.ViewpointId || cue.Key!=delivered :
+                    cue.ObserverId==scene.ViewpointId && rules.Subtext.Any(s=>s.Observation==cue.Key)) continue;
                 if (cue.CarryFrom!=null || cue.ActionId!=action || !Present(cue.ObserverId) ||
                     scene.EvidenceUsers!=null && Latest(state,cue.ObserverId,cue.Key)?.ReplacedBy!=null ||
                     action!=null && !Experienced(cue.ObserverId) ||
                     cue.Sense!=null && !WorldRules.CanSense(scene,cue.ObserverId,cue.Sense)) continue;
+                if (action!=null && cue.ObserverId!=scene.ViewpointId &&
+                    scene.Actions.Any(a=>a.Id==action && a.Hearing!=null) &&
+                    !ActionHearing.Received(state,scene,action,cue.ObserverId,cue.Text,cue.Sense?.ToLowerInvariant())) continue;
                 var status = cue.Interpretation!=null ? "interpreted" : cue.Kind=="clue" ? "observed" : cue.Kind;
                 Update(Entry(cue.ObserverId,cue.Key,"impression",status,cue.Interpretation ?? cue.Text) with
                 {
@@ -176,11 +217,13 @@ public static partial class CharacterReality
             }
         }
 
-        public void Feel()
+        public void Feel(int? stimulusStart=null)
         {
             foreach (var tendency in rules.Dispositions)
             {
                 var actor = tendency.ActorId;
+                if (stimulusStart is int start && (tendency.Stimulus==null ||
+                    !state.ExperienceHistory.Skip(start).Any(e=>e.ActorId==actor && e.Key==tendency.Stimulus))) continue;
                 var prior = Latest(state,actor,tendency.Key);
                 var level = prior?.Level ?? tendency.Initial;
                 var since = prior?.Minute ?? state.Minute;

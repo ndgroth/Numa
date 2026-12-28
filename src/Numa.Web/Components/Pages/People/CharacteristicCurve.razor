@@ -1,0 +1,173 @@
+@namespace Numa.Web.Components.Pages
+@using Numa.Core
+@using Numa.Web.Services
+@using System.Globalization
+@using System.Text
+
+<figure class="trait-curve">
+    <figcaption class="curve-key">
+        @if (Author)
+        {
+            <span class="curve-live">Baseline <b>@Percent(Baseline)</b></span>
+        }
+        else
+        {
+            <span class="curve-base">Baseline <b>@Percent(Baseline)</b></span>
+            <span class="curve-live">This reading <b>@Percent(Reading)</b></span>
+        }
+        @if (Edits.Count > 0) { <span class="curve-edited">@(Author ? "Author point" : "Private edit")</span> }
+    </figcaption>
+    <div class="curve-plot">
+        @foreach (var value in new[] { 100, 75, 50, 25, 0 })
+        {
+            <span class="curve-grid" style="top:@(100-value)%"><span>@value%</span></span>
+        }
+        @foreach (var tick in Ticks())
+        {
+            <span class="curve-tick" style="left:@X(tick)%">@(Zoomed ? $"+{tick-start}" : (tick/Span).ToString())</span>
+        }
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+            <path class="curve-reading" d="@readingPath" />
+            @if (!Author) { <path class="curve-manuscript" d="@baselinePath" /> }
+            <path class="curve-time" d="M @X(selected) 0 V 100" />
+        </svg>
+        @if (Baseline.Count <= 128)
+        {
+            @foreach (var point in Baseline.Where(p => Time(p) >= start && Time(p) <= end))
+            {
+                <i class="curve-dot curve-anchor" style="left:@X(Time(point))%;bottom:@point.Value%" aria-hidden="true"></i>
+            }
+        }
+        @foreach (var point in Edits.Where(p => Time(p) >= start && Time(p) <= end))
+        {
+            <i class="curve-dot" style="left:@X(Time(point))%;bottom:@point.Value%" aria-hidden="true"></i>
+        }
+        @if (ProfileTimeline.Evaluate(Reading, Chapter, Minute) is int current)
+        {
+            <i class="curve-dot curve-current" style="left:@X(selected)%;bottom:@current%" aria-hidden="true"></i>
+        }
+        @if (readingPath.Length == 0 && baselinePath.Length == 0)
+        {
+            <span class="curve-empty">No estimate in this interval</span>
+        }
+        <input type="range" min="@(Zoomed ? 0 : First)" max="@(Zoomed ? end-start : Last)"
+               step="1" value="@(Zoomed ? Minute : Chapter)" @onchange="Move"
+               aria-label="@(Zoomed ? "Select minute in chapter" : "Select chapter")" />
+    </div>
+    <div class="curve-axis">@(Zoomed ? $"Minutes into chapter {Chapter}" : "Chapter")</div>
+</figure>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<ProfilePoint> Baseline { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<ProfilePoint> Reading { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<ProfilePoint> Edits { get; set; } = [];
+    [Parameter] public int First { get; set; }
+    [Parameter] public int Last { get; set; }
+    [Parameter] public int Chapter { get; set; }
+    [Parameter] public int Minute { get; set; }
+    [Parameter] public bool Zoomed { get; set; }
+    [Parameter] public bool Author { get; set; }
+    [Parameter] public EventCallback<int> Moved { get; set; }
+
+    private const int Span = ProfileTimeline.MinutesPerChapter;
+    private long start, end, selected;
+    private string baselinePath = "", readingPath = "";
+    private static long Time(ProfilePoint p) => (long)p.Chapter * Span + p.Minute;
+    private static string Number(double n) => n.ToString("0.###", CultureInfo.InvariantCulture);
+    private string X(long time) => Number(100d * (time - start) / (end - start));
+    internal static bool IsEstimate(ProfilePoint? point) =>
+        point?.Evidence?.StartsWith("Ollama estimate", StringComparison.Ordinal) == true;
+
+    internal static string Percent(int value, ProfilePoint? source) =>
+        $"{(IsEstimate(source) || ProfileTrack.Derived(source?.Evidence) ? "≈" : "")}{value}%";
+
+    // Resolve the source on the same curve as the displayed number. In
+    // particular, a private edit can override a model point at the same time.
+    internal static ProfilePoint? Source(IReadOnlyList<ProfilePoint> track, int chapter, int minute) =>
+        ProfileTimeline.SourcePoint(track, chapter, minute);
+
+    private string Percent(IReadOnlyList<ProfilePoint> track) =>
+        ProfileTimeline.Evaluate(track, Chapter, Minute) is int value
+            ? Percent(value, Source(track, Chapter, Minute)) : "Unknown";
+    private Task Move(ChangeEventArgs args) => int.TryParse(args.Value?.ToString(), out var position)
+        ? Moved.InvokeAsync(position) : Task.CompletedTask;
+
+    protected override void OnParametersSet()
+    {
+        selected = (long)Chapter * Span + Minute;
+        start = (long)(Zoomed ? Chapter : First) * Span;
+        if (Zoomed)
+        {
+            // Keep a short interval legible even when the chapter may span days.
+            var last = Baseline.Concat(Reading).Where(p => p.Chapter == Chapter)
+                .Select(p => p.Minute).Append(Minute).Max();
+            end = start + Math.Min(Span - 1, (last / 60 + 1) * 60);
+        }
+        else
+        {
+            var tail = Baseline.Concat(Reading).Where(p => p.Chapter == Last)
+                .Select(p => p.Minute).Append(Chapter == Last ? Minute : 0).Max();
+            end = (long)Last * Span + tail;
+        }
+        baselinePath = Author ? "" : PathFor(Baseline);
+        readingPath = PathFor(Reading);
+    }
+
+    private IEnumerable<long> Ticks()
+    {
+        var intervals = Zoomed ? 4 : Math.Min(4, Last - First);
+        for (var i = 0; i <= intervals; i++)
+            yield return Zoomed ? start + i * (end - start) / intervals
+                : start + (long)i * (Last - First) / intervals * Span;
+    }
+
+    private string PathFor(IReadOnlyList<ProfilePoint> track) => Plot(track, start, end);
+
+    internal static string Plot(IReadOnlyList<ProfilePoint> track, long start, long end, bool betweenSamples = false)
+    {
+        if (track.Count == 0 || end <= start) return "";
+        string X(long time) => Number(100d * (time - start) / (end - start));
+        long from = betweenSamples ? Math.Max(start, Time(track[0])) : start;
+        long to = betweenSamples ? Math.Min(end, Time(track[^1])) : end;
+        if (from > to) return "";
+        // Sample Core's interpolation and include its actual knots. Preserve a
+        // discontinuity even when both sides land in a single screen pixel.
+        var samples = new SortedSet<long>();
+        for (var i = 0; i <= 192; i++) samples.Add(from + (to - from) * i / 192);
+        var jumps = new HashSet<long>();
+        void Boundary(long time)
+        {
+            if (time <= start || time > end) return;
+            samples.Add(time - 1);
+            samples.Add(time);
+            jumps.Add(time);
+        }
+        foreach (var point in track)
+        {
+            if (point.ThroughChapter is int through) Boundary(((long)through + 1) * Span);
+            if (point.Duration == ProfileDuration.ChapterOnly)
+            {
+                Boundary((long)point.Chapter * Span);
+                Boundary(((long)point.Chapter + 1) * Span);
+            }
+            var time = Time(point);
+            if (time < start || time > end) continue;
+            samples.Add(time);
+            if (point.Step) Boundary(time);
+        }
+        var path = new StringBuilder();
+        bool drawing = false;
+        foreach (var time in samples)
+        {
+            if (ProfileTimeline.EvaluateCurve(track, (int)(time / Span), (int)(time % Span)) is not double value)
+            {
+                drawing = false;
+                continue;
+            }
+            if (jumps.Contains(time) && drawing) path.Append('H').Append(X(time));
+            path.Append(drawing ? 'L' : 'M').Append(X(time)).Append(' ').Append(Number(100 - value));
+            drawing = true;
+        }
+        return path.ToString();
+    }
+}

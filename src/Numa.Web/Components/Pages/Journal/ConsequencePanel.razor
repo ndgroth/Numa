@@ -1,0 +1,183 @@
+@namespace Numa.Web.Components.Pages
+@implements IDisposable
+
+@if (Trace.Steps.Count > 1)
+{
+    <h4>Reread linked turns</h4>
+    <ol class="decision-trace">
+        @foreach (var step in Trace.Steps)
+        {
+            var selected = step.Turn == Trace.SelectedTurn;
+            <li>
+                <button type="button" class="path-item" aria-current="@(selected ? "step" : null)"
+                        disabled="@Busy" @onclick="() => Revisit.InvokeAsync(step.Turn)">
+                    <span class="journal-meta">
+                        <span>Turn @step.Turn</span>
+                        @if (step.Chapter > 0) { <span>Chapter @ChapterLabel(step.Chapter)</span> }
+                        @if (selected) { <strong>Selected decision</strong> }
+                    </span>
+                    <span class="journal-action">@step.Title</span>
+                    <span class="trace-reason">
+                        @if (step.FromTurn is int source) { <span>From turn @source</span> }
+                        @step.Reason
+                    </span>
+                    @foreach (var cause in step.OtherCauses)
+                    {
+                        <span class="trace-reason"><span>From turn @cause.Turn</span> @cause.Reason</span>
+                    }
+                </button>
+            </li>
+        }
+    </ol>
+}
+else
+{
+    <button class="text-link" type="button" disabled="@Busy" @onclick="() => Revisit.InvokeAsync(Entry.Turn)">
+        Reread decision in timeline
+    </button>
+}
+@if (Trace.Truncated)
+{
+    <p class="desk-note">Only part of this sequence is shown.</p>
+}
+@if (Entry.EarlierChoice is { } earlier && !shown.Contains(earlier.Turn))
+{
+    <button class="text-link" type="button" disabled="@Busy" @onclick="() => Revisit.InvokeAsync(earlier.Turn)">
+        Earlier choice · Turn @earlier.Turn · @earlier.Title
+    </button>
+}
+@if (otherLinks.Length > 0)
+{
+    <h4>@(Trace.Steps.Count > 1 ? "Other consequences" : "Later consequences")</h4>
+    @foreach (var effect in otherLinks.Take(linkLimit))
+    {
+        <button class="text-link" type="button" disabled="@Busy" @onclick="() => Revisit.InvokeAsync(effect.Turn)">
+            Turn @effect.Turn · @effect.Title
+        </button>
+    }
+    @if (otherLinks.Length > linkLimit)
+    {
+        <button type="button" class="text-link" @onclick="More">More consequences</button>
+    }
+}
+@if (Entry.OtherSuggestions.Count > 0)
+{
+    <section class="decision-preview" aria-label="Compare saved alternatives">
+        <h4>What if you had chosen differently?</h4>
+        <p class="desk-note">Choose a saved suggestion to replay your later choices. This preview leaves your reading unchanged.</p>
+        <div class="preview-options">
+            @for (int i = 0; i < Entry.OtherSuggestions.Count; i++)
+            {
+                var index = i;
+                <button type="button" class="path-item" disabled="@(Busy || pending != null)"
+                        aria-pressed="@(alternative == index ? "true" : "false")" @onclick="() => Preview(index)">
+                    @Entry.OtherSuggestions[index]
+                </button>
+            }
+        </div>
+        <div role="status" aria-atomic="true">
+            @if (pending != null)
+            {
+                <p class="desk-note">Comparing with your saved reading…</p>
+            }
+            else if (failed)
+            {
+                <p class="desk-note">This comparison was unavailable. Try again or choose another suggestion.</p>
+            }
+            else if (replay != null)
+            {
+                <div class="preview-result">
+                    <div class="journal-meta">
+                        <strong>@(replay.Complete ? "Preview" :
+                            replay.ThroughTurn < Entry.Turn ? "Preview unavailable" : $"Partial preview through turn {replay.ThroughTurn}")</strong>
+                    </div>
+                    <p>@replay.Summary</p>
+                    @if (replay.Changes.Count > 0)
+                    {
+                        <ul>
+                            @foreach (var change in replay.Changes) { <li>@change</li> }
+                        </ul>
+                    }
+                </div>
+            }
+        </div>
+        @if (pending != null)
+        {
+            <button type="button" class="text-link" @onclick="Cancel">Cancel preview</button>
+        }
+        else if (replay?.DifferenceTurn is int difference)
+        {
+            <button type="button" class="text-link" disabled="@Busy" @onclick="() => Revisit.InvokeAsync(difference)">
+                Reread turn @difference where the paths first differ
+            </button>
+        }
+    </section>
+}
+<div class="journal-branch">
+    <button class="button button-secondary" type="button" disabled="@(Busy || pending != null)" aria-describedby="before-choice"
+            @onclick="() => Fork.InvokeAsync(Entry.RestartTurn)">
+        <ReaderIcon Name="@ReaderIconName.Fork" /> Choose differently
+    </button>
+    <span id="before-choice">Start a separate path just before turn @Entry.Turn. This reading stays saved.</span>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public PastDecision Entry { get; set; } = null!;
+    [Parameter, EditorRequired] public DecisionTrace Trace { get; set; } = null!;
+    [Parameter, EditorRequired] public Func<int, string> ChapterLabel { get; set; } = null!;
+    [Parameter, EditorRequired] public Func<int, int, CancellationToken, Task<DecisionReplay>> Compare { get; set; } = null!;
+    [Parameter, EditorRequired] public EventCallback<int> Revisit { get; set; }
+    [Parameter, EditorRequired] public EventCallback<int> Fork { get; set; }
+    [Parameter] public bool Busy { get; set; }
+
+    private HashSet<int> shown = [];
+    private DecisionLink[] otherLinks = [];
+    private int linkLimit;
+    private CancellationTokenSource? pending;
+    private DecisionReplay? replay;
+    private int? alternative;
+    private bool failed;
+
+    // The parent keys the open panel by decision. Never start a replay just
+    // because a reader expands a row or changes a journal filter.
+    protected override void OnInitialized()
+    {
+        shown = Trace.Steps.Select(step => step.Turn).ToHashSet();
+        More();
+    }
+
+    private void More()
+    {
+        linkLimit += 6;
+        otherLinks = Entry.Consequences.Where(link => !shown.Contains(link.Turn)).Take(linkLimit + 1).ToArray();
+    }
+
+    internal async Task Preview(int index)
+    {
+        if (Busy || pending != null || index < 0 || index >= Entry.OtherSuggestions.Count) return;
+        replay = null;
+        failed = false;
+        alternative = alternative == index ? null : index;
+        if (alternative == null) return;
+        using var request = new CancellationTokenSource();
+        pending = request;
+        try
+        {
+            var result = await Compare(Entry.Turn, index, request.Token);
+            if (!request.IsCancellationRequested) replay = result;
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is KeyNotFoundException or ArgumentException or InvalidOperationException)
+        {
+            failed = !request.IsCancellationRequested;
+        }
+        finally
+        {
+            if (request.IsCancellationRequested || failed) alternative = null;
+            pending = null;
+        }
+    }
+
+    private void Cancel() => pending?.Cancel();
+    public void Dispose() => Cancel();
+}

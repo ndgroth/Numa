@@ -83,6 +83,7 @@ internal static class Program
 
     private static async Task StudioReviewAsync()
     {
+        await WholeBookDisplayChecks.RunAsync();
         await StudioSourceChecks.RunAsync();
         await StudioCastFilterChecks.RunAsync();
         await StudioParticipationChecks.RunAsync();
@@ -139,8 +140,18 @@ internal static class Program
     {
         await ActionBrowserChecks.RunAsync();
         await DeliberationChecks.RunAsync();
-        await DecisionJournalChecks.RunAsync();
+        await ConsequenceChainsAsync();
         await PathComparisonChecks.RunAsync();
+    }
+
+    private static async Task ConsequenceChainsAsync()
+    {
+        await DecisionJournalChecks.RunAsync();
+        await DecisionTraceChecks.RunAsync();
+        await DecisionComparisonChecks.RunAsync();
+        await ConsequencePanelChecks.RunAsync();
+        await DecisionGateChecks.RunAsync();
+        await DecisionEventChecks.RunAsync();
     }
 
     private static async Task ReaderRecallAsync()
@@ -165,6 +176,9 @@ internal static class Program
         await CastIdentityChecks.RunAsync();
         await CharacterResponseChecks.RunAsync();
         await ResponseApprovalChecks.RunAsync();
+        await RelationshipDevelopmentChecks.RunAsync();
+        await RelationshipDevelopmentChecks.MotiveDevelopmentAsync();
+        await ParticipationChecks.RolesAsync();
         await MatchedHistoryChecks.RunAsync();
     }
 
@@ -204,6 +218,111 @@ internal static class Program
             if (args is ["--gold-rush-reader-media", var mediaBookFolder, var mediaGuidePath])
             {
                 await ReaderMediaGuideChecks.RunAsync(mediaBookFolder,mediaGuidePath);
+                return 0;
+            }
+            if (args is ["--profile-journeys" or "--profile-encounters", var journeyTitle, var journeyPath])
+            {
+                await ProfileRuntimeChecks.RunAsync(journeyTitle, journeyPath, args[0] == "--profile-journeys");
+                return 0;
+            }
+            if (args is ["--profile-prose-trial", var profileModel])
+            {
+                await ProfileProseTrial.RunAsync(profileModel);
+                return 0;
+            }
+            if (args is ["--profile-conduct", var conductTitle])
+            {
+                var published = new BookCatalog(LatestBookPath(conductTitle)).Current(conductTitle);
+                var settings = new ConfigurationBuilder().AddEnvironmentVariables().Build();
+                using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+                await ProfileConductTrials.RunAsync(published, settings, deadline.Token);
+                return 0;
+            }
+            if (args is ["--profile-blind-voices", var blindPath])
+            {
+                await ProfileCalibration.BlindVoicesAsync(blindPath);
+                return 0;
+            }
+            if (args is ["--profile-influence", var influencePath])
+            {
+                await ProfileInfluenceAudit.RunAsync(influencePath);
+                return 0;
+            }
+            if (args is ["--psychology"])
+            {
+                ProfileDominationChecks.Run();
+                await ArrivalDialogueChecks.RunAsync();
+                ProfileKnowledgeChecks.Run();
+                ProfilePersistenceChecks.Run();
+                ProfileCoherenceChecks.Run();
+                ProfileStrategyChecks.Run();
+                ProfileInnerLifeChecks.Run();
+                ProfileSocialContextChecks.Run();
+                ProfileResilienceChecks.Run();
+                ProfileCalibration.SelfTest();
+                ProfileRelationshipChecks.Run();
+                ProfileInitiativeChecks.Run();
+                await ProfileVoiceChecks.RunAsync();
+                ProfileDictionChecks.Run();
+                ProfileAdaptationChecks.Run();
+                await BehaviorBaselineChecks.RunAsync();
+                TurningPointChecks.Run();
+                await ProfilePsychologyChecks.RunAsync();
+                return 0;
+            }
+            if (args is ["--local-model-routing"] or ["--local-model-routing", "--live"])
+            {
+                await WriterContextChecks.RunAsync();
+                await LocalModelRoutingChecks.RunAsync(args.Length == 2);
+                Console.WriteLine("Local task routing and viewpoint checks passed.");
+                return 0;
+            }
+            if (args is ["--character-profiles"])
+            {
+                ProfileTimelineChecks.Run();
+                ProfileEvolutionChecks.Run();
+                await ProfileMemoryChecks.RunAsync();
+                ProfileKnowledgeChecks.Run();
+                ProfileDominationChecks.Run();
+                await ProfileReviewChecks.RunAsync();
+                await ArrivalDialogueChecks.RunAsync();
+                ProfilePersistenceChecks.Run();
+                ProfileCoherenceChecks.Run();
+                ProfileStrategyChecks.Run();
+                ProfileInnerLifeChecks.Run();
+                ProfileSocialContextChecks.Run();
+                ProfileResilienceChecks.Run();
+                ProfileCalibration.SelfTest();
+                ProfileRelationshipChecks.Run();
+                ProfileInitiativeChecks.Run();
+                await ProfileVoiceChecks.RunAsync();
+                ProfileDictionChecks.Run();
+                ProfileAdaptationChecks.Run();
+                await BehaviorBaselineChecks.RunAsync();
+                TurningPointChecks.Run();
+                await ProfilePsychologyChecks.RunAsync();
+                await ExchangeReaderChecks.RunAsync();
+                await ConductReaderChecks.RunAsync();
+                ConductEvidenceChecks.Run();
+                await ConductDecisionChecks.RunAsync();
+                await EncounterCoverageChecks.RunAsync();
+                await ContinuationChecks.RegisteredAsync();
+                ProfileChoiceChecks.Run();
+                await ProfileExpressionChecks.RunAsync();
+                await DialogueWritingChecks.RunAsync();
+                await ProfileAnalysisChecks.RunAsync();
+                InstallationProfileChecks.Run();
+                ProfileConductChecks.Run();
+                await LinkedProfileAuthorChecks.RunAsync();
+                await ProfileEstimateChecks.RunAsync();
+                foreach (var id in new[] { "gold-rush", "war-and-peace" })
+                {
+                    var profileDirectory = LatestBookPath(id);
+                    var profileCatalog = new BookCatalog(profileDirectory);
+                    await ProfileAnalysisChecks.PublishedAsync(profileCatalog.Current(id).Book, profileDirectory,
+                        profileCatalog.Current(id).Metadata.CharacterProfiles);
+                    if (id == "gold-rush") await CharacterProfileChecks.RunAsync(profileCatalog, profileDirectory);
+                }
                 return 0;
             }
             if (args is ["--chapter-jump"] or ["--chapter-jump", "--all"])
@@ -246,6 +365,7 @@ internal static class Program
                 }
                 if (args[0] != "--transition-writing")
                 {
+                    if (args[0] == "--language-and-writing") await CheckGroup(CharacterConsistencyChecks.RunAsync);
                     await CheckGroup(ActionGuidanceChecks.RunAsync);
                     await CheckGroup(InputModeChecks.RunAsync);
                     await CheckGroup(MarkerInputChecks.RunAsync);
@@ -322,6 +442,146 @@ internal static class Program
                 await TurnReplayChecks.RecoveryAsync(editions);
                 if (IncludeGateChecks(nameof(TurnReplayChecks)))
                     await TurnReplayChecks.RunAsync(HistoricalGoldRush(FindBooks()));
+                return 0;
+            }
+            if (args is ["--treatment-trial",var literaryWriter,var literaryReviewer])
+            {
+                await EditorialTrial.TreatmentsAsync(literaryWriter,literaryReviewer);
+                return 0;
+            }
+            if (args is ["--literary-treatments"])
+            {
+                await ParticipationChecks.TreatmentsAsync();
+                return 0;
+            }
+            if (args is ["--expansion-display"])
+            {
+                await ExpansionDisplayChecks.RunAsync();
+                return 0;
+            }
+            if (args is ["--expansion-reader"])
+            {
+                await ExpansionReaderChecks.RunAsync();
+                return 0;
+            }
+            if (args is ["--literary-map"])
+            {
+                await LiteraryMapChecks.RunAsync();
+                return 0;
+            }
+            if (args is ["--expansion-review"])
+            {
+                ExpansionReviewChecks.Run();
+                return 0;
+            }
+            if (args is ["--expansion-find",var expansionBook,var expansionExampleFile,..var expansionOptions] &&
+                expansionOptions is [] or ["--wide"])
+            {
+                await ExpansionReviewChecks.FindAsync(expansionBook,expansionExampleFile,expansionOptions.Length==1);
+                return 0;
+            }
+            if (args is ["--expansion-audit",var expansionPath])
+            {
+                ExpansionReviewChecks.Audit(expansionPath);
+                return 0;
+            }
+            if (args is ["--scene-direction"])
+            {
+                await ParticipationChecks.SceneDirectionAsync();
+                await ParticipationChecks.NarrativeReturnAsync();
+                return 0;
+            }
+            if (args is ["--chapter-themes",var chapterEdition,var chapterDirectory,var chapterFile])
+            {
+                await ThematicWalkChecks.ChaptersAsync(chapterEdition,chapterDirectory,chapterFile);
+                return 0;
+            }
+            if (args is ["--theme-depth",var deepPath])
+            {
+                ThematicWalkChecks.Run(deepPath,true);
+                return 0;
+            }
+            if (args is ["--theme-coverage",var coveragePath])
+            {
+                ThematicWalkChecks.Run(coveragePath);
+                return 0;
+            }
+            if (args is ["--theme-rehearsal",var projectForTrial,var editionForTrial,var planForTrial])
+            {
+                await RelationshipAudit.RunAsync(projectForTrial,editionForTrial,planForTrial);
+                return 0;
+            }
+            if (args is ["--speech-exchanges"])
+            {
+                await ParticipationChecks.ExchangeEditorAsync();
+                ExchangeBehaviourChecks.Run();
+                await ParticipationChecks.VoicesAsync();
+                return 0;
+            }
+            if (args is ["--personal-adaptation"])
+            {
+                await ParticipationChecks.PersonalAdaptationAsync();
+                return 0;
+            }
+            if (args is ["--selective-attention"])
+            {
+                await ParticipationChecks.SelectiveAttentionAsync();
+                return 0;
+            }
+            if (args is ["--social-perception"])
+            {
+                await ParticipationChecks.SocialPerceptionAsync();
+                return 0;
+            }
+            if (args is ["--private-purpose"])
+            {
+                await ParticipationChecks.PrivatePurposeAsync();
+                return 0;
+            }
+            if (args is ["--personal-expectations"])
+            {
+                await ParticipationChecks.PersonalExpectationsAsync();
+                return 0;
+            }
+            if (args is ["--private-outcomes"])
+            {
+                await ParticipationChecks.PrivateOutcomesAsync();
+                return 0;
+            }
+            if (args is ["--motive-development"])
+            {
+                await RelationshipDevelopmentChecks.MotiveDevelopmentAsync();
+                await ParticipationChecks.RolesAsync();
+                return 0;
+            }
+            if (args is ["--relationship-development"])
+            {
+                await RelationshipDevelopmentChecks.RunAsync();
+                return 0;
+            }
+            if (args is ["--relationship-audit",var projectFolderForAudit,var editionForAudit])
+            {
+                await RelationshipAudit.RunAsync(projectFolderForAudit,editionForAudit);
+                return 0;
+            }
+            if (args is ["--material-continuity"])
+            {
+                await MaterialRegisterChecks.RunAsync();
+                return 0;
+            }
+            if (args is ["--material-continuity",var materialProject,var materialEdition])
+            {
+                await MaterialRegisterChecks.RunAsync(materialProject,materialEdition);
+                return 0;
+            }
+            if (args is ["--wearables"])
+            {
+                await WearableChecks.RunAsync();
+                return 0;
+            }
+            if (args is ["--participation-rules"])
+            {
+                await ParticipationChecks.RunAsync();
                 return 0;
             }
             if (args is ["--current-edition"])
@@ -538,6 +798,8 @@ internal static class Program
             }
             if (args is ["--book-context"])
             {
+                await ParticipationChecks.RunAsync();
+                await WearableChecks.RunAsync();
                 SocialHabitImportChecks.Run();
                 await SocialInteractionChecks.RunAsync();
                 await SocialDiscoveryChecks.RunAsync();
@@ -560,8 +822,207 @@ internal static class Program
                 await FullBookChecks.RunAsync();
                 return 0;
             }
+            if (args is ["--agency-goals-local",var goalModel,..var goalOptions] && goalOptions is [] or ["--discover"])
+            {
+                await InitiativeImportChecks.LocalAsync(goalModel,goalOptions.Length != 0);
+                return 0;
+            }
+            if (args is ["--social-world-local",var socialWorldModel,..var socialWorldOptions] &&
+                socialWorldOptions is [] or ["--discover"])
+            {
+                await InitiativeImportChecks.SocietyLocalAsync(socialWorldModel,socialWorldOptions.Length != 0);
+                return 0;
+            }
+            if (args is ["--social-world"])
+            {
+                await RelayChecks.RunAsync();
+                await AllianceChecks.RunAsync();
+                await InitiativeImportChecks.SharingAsync();
+                await InitiativeDisplayChecks.RunAsync();
+                await InitiativeImportChecks.RunAsync();
+                return 0;
+            }
+            if (args is ["--literature-survey",var manuscriptFilePath,var resultsDirectory,..var models] &&
+                models is [] or ["--local",_,_])
+            {
+                await LiteratureSurvey.GenerateAsync(manuscriptFilePath,resultsDirectory,models);
+                return 0;
+            }
+            if (args is ["--literature-score",var textPath,var surveyPath,var keyPath])
+            {
+                await LiteratureSurvey.ScoreAsync(textPath,surveyPath,keyPath);
+                return 0;
+            }
+            if (args is ["--verify-reference",var deployment,var referenceMaster])
+            {
+                await BenchmarkTrial.VerifyReferenceAsync(deployment,referenceMaster);
+                return 0;
+            }
+            if (args is ["--benchmark-trial",var referencePath,var targetPath,var resultsPath])
+            {
+                await BenchmarkTrial.RunAsync(referencePath,targetPath,resultsPath);
+                return 0;
+            }
+            if (args is ["--theme-ranked-trial",var novelPath,var examplesPath,var proposer,var judge,..var topics] && topics.Length>0)
+            {
+                await EditorialTrial.ThemesAsync(novelPath,proposer,judge,topics,examplesPath);
+                return 0;
+            }
+            if (args is ["--theme-trial",var themeFile,var themeWriter,var themeCritic,..var areas] && areas.Length>0)
+            {
+                await EditorialTrial.ThemesAsync(themeFile,themeWriter,themeCritic,areas);
+                return 0;
+            }
+            if (args is ["--theme-positions",var firstReader,var secondReader])
+            {
+                await EditorialTrial.PositionsAsync(firstReader,secondReader);
+                return 0;
+            }
+            if (args is ["--theme-ranking"])
+            {
+                await EditorialTrial.CheckThemeRankingAsync();
+                return 0;
+            }
+            if (args is ["--theme-ranking",var rankModel,..var wideOption] && wideOption is [] or ["--wide"])
+            {
+                await EditorialTrial.ThemeRankingAsync(rankModel,wideOption.Length==1);
+                return 0;
+            }
+            if (args is ["--theme-blind"])
+            {
+                await EditorialTrial.BlindThemesAsync();
+                return 0;
+            }
+            if (args is ["--theme-blind",var blindWriter,var blindReviewer])
+            {
+                await EditorialTrial.BlindThemesAsync(blindWriter,blindReviewer);
+                return 0;
+            }
+            if (args is ["--theme-blind",var pairWriter,var pairReviewer,var pairIndex,..var blindTopics] && int.TryParse(pairIndex,out var sampleIndex))
+            {
+                await EditorialTrial.BlindThemesAsync(pairWriter,pairReviewer,sampleIndex,blindTopics);
+                return 0;
+            }
+            if (args is ["--theme-evidence",var evidenceWriter,var evidenceReviewer,..var evidenceAreas])
+            {
+                await EditorialTrial.ThemeEvidenceAsync(evidenceWriter,evidenceReviewer,evidenceAreas);
+                return 0;
+            }
+            if (args is ["--theme-study"])
+            {
+                await ThemeStudyChecks.RunAsync();
+                return 0;
+            }
+            if (args is ["--theme-study",var themeManuscript])
+            {
+                await ThemeStudyChecks.InspectAsync(themeManuscript);
+                return 0;
+            }
+            if (args is ["--literary-specialists"])
+            {
+                await IndexedEvidenceChecks.RunAsync();
+                await SpecialistPlayChecks.RunAsync();
+                await SpecialistImportChecks.RunAsync();
+                await SpecialistDisplayChecks.RunAsync();
+                return 0;
+            }
+            if (args is ["--edition-benchmark"])
+            {
+                await BenchmarkChecks.RunAsync();
+                await BenchmarkWorldChecks.RunAsync();
+                await BenchmarkImportChecks.RunAsync();
+                await BenchmarkDisplayChecks.RunAsync();
+                return 0;
+            }
+            if (args is ["--editorial-direction"])
+            {
+                DirectionScanChecks.Run();
+                await DirectionImportChecks.RunAsync();
+                await DirectionChoiceChecks.RunAsync();
+                await DirectionDisplayChecks.RunAsync();
+                return 0;
+            }
+            if (args is ["--specialist-novel",var textSource,var reviewDir,"--local",var writerName,var criticName,var refereeName])
+            {
+                await EditorialTrial.NovelAsync(textSource,reviewDir,writerName,criticName,refereeName);
+                return 0;
+            }
+            if (args is ["--novel-review",var novelFile,var novelFolder,"--local",var authorModel,var reviewModel])
+            {
+                await EditorialTrial.NovelAsync(novelFile,novelFolder,authorModel,reviewModel);
+                return 0;
+            }
+            if (args is ["--reader-specialists",var readerStory,var readerOutput])
+            {
+                await EditorialTrial.GoalTrialAsync(readerStory,readerOutput,specialists:true);
+                return 0;
+            }
+            if (args is ["--direction-trial",var directionFile,var directionFolder])
+            {
+                await EditorialTrial.GoalTrialAsync(directionFile,directionFolder,direction:true);
+                return 0;
+            }
+            if (args is ["--group-trial",var groupFile,var groupFolder])
+            {
+                await EditorialTrial.GoalTrialAsync(groupFile,groupFolder,groups:true);
+                return 0;
+            }
+            if (args is ["--ambition-trial",var ambitionFile,var ambitionFolder])
+            {
+                await EditorialTrial.GoalTrialAsync(ambitionFile,ambitionFolder,ambitions:true);
+                return 0;
+            }
+            if (args is ["--living-goal-trial",var goalFile,var goalFolder])
+            {
+                await EditorialTrial.GoalTrialAsync(goalFile,goalFolder);
+                return 0;
+            }
+            if (args is ["--whole-book-social"])
+            {
+                CastNetworkChecks.Run();
+                await FocusedStudyChecks.RunAsync();
+                await GroupReviewChecks.RunAsync();
+                await NetworkImportChecks.RunAsync();
+                await NetworkRuntimeChecks.RunAsync();
+                await NetworkDisplayChecks.RunAsync();
+                return 0;
+            }
+            if (args is ["--social-circle"])
+            {
+                await CircleImportChecks.RunAsync();
+                await CircleRuntimeChecks.RunAsync();
+                await CircleDisplayChecks.RunAsync();
+                return 0;
+            }
+            if (args is ["--character-development"])
+            {
+                await DevelopmentChecks.RunAsync();
+                await DevelopmentImportChecks.RunAsync();
+                await DevelopmentRuntimeChecks.RunAsync();
+                await DevelopmentDisplayChecks.RunAsync();
+                return 0;
+            }
+            if (args is ["--character-ambitions"])
+            {
+                await AmbitionChecksAsync();
+                return 0;
+            }
+            if (args is ["--living-goals"])
+            {
+                await LivingGoalChecksAsync();
+                return 0;
+            }
+            if (args is ["--agency-goals"])
+            {
+                await LivingGoalChecksAsync();
+                await IndependentInitiativeChecks.RunAsync();
+                await InitiativeDisplayChecks.RunAsync();
+                await InitiativeImportChecks.RunAsync();
+                return 0;
+            }
             if (args is ["--character-agency"])
             {
+                await IndependentInitiativeChecks.RunAsync();
                 await InitiativeChecks.RunAsync();
                 await SocialDynamicsChecks.RunAsync();
                 EncounterMemoryChecks.Run();
@@ -587,6 +1048,11 @@ internal static class Program
                 await RequestClarityAsync();
                 await ActionBrowserChecks.RunAsync();
                 await SourceInterventionChecks.RunAsync();
+                return 0;
+            }
+            if (args is ["--consequence-chains"])
+            {
+                await ConsequenceChainsAsync();
                 return 0;
             }
             if (args is ["--reader-decisions"])
@@ -625,6 +1091,133 @@ internal static class Program
                 await OpportunityChecks.DecisionAwarenessAsync();
                 await SocialDynamicsChecks.RunAsync();
                 await MatchedHistoryChecks.RunAsync();
+                return 0;
+            }
+            if (args is ["--decision-exercise",var exerciseFile,var exerciseFolder,var exerciseModel])
+            {
+                await EditorialTrial.ExerciseAsync(exerciseFile,exerciseFolder,exerciseModel);
+                return 0;
+            }
+            if (args is ["--decision-rehearsal",var storyFile,var importFolder,var decisionOutput,var decisionModel])
+            {
+                await EditorialTrial.DecisionsAsync(storyFile,importFolder,decisionOutput,decisionModel);
+                return 0;
+            }
+            if (args is ["--plan-trial",var planFile,var planFolder,var planModel])
+            {
+                await EditorialTrial.PlansAsync(planFile,planFolder,planModel);
+                return 0;
+            }
+            if (args is ["--discovery-assisted",var assistedText,var earlyCache,var assistedCache,var assistedOutput])
+            {
+                await EditorialTrial.DiscoverAsync(assistedText,earlyCache,assistedOutput,true,assistedCache);
+                return 0;
+            }
+            if (args is ["--discovery-trial" or "--discovery-play",var discoveryFile,var discoveryBaseline,var discoveryOutput])
+            {
+                await EditorialTrial.DiscoverAsync(discoveryFile,discoveryBaseline,discoveryOutput,args[0]=="--discovery-play");
+                return 0;
+            }
+            if (args is ["--specialist-trial",var specialistText,var baselineFolder,var testFolder,
+                var initialReader,var initialReviewer])
+            {
+                await EditorialTrial.CausalAsync(specialistText,testFolder,initialReader,initialReviewer,baseline:baselineFolder);
+                return 0;
+            }
+            if (args is ["--causal-play",var playText,var playOutput])
+            {
+                await EditorialTrial.CausalAsync(playText,playOutput,"--exchange",play:true);
+                return 0;
+            }
+            if (args is ["--causal-trial",var causalFile,var causalFolder,var causalModel,..var restCausal] &&
+                restCausal is [] or ["--critic",_])
+            {
+                await EditorialTrial.CausalAsync(causalFile,causalFolder,causalModel,restCausal.LastOrDefault());
+                return 0;
+            }
+            if (args is ["--causal-score",var causalText,var causalReport,var causalKey])
+            {
+                await EditorialTrial.ScoreCausalAsync(causalText,causalReport,causalKey);
+                return 0;
+            }
+            if (args is ["--specialist-future",var revisionOutput,var revisionModel])
+            {
+                await EditorialTrial.FutureAsync(revisionOutput,revisionModel,specialist:true);
+                return 0;
+            }
+            if (args is ["--future-trial",var futureFolder,var futureModel])
+            {
+                await EditorialTrial.FutureAsync(futureFolder,futureModel);
+                return 0;
+            }
+            if (args is ["--causal-discovery"])
+            {
+                await DiscoveryChecksAsync();
+                return 0;
+            }
+            if (args is ["--adaptive-editorial"])
+            {
+                await EditorialAllowanceChecks.RunAsync();
+                await EditorialSpecialistChecks.RunAsync();
+                await EditorialOrchestrationChecks.RunAsync();
+                await EditorialRoutingDisplayChecks.RunAsync();
+                return 0;
+            }
+            if (args is ["--alternative-futures"])
+            {
+                await FutureChecksAsync();
+                return 0;
+            }
+            if (args is ["--consequence-first"])
+            {
+                await ConsequenceFirstAsync();
+                return 0;
+            }
+            if (args is ["--character-decisions"])
+            {
+                await CharacterDecisionsAsync();
+                return 0;
+            }
+            if (args is ["--whole-book"])
+            {
+                await EditorialTransportChecks.RunAsync();
+                await EditorialAccuracyChecks.RunAsync();
+                await EvidenceGapChecks.RunAsync();
+                await ChoiceRecoveryChecks.RunAsync();
+                await WholeBookChecks.RunAsync();
+                await IndexedReadingChecks.RunAsync();
+                await EditorialQualityChecks.RunAsync();
+                await WholeBookDisplayChecks.RunAsync();
+                return 0;
+            }
+            if (args is ["--editorial-compare",var trialSource,var trialFolder,"--local",var trialModel])
+            {
+                await EditorialTrial.LocalAsync(trialSource,trialFolder,trialModel);
+                return 0;
+            }
+            if (args is [var command,var hostedSource,var hostedFolder,"--openrouter-usd",var budget] &&
+                command is "--editorial-compare" or "--editorial-trial" &&
+                decimal.TryParse(budget,System.Globalization.NumberStyles.AllowDecimalPoint,
+                    System.Globalization.CultureInfo.InvariantCulture,out var usdLimit))
+            {
+                await EditorialTrial.HostedAsync(hostedSource,hostedFolder,usdLimit,command=="--editorial-trial");
+                return 0;
+            }
+            if (args is ["--editorial-score",var textFile,var trialFile,var expectationFile])
+            {
+                await WholeBookBenchmark.ReportAsync(textFile,trialFile,expectationFile);
+                return 0;
+            }
+            if (args is ["--editorial-adaptation",var localManuscript,var localWriter,var localReviewer,var adaptationFolder])
+            {
+                await EditorialTrial.ScanAsync(localManuscript,localWriter,adaptationFolder,criticModel:localReviewer,review:true);
+                return 0;
+            }
+            if (args is ["--editorial-trial",var scanFile,var scanModel,var scanCache,..var trialArgs] &&
+                trialArgs is [] or ["--scan"] or ["--critic",_])
+            {
+                await EditorialTrial.ScanAsync(scanFile,scanModel,scanCache,trialArgs is ["--scan"],
+                    trialArgs.Length == 2 ? trialArgs[1] : null);
                 return 0;
             }
             if (args is ["--literary-coverage", var manuscriptPath, ..var scope] && scope.Length <= 1)
@@ -697,6 +1290,38 @@ internal static class Program
             if (args is ["--perspective-review-local",var studyFile,var sectionsForStudy,var studyModel,var studyKey])
             {
                 await PerspectiveEvaluation.LocalAsync(studyFile,sectionsForStudy,studyModel,studyKey);
+                return 0;
+            }
+            if (args is ["--character-challenge-local",var challengeModel,..var challengeOptions] &&
+                challengeOptions is [] or ["--holdout"] or ["--causal"])
+            {
+                await CharacterChallengeAudit.RunAsync(challengeModel,challengeOptions.FirstOrDefault());
+                return 0;
+            }
+            if (args is ["--outlook-local",var outlookModel,..var outlookOptions] && outlookOptions is [] or ["--discover"])
+            {
+                await OutlookStudyChecks.LocalAsync(outlookModel,outlookOptions.Length != 0);
+                return 0;
+            }
+            if (args is ["--outlook"])
+            {
+                await OutlookStudyChecks.RunAsync();
+                await OutlookDisplayChecks.RunAsync();
+                await CharacterOutlookChecks.RunAsync();
+                await OutlookNotebookChecks.RunAsync();
+                return 0;
+            }
+            if (args is ["--influence-local",var delayedModel,"--delayed"])
+            {
+                await InfluenceStudyChecks.DelayedAsync(delayedModel);
+                return 0;
+            }
+            if (args is ["--influence-local",var socialModel,..var socialOptions] &&
+                socialOptions is [] or ["--holdout"] or ["--discover"] or ["--discover","--holdout"] or
+                ["--attributed"] or ["--attributed","--holdout"])
+            {
+                await InfluenceStudyChecks.LocalAsync(socialModel,socialOptions.Contains("--holdout"),
+                    socialOptions.Contains("--discover"),socialOptions.Contains("--attributed"));
                 return 0;
             }
             if (args is ["--perspective-local",var perspectiveModel])
@@ -786,9 +1411,15 @@ internal static class Program
                 if (args.Length == 2) await ReleaseCompatibilityChecks.SalesAsync();
                 return 0;
             }
+            if (args is ["--expansion-routing"])
+            {
+                await ExpansionRoutingChecks.RunAsync();
+                return 0;
+            }
             if (args is ["--provider-accounting"])
             {
                 await ProviderAccountingChecks.RunAsync();
+                await EditorialSpecialistChecks.RunAsync();
                 return 0;
             }
             if (args is ["--import-media"])
@@ -816,6 +1447,7 @@ internal static class Program
             }
             if (args is ["--character-responses", .. var responsePaths] && responsePaths.Length <= 1)
             {
+                await ThematicRecallChecks.RunAsync();
                 EmotionalContinuityChecks.Run();
                 await CharacterResponsesAsync();
                 if (responsePaths is [string responsePath]) await GoldRushHistoryChecks.RunAsync(new BookCatalog(Path.GetFullPath(responsePath)));
@@ -1268,6 +1900,8 @@ internal static class Program
             await CharacterRealityChecks.RunAsync();
             await AdaptiveRoutingChecks.RunAsync();
             await WritingQualityChecks.RunAsync();
+            await WriterContextChecks.RunAsync();
+            await LocalModelRoutingChecks.RunAsync();
             await NarrativeRecoveryChecks.RunAsync();
             await TransitionVoiceChecks.RunAsync();
             await DynamicProseChecks.Run();
@@ -1357,8 +1991,69 @@ internal static class Program
         }
     }
 
+    private static async Task AmbitionChecksAsync()
+    {
+        await AmbitionImportChecks.RunAsync();
+        await AmbitionRuntimeChecks.RunAsync();
+        await AmbitionDisplayChecks.RunAsync();
+    }
+
+    private static async Task LivingGoalChecksAsync()
+    {
+        await GoalRevisitChecks.RunAsync();
+        await LivingGoalChecks.RunAsync();
+        await GoalRevisitPlaytestChecks.RunAsync();
+        await GoalRevisitDisplayChecks.RunAsync();
+    }
+
+    private static async Task DiscoveryChecksAsync()
+    {
+        await CausalDiscoveryChecks.RunAsync();
+        await CausalSceneRecoveryChecks.RunAsync();
+        await SplitEventChecks.RunAsync();
+    }
+
+    private static async Task FutureChecksAsync()
+    {
+        await DiscoveryChecksAsync();
+        await EditorialAllowanceChecks.RunAsync();
+        await EditorialOrchestrationChecks.RunAsync();
+        await EditorialRoutingDisplayChecks.RunAsync();
+        await CausalReadingChecks.RunAsync();
+        await CausalDisplayChecks.RunAsync();
+        await FutureGenerationChecks.RunAsync();
+        await HistoryReactionChecks.RunAsync();
+        await HistoryFuturePlaytestChecks.RunAsync();
+        await FutureDisplayChecks.RunAsync();
+        await HistoryReturnChecks.RunAsync();
+    }
+
+    private static async Task ConsequenceFirstAsync()
+    {
+        await PlannedDecisionChecks.RunAsync();
+        await ConsequencePlanningChecks.RunAsync();
+        await ConsequencePlanDisplayChecks.RunAsync();
+    }
+
+    private static async Task CharacterDecisionsAsync()
+    {
+        await ConsequenceFirstAsync();
+        await PsychologyChecks.RunAsync();
+        await InitiativePsychologyChecks.RunAsync();
+        await AgencyPlaytestChecks.RunAsync();
+        await ConsequenceEditingChecks.RunAsync();
+    }
+
     private static async Task LiteraryImportAsync()
     {
+        await FutureChecksAsync();
+        await CharacterDecisionsAsync();
+        await EditorialAccuracyChecks.RunAsync();
+        await EvidenceGapChecks.RunAsync();
+        await ChoiceRecoveryChecks.RunAsync();
+        await WholeBookChecks.RunAsync();
+        await IndexedReadingChecks.RunAsync();
+        await EditorialQualityChecks.RunAsync();
         await SimulationChecksAsync();
         await LiteraryImportChecks.RunAsync();
         await SourceObserverChecks.RunAsync();
@@ -1387,6 +2082,23 @@ internal static class Program
         await UnmarkedMemoryChecks.RunAsync();
         await PerspectiveChecks.RunAsync();
         await FocusedStudyChecks.RunAsync();
+        await CharacterChallengeChecks.RunAsync();
+        await CausalAssessmentChecks.RunAsync();
+        await InfluenceStudyChecks.RunAsync();
+        await InfluenceStudyChecks.DistanceAsync();
+        await InfluenceDisplayChecks.RunAsync();
+        await InitiativeDisplayChecks.RunAsync();
+        await AllianceChecks.RunAsync();
+        await RelayChecks.RunAsync();
+        await InitiativeImportChecks.SharingAsync();
+        await InitiativeImportChecks.RunAsync();
+        await IndependentInitiativeChecks.RunAsync();
+        await OutlookStudyChecks.RunAsync();
+        await OutlookDisplayChecks.RunAsync();
+        await CharacterOutlookChecks.RunAsync();
+        await OutlookNotebookChecks.RunAsync();
+        await SocialAwarenessChecks.RunAsync();
+        await CharacterDebateDisplayChecks.RunAsync();
         await PerspectiveEvaluation.RunAsync();
         await PerspectiveRewriteChecks.RunAsync();
         await PerspectiveDisplayChecks.RunAsync();

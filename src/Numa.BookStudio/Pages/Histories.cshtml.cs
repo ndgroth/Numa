@@ -22,6 +22,9 @@ public sealed class HistoriesModel(StudioWorkspace workspace, IMemoryCache editi
     internal Window MovesWindow { get; private set; } = null!;
     internal Window OutlineWindow { get; private set; } = null!;
     internal IReadOnlyList<HistoryChapter> Rows { get; private set; } = [];
+    internal IReadOnlyDictionary<int,AdaptedScene> FutureScenes { get; private set; } = null!;
+    internal string? ReactionActor { get; private set; }
+    internal HistoryFutureCoverage? Coverage { get; private set; }
     internal string? Filter { get; private set; }
     internal int? Section { get; private set; }
     internal int Unresolved { get; private set; }
@@ -77,13 +80,15 @@ public sealed class HistoriesModel(StudioWorkspace workspace, IMemoryCache editi
             string.IsNullOrWhiteSpace(thread) || thread.Length>80 || steps?.Length>HistoryComparison.MaximumSteps ||
             originalPage<=0 || movesPage<=0 || outlinePage<=0 || section<=0 ||
             filter is not (null or "preserve" or "replace" or "unknown" or "omitted" or "linked") ||
-            steps?.Any(c=>c is < '1' or > '4')==true) return BadRequest();
+            steps?.Any(c=>c<'1' || c-'0'>HistoryComparison.MaximumChoices)==true) return BadRequest();
         var snapshot = await workspace.ReadReviewAsync(id,token);
         if (snapshot == null) return NotFound();
         var (project,source,draft) = snapshot.Value;
         if (revision!=project.Draft) return StatusCode(409,"The draft changed. Reopen the history from the manuscript.");
         if (draft?.Histories is not { Paths.Count: >0 } plan) return NotFound();
-        if (draft.Literary==null || LiteraryAnalysis.Problems(draft.Literary,source).Count>0 ||
+        if (draft.Literary==null || draft.Literary.SourceHash!=source.Sha256 ||
+            LiteraryAnalysis.Problems(draft.Literary,source).Count>0 ||
+            draft.Causality!=null && !CausalReading.Valid(draft,source) ||
             StudioStoryThreads.Problems(draft.Threads,source).Count>0 || AlternativeHistories.Problems(draft,source).Count>0)
             return StatusCode(409,"The history no longer matches the manuscript. Review the current draft.");
         if (plan.Paths.SingleOrDefault(p=>p.ThreadId==thread) is not {} selected) return NotFound();
@@ -91,15 +96,27 @@ public sealed class HistoriesModel(StudioWorkspace workspace, IMemoryCache editi
         Selected=selected;
         Steps=steps ?? "";
         Paths=plan.Paths;
+        if (Steps.Any(c=>c-'0'>HistoryComparison.ChoiceLimit(selected)) ||
+            !HistoryComparison.Extended(selected) && (advance || Steps.Length>HistoryComparison.LegacyLimit)) return BadRequest();
+        if (selected.Future is {} future)
+        {
+            // Validation above binds each reviewed order and citation to this
+            // exact source and viewpoint. Retain only the passages on this path.
+            var orders=future.Encounters.Select(e=>e.Order).ToHashSet();
+            if (future.Return is {} destination) orders.Add(destination.Order);
+            FutureScenes=draft.Scenes.Where(s=>s.Viewpoint==selected.Viewpoint && orders.Contains(s.Order))
+                .ToDictionary(s=>s.Order);
+            if (future.Reaction is {} reaction)
+                ReactionActor=draft.Cast.Single(p=>p.Id==reaction.ActorId).Name;
+        }
         if (selected.Continuation is { Reconstruction:{} reconstruction } trail)
         {
             Section=section;
             Filter=filter;
             PrepareOutline(trail,reconstruction,outlinePage);
         }
-        else if (advance || Steps.Length>HistoryComparison.LegacyLimit) return BadRequest();
         Viewpoint=draft.Cast.Single(p=>p.Id==selected.Viewpoint).Name;
-        Decision=draft.Literary.Reviews.FirstOrDefault(r=>r.ThreadId==selected.ThreadId &&
+        Decision=CausalReading.Reviews(draft).FirstOrDefault(r=>r.ThreadId==selected.ThreadId &&
             r.Earlier==selected.Earlier && r.Later==selected.Later);
         Causal=AlternativeHistories.CausalDescendants(draft,selected).ToHashSet();
         var downstream=selected.Dependencies.Select(e=>e.ParagraphId).ToHashSet(StringComparer.Ordinal);
@@ -120,8 +137,15 @@ public sealed class HistoriesModel(StudioWorkspace workspace, IMemoryCache editi
                 report.CheckedBookDigest!=Convert.ToHexString(package.BookDigest.Span) ||
                 report.CheckedWorldDigest!=Convert.ToHexString(package.WorldDigest.Span))
                 return StatusCode(409,"This build changed after review. Rebuild before comparing paths.");
+            if (selected.Future!=null)
+            {
+                if (report.Histories?.Futures is not { Version:1 } coverage ||
+                    coverage.Proposed!=plan.Paths.Count(p=>p.Future!=null))
+                    return StatusCode(409,"The reviewed futures changed. Rebuild before comparing paths.");
+                Coverage=coverage;
+            }
             string? editor=null;
-            if (selected.Continuation?.Reconstruction!=null &&
+            if (HistoryComparison.Extended(selected) &&
                 HttpContext?.Features.Get<Microsoft.AspNetCore.Http.Features.ISessionFeature>()?.Session is {} session)
             {
                 await session.LoadAsync(token);
@@ -134,7 +158,7 @@ public sealed class HistoriesModel(StudioWorkspace workspace, IMemoryCache editi
             if (Comparison==null)
             {
                 if (Steps.Length>0) return StatusCode(409,"The original decision is no longer reachable on this route.");
-                var limit=selected.Continuation?.Reconstruction!=null ? HistoryComparison.MaximumSteps : MatchedHistory.ChapterApproachDepth;
+                var limit=HistoryComparison.Extended(selected) ? HistoryComparison.MaximumSteps : MatchedHistory.ChapterApproachDepth;
                 Notice=$"The decision was not available on the principal route within {limit} steps. Try a different approach in Play draft.";
             }
             else

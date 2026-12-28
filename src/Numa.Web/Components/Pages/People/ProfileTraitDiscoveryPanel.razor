@@ -1,0 +1,277 @@
+@namespace Numa.Web.Components.Pages
+@using Numa.Core
+@using Numa.BookStudio
+@using Numa.Web.Services
+@inject CharacterProfileService Profiles
+@implements IDisposable
+
+<section id="profile-discoveries" aria-label="Discover characteristics">
+    <h4>Discover characteristics</h4>
+    <p>Find recurring behavior in the main published text. A proposal stays in this review until you approve it or close this view.</p>
+    @if (error != null) { <p class="timeline-warning" role="alert">@error</p> }
+    @if (status != null) { <p role="status">@status</p> }
+    @if (Names.Count == 0) { <p>No individual characters are available.</p> }
+    else
+    {
+        <fieldset disabled="@busy">
+            <legend class="timeline-hidden">Manuscript scan</legend>
+            <div class="network-tools">
+                @if (Names.Count > 256)
+                {
+                    <label>Find a character <input type="text" maxlength="80" @bind="search" @bind:event="oninput" /></label>
+                }
+                <label>Character
+                    <select id="discovery-actor" @bind="actor" @bind:after="SelectActor">
+                        @foreach (var person in Names.Where(p => p.Key == actor || p.Value.Contains(search.Trim(), StringComparison.CurrentCultureIgnoreCase))
+                            .OrderByDescending(p => p.Key == actor).ThenBy(p => p.Value).Take(256))
+                        {
+                            <option value="@person.Key">@person.Value</option>
+                        }
+                    </select>
+                </label>
+                @if (preview?.LocalAvailable == true)
+                {
+                    <label class="timeline-present"><input id="discovery-ollama" type="checkbox" @bind="useLocal" /> Also ask local Ollama about up to 18 excerpts</label>
+                }
+                <button id="discovery-scan" type="button" class="button button-primary" @onclick="Scan">Find traits</button>
+            </div>
+            @if (preview is { } view)
+            {
+                @if (view.Revision < 0) { <p class="timeline-warning">The author register is read-only.</p> }
+                @if (view.Scan is { } scan)
+                {
+                    <p class="profile-meta">@scan.Chapters chapters checked · @scan.Events distinct named events · @scan.Proposals.Count proposals</p>
+                    @if (scan.Limited) { <p class="timeline-warning">The scan skipped ambiguous routes or reached a processing limit. Counts cover inspected material only.</p> }
+                    @if (requestedLocal)
+                    {
+                        <p class="profile-meta">@(view.LocalUsed ? $"Local analysis checked {scan.Sample.Count} excerpts." :
+                            scan.Sample.Count < 2 ? "Too few events to ask the local model." : "Local analysis unavailable. Showing repeated wording only.")</p>
+                    }
+                    @if (Candidate is { } proposal)
+                    {
+                        var selected = proposal.Evidence.Where((_, i) => !excluded.Contains(i)).ToArray();
+                        <article data-discovery-proposal="@proposal.Label">
+                            <div class="network-tools">
+                                <label>Proposal
+                                    <select id="discovery-proposal" @bind="proposalIndex" @bind:after="SelectProposal">
+                                        @foreach (var (i, option) in scan.Proposals.Index())
+                                        {
+                                            <option value="@i">@option.Label</option>
+                                        }
+                                    </select>
+                                </label>
+                                <span>@proposal.Method · @Scopes(selected.Select(c => (c.TargetId, c.Situational)))</span>
+                            </div>
+                            <p>Check direction and circumstances. Keep at least two passages that support the same characteristic.</p>
+                            @foreach (var (i, clue) in proposal.Evidence.Index())
+                            {
+                                <label class="profile-history-evidence">
+                                    <input type="checkbox" checked="@(!excluded.Contains(i))" @onchange="() => Toggle(i)" />
+                                    <b>Ch. @clue.Chapter · @clue.Actor @Direction(clue.Target, clue.Situational)</b>
+                                    <span>@clue.Text</span>
+                                </label>
+                            }
+                            <div class="network-tools">
+                                <label>Approve as
+                                    <select id="discovery-destination" @bind="destination">
+                                        <option value="">New characteristic</option>
+                                        @foreach (var option in Destinations(selected.Select(e => e.TargetId), null))
+                                        {
+                                            <option value="@option.Key">@option.Label</option>
+                                        }
+                                    </select>
+                                </label>
+                                @if (destination.Length == 0)
+                                {
+                                    <label>Name <input id="discovery-name" maxlength="60" @bind="label" /></label>
+                                }
+                                <label>Strength (%) <input id="discovery-value" type="number" min="0" max="100" @bind="value" /></label>
+                                <button type="button" id="discovery-approve" class="button button-primary"
+                                    disabled="@(view.Revision < 0 || value is not (>= 0 and <= 100) || selected.Length < 2)"
+                                    @onclick="Approve">@(destination.Length == 0 ? "Approve" : "Approve and merge")</button>
+                                <button type="button" class="text-link" @onclick="Dismiss">Dismiss proposal</button>
+                            </div>
+                            <p class="profile-meta">This rating applies only to selected chapters and relationships. Situational ratings stay in their cited scenes. Existing scores have priority. Adjust individual dates in the profile.</p>
+                        </article>
+                    }
+                    else { <p>No further proposals for this scan. A single event or an ambiguous name is insufficient.</p> }
+                }
+                <h4>Approved for this edition · @view.Approved.Count</h4>
+                @if (Approved is { } approved)
+                {
+                    <article data-discovery-approved="@approved.Key">
+                        <div class="network-tools">
+                            <label>Characteristic
+                                <select id="discovery-approved" @bind="approvedKey" @bind:after="SelectApproved">
+                                    @foreach (var item in view.Approved.OrderBy(t => t.Label))
+                                    {
+                                        <option value="@item.Key">@item.Label</option>
+                                    }
+                                </select>
+                            </label>
+                            <span>@Scopes(approved.Occurrences.Select(o => (o.TargetId, o.Situational)))</span>
+                            @if (ProfileCharacteristic.Find(approved.Key) == null)
+                            {
+                                <label>Name <input id="discovery-rename" maxlength="60" @bind="rename" /></label>
+                                <button type="button" class="text-link" disabled="@(view.Revision < 0 || rename == approved.Label)" @onclick="Rename">Rename</button>
+                            }
+                        </div>
+                        <details>
+                            <summary>@approved.Occurrences.Count approved citations</summary>
+                            @foreach (var item in approved.Occurrences)
+                            {
+                                var citation = view.Citations[item];
+                                <div class="profile-history-evidence">
+                                    <b>Ch. @citation.Chapter · @Person(item.ActorId) @Direction(Person(item.TargetId), item.Situational) · @(item.Value)%</b>
+                                    <p>@citation.Text</p>
+                                </div>
+                            }
+                        </details>
+                        <p class="profile-meta">Merging or removing affects this group of approved citations for all characters. Author edits, reading adjustments and original assessments stay on their original tracks.</p>
+                        <div class="network-tools">
+                            <label>Merge into
+                                <select id="discovery-merge" @bind="merge">
+                                    <option value="">Choose a destination</option>
+                                    @foreach (var option in Destinations(approved.Occurrences.Select(e => e.TargetId), approved.Key))
+                                    {
+                                        <option value="@option.Key">@option.Label</option>
+                                    }
+                                </select>
+                            </label>
+                            <label class="timeline-present"><input type="checkbox" id="discovery-confirm" @bind="confirm" /> Confirm change for the edition</label>
+                            <button type="button" class="text-link" disabled="@(view.Revision < 0 || !confirm || merge.Length == 0)" @onclick="Merge">Merge</button>
+                            <button type="button" class="text-link" disabled="@(view.Revision < 0 || !confirm || merge.Length != 0)" @onclick="Remove">Remove</button>
+                        </div>
+                    </article>
+                }
+            }
+        </fieldset>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Guid ReadingId { get; set; }
+    [Parameter, EditorRequired] public int Revision { get; set; }
+    [Parameter, EditorRequired] public IReadOnlyDictionary<string, string> Names { get; set; } = null!;
+    [Parameter] public string? Preferred { get; set; }
+    [Parameter, EditorRequired] public EventCallback Changed { get; set; }
+
+    private readonly CancellationTokenSource lifetime = new();
+    private readonly HashSet<int> excluded = [];
+    private DiscoveryPreview? preview;
+    private bool useLocal, requestedLocal, busy, confirm;
+    private int proposalIndex;
+    private int? value;
+    private string? status, error;
+    private string actor = "", label = "", destination = "", approvedKey = "", rename = "", merge = "", search = "";
+    private TraitProposal? Candidate => preview?.Scan?.Proposals.ElementAtOrDefault(proposalIndex);
+    private ApprovedTrait? Approved => preview?.Approved.FirstOrDefault(t => t.Key == approvedKey);
+    private string? Person(string? id) => id == null ? null : Names.GetValueOrDefault(id) ?? "Character";
+    private static string Direction(string? name, bool local) =>
+        (name == null ? "" : $"→ {name}") + (local ? " · Situational" : "");
+    private static string Scopes(IEnumerable<(string? TargetId, bool Situational)> examples) =>
+        string.Join(" / ", examples.Select(e => (e.TargetId == null ? "Personal" : "Relational") +
+            (e.Situational ? " + situational" : "")).Distinct());
+
+    private IEnumerable<(string Key, string Label)> Destinations(IEnumerable<string?> targets, string? current)
+    {
+        foreach (var item in preview!.Approved.Where(t => t.Key != current && ProfileCharacteristic.Find(t.Key) == null).OrderBy(t => t.Label))
+            yield return (item.Key, item.Label + " · Approved");
+        foreach (var trait in ProfileCharacteristic.Defaults.Where(t => t.Key != current &&
+            targets.All(id => (id != null) == t.Directed)).OrderBy(t => t.Label))
+            yield return (trait.Key, trait.Label + " · Catalogue");
+    }
+
+    protected override Task OnInitializedAsync()
+    {
+        actor = Preferred != null && Names.ContainsKey(Preferred) ? Preferred : Names.Keys.FirstOrDefault() ?? "";
+        return actor.Length == 0 ? Task.CompletedTask : SelectActor();
+    }
+
+    private Task SelectActor()
+    {
+        preview = null;
+        return Process(false, null);
+    }
+
+    private Task Scan() => Process(true, null);
+    private Task Approve() => Process(false, new(DiscoveryOperation.Approve, destination == "" ? label : Candidate!.Label,
+        Destination: destination == "" ? null : destination, Proposal: Candidate, Value: value, Excluded: excluded));
+    private Task Rename() => Process(false, new(DiscoveryOperation.Rename, rename, approvedKey));
+    private Task Merge() => Process(false, new(DiscoveryOperation.Merge, Approved!.Label, approvedKey, merge));
+    private Task Remove() => Process(false, new(DiscoveryOperation.Remove, Approved!.Label, approvedKey));
+
+    private async Task Process(bool scan, DiscoveryEdit? edit)
+    {
+        if (busy) return;
+        busy = true;
+        status = scan ? "Checking attributed events…" : null;
+        error = null;
+        var token = lifetime.Token;
+        try
+        {
+            var previous = preview;
+            if (edit != null) await Profiles.SaveDiscoveryAsync(ReadingId, Revision, previous!, edit, token);
+            if (scan || previous == null) requestedLocal = scan && useLocal;
+            var fresh = await Profiles.OpenDiscoveriesAsync(ReadingId, Revision, actor, scan, requestedLocal, token);
+            if (edit != null)
+            {
+                if (previous != null && previous.Digest == fresh.Digest)
+                    fresh = fresh with { Scan = previous.Scan, LocalUsed = previous.LocalUsed };
+                if (edit.Operation == DiscoveryOperation.Approve) approvedKey = fresh.Approved.Last().Key;
+                await Changed.InvokeAsync();
+            }
+            preview = fresh;
+            if (edit?.Operation == DiscoveryOperation.Approve) Dismiss();
+            else if (edit == null) { proposalIndex = 0; SelectProposal(); }
+            SelectApproved();
+            status = edit == null ? null : "Saved to the shared author register.";
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is InvalidDataException or InvalidOperationException)
+        {
+            status = null;
+            error = ex.Message;
+        }
+        catch (Exception) { status = null; error = "Reopen the review to check the current author register."; }
+        finally { busy = false; }
+    }
+
+    private void SelectProposal()
+    {
+        excluded.Clear();
+        label = Candidate?.Label ?? "";
+        value = null;
+        destination = "";
+        if (Candidate is { } candidate && ProfileCharacteristic.Find(label) is { } known &&
+            candidate.Evidence.All(c => known.Directed == (c.TargetId != null))) destination = known.Key;
+    }
+
+    private void Toggle(int i)
+    {
+        if (!excluded.Add(i)) excluded.Remove(i);
+        destination = "";
+    }
+
+    private void Dismiss()
+    {
+        if (preview?.Scan is not { } found) return;
+        preview = preview with { Scan = found with { Proposals = found.Proposals.Where((_, i) => i != proposalIndex).ToArray() } };
+        proposalIndex = 0;
+        SelectProposal();
+    }
+
+    private void SelectApproved()
+    {
+        approvedKey = Approved?.Key ?? preview?.Approved.FirstOrDefault()?.Key ?? "";
+        rename = Approved?.Label ?? "";
+        confirm = false;
+        merge = "";
+    }
+
+    public void Dispose()
+    {
+        lifetime.Cancel();
+        lifetime.Dispose();
+    }
+}

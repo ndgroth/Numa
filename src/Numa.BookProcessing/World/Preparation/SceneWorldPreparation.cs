@@ -159,6 +159,19 @@ internal static class SceneWorldPreparation
         if (world.Body is { } body && (!Cited(body) || !Embodiment.Valid(body.Rule) ||
             body.Rule.Demands.Any(d=>!choices.Any(c=>c.Label==d.ActionId))))
             return "A physical profile needs evidence and exact choice labels.";
+        if (citations != null && (Wardrobe.RequiresMaterialFormat(world.Body?.Rule) ||
+            Wardrobe.RequiresAttentionFormat(world.Body?.Rule) ||
+            Wardrobe.RequiresTreatmentFormat(world.Body?.Rule) ||
+            world.Body?.Rule.Wardrobe?.Any(w => w.Reminders != null) == true ||
+            world.Body?.Rule.Demands.Any(d => d.Wear is { Encounter:not null } or { Recall:not null }) == true))
+            return "Link remembered encounters through the scene editor after reviewing both choices.";
+        if (world.Body?.Rule.Wardrobe != null &&
+            Wardrobe.Problem(world.Body.Rule,scene.Viewpoint,scene.Passage,
+                id => scene.Present.Contains(id),id => Item(id),label => scene.Choices.Find(c=>c.Label==label)?.Outcome,
+                skill => world.Development?.Any(t => (t.Rule.ActorId ?? scene.Viewpoint) == scene.Viewpoint &&
+                    t.Rule.Key == skill && t.Rule.Kind == "ability" && t.Rule.EquipmentId==null && t.Rule.Condition==null) == true)
+                    is { } wardrobeProblem)
+            return wardrobeProblem;
         foreach (var (law,_,_) in world.Laws ?? [])
         {
             bool Learned(string key) => world.Development?.Any(c=>c.Rule.Key==key &&
@@ -192,6 +205,9 @@ internal static class SceneWorldPreparation
             var local = choices.Where(c=>c.Local || c.OptionalInteraction).Select(c=>c.Label).ToHashSet(StringComparer.Ordinal);
             if (CharacterReality.Problem(world.Reality.Rule,scene.Viewpoint,scene.Present.ToHashSet(StringComparer.Ordinal),
                     local,world.Social?.Publish().Conversations ?? []) is { } problem) return problem;
+            if (CharacterReality.SubtextProblem(world.Reality.Rule,choices.SelectMany(c=>new[]{c.Label,c.Outcome}).Prepend(scene.Passage)
+                .Concat(scene.Details.Select(d=>d.Description)).Concat(world.Perceptions.Select(c=>c.Rule.Text))) is {} exposed)
+                return exposed;
         }
         var rules = world.Publish(scene) ?? new();
         if (!world.OnlyPlans && !rules.IsValid) return "Invalid or duplicate perception, exposure, route or requirement in the world rules.";

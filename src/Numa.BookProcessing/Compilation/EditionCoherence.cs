@@ -15,6 +15,7 @@ public static partial class EditionCompiler
         problems.AddRange(LiteraryAnalysis.Problems(draft.Literary, source));
         problems.AddRange(CharacterStudies.Problems(draft, source));
         if (problems.Count == 0) problems.AddRange(AlternativeHistories.Problems(draft,source));
+        if (problems.Count == 0) problems.AddRange(AmbitionReview.Problems(draft,source));
         var paragraphs = source.Chapters.SelectMany(ch => ch.Paragraphs.Select(p => (p.Id, ch.Number, Text: NormalizeSourceText(p.Text))))
             .ToDictionary(p => p.Id, StringComparer.Ordinal);
         void Evidence(string where, List<StudioEvidence>? evidence, int? chapter = null, bool local = false)
@@ -37,6 +38,16 @@ public static partial class EditionCompiler
 
         if (draft.Setting is not { } setting || draft.Cast is null || draft.Scenes is null)
             return ["A draft needs a setting, cast and scene list."];
+        if (draft.ApprovedTreatments!=null && draft.Scenes.All(s=>s!=null && s.Evidence!=null && s.Choices!=null))
+        {
+            try { TreatmentReview.Validate(draft,source); }
+            catch (InvalidDataException ex) { problems.Add(ex.Message); }
+        }
+        if (draft.ApprovedExpansions!=null && draft.Scenes.All(s=>s!=null && s.Evidence!=null && s.Choices!=null))
+        {
+            try { ExpansionReview.Validate(draft,source); }
+            catch (InvalidDataException ex) { problems.Add(ex.Message); }
+        }
         if (draft.Scenes.All(s=>s is {Evidence:not null,Details:not null,Possessions:not null,Choices:not null,Present:not null}))
         {
             problems.AddRange(MaterialContinuity.Problems(draft,source));
@@ -63,6 +74,11 @@ public static partial class EditionCompiler
                 if (pattern.IsMatch(text)) problems.Add($"{where} uses “{term}”, excluded by this edition’s setting.");
         }
 
+        foreach (var response in draft.ApprovedResponses)
+            if (response?.DevelopmentPlan?.Plan is { } development)
+                foreach (var option in development.Paths)
+                    if (option?.Recall is { } recall)
+                        CheckPeriod("Later character initiative", [option.Action,recall.Label,recall.Passage]);
         foreach (var answer in draft.ApprovedReplies ?? [])
         {
             if (answer == null) problems.Add("An approved reply needs an alternate line.");
@@ -344,6 +360,12 @@ public static partial class EditionCompiler
                         .Concat(world.Perceptions.Select(c => c.Rule.Text))
                         .Concat(world.Exposures.SelectMany(c => new[]{ c.Rule.Condition,c.Rule.Observation })));
             }
+            if (scene.Direction is {} direction && (scene.Passage==null || scene.Evidence==null || !direction.Valid(scene)))
+                problems.Add($"{where} needs a verified scene direction, a local cue and recognised technique settings.");
+            if (scene.Direction?.Revisit is {} revisit && (draft.Scenes.FirstOrDefault(s=>s.Viewpoint==scene.Viewpoint &&
+                s.Order==revisit.EarlierOrder) is not {} earlierMoment || !revisit.Matches(earlierMoment,scene)))
+                problems.Add($"{where} needs a reviewed earlier decision and matching later choice.");
+            if (scene.ContentNotice is {Valid:false}) problems.Add($"{where} needs a valid public notice.");
             if (scene.Choices is null || scene.Choices.Count == 0) problems.Add($"{where} needs a playable choice.");
             if (scene.Choices?.Any(choice => choice?.Forecast != null) == true &&
                 PlanForecast.Problem(scene.Choices.Select(choice => choice?.Forecast).OfType<PlanForecast>(),
@@ -354,12 +376,30 @@ public static partial class EditionCompiler
             foreach (var choice in scene.Choices ?? [])
             {
                 if (choice is null) { problems.Add($"{where} has a missing choice."); continue; }
+                if (choice.Hearing is {} hearing)
+                {
+                    var voices=draft.Cast.Where(p=>p!=null && (scene.Viewpoint==p.Id || scene.Present?.Contains(p.Id)==true))
+                        .Select(p=>new SpeakerCandidate(p.Id,p.Name,p.Aliases)).ToArray();
+                    if (choice.Account!=null || choice.Quiet || choice.Timing!=null || choice.Participation!=null ||
+                        choice.Inspection!=null || choice.Discretion!=null || choice.Message!=null)
+                        problems.Add($"{where} needs an ordinary gesture or spoken outcome for an authored audience.");
+                    if (hearing.Problem(scene.Viewpoint,choice.Label,scene.Passage,choice.Outcome,voices,
+                        scene.World?.Reality?.Rule) is {} issue) problems.Add($"{where} · {issue}");
+                    else if (choice.Motives is {} readings && (readings.Count is 0 or >12 || readings.Any(m=>
+                        m==null || !m.Valid(choice.Label,choice.Outcome,hearing.Sight) ||
+                        scene.Present?.Contains(m.ObserverId)!=true || !hearing.CanSupport(scene.Viewpoint,m))))
+                        problems.Add($"{where} needs a received line or visible act for each proposed motive.");
+                }
                 if (choice.ChoiceEvidence is { } citation)
                 {
                     if (!(scene.Evidence ?? []).Contains(citation))
                         problems.Add($"{where} needs its choice citation in the current scene.");
                     Evidence($"Choice for {where}", [citation], scene.Chapter, local:true);
                 }
+                if ((choice.Participation != null || choice.ParticipationRequires != null) &&
+                    (choice.ChoiceEvidence == null || scene.Viewpoint == FullBookCompiler.BaselineId ||
+                     choice.Participation is { } step && (step.Scope == null || scene.Present?.Contains(step.Scope.PartnerId) != true)))
+                    problems.Add($"{where} needs local evidence and a present counterpart for a participation decision.");
                 if (choice.AlternateEnding is { } ending)
                 {
                     if (scene.Viewpoint == FullBookCompiler.BaselineId || choice.ChoiceEvidence is null ||
@@ -373,7 +413,7 @@ public static partial class EditionCompiler
                         problems.Add($"{where} needs a distinct ending decision, outcome, title and closing passage.");
                     CheckPeriod(where, [ending.Label, ending.Outcome, ending.Title, ending.Passage]);
                 }
-                if (choice.Motives is { } motives && (motives.Count is 0 or > 12 ||
+                if (choice.Hearing==null && choice.Motives is { } motives && (motives.Count is 0 or > 12 ||
                     string.IsNullOrWhiteSpace(choice.Label) || string.IsNullOrWhiteSpace(choice.Outcome) ||
                     ParticipantAnalysis.PublicAction(choice.Label) is not { } signal ||
                     motives.Any(m => m == null || !m.Valid(choice.Label, choice.Outcome, signal) ||
@@ -451,6 +491,7 @@ public static partial class EditionCompiler
                 !baseline.Select(s => s.Passage).SequenceEqual(source.Chapters.Select(c => string.Join("\n\n", c.Paragraphs.Select(p => p.Text)))))
                 problems.Add("The complete-book route must contain all imported paragraphs in their original order.");
         }
+        if (problems.Count == 0) problems.AddRange(InitiativeReview.Problems(draft,source));
         return problems.Distinct(StringComparer.Ordinal).ToList();
     }
 

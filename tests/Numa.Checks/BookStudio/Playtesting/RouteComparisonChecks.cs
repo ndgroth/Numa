@@ -65,7 +65,8 @@ internal static class RouteComparisonChecks
             Facts = [
                 new() { Id = "heard", Kind = "knowledge", Label = "The clerk called twice.", ReaderVisible = true },
                 new() { Id = "signed", Kind = "event", Label = "I signed for the parcel.", ReaderVisible = true },
-                new() { Id = "registered", Kind = "knowledge", Label = "Private register note", ReaderVisible = false }
+                new() { Id = "registered", Kind = "knowledge", Label = "Private register note", ReaderVisible = false },
+                new() { Id = "stamped", Kind = "event", Label = "Private stamp number", ReaderVisible = false }
             ],
             Scenes = [
                 new()
@@ -107,6 +108,16 @@ internal static class RouteComparisonChecks
             comparison.Options.Count == 2 && comparison.Result.Steps[^1].Chapter == distance + 2 &&
             !JsonSerializer.Serialize(comparison.Result).Contains("Private register note", StringComparison.Ordinal),
             "a shared observation unlocks both alternatives and the private condition is tested only at the later landing");
+        await CheckFollowupAsync(edition);
+        var saved = await MatchedHistory.ReplayAsync(edition,null,["listen"],default);
+        var moment = saved.Moments[^1];
+        var cards = moment.Menu!.ToList();
+        cards[0] = cards[0] with { ReplyRecipientId="clerk", ReplyAgreementOrigin=1, Destination=new(2,false) };
+        saved.Moments[^1] = moment with { Menu=cards };
+        Check.That(MatchedHistory.SameAfterReload(saved) && moment.HasSameSavedMenu(saved.Moments[^1]) &&
+            !moment.HasSameSavedMenu(moment with { Menu=[..cards.AsEnumerable().Reverse()] }) &&
+            !moment.HasSameSavedMenu(moment with { Menu=[cards[0] with { Label="Different label" },..cards.Skip(1)] }),
+            "The saved menu preserves ordered choices while the reader recomputes navigation and reply recipients.");
         var landing = book.Scenes[^2];
         landing.Actions.Add(new() { Id = "pay", Label = "Pay the clerk", Passage = "The clerk counts out change.",
             Forbids = ["registered"], To = "quay" });
@@ -218,5 +229,71 @@ internal static class RouteComparisonChecks
         var failed = new MatchedOpportunity(0,"probe","control",true,true);
         Check.That(!failed.Verified && !(failed with { OutcomeRestored=true, Rejected=false }).Verified,
             "both rejection on the other route and outcome restoration are required for verification");
+    }
+
+    private static async Task CheckFollowupAsync(PublishedBook edition)
+    {
+        var book = edition.Book;
+        var first = edition.Scene("bank-1");
+        var later = edition.Scene("bank-3");
+        var stamp = new StoryAction { Id = "mark", Label = "Stamp the receipt", Passage = "The ink dries.",
+            Requires = ["registered"], Add = ["stamped"], Forbids = ["stamped"] };
+        var present = new StoryAction { Id = "redeem", Label = "Redeem the voucher", Passage = "The clerk accepts it.",
+            Requires = ["stamped"], To = "quay" };
+        first.Actions.Add(stamp);
+        later.Actions.Add(present);
+        book.Validate();
+        async Task<RouteComparison> Compare() =>
+            await MatchedHistory.TryRouteAsync(edition, "protagonist", "sign", "decline", default)
+                ?? throw new InvalidOperationException("The ticket decision was unreachable.");
+        static MatchedFollowup? Followup(RouteComparison comparison) =>
+            comparison.Result.VerifiedChoices.Single(c => c.ActionId == "mark").Followup;
+
+        var trial = await Compare();
+        Check.That(Followup(trial) is { SharedSteps: 2, Chapter: 5, Label: "Redeem the voucher", Offered: true } &&
+            trial.Result.VerifiedChoices.All(c => c.ActionId != "redeem") &&
+            trial.Result.VerifiedChoices.Any(c => c.ActionId == "collect") && trial.Result.Reloaded,
+            "a local choice earns a later action after two shared moves while the main comparison keeps its own route");
+        var bytes = RouteEvidence.Write(book.Id, book.Title, book.Edition, trial);
+        var export = System.Text.Encoding.UTF8.GetString(bytes);
+        using var stream = new MemoryStream(bytes);
+        var replay = await RouteEvidence.ReplayAsync(edition, stream, default);
+        Check.That(replay.Passed && replay.VerifiedChoices == trial.Result.VerifiedChoices.Count &&
+            !export.Contains("Redeem the voucher") && !export.Contains("Private stamp number") &&
+            !JsonSerializer.Serialize(trial.Result).Contains("Redeem the voucher"),
+            "the additional fork stays in the interactive review and the original evidence still replays");
+
+        later.Actions.Remove(present);
+        var distant = edition.Scene($"bank-{MatchedHistory.ComparisonDepth + 2}");
+        distant.Actions.Add(present);
+        Check.That(Followup(await Compare()) == null, "the additional fork stops at its own step limit");
+        distant.Actions.Remove(present);
+        later.Actions.Add(present);
+        later.Actions[0].Aliases.Add(present.Label);
+        Check.That(Followup(await Compare()) == null, "a command with another meaning on the skipped route is ambiguous");
+        later.Actions[0].Aliases.Clear();
+
+        var onward = first.Actions[0];
+        onward.Add.Add("stamped");
+        Check.That(Followup(await Compare()) == null, "taking the same onward action can give both copies the prerequisite");
+        onward.Add.Clear();
+        onward.Forbids.Add("stamped");
+        first.Actions.Add(new() { Id = "leave", Label = "Leave with the receipt", Passage = "The boat moves off.",
+            Requires = ["stamped"], To = "bank-2" });
+        Check.That(Followup(await Compare()) == null, "different moves to the same site cannot establish a matched consequence");
+        first.Actions.RemoveAt(first.Actions.Count - 1);
+        onward.Forbids.Clear();
+        present.Requires.Clear();
+        present.Requires.Add("registered");
+        Check.That(Followup(await Compare()) == null, "two independent benefits of signing do not imply a chain");
+        present.Requires.Clear();
+        present.Forbids.Add("registered");
+        stamp.Add.Clear();
+        stamp.Remove.Add("registered");
+        Check.That(Followup(await Compare()) is { Chapter: 5, Label: "Redeem the voucher" },
+            "removing a blocker can earn a response even when the other original reading already had access");
+        first.Actions.Remove(stamp);
+        later.Actions.Remove(present);
+        book.Validate();
     }
 }

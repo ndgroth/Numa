@@ -2,6 +2,21 @@ namespace Numa.Core;
 
 public static partial class CharacterReality
 {
+    // Called after shape validation at both authoring and loading boundaries.
+    // Labels and unconditional paragraphs cannot be rescued by later evidence.
+    public static string? SubtextProblem(CharacterRealityRules rules,IEnumerable<string> publicLines)
+    {
+        if (!rules.Subtext.Any(s=>s.Observation!=null)) return null;
+        var privateLines=rules.Subtext.SelectMany(s=>new[]{s.Intention,s.Cue,
+                rules.Impressions.FirstOrDefault(i=>i.Key==s.Observation && i.Text==s.Cue)?.Interpretation})
+            .OfType<string>().Select(StoryEngine.MatchText).Where(s=>s.Length>0).Distinct().ToArray();
+        return publicLines.Any(line=>
+        {
+            var words=" "+StoryEngine.MatchText(line)+" ";
+            return privateLines.Any(phrase=>words.Contains(" "+phrase+" ",StringComparison.Ordinal));
+        }) ? "Keep the purpose, conditional cue and personal interpretation out of unconditional wording." : null;
+    }
+
     public static bool Requires20(CharacterRealityRules? rules)
     {
         if (rules?.Deductions is not { Count:>0 } deductions) return false;
@@ -151,6 +166,14 @@ public static partial class CharacterReality
             r.Gates.Any(g=>g==null || !localActions.Contains(g.ActionId) || !Requires(viewpoint,g.Requires)) ||
             r.Gates.DistinctBy(g=>(g.ActionId,g.Requires.Key)).Count()!=r.Gates.Count)
             return "Subtext must point to a local conversation. Reader choices require the viewpoint's own evidence.";
+        var bound=r.Subtext.Where(s=>s.Observation!=null).ToArray();
+        if (bound.DistinctBy(s=>s.Observation).Count()!=bound.Length || bound.Any(s=>
+            !r.Impressions.Any(i=>i.ObserverId==viewpoint && i.Key==s.Observation && i.Kind=="clue" &&
+                i.ActionId==null && i.CarryFrom==null && i.Text==s.Cue &&
+                (i.Sense==null || i.Sense.Equals(s.Sense,StringComparison.OrdinalIgnoreCase)) &&
+                i.Interpretation?.Contains(s.Intention,StringComparison.OrdinalIgnoreCase)!=true) ||
+            r.Impressions.Any(i=>i.ObserverId==viewpoint && i.Key!=s.Observation && i.Text==s.Cue)))
+            return "Link each conversation cue to a separate local clue for this viewpoint with identical wording, the same sense and no action trigger.";
         return null;
     }
 }

@@ -206,7 +206,12 @@ public static partial class SocialDynamics
                 acknowledged = true;
                 continue;
             }
-            return question == null ? updated : Answered(updated,question,rule.Reply?.Outcome ?? "answered");
+            // Seeing a gesture or hearing a fragment cannot settle a question
+            // whose answer did not reach this particular listener.
+            if (question==null || !updated.CharacterMemories.Skip(state.CharacterMemories.Count).Any(m=>
+                m.CharacterId==scene.ViewpointId && m.SubjectId==rule.ActorId &&
+                m.Kind is "heard-from" or "observed-signal")) return updated;
+            return Answered(updated,question,rule.Reply?.Outcome ?? "answered");
         }
         return acknowledged || questions.Length == 0 ? state : ReplyToQuestion(book,scene,state,questions[0],rules);
     }

@@ -4,13 +4,18 @@ namespace Numa.Core;
 // It has no effects and is valid only for the exact contact and channel.
 public sealed record ConversationStarter(string Target, string Mode, string Words, string Evidence);
 
-internal sealed record SocialInteraction(string Target, string Words, DialogueMode Mode, bool Reviewed);
+internal sealed record SocialInteraction(string Target, string Words, DialogueMode Mode, bool Reviewed)
+{
+    internal bool ExchangeFollowUp { get; init; }
+}
 internal sealed record ListeningPair(string First, string Second);
+internal sealed record ConversationPause(string Actor, int OriginRevision);
 
 internal static partial class SocialInteractions
 {
     internal static void Append(BookEdition book, Scene scene, Reading state, List<StoryAction> pool)
     {
+        OfferExchangeFollowUps(book,scene,state,pool);
         if (scene.People.Count == 0 || !ReaderIntentions.Available(scene,state) ||
             ReaderIntentions.Freedom(state) != NarrativeFreedom.Free || pool.Count == 0 ||
             CharacterReality.Interrupted(state)) return;
@@ -19,6 +24,7 @@ internal static partial class SocialInteractions
             arrival.SceneId == scene.Id && arrival.Revision == state.Revision && arrival.FromSceneId != scene.Id
             ? proposal : null;
         int count = OfferListening(book,scene,state,pool) ? 1 : 0;
+        if (OfferPause(book, scene, state, pool)) count++;
         var ownSignal = CharacterDialogue.KnownSignal(scene,scene.ViewpointId);
         foreach (var partner in CharacterDialogue.Contacts(scene))
         {
@@ -61,7 +67,7 @@ internal static partial class SocialInteractions
         }
     }
 
-    private static bool Identified(Scene scene, Reading state, ScenePerson partner) =>
+    internal static bool Identified(Scene scene, Reading state, ScenePerson partner) =>
         Recognized(scene,state,partner) && !string.IsNullOrWhiteSpace(partner.Name) &&
         !scene.People.Any(other => other.Id != partner.Id &&
             (other.Name.Equals(partner.Name,StringComparison.OrdinalIgnoreCase) ||
@@ -75,7 +81,8 @@ internal static partial class SocialInteractions
     internal static bool ValidQuestion(BookEdition book, Scene scene, Reading state, ScenePerson partner,
         string words, string evidence)
     {
-        if (words is not { Length: >= 4 and <= 110 } || words != words.Trim() || words[^1] != '?' ||
+        if (DiscreetAddress.Restricted(scene,state,partner.Id) ||
+            words is not { Length: >= 4 and <= 110 } || words != words.Trim() || words[^1] != '?' ||
             !CommunicationProfile.ValidSignal(words) || words.AsSpan()[..^1].ContainsAny('?', '!', '.') ||
             evidence is not { Length: >= 8 and <= 320 } || !PhysicalItems.NamesItem(evidence,partner.Name)) return false;
         var passage = SceneContinuity.Passage(scene,state);
@@ -97,7 +104,7 @@ internal static partial class SocialInteractions
             return fr ? "On peut parler un instant ?" : "Could we talk for a moment?";
         if (KnowledgeHistory.InCompany(scene,state,actor,partner.Id))
             return fr ? "Ça peut attendre qu’on soit seuls ?" : "Should we talk about this in private?";
-        if (SharedTopic(book,scene,state,actor,partner.Id) is { } topic)
+        if (!DiscreetAddress.Restricted(scene,state,partner.Id) && SharedTopic(book,scene,state,actor,partner.Id) is { } topic)
             return fr ? $"Et pour {topic}, que suggérez-vous ?" : $"What do you suggest about {topic}?";
         if (state.CharacterMemories.TakeLast(128).Any(m => m.CharacterId == actor && m.SubjectId == partner.Id &&
             m.Kind == "heard-from" && KnowledgeHistory.Current(state,m)))

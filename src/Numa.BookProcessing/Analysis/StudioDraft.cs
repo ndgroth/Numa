@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Numa.Core;
 
 namespace Numa.BookStudio;
@@ -61,6 +62,8 @@ public sealed record CitedEnding(string Label, string Outcome, string Title, str
 public sealed record SceneChoice(string Label, string Outcome, string Knowledge, string? RelationshipTo,
     string? RelationshipState, string CallbackLabel, string CallbackOutcome)
 {
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public ActionHearing? Hearing { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public CitedEnding? AlternateEnding { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -79,6 +82,10 @@ public sealed record SceneChoice(string Label, string Outcome, string Knowledge,
     public TeamOperation? Team { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public TeamRequirement? TeamRequires { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ParticipationDecision? Participation { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ParticipationRequirement? ParticipationRequires { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<MotiveCue>? Motives { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -156,6 +163,10 @@ public sealed record SceneParticipant(string PersonId, bool ObservesActions, Num
 public sealed record AdaptedScene(int Order, int Chapter, string Viewpoint, string Title, string Location, string Passage,
     List<string> Present, List<string> Traits, List<StudioEvidence> Evidence, List<SceneDetail> Details, List<SceneChoice> Choices)
 {
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public ContentNotice? ContentNotice { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public EditorialDirection? Direction { get; init; }
     public List<SocialNote>? SocialNotes { get; init; }
     public string? InterventionAfter { get; init; }
     public string? InterventionQuote { get; init; }
@@ -202,12 +213,44 @@ public sealed record StudioDraft(SettingProfile Setting, List<CastProfile> Cast,
     // Editorial evidence belongs to the source draft. It grants no facts to a reading.
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public LiteraryReading? Literary { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public CausalStudy? Causality { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public EditorialRouting? Routing { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public DecisionDevelopment? DecisionReview { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public ConsequencePlanReview? ConsequencePlans { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public InitiativeStudy? Initiatives { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public AmbitionStudy? Ambitions { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public GroupStudy? Groups { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public DirectionStudy? Direction { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public SpecialistStudy? Specialists { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public SpecialistStudy? ThemeStudy { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public BenchmarkReview? BenchmarkReview { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public HistoryPreparation? Histories { get; init; }
     [System.Text.Json.Serialization.JsonInclude]
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     internal CastIdentityReview? CastIdentities { get; init; }
     public IReadOnlyList<ApprovedResponse> ApprovedResponses { get; init; } = [];
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ApprovedExpansion>? ApprovedExpansions { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<PrivateDecision>? PrivateDecisions { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ReviewedExchange>? Exchanges { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ReviewedVoice>? ConversationVoices { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ApprovedTreatment>? ApprovedTreatments { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<ApprovedConversation>? ApprovedConversations { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]

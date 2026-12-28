@@ -21,6 +21,9 @@ internal static partial class PerspectiveHistory
         for (int i = 0; i < scene.Perspectives.Count; i++)
         {
             var entry = scene.Perspectives[i];
+            if (entry.ParticipantId is { } participant &&
+                (present.People.Find(p => p.Id == participant) is not { } person ||
+                !SocialInteractions.Recognized(present,state,person) || !Safe(person.Name))) continue;
             if (entry.TowardId is { } id && (CharacterReality.Masked(scene,state,id) ||
                 present.People.Find(p => p.Id == id && !p.Masked) is not { } peer || !Safe(peer.Name))) continue;
             if (Safe(entry.Quote) && Safe(entry.Topic)) mask |= (ushort)(1 << i);
@@ -47,19 +50,38 @@ internal static partial class PerspectiveHistory
             if (evidence is { EarlierSceneId: { } earlier, EarlierIndex:int index } &&
                 subjects.TryGetValue((earlier,index),out var prior))
                 aliases[words] = subject = prior;
+            // An assessment of exposure belongs to the specific ongoing
+            // pretense. A skipped passage, another listener or a new claim
+            // cannot inherit the earlier actor's concern.
+            if (PerspectiveEvidence.Exposure(evidence.Kind) &&
+                (!latest.TryGetValue((subject,"presentation",evidence.TowardId),out int start) ||
+                 records[start].Scene.Id != evidence.EarlierSceneId || records[start].Index != evidence.EarlierIndex))
+                return;
             if (row.Index is int position) subjects.Add((row.Scene.Id,position),subject);
             var key = (subject,PerspectiveEvidence.Lane(evidence.Kind),evidence.TowardId);
+            if (key.Item2 == "presentation" &&
+                latest.Remove((subject,"exposure",evidence.TowardId),out int retired))
+                records[retired] = records[retired] with { Current=false };
             if (latest.TryGetValue(key,out var previous)) records[previous] = records[previous] with { Current=false };
             latest[key] = records.Count;
             records.Add(row);
         }
 
-        void Add(Scene scene,int revision,ushort mask)
+        OutlookHistory.ActionReceipts? earned = null;
+        bool companion = book.FormatVersion >= BookEdition.OutlookFormat && actor != here.ViewpointId;
+        void Add(Scene scene,int revision,ushort mask,Turn? departure = null)
         {
             foreach (int i in Enumerable.Range(0,scene.Perspectives.Count)
                 .Where(i => (mask & (1 << i)) != 0 && !subjects.ContainsKey((scene.Id,i)))
                 .OrderBy(i => scene.Passage.IndexOf(scene.Perspectives[i].Quote,StringComparison.Ordinal)))
-                Record(new(scene,revision,i,scene.Perspectives[i]));
+            {
+                var entry = scene.Perspectives[i];
+                if ((entry.ParticipantId ?? scene.ViewpointId) != actor) continue;
+                if (entry.ParticipantId != null && (!companion || entry.ExperienceKey == null)) continue;
+                if (entry.ExperienceKey != null && (departure == null ||
+                    !(earned ??= new(state,actor,companion)).Confirms(scene,departure,entry))) continue;
+                Record(new(scene,revision,i,entry));
+            }
         }
 
         // A spoken answer or a checked document precedes the passage
@@ -80,10 +102,12 @@ internal static partial class PerspectiveHistory
             var turn = state.Turns[i];
             if (!turn.ObservedPassage || turn.ObservedPerspectives == 0 ||
                 turn.Revision != i+1 || turn.Revision > state.Revision ||
-                book.FindScene(turn.FromSceneId) is not { } prior || prior.ViewpointId != actor ||
+                book.FindScene(turn.FromSceneId) is not { } prior ||
+                prior.ViewpointId != actor && (!companion || prior.ViewpointId != here.ViewpointId ||
+                    !prior.Perspectives.Any(p => p.ParticipantId == actor)) ||
                 prior.Chapter > here.Chapter || prior.HistoryScope != here.HistoryScope) continue;
             Through(i);
-            Add(prior,i,turn.ObservedPerspectives);
+            Add(prior,i,turn.ObservedPerspectives,turn);
         }
         Through(state.Revision);
         if (actor == here.ViewpointId && current != 0) Add(here,state.Revision,current);
@@ -94,7 +118,7 @@ internal static partial class PerspectiveHistory
     {
         var entry = row.Evidence;
         var approved = row.Index.HasValue ? entry.Quote : null;
-        return (row.Index == null || row.Scene.ViewpointId == here.ViewpointId) &&
+        return entry.ParticipantId == null && (row.Index == null || row.Scene.ViewpointId == here.ViewpointId) &&
             (entry.TowardId == null || !CharacterReality.Masked(here,state,entry.TowardId) &&
                 row.Other is { } name && PassageSafety.Allows(book,here,state,name)) &&
             PassageSafety.Allows(book,here,state,entry.Topic,approvedOutcome:approved) &&

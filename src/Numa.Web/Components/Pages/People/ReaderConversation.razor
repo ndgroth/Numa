@@ -5,7 +5,7 @@
         <button type="button" class="reader-contact" aria-pressed="true" disabled="@Busy" title="End conversation"
                 @onclick="End">
             <span class="dialogue-portrait" data-full-length="@(Photo?.EndsWith("-full-length.png", StringComparison.Ordinal) == true ? "true" : "false")">
-                @if (Photo is { } photo) { <img src="@(MediaToken is null ? photo : $"{photo}?source={MediaToken}")" alt="" /> }
+                @if (!HideArt && Photo is { } photo) { <img src="@(MediaToken is null ? photo : $"{photo}?source={MediaToken}")" alt="" /> }
                 else { @System.Globalization.StringInfo.GetNextTextElement(Person.Name) }
             </span>
             <span><small>In conversation</small>@ReaderName.Display(Person.Name)</span>
@@ -64,6 +64,7 @@
     [Parameter, EditorRequired] public DialoguePartner Person { get; set; } = null!;
     [Parameter] public int Start { get; set; }
     [Parameter] public bool Busy { get; set; }
+    [Parameter] public bool HideArt { get; set; }
     [Parameter] public bool Acting { get; set; }
     [Parameter] public int SourceSegment { get; set; }
     [Parameter] public string? MediaToken { get; set; }

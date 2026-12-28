@@ -195,6 +195,8 @@ internal static class BehaviorReadingChecks
         public Task<JsonElement?> AskStructuredAsync(StoryTask task,string instruction,object input,JsonElement schema,
             int maxTokens,CancellationToken cancellationToken=default)
         {
+            if (instruction.Contains("NUMA_LITERARY_READING_V1"))
+                return AskAsync(task,instruction,input,maxTokens,cancellationToken);
             Check.That(schema.GetRawText().Contains("earlierAnchor") && schema.GetRawText().Contains("laterAnchor"),
                 "schema-enabled literary selection receives both actual evidence fields");
             return AskAsync(task,instruction,input,maxTokens,cancellationToken);

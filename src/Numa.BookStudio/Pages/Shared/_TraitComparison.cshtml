@@ -1,0 +1,64 @@
+@model Numa.BookStudio.Pages.ReviewModel
+@{
+    var t=Model.Themes!;
+    var selected=t.Comparison;
+}
+<section class="trait-comparison" id="trait-comparison">
+    <h3>Compare two traits</h3>
+    <p>Each cell counts cited periods for one character toward another. Select a count to read the evidence. Periods with missing ratings or conflicting records are excluded.</p>
+    <form method="get" action="#trait-comparison" class="actions">
+        <input type="hidden" name="tab" value="themes" />
+        @if (t.Member!=null) { <input type="hidden" name="member" value="@t.Member" /> }
+        @foreach(var (key,title,value) in new[]{("firstTrait","Row trait",selected?.First),("secondTrait","Column trait",selected?.Second)})
+        {
+            <label>@title
+                <select name="@key" required>
+                    <option value="">Select a trait</option>
+                    @foreach (var trait in t.Traits)
+                    {
+                        <option value="@trait" selected="@(trait==value)">@RelationshipsModel.TraitName(trait)</option>
+                    }
+                </select>
+            </label>
+        }
+        <button type="submit">Compare ratings</button>
+        @if(selected!=null) { <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="themes" asp-route-member="@t.Member">Clear comparison</a> }
+    </form>
+    @if (selected is {} pair)
+    {
+        <p class="hint">@pair.Count paired periods · @pair.Excluded excluded · Up to 16 labels per trait</p>
+        <div class="theme-matrix" tabindex="0" role="region" aria-label="Paired trait ratings">
+            <table>
+                <thead><tr><th scope="col">@RelationshipsModel.TraitName(pair.First) ↓ / @RelationshipsModel.TraitName(pair.Second) →</th>
+                    @foreach(var level in pair.Columns){<th scope="col">@level</th>}
+                </tr></thead>
+                <tbody>
+                    @foreach(var row in pair.Rows)
+                    {
+                        <tr><th scope="row">@row</th>
+                        @foreach(var column in pair.Columns)
+                        {
+                            var n=pair.At(row,column);
+                            <td>
+                            @if(n>0)
+                            {
+                                <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="themes" asp-route-member="@t.Member"
+                                   asp-route-firstTrait="@pair.First" asp-route-secondTrait="@pair.Second"
+                                   asp-route-firstLevel="@row" asp-route-secondLevel="@column" asp-fragment="trait-results"
+                                   aria-current="@(pair.Row==row && pair.Column==column ? "true":null)"
+                                   aria-label="@row and @column, @n @(n==1 ? "period" : "periods")">@n</a>
+                            }
+                            else { <span aria-label="No matching periods">—</span> }
+                            </td>
+                        }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+    else if (Model.FirstTrait!=null || Model.SecondTrait!=null)
+    {
+        <p role="status">Choose two different traits with ratings for this selection.</p>
+    }
+</section>

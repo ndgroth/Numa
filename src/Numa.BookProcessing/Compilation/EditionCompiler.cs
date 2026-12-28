@@ -81,10 +81,7 @@ public static partial class EditionCompiler
     {
         var assets = Directory.CreateDirectory(Path.Combine(directory, "assets"));
         var cover = WriteCover(assets.FullName, coverPath);
-        var conversations = ConversationReview.Compile(draft, source);
-        if (draft.IncludesCompleteSource) draft = SourceRecurrences.AnchorPersonas(draft, source);
-        draft = MaterialContinuity.WithInterventionAnchors(draft);
-        draft = ParticipantAnalysis.Enrich(draft, source);
+        draft = Prepare(draft,source,out var conversations);
         var (book, guide, geography) = Build(bookId, edition, title, author, cover, draft, source, playableIds, conversations);
         WriteJson(directory, "book.json", book);
         WriteJson(directory, "world.json", guide);
@@ -107,12 +104,35 @@ public static partial class EditionCompiler
         var weather = ManuscriptWeather.Analyze(published.Book);
         var lighting = ManuscriptLighting.Analyze(published.Book);
         WriteJson(directory, "catalog.json", new { author, catalogueOnly = false, includedWithAccount = true, sample = false,
+            minimumAge=published.Book.AdultReading ? 18 : (int?)null,
             characterProfiles, baselineCastChapters, pairedStories, weatherByScene = weather.Count > 0 ? weather : null,
             lightingByScene = lighting.Count > 0 ? lighting : null });
         var editorial = Directory.CreateDirectory(Path.Combine(directory, "authoring")).FullName;
         WriteJson(editorial, "adaptation.json", new { formatVersion = 1, source.FileName, source.Sha256, source.PageCount, playableIds, draft });
         SemanticIndex.Write(published,Path.Combine(editorial,"semantics.json"));
         CopyReviewedImages(published.Book,assets.FullName,approvedArtDirectory);
+    }
+
+    private static StudioDraft Prepare(StudioDraft draft,ImportedBook source,out IReadOnlyList<StoryEventRule> conversations)
+    {
+        ExpansionReview.Validate(draft,source);
+        TreatmentReview.Validate(draft,source);
+        conversations = ConversationReview.Compile(draft,source);
+        if (draft.IncludesCompleteSource) draft = SourceRecurrences.AnchorPersonas(draft, source);
+        draft = MaterialContinuity.WithInterventionAnchors(draft);
+        return ParticipantAnalysis.Enrich(draft, source);
+    }
+
+    // Exercise the same compiled rules as the publication without allocating
+    // an edition directory, touching readers or retaining an extra package.
+    internal static StoryPackage Rehearse(StudioDraft draft,ImportedBook source,IReadOnlyList<string> roles)
+    {
+        draft = Prepare(draft,source,out var conversations);
+        var (book,guide,geography) = Build("rehearsal","1.0","Decision review","Studio","cover.png",draft,source,roles,conversations);
+        return StoryPackage.Load(JsonSerializer.SerializeToUtf8Bytes(book,PackageJson),
+            JsonSerializer.SerializeToUtf8Bytes(guide,PackageJson),
+            geography == null ? [] : [("geography.json",JsonSerializer.SerializeToUtf8Bytes(
+                new { entries=Array.Empty<WorldEntry>(),geography },PackageJson))]);
     }
 
     private static string ShortRole(CastProfile person)
@@ -185,14 +205,79 @@ public static partial class EditionCompiler
                 scene.Choices.Any(choice => choice.Document != null || choice.DisclosureRequires != null ||
                     choice.Account?.Basis == "cover" || choice.Forecast?.Learns == true || choice.Episode != null));
         var memories = LiteraryBindings(draft, playableIds);
-        var perspectives = PerspectiveBindings(draft,playableIds,cast);
+        var perspectives = PerspectiveBindings(draft,playableIds,cast,out var usesInfluence);
+        var goals = InitiativeReview.Compile(draft,playableIds);
+        var requiresThemes = draft.Scenes.Any(s=>s.ContentNotice?.RequiresThematicFormat==true || s.Direction!=null);
+        var requiresPsychology = draft.Scenes.Any(s=>s.Direction?.Revisit!=null || s.Direction?.Style?.RequiresMotiveFormat==true);
+        var requiresTreatments = draft.ApprovedTreatments is {Count:>0};
+        requiresTreatments |= draft.PrivateDecisions is {Count:>0};
+        var requiresExpectations = draft.PrivateDecisions?.Any(p=>p.Expectation!=null)==true ||
+            draft.ApprovedResponses.Any(r=>r.DevelopmentPlan?.Plan.Expectations!=null);
+        var requiresSubtext = draft.PrivateDecisions?.Any(p=>p.Purpose!=null || p.Suspicion!=null)==true ||
+            draft.ApprovedResponses.Any(r=>r.DevelopmentPlan?.Plan.Concealment!=null) ||
+            draft.Scenes.Any(s=>s.World?.Reality?.Rule.Subtext.Any(c=>c.Observation!=null)==true);
+        var requiresPerception = draft.PrivateDecisions?.Any(p=>p.Moment?.Perception!=null)==true ||
+            draft.ApprovedResponses.Any(r=>r.DevelopmentPlan?.Plan.Audience!=null) ||
+            draft.Scenes.Any(s=>s.World?.Social?.Attention?.Any(a=>a.Rule.Focus!=null)==true ||
+                s.Choices.Any(c=>c.Hearing!=null));
+        var requiresAttention = draft.PrivateDecisions?.Any(p=>p.Attention!=null)==true ||
+            draft.ApprovedResponses.Any(r=>r.DevelopmentPlan?.Plan.Attention!=null) ||
+            draft.Scenes.Any(s=>Wardrobe.RequiresAttentionFormat(s.World?.Body?.Rule));
+        var requiresAdaptation = draft.PrivateDecisions?.Any(p=>p.Adaptation!=null)==true ||
+            draft.ApprovedResponses.Any(r=>r.DevelopmentPlan?.Plan.Adaptation!=null) ||
+            draft.Scenes.Any(s=>s.World?.Development?.Any(t=>t.Rule.Adaptation?.Encounter!=null)==true);
+        requiresTreatments |= draft.Scenes.Any(s=>Wardrobe.RequiresTreatmentFormat(s.World?.Body?.Rule));
+        requiresPsychology |= draft.Scenes.Any(s=>Wardrobe.RequiresMotiveFormat(s.World?.Body?.Rule));
+        requiresPsychology |= draft.Scenes.Any(s=>s.Choices.Any(c=>c.Participation?.UsesRoles==true));
+        requiresPsychology |= draft.ApprovedResponses.Any(r=>r.DevelopmentPlan?.Plan.UsesContext==true);
+        requiresThemes |= draft.Scenes.Any(s=>Wardrobe.RequiresMaterialFormat(s.World?.Body?.Rule));
+        requiresThemes |= draft.ApprovedResponses.Any(r=>r.DevelopmentPlan!=null);
         var book = new BookEdition
         {
             Observations = draft.Observations,
             Volumes = draft.Volumes,
             Calendar = draft.Calendar,
             Responses = ResponseReview.Compile(draft),
-            FormatVersion = perspectives.Count > 0 ? BookEdition.PerspectiveFormat :
+            ConversationVoices=ReviewedVoice.Compile(draft),
+            FormatVersion = draft.ConversationVoices is {Count:>0} || draft.Exchanges?.Any(x=>x.FollowThrough?.Steps!=null)==true ? BookEdition.DeliberationFormat :
+                draft.Exchanges is {Count:>0} ? BookEdition.ExchangeFormat :
+                requiresAdaptation ? BookEdition.AdaptationFormat :
+                requiresAttention ? BookEdition.AttentionFormat :
+                requiresPerception ? BookEdition.PerceptionFormat :
+                requiresSubtext ? BookEdition.SubtextFormat :
+                requiresExpectations ? BookEdition.ExpectationFormat :
+                requiresTreatments ? BookEdition.TreatmentFormat :
+                draft.ApprovedExpansions is { Count:>0 } ? BookEdition.ExpansionFormat :
+                requiresPsychology ? BookEdition.MotiveFormat :
+                requiresThemes ? BookEdition.ThematicDevelopmentFormat :
+                draft.ApprovedResponses.Any(r=>r.Recall!=null) ||
+                draft.Scenes.Any(s=>Wardrobe.RequiresThematicFormat(s.World?.Body?.Rule) ||
+                s.Choices.Any(c=>c.Participation?.UsesSequence==true)) ? BookEdition.ThematicFormat :
+                draft.ApprovedResponses.Any(r=>r.WitnessId!=null) ||
+                draft.Scenes.Any(s => s.ContentNotice!=null || s.World?.Body?.Rule.Wardrobe is { Count: > 0 } ||
+                s.Choices.Any(c => c.Participation != null || c.ParticipationRequires != null)) ||
+                perspectives.Values.Any(rows => rows.Any(p => PerspectiveEvidence.Lane(p.Kind) == "desire")) ?
+                BookEdition.EncounterFormat :
+                perspectives.Values.Any(rows=>rows.Any(p=>PerspectiveEvidence.ExtendedOutlook(p.Kind))) ?
+                BookEdition.RelationshipOutlookFormat :
+                draft.Ambitions?.Segments!=null ? BookEdition.NetworkFormat :
+                draft.Ambitions?.Circle!=null || draft.EventRules.Any(r=>r.Initiative?.Relay?.Circle!=null)
+                ? BookEdition.CircleFormat :
+                draft.Ambitions?.Development!=null || draft.EventRules.Any(r=>r.Initiative?.Ambition?.PreviousCompetition!=null)
+                ? BookEdition.DevelopmentFormat :
+                draft.Ambitions is { Plans.Count:>0 } || draft.EventRules.Any(r=>r.Initiative?.Ambition!=null)
+                ? BookEdition.AmbitionFormat :
+                goals.Concat(draft.EventRules).Any(r=>r.Initiative?.Resumption!=null) ? BookEdition.ResumptionFormat :
+                draft.Histories?.Paths.Any(p => p.Future != null) == true ? BookEdition.FutureFormat :
+                draft.IncludesCompleteSource && draft.Literary?.WholeBook is { Version:2 } ?
+                BookEdition.PsychologyFormat :
+                goals.Concat(draft.EventRules).Any(r => r.Initiative is { Relay:not null } or { Alignment:not null }) ?
+                BookEdition.SocietyFormat :
+                goals.Count > 0 || draft.EventRules.Any(r => r.Initiative?.AfterResult != null) ?
+                BookEdition.AgencyFormat :
+                perspectives.Values.Any(rows => rows.Any(p => PerspectiveEvidence.Outlook(p.Kind))) ?
+                BookEdition.OutlookFormat : usesInfluence ? BookEdition.InfluenceFormat :
+                perspectives.Count > 0 ? BookEdition.PerspectiveFormat :
                 memories.Values.Any(m => m.Links.Any(l => l.Behavior != null)) ? BookEdition.BehaviorFormat :
                 memories.Count > 0 ? BookEdition.LiteraryFormat :
                 draft.Histories is { Paths.Count: >0 } ? BookEdition.HistoryFormat :
@@ -211,7 +296,8 @@ public static partial class EditionCompiler
                     s.Choices.Any(choice => choice.Timing != null || choice.Forecast != null)) ? 15 :
                 draft.Scenes.Any(s=>s.PassageSounds?.Any(c=>c.Design is not null)==true) ? StorySound.DescribedFormat :
                 draft.Volumes?.Extended==true || draft.Calendar != null || draft.EventRules.Any(r=>r.AfterEvent!=null || r.Hint!=null) ||
-                draft.Scenes.Any(s=>s.Media?.Music != null || s.World?.Reality!=null || s.World?.Body!=null) ? 12 :
+                draft.Scenes.Any(s=>s.Media?.Music != null || s.World?.Reality!=null || s.World?.Body!=null ||
+                    s.World?.Development?.Any(t=>t.Rule.Adaptation!=null)==true) ? 12 :
                 draft.EventRules.Any(r=>r.RelationshipRequires!=null) ||
                 draft.Scenes.Any(s => s.Media != null || s.World?.HasSocial == true || s.World?.Laws is { Count: > 0 }) ? 11 :
                 draft.Volumes != null || draft.EventRules.Any(r => r.PlanId != null) || draft.Scenes.Any(s => s.World?.HasDevelopment == true) ? 10 :
@@ -237,22 +323,29 @@ public static partial class EditionCompiler
                 Id = c.Id, Name = c.Name, Aliases = c.Aliases, PublicDescription = c.PublicDescription,
                 ReadingVoice = c.ReadingVoice?.Profile
             }).ToList(),
-            Scenes = [opening], EventRules = [.. draft.EventRules, .. conversations], PhysicalItems = draft.PhysicalItems, Facts = [..draft.Facts],
-            Situations = draft.Situations
+            Scenes = [opening], EventRules = [.. draft.EventRules, .. conversations, .. goals], PhysicalItems = draft.PhysicalItems, Facts = [..draft.Facts],
+            Situations = [..draft.Situations]
         };
+        foreach (var response in book.Responses ?? [])
+            if (response.DevelopmentPlan is { } development) book.EventRules.AddRange(development.Plans(response));
         var guide = new WorldGuide();
         var mapAnchors = new List<MapScene>();
         var mapPlaces = new Dictionary<string, MapPlace>(StringComparer.Ordinal);
         var possessions = PossessionAnalysis.Find(draft);
+        var tendencies = SpecialistPlay.Index(draft,source);
         var places = draft.Scenes.Select(s => s.Location).Distinct().ToDictionary(s => s, s => SharedPlaceId(s, cast.Values));
         draft = PlacedItemIdentity.Resolve(draft, places);
+        var expansions=(draft.ApprovedExpansions ?? []).ToDictionary(a=>(a.Viewpoint,a.Order,a.Choice),a=>a.Approval);
+        var treatments=(draft.ApprovedTreatments ?? []).ToLookup(a=>(a.Viewpoint,a.Order));
         var routes = draft.IncludesCompleteSource ? playableIds.Prepend(FullBookCompiler.BaselineId).Concat(draft.Scenes.Select(s => s.Viewpoint)).Distinct(StringComparer.Ordinal) : playableIds;
+        var decisions=new PrivateDecisions(draft,book,routes);
+        var exchanges=new ExchangeBindings(draft,routes);
         foreach (var role in routes)
         {
             var person = cast[role];
             var route = draft.Scenes.Where(s => s.Viewpoint == role).OrderBy(s => s.Order)
                 .Select(s=>FullCastProfiles.AtThisMoment(s,person)).ToArray();
-            AddRoute(book, guide, person, route, cast, possessions, places, communication);
+            AddRoute(book, guide, person, route, cast, possessions, places, communication, tendencies, expansions,treatments,decisions,exchanges);
             for (var index = 0; index < route.Length; index++)
             {
                 if (route[index].MapPlace?.Place is not { } place) continue;
@@ -274,10 +367,11 @@ public static partial class EditionCompiler
         SourceSituationTimeline.Bind(book,draft,source);
         ReplyScenes.Bind(book, draft, source, communication);
         BindHistories(book, draft, mapAnchors);
+        AmbitionReview.Compile(book,draft);
         foreach (var scene in book.Scenes)
         {
             if (perspectives.TryGetValue(scene.Id,out var observations))
-                scene.Perspectives.AddRange(observations);
+                scene.Perspectives.AddRange(observations.Where(p => p.ExperienceKey == null || OutlookHistory.CanLink(scene,p)));
             if (memories.TryGetValue(scene.Id,out var memory))
             {
                 scene.LiteraryCues.AddRange(memory.Cues);
@@ -295,6 +389,7 @@ public static partial class EditionCompiler
 
     internal static string RouteSceneId(string viewpoint, int index) => $"role.{viewpoint}.{index + 1}";
     internal static string RouteChoiceId(string sceneId, int number) => $"{sceneId}.choice.{number}";
+    internal static string CallbackId(string choiceId) => choiceId + ".recall";
 
     private static void ConnectEncounters(BookEdition book, StudioDraft draft)
     {
@@ -330,7 +425,9 @@ public static partial class EditionCompiler
 
     private static void AddRoute(BookEdition book, WorldGuide guide, CastProfile person, AdaptedScene[] route, IReadOnlyDictionary<string, CastProfile> cast,
         IReadOnlyDictionary<(string Role, int Order), List<CitedPossession>> possessions, IReadOnlyDictionary<string,string?> places,
-        CommunicationTimeline? communication)
+        CommunicationTimeline? communication, ILookup<(string Viewpoint,int Order),SpecialistFinding>? tendencies,
+        IReadOnlyDictionary<(string,int,int?),ExplicitExpansion> expansions,ILookup<(string,int),ApprovedTreatment> treatments,
+        PrivateDecisions decisions,ExchangeBindings exchanges)
     {
         var prefix = $"role.{person.Id}.";
         string SceneId(int index) => RouteSceneId(person.Id, index);
@@ -353,6 +450,12 @@ public static partial class EditionCompiler
             var scene = new Scene
             {
                 Id = sceneId, Title = episode.Title, Location = episode.Location, Chapter = episode.Chapter,
+                ContentNotice = episode.ContentNotice,
+                Interior = decisions.At(sceneId),
+                Exchanges = exchanges.In(sceneId),
+                Expansion = expansions.GetValueOrDefault((person.Id,episode.Order,null)),
+                Treatments = TreatmentReview.Publish(route,treatments[(person.Id,episode.Order)]),
+                Direction = episode.Direction?.Publish(episode,route,index),
                 PlaceId = episode.PlaceId ?? places[episode.Location],
                 Surfaces = episode.Surfaces,
                 Containers = episode.Containers,
@@ -382,7 +485,7 @@ public static partial class EditionCompiler
                 Speech = StudioSpeech.Bind(episode, episode.Passage, cast),
                 Communication = localCommunication,
                 CharacterDetails = CastObservations.Disclosed(episode,cast),
-                ResponsePolicies = CharacterStudies.Policies(episode,cast),
+                ResponsePolicies = SpecialistPlay.Policies(episode,cast,tendencies),
                 People = episode.Present.Where(p => p != person.Id).Select(p =>
                     ParticipantAnalysis.Compile(episode, person, cast[p], localCommunication?.GetValueOrDefault(p))).ToList(),
                 IncidentalItems = episode.Details.Where(d => d.Kind == "prop").Select(d => d.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
@@ -434,21 +537,31 @@ public static partial class EditionCompiler
                 if (!string.IsNullOrWhiteSpace(choice.CallbackLabel))
                 {
                     var owed = key + ".consequence";
-                    book.Facts.Add(new FactDefinition { Id = owed, Kind = "event", Label = "Earlier choice", ReaderVisible = false });
+                    book.Facts.Add(choice.ChoiceEvidence != null && !choice.Quiet
+                        ? DecisionReceipt(owed,person.Id)
+                        : new FactDefinition { Id = owed, Kind = "event", Label = "Earlier choice", ReaderVisible = false });
                     add.Add(owed);
                     var targetOrder = choice.CallbackTarget?.Order ?? route[index+1].Order;
-                    var response = new StoryAction { Id = key + ".recall", Label = choice.CallbackLabel, Passage = choice.CallbackOutcome,
+                    var response = new StoryAction { Id = CallbackId(key), Label = choice.CallbackLabel, Passage = choice.CallbackOutcome,
                         Requires = [owed], Remove = [owed], Handoff = choice.CallbackHandoff?.ForAction() };
                     callbacks[targetOrder].Add((key, response, choice.AlternateEnding));
                 }
+                var phrases=ReaderPhrase.Bind(episode,choice);
+                if (choice.Participation is {Kind:"withdrawn",ByPartner:false} stop &&
+                    episode.Choices.FirstOrDefault(c=>c.Participation?.Scope==stop.Scope &&
+                        c.Participation?.Roles!=null)?.Participation?.Roles is { } roles &&
+                    !phrases.Prepend(choice.Label).Any(s=>StoryEngine.MatchText(s)==StoryEngine.MatchText(roles.StopSignal)))
+                    phrases.Add(roles.StopSignal);
                 scene.Actions.Add(new StoryAction
                 {
                     Id = key, Label = choice.Label, Passage = choice.Outcome, Add = add, Forbids = forbids, Requires = [..choice.Requires],
-                    Aliases = ReaderPhrase.Bind(episode,choice),
+                    Aliases = phrases,
                     Remove = final || stays ? [] : [.. currentMind],
-                    Speech = StudioSpeech.Bind(episode, choice.Outcome, cast),
-                    WitnessSummary = scene.People.Any(p => p.ObservesActions || p.HearsSpeech) ? ParticipantAnalysis.PublicAction(choice.Label) : null,
-                    Audible = ParticipantAnalysis.IsAudible(choice.Label),
+                    Hearing = choice.Hearing,
+                    Speech = choice.Hearing?.Bind(choice.Outcome) ?? StudioSpeech.Bind(episode, choice.Outcome, cast),
+                    WitnessSummary = choice.Hearing!=null ? choice.Hearing.Sight : decisions.Signal(key) ?? (scene.People.Any(p => p.ObservesActions || p.HearsSpeech) ?
+                        ParticipantAnalysis.PublicAction(choice.Label) : null),
+                    Audible = choice.Hearing==null ? ParticipantAnalysis.IsAudible(choice.Label) : choice.Hearing.Lines.Count>0,
                     Exchange = choice.Exchange,
                     Held = choice.Held,
                     Object = choice.Object,
@@ -462,6 +575,16 @@ public static partial class EditionCompiler
                     Carrier = choice.Carrier,
                     Team = choice.Team,
                     TeamRequires = choice.TeamRequires,
+                    Participation = choice.Participation,
+                    AfterInterior = decisions.Act(key),
+                    AfterExpectation = decisions.Condition(key),
+                    AfterAttention = decisions.Focus(key),
+                    AfterAdaptation = decisions.Assessment(key),
+                    ExchangeRequires = exchanges.For(key),
+                    CapabilityRule = exchanges.Constraint(key),
+                    AfterReaction = decisions.Observe(key),
+                    Expansion = expansions.GetValueOrDefault((person.Id,episode.Order,n+1)),
+                    ParticipationRequires = choice.ParticipationRequires,
                     KnowledgeRequires = choice.KnowledgeRequires,
                     Inspection = choice.Inspection,
                     Method = choice.Method,
@@ -518,7 +641,7 @@ public static partial class EditionCompiler
     private static Scene BindEnding(BookEdition book, Scene scene, string key, StoryAction response, CitedEnding ending)
     {
         var permission = key + ".permission";
-        book.Facts.Add(new FactDefinition { Id = permission, Kind = "event", Label = "Earlier response", ReaderVisible = false });
+        book.Facts.Add(DecisionReceipt(permission,scene.ViewpointId));
         response.Add.Add(permission);
         var destination = key + ".ending";
         scene.Actions.Add(new StoryAction
@@ -532,6 +655,11 @@ public static partial class EditionCompiler
             Location = scene.Location, Chapter = scene.Chapter, Title = ending.Title, Passage = ending.Passage
         };
     }
+
+    // A cited callback consumes a single-use decision. Its two recorded
+    // choices can be linked without turning the condition into story knowledge.
+    private static FactDefinition DecisionReceipt(string id,string owner) =>
+        new() { Id=id, Kind="decision", Label="Earlier decision", KnownTo=[owner], ReaderVisible=false };
 
     private static FactDefinition PrivateFact(string id, string kind, string label, string owner) =>
         new() { Id = id, Kind = kind, Label = label, ReaderVisible = true, KnownTo = [owner] };

@@ -15,17 +15,32 @@ public sealed record CharacterResponse(string Id, string ActorId, string Subject
     public ExperienceRequirement? Knowledge { get; init; }
     public string? Development { get; init; }
     public bool FavorsTrust { get; init; }
+    // At the triggering choice the actor sees this person watching the subject.
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? WitnessId { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ResponseRecall? Recall { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public RelationshipDevelopment? DevelopmentPlan { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Tendency { get; init; }
 }
 
 // Store the actual observers at the moment of the choice. Looking at the
 // current cast on a later visit would give absent people the same memory.
 public sealed record ResponseTrace(string? ResponseId, int? CauseRevision, IReadOnlyList<string> Witnesses)
 {
+    [System.Text.Json.Serialization.JsonInclude]
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    internal IReadOnlyList<PerceivedSignal>? Perceived { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ReplyObservation? ReplyObservation { get; init; }
     internal bool Matches(ResponseTrace? other) => other != null && ResponseId == other.ResponseId &&
-        CauseRevision == other.CauseRevision && Witnesses.SequenceEqual(other.Witnesses);
+        CauseRevision == other.CauseRevision && ReplyObservation==other.ReplyObservation &&
+        Witnesses.SequenceEqual(other.Witnesses) && (Perceived ?? []).SequenceEqual(other.Perceived ?? []);
 }
 
-internal sealed class ResponseIndex
+internal sealed partial class ResponseIndex
 {
     private readonly ILookup<StoryTrigger, CharacterResponse> effects;
     private readonly ILookup<StoryTrigger, CharacterResponse> opportunities;
@@ -35,12 +50,41 @@ internal sealed class ResponseIndex
 
     private ResponseIndex(IReadOnlyList<CharacterResponse> rules)
     {
+        developing = rules.Where(r => r.DevelopmentPlan != null).ToDictionary(r => r.Id, StringComparer.Ordinal);
+        expectationSites=developing.Values.Where(r=>r.DevelopmentPlan!.Expectations!=null).ToDictionary(r=>r.Id,
+            r=>r.DevelopmentPlan!.Expectations!.Encounters.ToDictionary(e=>e.Choice.SceneId,StringComparer.Ordinal),
+            StringComparer.Ordinal);
+        expectationSignals=expectationSites.Values.SelectMany(group=>group.Values.Select(e=>e.Choice)).ToHashSet();
+        observerActions=BindObserverActions(rules);
+        observerPairs=observerActions.Values.Select(r=>(r.DevelopmentPlan!.Concealment!.ObserverId,r.SubjectId)).ToHashSet();
+        expectationSignals.UnionWith(observerActions.Keys);
+        routineSites=developing.Values.Where(r=>r.DevelopmentPlan!.Adaptation!=null).ToDictionary(r=>r.Id,
+            r=>r.DevelopmentPlan!.Adaptation!.Experiences.ToDictionary(e=>(e.Choice.SceneId,e.Choice.ActionId)),
+            StringComparer.Ordinal);
+        var cues=developing.Values.SelectMany(r=>(r.DevelopmentPlan!.Attention?.Details ?? [])
+            .Select(d=>(d.Choice,d.Sense)).Concat((r.DevelopmentPlan.Adaptation?.Experiences ?? [])
+                .Select(d=>(d.Choice,d.Sense)))
+            .Select(d=>(d.Choice,Signal:new PerceivedSignal(r.ActorId,d.Sense)))).Distinct().ToArray();
+        sensorySignals=cues.Where(c=>c.Signal.Sense!="words").ToLookup(c=>c.Choice,c=>c.Signal);
+        expectationSignals.UnionWith(cues.Select(c=>c.Choice));
+        tendencies = developing.Values.ToLookup(r => (r.ActorId, r.SubjectId, r.DevelopmentPlan!.Focus));
+        laterChoices = developing.Values.SelectMany(r => r.DevelopmentPlan!.Plans(r)
+            .Select(option => new ReturnChoice(r, option.Id, r.DevelopmentPlan.Outcome(option.Initiative!.Relationship!))))
+            .ToLookup(x => x.Path.Recall.SceneId, StringComparer.Ordinal);
+        laterShifts=laterChoices.SelectMany(group=>group).Where(c=>c.Path.AfterShift!=0)
+            .Select(c=>c.Owner.Id).ToHashSet(StringComparer.Ordinal);
+        recalls=rules.Where(r=>r.Recall!=null).ToLookup(r=>r.Recall!.SceneId,StringComparer.Ordinal);
         effects = rules.ToLookup(r => r.Effect);
         opportunities = rules.Where(r => r.Opportunity != null).ToLookup(r => r.Opportunity!);
         spoken = rules.Where(r => r.Spoken).ToDictionary(r => r.Id, StringComparer.Ordinal);
         specific = rules.Where(r => r.NoticesCue).Select(r => (r.Cause, r.ActorId)).ToHashSet();
         observers = rules.SelectMany(r => new[] { r.Cause, r.Repair }.OfType<StoryTrigger>()
-            .Select(cue => (cue, r.ActorId))).Distinct().ToLookup(x => x.cue, x => x.ActorId);
+            .Select(cue => (cue, r.ActorId))).Concat(rules.Where(r=>r.WitnessId!=null)
+                .Select(r=>(cue:r.Cause,ActorId:r.WitnessId!)))
+            .Concat(expectationSites.SelectMany(pair=>pair.Value.Values.Select(e=>
+                (cue:e.Choice,ActorId:developing[pair.Key].ActorId))))
+            .Concat(observerActions.Select(pair=>(cue:pair.Key,ActorId:pair.Value.DevelopmentPlan!.Concealment!.ObserverId)))
+            .Distinct().ToLookup(x => x.cue, x => x.ActorId);
     }
 
     internal List<SpokenSpan>? Speech(ResponseTrace? trace, string passage, List<SpokenSpan> original)
@@ -53,13 +97,15 @@ internal sealed class ResponseIndex
         return result.Count == 0 ? null : result;
     }
 
-    internal static ResponseIndex? Bind(BookEdition book)
+    internal static ResponseIndex? Bind(BookEdition book) => book.Responses==null ? null :
+        Bind(book,book.Responses,book.FormatVersion);
+
+    internal static ResponseIndex Bind(BookEdition book,IReadOnlyList<CharacterResponse> responses,int format)
     {
-        if (book.Responses == null) return null;
-        if (book.FormatVersion < 24 || book.Responses.Count is < 1 or > 1024)
+        if (format < 24 || responses.Count is < 1 or > 1024)
             throw new BookValidationException("Character responses need format 24 and 1 to 1,024 approved entries.");
         var ids = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var rule in book.Responses)
+        foreach (var rule in responses)
         {
             if (rule == null || !Text(rule.Id, 120) || !ids.Add(rule.Id) ||
                 rule.Strength is < 1 or > 4 || !Text(rule.Passage, 500) ||
@@ -67,9 +113,16 @@ internal sealed class ResponseIndex
                 rule.SubjectId == "source-narrator" || !Text(rule.ActorId, 200) || !Text(rule.SubjectId, 200) ||
                 !book.CastById!.ContainsKey(rule.ActorId) || !book.CastById.ContainsKey(rule.SubjectId))
                 throw new BookValidationException("Invalid actor, strength, duration, passage or response ID.");
-            ValidateSites(book, rule);
+            ValidateSites(book, rule,format);
         }
-        var index = new ResponseIndex(book.Responses);
+        var index = new ResponseIndex(responses);
+        if (index.tendencies.Any(group => group.Count() > 16) ||
+            responses.Any(r => r.Tendency != null && (format < BookEdition.ThematicDevelopmentFormat ||
+                !Text(r.Tendency, 80) || !index.tendencies.Contains((r.ActorId, r.SubjectId, r.Tendency)))))
+            throw new BookValidationException("A directed tendency needs one to sixteen reviewed changes on the same pair.");
+        if (index.recalls.Any(g=>g.Count()>16) ||
+            index.laterChoices.Any(g=>g.Count()+index.recalls[g.Key].Count()>16))
+            throw new BookValidationException("A later scene supports at most 16 response recollections.");
         if (index.effects.Any(group => group.Count() > 32) || index.opportunities.Any(group => group.Count() > 32) ||
             index.observers.Any(group => group.Count() > 32))
             throw new BookValidationException("A choice supports up to 32 competing responses, offers or witnesses.");
@@ -89,7 +142,7 @@ internal sealed class ResponseIndex
     private static bool Text(string? text, int limit) =>
         !string.IsNullOrWhiteSpace(text) && text.Length <= limit && !text.Any(char.IsControl);
 
-    private static void ValidateSites(BookEdition book, CharacterResponse rule)
+    private static void ValidateSites(BookEdition book, CharacterResponse rule,int format)
     {
         Scene Site(StoryTrigger key)
         {
@@ -105,6 +158,25 @@ internal sealed class ResponseIndex
         }
         var cause = Site(rule.Cause);
         var effect = Site(rule.Effect);
+        if (rule.Recall is {} recall)
+            ValidateRecall(book,rule,cause,effect,recall,format);
+        if (rule.DevelopmentPlan is { } development)
+        {
+            if (development.Adaptation is {} adaptation)
+                ValidateAdaptation(book,rule,effect,adaptation,Site,format);
+            if (development.Attention is {} selection)
+                ValidateAttention(book,rule,effect,selection,Site,format);
+            if (development.Concealment is {} concealment)
+                ValidateConcealment(book,rule,effect,concealment,Site,format);
+            ValidateDevelopment(book, rule, cause, effect, development, format);
+            if (development.Expectations is {} forecasts)
+                ValidateExpectations(book,rule,effect,forecasts,Site,format);
+        }
+        if (rule.WitnessId is {} witness && (format<BookEdition.EncounterFormat ||
+            witness==rule.ActorId || witness==rule.SubjectId ||
+            !cause.People.Any(p=>p.Id==witness && p.ObservesActions) ||
+            !Attention.Sees(cause,witness,rule.ActorId,rule.NoticesCue)))
+            throw new BookValidationException($"Check the additional witness and sightline for '{rule.Id}'.");
         if (cause.Chapter > effect.Chapter ||
             rule.Repair is { } repair && (repair == rule.Cause || repair == rule.Effect || Site(repair).Chapter < cause.Chapter) ||
             rule.Opportunity is { } offer && Site(offer).Chapter < effect.Chapter ||
@@ -123,12 +195,22 @@ internal sealed class ResponseIndex
 
     // Classification for ranking actions that have already passed Eligible.
     internal bool IsOpportunity(Scene scene, StoryAction action) =>
-        opportunities.Contains(new(scene.Id, action.Id));
+        action.RememberedResponse!=null || opportunities.Contains(new(scene.Id, action.Id));
 
     // Only the most recent witnessed cue can earn an offer. A fresh signal,
     // a witnessed correction or spending the offer closes the previous one.
-    internal bool Eligible(Scene scene, Reading state, StoryAction action)
+    internal bool Eligible(Scene scene, Reading state, StoryAction action) =>
+        Eligible(scene,state,action,out _);
+
+    internal bool Eligible(Scene scene,Reading state,StoryAction action,out int? offeredBy)
     {
+        offeredBy = null;
+        if (action.RememberedResponse is {} revision)
+        {
+            offeredBy=revision;
+            return Recalls(scene,state).Any(a=>a.RememberedResponse==revision && a.Id==action.Id &&
+                a.Label==action.Label && a.Passage==action.Passage && a.Minutes==action.Minutes);
+        }
         var key = new StoryTrigger(scene.Id, action.Id);
         if (!opportunities.Contains(key)) return true;
         foreach (var rule in opportunities[key])
@@ -142,7 +224,11 @@ internal sealed class ResponseIndex
                 if (turn.Revision < cause || key.Matches(turn)) break;
                 if (turn.Response?.ResponseId == null || !rule.Effect.Matches(turn)) continue;
                 // A new decision at this site replaces its earlier, competing offer.
-                if (turn.Response.ResponseId == rule.Id && turn.Response.CauseRevision == cause) return true;
+                if (turn.Response.ResponseId == rule.Id && turn.Response.CauseRevision == cause)
+                {
+                    offeredBy = turn.Revision;
+                    return true;
+                }
                 break;
             }
         }
@@ -157,7 +243,8 @@ internal sealed class ResponseIndex
             if (rule.ExpiresMinutes is int duration && state.Minute - turn.Minute >= duration) return null;
             if (turn.Response?.Witnesses.Contains(rule.ActorId) != true) continue;
             if (rule.Repair?.Matches(turn) == true) return null;
-            if (rule.Cause.Matches(turn)) return turn.Revision;
+            if (rule.Cause.Matches(turn)) return rule.WitnessId==null ||
+                turn.Response.Witnesses.Contains(rule.WitnessId) ? turn.Revision : null;
         }
         return null;
     }
@@ -183,24 +270,33 @@ internal sealed class ResponseIndex
         Reading state, StoryAction action, string passage, string? to)
     {
         var key = new StoryTrigger(scene.Id, action.Id);
-        if (!effects.Contains(key) && !observers.Contains(key)) return (passage, to, null);
+        var perception=Perceived(scene,state,key);
+        if (!effects.Contains(key) && !observers.Contains(key) && perception==null) return (passage, to, null);
         var witnesses = observers[key].Where(id => Present(scene, state, id) &&
             Attention.Sees(scene, scene.ViewpointId, id, specific.Contains((key, id)))).ToArray();
+        if (observerActions.TryGetValue(key,out var owner) &&
+            ObserveResponse(book,scene,state,owner,key,passage,witnesses) is {} response)
+            return (response.Passage,to,response.Trace with {Perceived=perception});
         CharacterResponse? winner = null;
         int? cause = null;
         var best = int.MinValue;
         foreach (var rule in effects[key])
         {
-            var revision = rule.Cause == key ? witnesses.Contains(rule.ActorId) ? state.Revision + 1 : (int?)null
+            var revision = rule.Cause == key ? witnesses.Contains(rule.ActorId) &&
+                (rule.WitnessId==null || witnesses.Contains(rule.WitnessId)) ? state.Revision + 1 : (int?)null
                 : LastCue(rule, state);
             if (revision == null || Answered(state, key, revision.Value) ||
                 !CanRespond(book, scene, state, rule)) continue;
             var score = Score(scene, state, rule);
+            if (rule.Tendency != null) score += Change(book, scene, state, rule.ActorId, rule.Tendency,reply:true);
             if (score < best || score == best && string.CompareOrdinal(rule.Id, winner?.Id) >= 0) continue;
             (winner, best, cause) = (rule, score, revision);
         }
-        if (winner == null && witnesses.Length == 0) return (passage, to, null);
-        var trace = new ResponseTrace(winner?.Id, cause, witnesses);
+        if (winner == null && witnesses.Length == 0 && perception==null) return (passage, to, null);
+        var trace = new ResponseTrace(winner?.Id, cause, witnesses){Perceived=perception};
+        if (winner?.DevelopmentPlan?.Concealment is {} hidden &&
+            SawGesture(scene,state,winner.ActorId,hidden.ObserverId))
+            trace=trace with {ReplyObservation=new(winner.Id,state.Revision+1,hidden.ObserverId)};
         return (winner == null ? passage : passage + "\n\n" + winner.Passage, to, trace);
     }
 

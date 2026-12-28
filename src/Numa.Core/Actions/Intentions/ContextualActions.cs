@@ -54,6 +54,8 @@ public static partial class ReaderIntentions
         var previous = match.Groups["again"].Success ? state.CharacterMemories.FindLast(m =>
             m.SceneId == scene.Id && m.Kind == "said-to" && m.CharacterId == scene.ViewpointId &&
             m.SubjectId == latest?.SubjectId && ReadingConcepts.Remembered(state,m)) : null;
+        if (previous?.ReportedSpeech==true)
+            throw new InvalidOperationException("The last instruction was reported indirectly. Give it again or supply the exact words to say.");
         var words = previous?.Item ?? match.Groups["words"].Value;
         var contacts = CharacterDialogue.Contacts(scene).ToList();
         if (words.Length == 0 || contacts.Count == 0)

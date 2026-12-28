@@ -29,6 +29,21 @@
                 </div>
             }
         </div>
+        @if (Segment is null && View.Participation is { } progress)
+        {
+            var remaining = progress.Deadline - View.Minute;
+            <p class="participation-progress" role="status">
+                <strong>@(progress.Paused ? "Paused" : "Agreed steps")</strong>
+                · @progress.Completed of @progress.Total complete · @remaining story @(remaining == 1 ? "minute" : "minutes") left
+                @if (progress.Roles is { } roles)
+                {
+                    <br /><span>Your role · @roles.ViewpointRole</span>
+                    <span> · Partner · @roles.PartnerRole</span>
+                    <br /><span>Limit · @roles.Limit</span>
+                    <span> · Stop with “@roles.StopSignal”</span>
+                }
+            </p>
+        }
         @if (Browser is { } browser)
         {
             var time = browser.Time;
@@ -95,6 +110,16 @@
                             aria-controls="reader-choices" @onclick="() => Change(browser.Move(browser.Page+1))">Next</button>
                 }
             </div>
+        }
+        @if (Segment is null && Alternatives is null && View.PrivateAim is {} aim &&
+            Choices.Any(c=>c.Id==aim.DecisionId))
+        {
+            <details class="interior-note" @key="(View.Id,View.Revision)">
+                <summary>What would this private aim mean?</summary>
+                <p>@aim.Aim</p>
+                <p><strong>Intended impression</strong> @aim.Impression</p>
+                <p>You can choose “@aim.Gesture” with or without this aim. You decide separately whether to act.</p>
+            </details>
         }
         <div class="choice-list" id="reader-choices">
             @if (Alternatives is { } responses)

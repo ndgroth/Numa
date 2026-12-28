@@ -19,14 +19,39 @@ internal static partial class BookValidator
             bool Prior(string? id,int index) => id != null && scenes.TryGetValue(id,out var prior) &&
                 prior.HistoryScope == scene.HistoryScope && prior.ViewpointId == scene.ViewpointId &&
                 prior.Chapter < scene.Chapter && prior.Perspectives != null &&
-                index >= 0 && index < prior.Perspectives.Count;
+                index >= 0 && index < prior.Perspectives.Count && prior.Perspectives[index]?.ParticipantId == null;
 
-            var spans = new Dictionary<(string Topic,string Lane,string? Peer),List<(int Start,int End)>>();
+            bool SocialSource(PerspectiveEvidence entry)
+            {
+                if (entry.ParticipantId is { } actor &&
+                    (entry.ExperienceKey == null || actor == scene.ViewpointId ||
+                     !scene.People.Any(p => p.Id == actor && !p.Masked && !string.IsNullOrWhiteSpace(p.Name) &&
+                        WorldStudy.FindPhrase(entry.Quote,p.Name,StringComparison.Ordinal) >= 0) ||
+                     scene.World?.Reality?.Identities.Any(i => i.ObserverId == scene.ViewpointId &&
+                        i.SubjectId == actor && i.Mode != "recognized") == true)) return false;
+                if (PerspectiveEvidence.Outlook(entry.Kind))
+                    return book.FormatVersion >= BookEdition.OutlookFormat && entry.EarlierSceneId == null &&
+                        (PerspectiveEvidence.Lane(entry.Kind) != "desire" || book.FormatVersion >= BookEdition.EncounterFormat) &&
+                        (!PerspectiveEvidence.ExtendedOutlook(entry.Kind) || book.FormatVersion>=BookEdition.RelationshipOutlookFormat) &&
+                        (!PerspectiveEvidence.NeedsCounterpart(entry.Kind) || entry.TowardId!=null) &&
+                        (entry.ExperienceKey == null || entry.TowardId == null && OutlookHistory.CanLink(scene,entry));
+                if (entry.ExperienceKey != null) return false;
+                if (!PerspectiveEvidence.Social(entry.Kind)) return true;
+                if (book.FormatVersion < BookEdition.InfluenceFormat) return false;
+                if (!PerspectiveEvidence.Exposure(entry.Kind)) return entry.EarlierSceneId == null;
+                if (entry.EarlierSceneId is not string id || entry.EarlierIndex is not int index || !Prior(id,index))
+                    return false;
+                return scenes[id].Perspectives[index] is { Kind:"pretends" or "withholds" } attempt &&
+                    attempt.TowardId == entry.TowardId && attempt.Topic == entry.Topic;
+            }
+
+            var spans = new Dictionary<(string Topic,string Lane,string? Peer,string? Participant),List<(int Start,int End)>>();
             foreach (var entry in scene.Perspectives)
             {
                 if (entry == null || !PerspectiveEvidence.Valid(entry.Kind,entry.Topic,entry.Quote) ||
-                    !LiteraryCue.Anchored(scene.Passage,entry.Quote) ||
-                    PerspectiveEvidence.Directed(entry.Kind) != (entry.TowardId != null) ||
+                    !LiteraryCue.Anchored(scene.Passage,entry.Quote) || !SocialSource(entry) ||
+                    !PerspectiveEvidence.Outlook(entry.Kind) &&
+                        PerspectiveEvidence.Directed(entry.Kind) != (entry.TowardId != null) ||
                     entry.TowardId is { } peer && (peer == scene.ViewpointId ||
                         !scene.People.Any(p => p.Id == peer && !p.Masked && !string.IsNullOrWhiteSpace(p.Name)) ||
                         scene.World?.Reality?.Identities.Any(i => i.ObserverId == scene.ViewpointId &&
@@ -34,7 +59,7 @@ internal static partial class BookValidator
                     (entry.EarlierSceneId == null) != (entry.EarlierIndex == null) ||
                     entry.EarlierIndex is int index && !Prior(entry.EarlierSceneId,index))
                     throw new BookValidationException($"'{scene.Id}' has unsupported or misattributed viewpoint evidence.");
-                var key = (StoryEngine.MatchText(entry.Topic),PerspectiveEvidence.Lane(entry.Kind),entry.TowardId);
+                var key = (StoryEngine.MatchText(entry.Topic),PerspectiveEvidence.Lane(entry.Kind),entry.TowardId,entry.ParticipantId);
                 if (!spans.TryGetValue(key,out var ranges)) spans.Add(key,ranges=[]);
                 var start = scene.Passage.IndexOf(entry.Quote,StringComparison.Ordinal);
                 int end = start+entry.Quote.Length;

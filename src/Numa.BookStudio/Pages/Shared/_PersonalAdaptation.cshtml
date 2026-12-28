@@ -1,0 +1,77 @@
+@using Numa.Core
+@model EditModel
+@{
+    var scene=Model.Draft.Scenes[Model.Index];
+    var arc=Model.Draft.PrivateDecisions?.SingleOrDefault(p=>p.Viewpoint==scene.Viewpoint && p.Order==scene.Order)?.Adaptation;
+}
+<details open="@(arc!=null)">
+    <summary>Routine, coping and self-perception</summary>
+    <p>Choose <strong>Reflect on a changing routine</strong>. Cite an exact detail in this scene above, then write the private question, hope and fear. Use the same routine name for a later reassessment on this route. A new position supersedes the earlier one for future decisions.</p>
+    <label>Routine name<input name="inner.arc.routine" maxlength="100" value="@arc?.Routine" /></label>
+    <div class="pair">
+        <label>Practice occasions for familiarity<input type="number" min="2" max="8" name="inner.arc.familiar" value="@(arc?.FamiliarAfter ?? 2)" /></label>
+        <label>Unresolved strains for sensitivity<input type="number" min="1" max="8" name="inner.arc.sensitive" value="@(arc?.SensitiveAfter ?? 1)" /></label>
+    </div>
+    <label>Minutes for one strain to fade, optional<input type="number" min="1" max="525600" name="inner.arc.recovery" value="@arc?.RecoveryMinutes" /></label>
+    <p>Use two to eight earlier decisions from different chapters, in order. Cite their outcome and what the character made of it then. Start with practice or strain. The earlier choice list under Changing expectations includes scene orders and choice numbers.</p>
+    @for(int i=0;i<8;i++)
+    {
+        var row=arc?.Occasions.ElementAtOrDefault(i);
+        var key=$"inner.arc.past{i}.";
+        <details open="@(row!=null || i<2)">
+            <summary>Occasion @(i+1) @row?.Cue</summary>
+            <div class="pair">
+                <label>Scene order<input name="@(key+"order")" type="number" value="@row?.Order" /></label>
+                <label>Choice number<input name="@(key+"choice")" type="number" min="1" value="@row?.Choice" /></label>
+            </div>
+            <label>Exact outcome phrase<input name="@(key+"cue")" maxlength="220" value="@row?.Cue" /></label>
+            <label>Effect<select name="@(key+"effect")">
+                <option value="routine" selected="@(row?.Effect=="routine")">Practice</option>
+                <option value="strain" selected="@(row?.Effect=="strain")">Practice under strain</option>
+                @if (i>0)
+                {
+                    <option value="relief" selected="@(row?.Effect=="relief")">Relief from one strain</option>
+                    <option value="break" selected="@(row?.Effect=="break")">Interrupt practice while retaining strain</option>
+                }
+            </select></label>
+            <label>What it meant then<textarea name="@(key+"meaning")" maxlength="360">@row?.Meaning</textarea></label>
+        </details>
+    }
+    <details open="@(arc?.Reflections!=null)">
+        <summary>How the experience feels now</summary>
+        <p>Starting means the practice is still new. Practised means familiar. Guarded means sensitive to strain. Mixed means both familiar and sensitive. An interruption leaves strain independent. Write only what is true of every history reaching that point.</p>
+        @foreach(var phase in AdaptationEdit.Phases)
+        {
+            <label>@phase<textarea name="@("inner.arc.now."+phase)" maxlength="480">@arc?.Reflections?.GetValueOrDefault(phase)</textarea></label>
+        }
+    </details>
+    <p>Offer two or three distinct ways the character could understand themselves here. Familiarity and compliance cannot select a preference or grant agreement. Use only positions that fit the character.</p>
+    @for(int i=0;i<3;i++)
+    {
+        var position=arc?.Positions.ElementAtOrDefault(i);
+        var key=$"inner.arc.position{i}.";
+        <label>Private position @(i+1)<select name="@(key+"stance")">
+            <option value="">None</option>
+            @foreach(var stance in AdaptationEdit.Stances)
+            {<option value="@stance" selected="@(position?.Stance==stance)">@SelfAssessment.Label(stance)</option>}
+        </select></label>
+        <label>Self-understanding in the character’s voice<textarea name="@(key+"meaning")" maxlength="480">@position?.Meaning</textarea></label>
+    }
+    <details open="@(arc?.Decisions.Count>0)">
+        <summary>Decisions following the reflection</summary>
+        <p>Require a position, an experience or both. Leave an independent way onward. Link a later choice using Required moment and the routine fields in its own scene.</p>
+        @for(int i=0;i<6;i++)
+        {
+            var decision=arc?.Decisions.ElementAtOrDefault(i);
+            var key=$"inner.arc.next{i}.";
+            <label>Decision @(i+1)<select name="@(key+"choice")">
+                <option value="">No condition</option>
+                @foreach(var (j,choice) in scene.Choices.Index())
+                {<option value="@(j+1)" selected="@(decision?.Choice==j+1)">@choice.Label</option>}
+            </select></label>
+            <div class="pair">
+                <partial name="_AdaptationCondition" model="@((key,decision?.Condition))" />
+            </div>
+        }
+    </details>
+</details>

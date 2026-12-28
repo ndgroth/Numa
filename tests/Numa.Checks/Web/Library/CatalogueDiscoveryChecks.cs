@@ -65,11 +65,11 @@ internal static class CatalogueDiscoveryChecks
         var sequence = preview with { Captions = null, Teaser = [new(3, "Opening"), new(1, "Next"), new(2, "Last")] };
         ShopPreviewPackage Read(ShopPreviewPackage input) => ShopPreviewPackage.Parse(
             System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(input, System.Text.Json.JsonSerializerOptions.Web));
-        var legacy = sequence with { Teaser = [new(0, "Cover"), .. sequence.Teaser!] };
+        var legacy = sequence with { Teaser = [new(0, "Cover"), .. sequence.Teaser!, new(1, "Repeated")] };
         Check.That(Read(new(1, [preview])).Books.Single().Card().Teasers.Count == 2 &&
             Read(new(2, [legacy])).Books.Single().Card().Teasers.Select(t => t.Text)
-                .SequenceEqual(["Next", "Last", "Opening", "Cover"]),
-            "legacy previews play numbered scenes in order before an optional cover");
+                .SequenceEqual(["Next", "Last", "Opening"]),
+            "legacy previews play each numbered scene once without inserting a cover");
         try
         {
             Read(new(2, [sequence with { Teaser = [new(4, "Unknown"), new(1, "Next"), new(2, "Last")] }]));
@@ -127,6 +127,9 @@ internal static class CatalogueDiscoveryChecks
         Check.That(playback.Select(t => t.Text).SequenceEqual(Enumerable.Range(1,8).Select(i => $"Scene {i}")) &&
             reviewed.Frames.Select(t => t.Image).SequenceEqual(Enumerable.Range(1,8).Reverse()),
             "an edition teaser plays in scene number order without changing its reviewed register");
+        var shortEdition = reviewed with { Version = 2, Frames = [reviewed.Frames[1], reviewed.Frames[6]] };
+        Check.That(shortEdition.For(owned.Id, owned.Edition, digest).Select(f => f.Text)
+            .SequenceEqual(["Scene 2", "Scene 7"]), "sparse teaser numbers play in order without synthetic scenes");
         try
         {
             reviewed.For(owned.Id, owned.Edition, new string('B', 64));

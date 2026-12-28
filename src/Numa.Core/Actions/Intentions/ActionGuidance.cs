@@ -46,7 +46,7 @@ public static partial class ReaderIntentions
                 var old=state.CharacterMemories.FindLast(m=>m.CharacterId==scene.ViewpointId &&
                     m.SubjectId==person.Id && m.Kind=="said-to" && m.Item.TrimEnd().EndsWith('?') &&
                     ReadingConcepts.Remembered(state,m));
-                if(old!=null && old.Item.IndexOfAny(['“','”','«','»','"'])<0)
+                if(old is {ReportedSpeech:false} && old.Item.IndexOfAny(['“','”','«','»','"'])<0)
                 {
                     var mode=old.Language==null?"":(fr?" en ":" in ")+old.Language;
                     var line=fr?$"Dire à {person.Name}{mode} : «{old.Item}»":$"Tell {person.Name}{mode}, “{old.Item}”";

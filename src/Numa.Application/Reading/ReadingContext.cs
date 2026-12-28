@@ -144,7 +144,13 @@ public sealed record ReadingContext(string Time, DateTimeOffset SavedAt,
             !id.StartsWith("clock:", StringComparison.Ordinal);
     }
 
-    private static IReadOnlyList<ReadingChange> LatestChanges(BookEdition book, SavedRun save,
+    internal static IReadOnlyList<FactDefinition> VisibleFacts(BookEdition book, Scene scene, Reading state)
+    {
+        var held = state.Facts.ToHashSet(StringComparer.Ordinal);
+        return book.Facts.Where(f => held.Contains(f.Id) && FactVisibility.ForViewpoint(f, scene)).ToArray();
+    }
+
+    internal static IReadOnlyList<ReadingChange> LatestChanges(BookEdition book, SavedRun save,
         Scene scene, IReadOnlyList<FactDefinition> visible)
     {
         var state = save.State;

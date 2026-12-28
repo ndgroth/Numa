@@ -35,6 +35,35 @@ Studio binds each exact label to its published action ID. A later scene can use 
 
 The reader sees the current wording for their character. The engine checks prepared actions and their aliases, including typed requests. A track does not teach a model a new interaction or rewrite a character's anatomy, speech channels or existing capability profile. Author the feasible actions and their consequences in the edition.
 
+## Spacing, retention and distinct encounters
+
+Format 12 adds an optional `adaptation` schedule to the rule above. Supply a local quotation in `evidence`. The time between exercises is measured in story minutes. Reopening the menu, rereading a page and reloading a save consume none of that time. A successful repetition can count again under a time-only schedule once its minimum interval has passed.
+
+Use format 56 when a single occasion should count only once, even if it runs across scenes. For example, a conductor can repeat a call during a rehearsal without giving the orchestra experience of another rehearsal. Add the following object as the track’s `adaptation` value.
+
+```json
+{
+  "minimumSpacing": 0,
+  "relaxEvery": 5,
+  "retained": 1,
+  "evidence": "The exercise counts once per rehearsal. After five idle minutes a step is lost, but one remains.",
+  "encounter": "market",
+  "sense": "hearing",
+  "cue": "The velin rises."
+}
+```
+
+In this example, Pell is listening to Ira. Set `actorId` to Pell’s local ID and use an `expectation` track. On the [spoken choice](hearing-actions.md), identify Ira as speaker and Pell as an intended listener or a supported overhearer. Put the exact cue in the outcome. Seeing Ira raise a baton or hearing only “velin” leaves Pell’s expectation unchanged. If Pell hears the full call on a later attempt, this rehearsal can then count for Pell. A separate sight track can record the gesture independently.
+
+- Keep the same encounter name while the characters are still in the same rehearsal. Supply a different name at the next rehearsal. A qualifying experience counts once per actor, track, encounter and history. Repetition during that occasion cannot keep refreshing a benefit that would otherwise fade.
+- Keep the same scale, spacing and retention across appearances of the track. The local quotation, cue, wording and encounter can change. If a later scene only checks a track, keep the same kind of schedule and omit the cue and sense when it has no local experiences.
+- Cite a cue in every outcome that can provide experience. For the viewpoint’s own practice, the completed action can suffice. For an observer specify `sight` or `hearing`. The exact detail must appear in that person’s own receipt. A skipped decision, an interrupted turn or a fragment cannot establish the experience.
+- `minimumSpacing` is the minimum time between qualifying experiences, even across different encounters. Each complete `relaxEvery` interval of inactivity moves the current level one step toward its initial value. Up to `retained` earned steps survive. If a fresh rehearsal follows a lapse, the journal uses the effective level just before the rehearsal. Earlier entries retain their original values.
+
+An observer may later act on their expectation, including on a different viewpoint’s route in the same history. A separate history with a matching key requires its own evidence. The encounter name and level remain private. A habit can make a movement familiar without establishing willingness, a change in identity or permission to continue. Keep participation decisions and recognition evidence separate.
+
+Run `dotnet run --project tests/Numa.Checks -- --character-development` to exercise the authoring rules, played repetitions, a missed spoken cue, an observer’s later reply, expiry, retraining, separate histories and an offline reader fork.
+
 ## Give another actor alternatives
 
 Studio can propose a cited `world.plans` entry for another participant at this site. Its rule contains `actorId`, a delay in story minutes and two to four ordered `options`. Each option has a private `intention` and an outward `observation`. Use `whenEnvironment` or `afterDevelopment` for conditional options. End with a fallback. The plan begins on scene entry. Keep the observation limited to what someone arriving here could discover.

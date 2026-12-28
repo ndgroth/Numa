@@ -1,0 +1,324 @@
+@model EditModel
+@{
+    var draft=Model.Draft;
+    var scene=draft.Scenes[Model.Index];
+    var partners=ExchangeEdit.Partners(draft,scene).ToArray();
+    var rules=(draft.Exchanges ?? []).Where(x=>x.Viewpoint==scene.Viewpoint && x.Order==scene.Order).ToArray();
+    var incoming=(draft.Exchanges ?? []).Where(x=>x.Viewpoint==scene.Viewpoint && x.LaterOrder==scene.Order);
+    var posted=Model.Error!=null && Context.Request.HasFormContentType
+        ? await Context.Request.ReadFormAsync(Context.RequestAborted) : null;
+    var selected=posted?["exchange.slot"].ToString() ?? Context.Request.Query["exchangeRule"].ToString();
+    int slot=int.TryParse(selected,out int n) && n>=0 && n<=rules.Length ? n : Math.Min(1,rules.Length);
+    var current=slot>0 ? rules[slot-1] : null;
+    var rule=current?.Rule;
+    var plan=current?.FollowThrough;
+    var appraisal=rule?.Appraisal;
+    var capability=appraisal?.Capability;
+    var address=rule?.Address;
+    var moods=(scene.World?.Reality?.Rule.Dispositions ?? [])
+        .Where(d=>d.Kind=="emotion" && partners.Any(p=>p.Id==d.ActorId) && (rule==null || d.ActorId==rule.TargetId)).ToArray();
+    string Name(string id)=>draft.Cast.FirstOrDefault(c=>c.Id==id)?.Name ?? id;
+    string? Value(string key,string? original)=>posted!=null && posted.ContainsKey("exchange."+key)
+        ? posted["exchange."+key].ToString() : original;
+}
+@foreach(var link in incoming)
+{
+    int origin=draft.Scenes.FindIndex(s=>s.Order==link.Order && s.Viewpoint==link.Viewpoint);
+    <p class="hint">Choice @link.LaterChoice depends on an exchange with @Name(link.Rule.TargetId) · @link.Stage.
+        <a asp-page="/Edit" asp-route-id="@Model.Book.Id" asp-route-kind="scene" asp-route-index="@origin"
+           asp-fragment="exchange-rule">Review the earlier exchange</a> before changing this choice.</p>
+}
+@if(partners.Length>0 || rules.Length>0)
+{
+    <details id="exchange-rule" open="@(current!=null || selected.Length>0)">
+        <summary>Replies to free-form speech · @rules.Length approved</summary>
+        <p>Review one listener’s answer to words the reader addresses to them here. The listener must be able to hear and reply.
+            Each approval or withdrawal rebuilds locally. Publication is separate.</p>
+        @if(rules.Length>0)
+        {
+            <p class="hint">Save any edits before opening a different reply.</p>
+            <div class="actions">
+                @foreach(var (i,x) in rules.Index())
+                {
+                    <a asp-page="/Edit" asp-route-id="@Model.Book.Id" asp-route-kind="scene" asp-route-index="@Model.Index"
+                       asp-route-exchangeRule="@(i+1)" asp-fragment="exchange-rule">@(i+1) · @Name(x.Rule.TargetId) · @x.Rule.Act · @(x.Rule.Expression ?? x.Rule.Topic)</a>
+                }
+                @if (rules.Length<16)
+                {
+                    <a asp-page="/Edit" asp-route-id="@Model.Book.Id" asp-route-kind="scene" asp-route-index="@Model.Index"
+                       asp-route-exchangeRule="0" asp-fragment="exchange-rule">New reply</a>
+                }
+            </div>
+        }
+        <input type="hidden" name="exchange.slot" value="@slot" />
+        <fieldset>
+            <legend>@(slot==0 ? "New reply" : $"Reply {slot} · {Name(rule!.TargetId)}")</legend>
+            <div class="pair">
+                <label>Listener<select name="exchange.target">
+                    <option value="">Select a conversation partner</option>
+                    @foreach(var p in partners.Where(p=>rule==null || p.Id==rule.TargetId))
+                    {
+                        <option value="@p.Id" selected="@(p.Id==Value("target",rule?.TargetId))">@p.Name</option>
+                    }
+                </select></label>
+                <label>Speech act<select name="exchange.act">
+                    @foreach(var act in new[]{"request","demand","proposition","threat","insult","confession","bargain","provocation"})
+                    {<option value="@act" selected="@(act==Value("act",rule?.Act))">@act</option>}
+                </select></label>
+            </div>
+            <label>Exact cue in this scene · 6–240 characters
+                <input name="exchange.cue" maxlength="240" value="@Value("cue",rule?.Cue)" />
+            </label>
+            <div class="pair">
+                <label>Topic<select name="exchange.topic">
+                    @foreach(var topic in new[]{"general","intimacy","expression"})
+                    {<option value="@topic" selected="@(topic==Value("topic",rule?.Topic))">@topic</option>}
+                </select></label>
+                <label>Decision<select name="exchange.decision">
+                    @foreach(var decision in new[]{"decline","challenge","defer","clarify","acknowledge"})
+                    {<option value="@decision" selected="@(decision==Value("decision",rule?.Decision))">@decision</option>}
+                </select></label>
+            </div>
+            <label>Exact opening words for the expression topic only
+                <input name="exchange.expression" maxlength="180" value="@Value("expression",rule?.Expression)" />
+            </label>
+            <p class="hint">Intimate approaches, threats and insults require a refusal. A reply cannot grant consent, perform a requested act or commit someone else to it. Keep private motives and editorial notes out of the reader’s text.</p>
+            @foreach(var (key,title,line) in new[]{
+                ("reply","Spoken reply",rule?.Reply),("second","Different wording of the same decision",rule?.Second),
+                ("publicReply","With other listeners present",rule?.PublicReply),
+                ("insist","When the speaker insists",rule?.Insist),("apology","After an apology",rule?.Apology),
+                ("withdraw","After the speaker takes it back",rule?.Withdraw),("explain","After a clarification",rule?.Explain)})
+            {
+                <label>@title · unquoted<input name="exchange.@key" maxlength="180" value="@Value(key,line)" /></label>
+            }
+            <label class="inline"><input name="exchange.allowWording" type="checkbox" value="yes"
+                checked="@(posted==null ? rule?.AllowWording==true : posted["exchange.allowWording"]=="yes")" />
+                Allow the wording service to choose between the approved private openings. Rules with an appraisal or concealed address always use local wording.</label>
+            <label>Optional visible gesture · one sentence without speech
+                <input name="exchange.gesture" maxlength="180" value="@Value("gesture",rule?.Gesture)" />
+            </label>
+            <label class="inline"><input name="exchange.gestureReviewed" type="checkbox" value="yes" />
+                I checked all gestures, including any laugh. Each is visible here and implies no further act, permission or private knowledge.</label>
+            <label>Trust cost · 0–2<input name="exchange.trust" type="number" min="0" max="2" value="@Value("trust",rule?.TrustCost.ToString() ?? "1")" /></label>
+        </fieldset>
+        <datalist id="exchange-facts">
+            @foreach(var fact in draft.Facts.Take(128)){<option value="@fact.Id"></option>}
+        </datalist>
+        <details open="@(address!=null || Value("address.mode",null)=="approve")">
+            <summary>Optional recognition and forms of address</summary>
+            <p>A listener may recognise the speaker and keep that knowledge private. Include the safe address in at least one opening line. Omit every withheld phrase from both openings, public and follow-up replies, gestures, mood responses and summonses.</p>
+            <label>Safe form of address<input name="exchange.address.public" maxlength="100" value="@Value("address.public",address?.PublicName)" /></label>
+            <label>Passage showing company throughout this encounter, if any
+                <input name="exchange.address.company" maxlength="240" value="@Value("address.company",address?.CompanyCue)" /></label>
+            <p class="hint">An exact local quotation keeps the reply public even if a bystander has no speaking role. This gives them no memory of the exchange.</p>
+            <label>Withheld names or phrases · one per line, up to 12, 120 characters each
+                <textarea name="exchange.address.withheld" rows="3">@Value("address.withheld",address==null ? null : string.Join("\n",address.Withheld))</textarea>
+            </label>
+            <div class="pair">
+                <label>Recognition fact ID · known to the listener and hidden from the speaker
+                    <input name="exchange.address.recognition" list="exchange-facts" value="@Value("address.recognition",address?.RecognitionFact)" /></label>
+                <label>Disclosure fact ID · known to both
+                    <input name="exchange.address.disclosure" list="exchange-facts" value="@Value("address.disclosure",address?.DisclosureFact)" /></label>
+            </div>
+            <p class="hint">Leave both facts and the private reply empty to keep the address concealed throughout. Shared disclosure can enable the private line only when they are alone.</p>
+            <label>Optional private reply after shared disclosure · unquoted
+                <input name="exchange.address.private" maxlength="180" value="@Value("address.private",address?.PrivateReply)" /></label>
+            <label>Form of address on reply approval<select name="exchange.address.mode">
+                <option value="">Keep existing address rules</option>
+                <option value="approve">Approve these address rules</option>
+                @if(address!=null){<option value="clear">Remove the address rules and private reply</option>}
+            </select></label>
+        </details>
+        <details open="@(appraisal!=null || Value("appraisal.mode",null)=="approve")">
+            <summary>Optional listener mood and physical feasibility</summary>
+            <p>A listener may refuse with amusement or anger. Use an existing emotion belonging to this listener, an act-specific capability, or both. Each answer must preserve the refusal. Keep physical limits and private knowledge out of public replies.</p>
+            @if(moods.Length==0)
+            {
+                <p class="hint">No cited disposition is available for this listener here. An ordinary reply can stand on its own.</p>
+            }
+            <div class="pair">
+                @foreach(var (key,title,prior) in new[]{("good","Good mood",appraisal?.GoodMood),("bad","Bad mood",appraisal?.BadMood)})
+                {
+                    <label>@title<select name="exchange.appraisal.@key">
+                        <option value="">No disposition</option>
+                        @foreach(var mood in moods)
+                        {
+                            <option value="@mood.Key" selected="@(Value("appraisal."+key,prior)==mood.Key)">@Name(mood.ActorId) · @mood.Key · @mood.Kind</option>
+                        }
+                    </select></label>
+                }
+            </div>
+            <label>Amused refusal · unquoted<input name="exchange.appraisal.amused" maxlength="180" value="@Value("appraisal.amused",appraisal?.Amused)" /></label>
+            <label>Optional visible laugh or gesture · no speech<input name="exchange.appraisal.laugh" maxlength="180" value="@Value("appraisal.laugh",appraisal?.Laugh)" /></label>
+            <label>Angry refusal · unquoted<input name="exchange.appraisal.angry" maxlength="180" value="@Value("appraisal.angry",appraisal?.Angry)" /></label>
+            <label>If amused in company · optional<input name="exchange.appraisal.publicAmused" maxlength="180" value="@Value("appraisal.publicAmused",appraisal?.PublicAmused)" /></label>
+            <label>If angry in company · optional<input name="exchange.appraisal.publicAngry" maxlength="180" value="@Value("appraisal.publicAngry",appraisal?.PublicAngry)" /></label>
+            <p class="hint">Leave either line empty to use the ordinary public reply for that mood. Each variation needs its own corresponding mood key.</p>
+            <label>Condition for an approved approach or summons<select name="exchange.appraisal.requireAnger">
+                <option value="no">Use the ordinary trigger</option>
+                <option value="yes" selected="@(Value("appraisal.requireAnger",appraisal?.RequireAngerForPursuit==true ? "yes" : null)=="yes")">Require the listener’s bad mood as well</option>
+            </select></label>
+            <fieldset>
+                <legend>Ability required for one particular act</legend>
+                <p>Separate the physical condition from what this listener can know. An utterance cannot create a bodily condition. Use an existing fact for each limit, with an independent disclosure fact where supported.</p>
+                <label>Specific words in the speaker’s claim<input name="exchange.appraisal.claim" maxlength="180" value="@Value("appraisal.claim",appraisal?.Claim)" /></label>
+                <p class="hint">Required for a capability unless the exact opening expression identifies the act. A general demand or a topic alone cannot identify it.</p>
+                <label>Optional private refusal when the listener knows the act is infeasible<input name="exchange.appraisal.dismissal" maxlength="180" value="@Value("appraisal.dismissal",appraisal?.Dismissal)" /></label>
+                @if(ExchangeEdit.LocalLimits(capability))
+                {
+                    <label>Act-specific ability key<input name="exchange.appraisal.key" maxlength="100" value="@Value("appraisal.key",capability?.Key)" /></label>
+                    @for(int i=0;i<2;i++)
+                    {
+                        var limit=capability?.Limits.ElementAtOrDefault(i);
+                        var prefix=$"appraisal.limit{i}.";
+                        <fieldset>
+                            <legend>Limit @(i+1)</legend>
+                            <div class="pair">
+                                <label>Duration<select name="exchange.@(prefix)duration">
+                                    <option value="">Unused</option>
+                                    @foreach(var duration in new[]{"temporary","ongoing","permanent"})
+                                    {<option value="@duration" selected="@(Value(prefix+"duration",limit?.Duration)==duration)">@duration</option>}
+                                </select></label>
+                                <label>Active condition fact ID<input name="exchange.@(prefix)fact" list="exchange-facts" value="@Value(prefix+"fact",limit?.Fact)" /></label>
+                            </div>
+                            <label>Exact evidence in this scene<input name="exchange.@(prefix)evidence" maxlength="480" value="@Value(prefix+"evidence",limit?.Evidence)" /></label>
+                            <div class="pair">
+                                <label>Fact that ends this limit, if applicable<input name="exchange.@(prefix)release" list="exchange-facts" value="@Value(prefix+"release",limit?.ReleaseFact)" /></label>
+                                <label>Fact disclosing it to this listener<input name="exchange.@(prefix)disclosure" list="exchange-facts" value="@Value(prefix+"disclosure",limit?.DisclosureFact)" /></label>
+                            </div>
+                            @if(limit!=null)
+                            {<label class="inline"><input name="exchange.@(prefix)remove" type="checkbox" value="yes" /> Remove this limit on replacement</label>}
+                        </fieldset>
+                    }
+                }
+                else
+                {
+                    <p>The existing capability <strong>@capability?.Key</strong> has conditions beyond this form. Keep it intact or explicitly remove it.</p>
+                }
+                <label>Physical limits on appraisal review<select name="exchange.appraisal.capability">
+                    <option value="">Keep existing limits</option>
+                    @if(ExchangeEdit.LocalLimits(capability)){<option value="approve">Save these local limits</option>}
+                    @if(capability!=null){<option value="clear">Remove the capability, claim and private dismissal</option>}
+                </select></label>
+                <label>Optional physical choice requiring this ability<select name="exchange.appraisal.physical">
+                    <option value="">No linked physical choice</option>
+                    @foreach(var (i,c) in scene.Choices.Index())
+                    {
+                        if(ExchangeEdit.PhysicalCandidate(c))
+                        {<option value="@(i+1)" selected="@(Value("appraisal.physical",current?.PhysicalChoice?.ToString())==(i+1).ToString())">@(i+1) · @c.Label</option>}
+                    }
+                </select></label>
+                <p class="hint">Link only an existing physical action that needs this exact ability. Saying the words remains possible. Leave an independent way forward.</p>
+            </fieldset>
+            <label class="inline"><input type="checkbox" name="exchange.appraisal.reviewed" value="yes" />
+                I checked the listener’s dispositions and refusal wording, the evidence for any limits, and what this listener knows.</label>
+            <label>Appraisal on reply approval<select name="exchange.appraisal.mode">
+                <option value="">Keep existing appraisal</option>
+                <option value="approve">Approve these mood and capability settings</option>
+                @if(appraisal!=null){<option value="clear">Remove the appraisal and all its limits</option>}
+            </select></label>
+        </details>
+        <details open="@(Value("stage",current?.Stage)!=null)">
+            <summary>Optional requirement for a later choice</summary>
+            <p>Choose an ordinary decision in a later chapter on this route. Keep another way forward. Clear all three fields to remove the requirement.</p>
+            <div class="pair">
+                <label>Later scene order<input name="exchange.laterOrder" type="number" min="@(scene.Order+1)" value="@Value("laterOrder",current?.LaterOrder?.ToString())" /></label>
+                <label>Choice number, starting at 1<input name="exchange.laterChoice" type="number" min="1" value="@Value("laterChoice",current?.LaterChoice?.ToString())" /></label>
+            </div>
+            <label>Required stage<select name="exchange.stage">
+                <option value="">No requirement</option>
+                @foreach(var stage in new[]{"heard","unresolved","insist","apology","withdraw","explain"})
+                {<option value="@stage" selected="@(stage==Value("stage",current?.Stage))">@stage</option>}
+            </select></label>
+            <p class="hint">Heard includes any stage. Unresolved covers the opening, insistence and clarification.</p>
+        </details>
+        <details open="@(plan!=null || posted?["exchange.follow.approve"].ToString()=="yes")">
+            <summary>Optional approach or delayed summons</summary>
+            <p>Use an item placed or held at the destination. The approach must lead there. Leave another ordinary choice to stay here. A summons needs its own later scene and a choice to answer. Neither the words nor the gesture establish agreement or complete a physical act.</p>
+            <div class="pair">
+                <label>Trigger<select name="exchange.follow.trigger">
+                    @foreach(var stage in new[]{"insist","opening"})
+                    {<option value="@stage" selected="@(stage==Value("follow.trigger",plan?.Trigger))">@stage</option>}
+                </select></label>
+                <label>Existing item ID<input name="exchange.follow.item" value="@Value("follow.item",plan?.ItemId)" /></label>
+            </div>
+            <label>Destination scene order<input type="number" min="@(scene.Order+1)" name="exchange.follow.destination" value="@Value("follow.destination",plan?.DestinationOrder.ToString())" /></label>
+            <p class="hint">For a delayed summons only, leave both immediate choices off.</p>
+            <div class="pair">
+                @foreach(var (key,title,choice) in new[]{("route","Approach now",plan?.RouteChoice),("resist","Resist now",plan?.ResistChoice)})
+                {
+                    <label>@title<select name="exchange.follow.@key">
+                        <option value="0">Off</option>
+                        @foreach(var (i,c) in scene.Choices.Index())
+                        {
+                            if(c.Participation==null && c.ParticipationRequires==null)
+                            {<option value="@(i+1)" selected="@(Value("follow."+key,choice?.ToString())==(i+1).ToString())">@(i+1) · @c.Label</option>}
+                        }
+                    </select></label>
+                }
+            </div>
+            <label>Visible attempt · one unquoted line<input name="exchange.follow.attempt" maxlength="360" value="@Value("follow.attempt",plan?.Attempt)" /></label>
+            <div class="pair">
+                <label>Later scene order where this listener can speak<input type="number" min="@(scene.Order+1)" name="exchange.follow.order" value="@Value("follow.order",plan?.SummonOrder.ToString())" /></label>
+                <label>Choice number to answer the summons<input name="exchange.follow.answer" type="number" min="1" value="@Value("follow.answer",plan?.AnswerChoice.ToString())" /></label>
+            </div>
+            <label>Spoken summons · unquoted<input name="exchange.follow.summons" maxlength="240" value="@Value("follow.summons",plan?.Summons)" /></label>
+            <details open="@(plan?.Steps!=null)">
+                <summary>Intermediate stops and alternative routes</summary>
+                <p>The first approach and resistance choices above start the route. Add a row for each further leg or alternative. Use existing travel choices and a separate way to resist at each stop. Keep an independent way forward.</p>
+                <p>For a route after the summons, enter the summons scene and its answer choice as a row with resistance. The same listener must be present throughout. Routes can have up to six legs and three alternatives per scene.</p>
+                @for(int i=0;i<Numa.Core.ConfrontationPlan.MaximumSteps;i++)
+                {
+                    var step=plan?.Steps?.ElementAtOrDefault(i);
+                    string prefix=$"follow.step{i}.";
+                    <fieldset>
+                        <legend>Route option @(i+1)</legend>
+                        <label>From scene order<input name="exchange.@(prefix)order" type="number" min="@scene.Order" value="@Value(prefix+"order",step?.Order.ToString())" /></label>
+                        <div class="pair">
+                            <label>Travel choice number<input name="exchange.@(prefix)route" type="number" min="1" value="@Value(prefix+"route",step?.RouteChoice.ToString())" /></label>
+                            <label>Resistance choice number<input name="exchange.@(prefix)resist" type="number" min="1" value="@Value(prefix+"resist",step?.ResistChoice.ToString())" /></label>
+                        </div>
+                    </fieldset>
+                }
+                @if(plan?.Steps!=null)
+                {<label class="inline"><input name="exchange.follow.clearSteps" type="checkbox" value="yes" /> Remove all additional routes after blanking the rows.</label>}
+            </details>
+            <p class="hint">Count both times from the triggering exchange. Expiry must come after the delay.</p>
+            <div class="pair">
+                <label>Delay in minutes<input type="number" min="1" max="525599" name="exchange.follow.delay" value="@Value("follow.delay",plan?.DelayMinutes.ToString())" /></label>
+                <label>Expiry in minutes<input type="number" min="2" max="525600" name="exchange.follow.expires" value="@Value("follow.expires",plan?.ExpiresMinutes.ToString())" /></label>
+            </div>
+            <label class="inline"><input name="exchange.follow.private" type="checkbox" value="yes"
+                checked="@(posted==null ? plan?.RequirePrivacy!=false : posted["exchange.follow.private"]=="yes")" /> Require privacy</label>
+            <label class="inline"><input name="exchange.follow.approve" type="checkbox" value="yes" />
+                I checked the item, route, timing and alternative choices. Include this plan with the reviewed reply.</label>
+            @if(plan!=null)
+            {
+                <label class="inline"><input name="exchange.follow.clear" type="checkbox" value="yes" /> Remove the existing plan when replacing the reply.</label>
+            }
+        </details>
+        <details>
+            <summary>Preview the next 40 cited scenes</summary>
+            @foreach(var later in ExchangeEdit.Later(draft,scene).OrderBy(s=>s.Order).Take(40))
+            {
+                <details>
+                    <summary>Scene @later.Order · chapter @later.Chapter · @later.Title</summary>
+                    @foreach(var item in later.Possessions){<p>@item.Name · held item · <code>@item.Id</code></p>}
+                    @foreach(var detail in later.Details.Where(d=>d.InitialSurface!=null && d.PlacedItemId!=null))
+                    {<p>@detail.Name · @detail.InitialSurface · <code>@detail.PlacedItemId</code></p>}
+                    @foreach(var (i,c) in later.Choices.Index())
+                    {
+                        if(c.Participation==null && c.ParticipationRequires==null){<p>@(i+1) · @c.Label</p>}
+                    }
+                </details>
+            }
+        </details>
+        <label class="inline"><input type="checkbox" name="exchange.reviewed" value="yes" />
+            I checked the listener, passage, decision in both wordings, forms of address, replies in company and after follow-ups, and any later choice.</label>
+        <label>On save<select name="exchange.mode">
+            <option value="">Keep existing approvals</option>
+            <option value="approve">@(current==null ? "Approve new reply" : "Replace this approval")</option>
+            @if(current!=null){<option value="withdraw">Withdraw this approval and its later requirement</option>}
+        </select></label>
+    </details>
+}

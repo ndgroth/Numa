@@ -8,10 +8,13 @@ internal static class LiteraryArrival
     // from another viewpoint, substituted opening or side scene is insufficient.
     internal static bool Observed(PublishedBook book,SavedRun run,Scene scene,ChoicePage? page)
     {
-        if (scene.LiteraryCues.Count == 0 && scene.Perspectives.Count == 0 && (scene.ViewpointId == "source-narrator" ||
-            book.Book.FormatVersion >= BookEdition.LiteraryFormat) ||
-            book.Metadata.ChoiceWindows?.ContainsKey(scene.Id) == true)
-            return false;
+        bool windowed = book.Metadata.ChoiceWindows?.ContainsKey(scene.Id) == true;
+        if (windowed || scene.LiteraryCues.Count == 0 && scene.Perspectives.Count == 0 &&
+            (scene.ViewpointId == "source-narrator" || book.Book.FormatVersion >= BookEdition.LiteraryFormat))
+        {
+            if (!book.Book.HasBehaviorEvidence(scene.Id) || windowed && page == null ||
+                page != null && page.End != ChoiceWindow.WordCount(run.Moments[^1].Text)) return false;
+        }
         return SourceReading.CurrentCut(run) == null && page?.Remainder(book,run) == null &&
             Canonical(book,run,scene) &&
             PassageLayout.VisibleText(book,run).Contains(scene.Passage,StringComparison.Ordinal);

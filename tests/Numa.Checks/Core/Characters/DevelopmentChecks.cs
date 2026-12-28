@@ -5,7 +5,7 @@ using Numa.Web.Services;
 
 namespace Numa.Checks;
 
-internal static class DevelopmentChecks
+internal static partial class DevelopmentChecks
 {
     private const string Taught = "Ira can keep the pulse through the rest.";
     private const string Habit = "Ira counts without a cue.";
@@ -16,6 +16,7 @@ internal static class DevelopmentChecks
     {
         CheckDevelopment();
         await CheckImportAndFork();
+        await DistinctPracticeAsync();
         Console.WriteLine("Passed development, independent plans, changing responses and a Studio import with a reader fork.");
     }
 

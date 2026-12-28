@@ -36,7 +36,13 @@ These settings work alongside the existing text, entry type, conflict and out-of
 
 After finishing a passage, open **Notebook → Discoveries → What I know and believe**. Each entry names the subject and, where relevant, the person involved. It shows the supporting words, chapter and turn. **Earlier** marks a position that has changed or expired. Someone can tell two people different stories. Hearing one is separate from believing it or checking it against a document.
 
+In editions with [social influence evidence](story-format.md#format-34), **I trust them more** and **I trust them less** describe the listener’s experience. **I suspect they found out** and **I know they found out** describe the speaker’s experience. The speaker needs both the original concealment and the later clue on your route. A listener can privately discover a lie while the speaker still thinks the story holds.
+
 The list shows up to 64 recent entries, six at a time. When there is more than one page, search by topic, person or words, or filter by **Current** or **Earlier**. Switching characters changes whose evidence you see. Older editions can show recorded observations, claims and choices. New imports can also include reviewed passages about suspicion, private plans and what a character thinks another person knows.
+
+### How I’m changing
+
+In a supporting edition, open **Notebook → Discoveries → How I’m changing**. Open a subject to compare the character’s earlier and later experiences, including setbacks. Each quotation identifies the chapter and turn. The first observation is a first sign. A recurring pattern needs more than one experience in the same direction. If a change depends on a particular decision, taking a different route or skipping the action leaves it out. A change in personal boundaries never establishes consent.
 
 ## Batch 4 · Read Together conversations
 
@@ -58,6 +64,16 @@ The group retains its most recent 100 messages across both channels combined. Di
 - In **Read together**, search for your character, choose a preferred partner character and set the group size. Interactive stories require the exact cast size. Chapter readings allow groups from two up to the number of characters. Where offered, **Most joint decisions** narrows the compatible stories. Review the invitation before creating it. A partner preference leaves that seat open.
 - **My journal** searches completed scenes, earlier pages in the current scene and your confirmed choices. Browse six entries at a time, narrow to scenes where you made a choice, or jump between matching pages. Switch to **Search saved pages** to reuse the phrase against your own bookmarks.
 
+## Following a decision across chapters
+
+Open **My journal → Decisions**, choose a decision and select **Review**. Under **Reread linked turns**, each entry points to the saved turn and explains what connected it to an earlier one. A reply can open an opportunity. Accepting it can supply knowledge needed many chapters later. Select the final decision to see independent requirements that came together there.
+
+The list uses evidence from this reading and viewpoint. It can include a witnessed event or a changed arrival once its passage is complete. A link can be missing if an older save did not record the evidence. The view looks at up to 4,096 turns around your selection and shows up to 24 linked turns. The counts in the decision list refer to direct consequences.
+
+Under **What if you had chosen differently?**, select another suggestion from the saved menu. The reader checks the original result, then tries to repeat the later choices with that one change. It reports when a visible change first appears, a choice becomes unavailable or the paths separate. The preview excludes the current passage and stops at 128 turns or when it cannot verify a step. It runs locally and leaves your saved paths unchanged.
+
+Use **Choose differently** to start a separate reading just before the decision.
+
 ## Offline verification
 
 From the repository root with restored dependencies, run the focused checks for all eight groups. These use local fixtures without a live reading database.
@@ -65,6 +81,7 @@ From the repository root with restored dependencies, run the focused checks for 
 ```powershell
 dotnet build Numa.slnx --no-restore -warnaserror
 dotnet run --project tests/Numa.Checks --no-build -- --reader-discovery
+dotnet run --project tests/Numa.Checks --no-build -- --consequence-chains
 ```
 
-With the development books installed, use the same test command with `--current-edition`, `--together`, `--geography` or `--reader-history` to exercise the reader and story engine against longer readings.
+With the development books installed, use the same test command with `--current-edition`, `--together`, `--geography` or `--reader-history` to exercise the reader and story engine against longer readings. With Python Playwright and Chromium installed, `--journal-browser` also exercises touch and keyboard previews in an in-memory reading of the current Nika edition.

@@ -1,0 +1,82 @@
+@model ValueTuple<StudioDraft,AdaptedScene>
+@{
+    var (draft,scene)=Model;
+    var people=draft.Cast.Where(p=>p.Id==scene.Viewpoint || scene.Present.Contains(p.Id)).ToList();
+    string Name(string id)=>people.FirstOrDefault(p=>p.Id==id)?.Name ?? id;
+}
+<details>
+    <summary>Who hears each choice · @scene.Choices.Sum(c=>c.Hearing?.Lines.Count ?? 0) spoken lines</summary>
+    <p>Save a line with its intended listener. Add other listeners separately using the same quotation. A quotation can supply a report only to someone who hears and understands the complete line.</p>
+    <p>For a silent choice, select the visible action and quote only what someone can see. A bystander who can only hear receives nothing.</p>
+    @foreach (var choice in scene.Choices.Where(c=>c.Hearing!=null || c.KnowledgeRequires!=null))
+    {
+        <h3>@choice.Label</h3>
+        @if (choice.KnowledgeRequires is {} depends)
+        {
+            <p>Requires @depends.Status knowledge · @depends.Topic · @depends.Text</p>
+        }
+        @if (choice.Hearing is {} hearing)
+        {
+            <p>Visible action · @(hearing.Sight ?? "None")</p>
+            @foreach (var line in hearing.Lines)
+            {
+                <blockquote>@line.Quote</blockquote>
+                <p>@Name(line.SpeakerId) → @Name(line.Listener.PersonId) · @(line.Delivery ?? "ordinary voice") · @(line.Language ?? "usual language")</p>
+                @if (line.Topic!=null) { <p>Report · @line.Topic</p> }
+                @foreach (var hearer in line.Overhearers.Prepend(line.Listener))
+                {
+                    <p><strong>@Name(hearer.PersonId)</strong> · @(hearer==line.Listener ? "addressed" : "overhearing") · @hearer.Evidence
+                        @if (hearer.Fragment!=null){<span> · Fragment “@hearer.Fragment”</span>}
+                        @if (hearer.ListenAfter!=null){<span> · Listening after @hearer.ListenAfter</span>}
+                    </p>
+                }
+            }
+        }
+    }
+    <fieldset>
+        <legend>Change one decision</legend>
+        <div class="pair">
+            <label>Change<select name="hearing.mode">
+                <option value="">Keep existing rules</option>
+                <option value="line">Add or revise a spoken line</option>
+                <option value="other">Add or revise an overhearer</option>
+                <option value="exclude">Remove an overhearer</option>
+                <option value="sight">Add, replace or clear the visible action</option>
+                <option value="gate">Require a heard report for a later choice</option>
+                <option value="ungate">Remove that report requirement</option>
+                <option value="remove">Remove a spoken line</option>
+                <option value="clear">Remove all hearing rules for this choice</option>
+            </select></label>
+            <label>Choice<select name="hearing.choice">
+                <option value="">Select a decision</option>
+                @foreach(var (i,choice) in scene.Choices.Index()){<option value="@i">@choice.Label</option>}
+            </select></label>
+        </div>
+        <label>Exact line in the outcome, including quotation marks<input name="hearing.quotation" maxlength="602" /></label>
+        <div class="pair">
+            <label>Speaker<select name="hearing.speaker">
+                <option value="">Select a speaker</option>
+                @foreach(var person in people){<option value="@person.Id">@person.Name</option>}
+            </select></label>
+            <label>Listener or overhearer<select name="hearing.person">
+                <option value="">Select a person</option>
+                @foreach(var person in people){<option value="@person.Id">@person.Name</option>}
+            </select></label>
+            <label>Delivery<select name="hearing.delivery">
+                <option value="">Ordinary voice</option><option value="whisper">Whisper</option><option value="shout">Shout</option>
+            </select></label>
+            <label>Language, if specified<input name="hearing.language" maxlength="80" /></label>
+        </div>
+        <label>Evidence for this listener from the passage or outcome<input name="hearing.evidence" maxlength="240" /></label>
+        <label>Exact shorter fragment if hearing is limited<input name="hearing.fragment" maxlength="240" /></label>
+        <label>Deliberate listening after a clue<select name="hearing.listenAfter">
+            <option value="">Use ordinary attention</option>
+            @foreach (var cue in (scene.World?.Reality?.Rule.Impressions ?? []).Where(i=>i.Kind=="clue" && (i.ActionId!=null || i.CarryFrom!=null)))
+            { <option value="@cue.Key">@Name(cue.ObserverId) · @cue.Key · @cue.Text</option> }
+        </select></label>
+        <p class="hint">A passive overhearer needs a listening role. A deliberate overhearer must have observed their own earlier clue. Distance, noise, barriers and language still apply.</p>
+        <label>Visible action in this outcome, outside dialogue<input name="hearing.sight" maxlength="240" /></label>
+        <label>Public report topic, if the words make a claim<input name="hearing.topic" maxlength="80" /></label>
+        <p class="hint">To require a report, select the later choice and copy the earlier line and topic. The viewpoint must have heard the report in this scene. Removing the last line restores the ordinary action summary.</p>
+    </fieldset>
+</details>

@@ -13,6 +13,7 @@ public sealed record DecisionHint(int Minutes, string? Warning = null, string? L
     public bool ChangesChapter { get; init; }
     public string? ChapterJump { get; init; }
     public string? EarlierChoice { get; init; }
+    internal bool RequiresFinalPage { get; init; }
 
     internal static string? Reason(BookEdition book, Scene scene, Reading state, StoryAction action) =>
         ReadingConnections.EarlierChoice(book,scene,state,action) is { } earlier
@@ -48,11 +49,12 @@ public sealed record DecisionHint(int Minutes, string? Warning = null, string? L
                 schedule.Inspect(action) is not { } timing) continue;
             var chapter = action.To is { } target ? published.Book.FindScene(target)?.Chapter : null;
             var changesChapter = chapter is > 0 && scene.Chapter > 0 && chapter != scene.Chapter;
-            result[action.Id] = new(timing.Minutes)
+            result[action.Id] = new(timing.Minutes, Warning: action.IsAlternateEnding ? "Ending" : null)
             {
+                RequiresFinalPage = action.ContinuationOf != null,
                 EarlierChoice = Reason(published.Book,scene,state,action),
                 ChangesChapter = changesChapter,
-                ChapterJump = changesChapter && chapter is int next && next != scene.Chapter + 1
+                ChapterJump = !action.IsAlternateEnding && changesChapter && chapter is int next && next != scene.Chapter + 1
                     ? $"Moves to chapter {published.Metadata.ChapterLabel(next)}" : null,
                 Estimate = timing.Estimate, Notices = timing.Notices, Caution = timing.Caution, PauseAfter = timing.Stop
             };

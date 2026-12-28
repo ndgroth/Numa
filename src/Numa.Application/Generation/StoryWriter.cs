@@ -7,6 +7,7 @@ public sealed partial class StoryWriter(IStoryProvider provider, Action<ReadingS
     Action<WritingDiagnostic>? diagnostics = null, IStoryMemoryRanker? memoryRanker = null)
 {
     public bool Enabled => provider.Enabled;
+    internal bool UsesLocalWriting => provider.UsesLocalWriting;
     public StoryWriter WithProgress(Action<ReadingStage> report) => new(provider, report,diagnostics,memoryRanker);
 
     private Task<JsonElement?> AskWritingAsync(StoryTask task, string instruction, object input, int maxTokens) =>

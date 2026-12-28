@@ -5,7 +5,7 @@
         {
             <button type="button" class="opening-path opening-lead" data-scene-request disabled="@Busy"
                     @onclick="() => Choose.InvokeAsync(lead.ActionId)">
-                @if (lead.PortraitUrl is { } portrait)
+                @if (!HideArt && lead.PortraitUrl is { } portrait)
                 {
                     <span class="dialogue-portrait" data-full-length="@(portrait.EndsWith("-full-length.png", StringComparison.Ordinal) ? "true" : "false")">
                         <img src="@portrait" alt="" />
@@ -156,7 +156,7 @@
                                disabled="@(Busy || (!selected && routes.Selected.Count == 2))" @onchange="() => Compare(persona)" />
                     </label>
                 }
-                <CoverageRow Person="persona" Busy="Busy"
+                <CoverageRow Person="@(HideArt ? persona with {PortraitUrl=null} : persona)" Busy="Busy"
                              StartLabel="@(persona.StartingChapter > 0 ? View.ChapterLabel(persona.StartingChapter) : null)"
                              Choose="() => Choose.InvokeAsync(persona.ActionId)" />
             </div>
@@ -177,6 +177,7 @@
     [Parameter, EditorRequired] public ReadingView View { get; set; } = null!;
     [Parameter, EditorRequired] public EventCallback<string> Choose { get; set; }
     [Parameter] public bool Busy { get; set; }
+    [Parameter] public bool HideArt { get; set; }
 
     private ElementReference searchBox, comparison;
     private ReadingView? opening;

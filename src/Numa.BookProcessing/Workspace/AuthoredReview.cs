@@ -17,7 +17,10 @@ internal sealed partial class AuthoredReview(Func<string,CancellationToken,Task<
     internal sealed record SourceFile(string Path, string Sha256);
     internal sealed record CastReference(string Id, string Profile, IReadOnlyList<SourceFile> Portraits);
     internal sealed record References(string Edition, string BookId, SourceFile Manuscript, IReadOnlyList<CastReference> Cast);
-    internal sealed record SuppliedCharacter(string Name, string Profile, string[]? Aliases, string[] Roles);
+    internal sealed record SuppliedCharacter(string Name, string Profile, string[]? Aliases, string[] Roles)
+    {
+        public JsonElement? BehaviourProfile { get; init; }
+    }
     private sealed record CastArchive(int Version, Dictionary<string,string> Files, SuppliedCharacter[] Characters);
     private CastArchive? archive;
     internal IReadOnlyList<SuppliedCharacter> Profiles => archive?.Characters ?? [];

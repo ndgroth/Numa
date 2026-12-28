@@ -1,0 +1,233 @@
+@namespace Numa.Web.Components.Pages
+@using Numa.Core
+@using Numa.Web.Services
+
+<section class="profile-overview" aria-label="@Panel">
+    <header class="timeline-heading-row">
+        <h3>@Title</h3>
+        @if (Data.Target != null)
+        {
+            <button type="button" class="text-link" @onclick="Reverse">Swap direction</button>
+        }
+    </header>
+    @if (Panel == "Perceptions")
+    {
+        var impressions = Data.Relationship?.Comparisons.Where(c => c.Impression != null).ToArray() ?? [];
+        <p class="profile-meta">Only cues that reached @Data.Target count. ≈ marks an estimate. A current profile score stays private.</p>
+        <ProfilePerspectives Data="Data" />
+        <ProfilePatterns Data="Data" Panel="@Panel" />
+        @if (impressions.Length == 0)
+        {
+            <p class="profile-placeholder">No current estimate for this pair. An event can be remembered without a rating.</p>
+        }
+        @foreach (var measure in impressions.Take(6))
+        {
+            var cue = measure.Impression!;
+            var origin = Data.Observations.FirstOrDefault(o => o.Trait == measure.Trait.Key && o.Revision == cue.LatestRevision);
+            <article class="profile-perception" data-trait-key="@measure.Trait.Key">
+                <div class="timeline-heading-row">
+                    <h4>@measure.Trait.Label @(measure.Trait.Directed ? $"toward {Data.Target}" : $"· {Data.Actor} (personal)")</h4>
+                    @if (origin != null)
+                    {
+                        <button type="button" class="text-link" @onclick="() => Observe(origin)">Compare this cue</button>
+                    }
+                </div>
+                <dl class="profile-comparison">
+                    <div><dt>Expressed</dt><dd>≈@cue.Expressed%</dd><dd>Turn @cue.LatestRevision</dd></div>
+                    <div><dt>Perceived</dt><dd>≈@cue.Perceived%</dd><dd>@Data.Target · @Samples(cue.SampleCount)</dd></div>
+                    <div><dt>Confidence</dt><dd>≈@cue.Confidence%</dd><dd>Estimated</dd></div>
+                </dl>
+                <p class="profile-signal"><b>@ProfileInspection.EvidenceKind(cue.Source)</b> @cue.Evidence</p>
+                @if (cue.Expected is int expected)
+                {
+                    <p class="profile-meta">Earlier expectation ≈@expected%</p>
+                }
+                @if (!string.IsNullOrWhiteSpace(cue.Interpretation)) { <p>@cue.Interpretation</p> }
+            </article>
+        }
+        @if (Data.Observations.Count > 0)
+        {
+            <h4>Recorded cues (@Data.Observations.Count)</h4>
+            <p class="profile-meta">Select a cue to see its place in the comparison chart.</p>
+            @foreach (var cue in Data.Observations.Skip(offset).Take(PageSize))
+            {
+                <button type="button" class="profile-history-row" @onclick="() => Observe(cue)">
+                    <span class="profile-meta">Turn @cue.Revision · Ch. @cue.Chapter · +@cue.Minute min</span>
+                    <b>@Label(cue.Trait)</b>
+                    <span>Expressed ≈@cue.Expressed% · Perceived ≈@cue.Perceived%</span>
+                    <span>@ProfileInspection.EvidenceKind(cue.Source) · @cue.Evidence</span>
+                </button>
+            }
+            @Pages(Data.Observations.Count)
+        }
+    }
+    else if (Panel == "Motivations")
+    {
+        var context = Data.Psychology.Situation;
+        <div class="profile-situation">
+            <b>Current situation</b>
+            <p>@context.Description</p>
+            @if (context.Conditions.Count > 0)
+            {
+                <ul aria-label="Known circumstances">
+                    @foreach (var condition in context.Conditions) { <li>@condition</li> }
+                </ul>
+            }
+            @if (context.Present && (context.InCompany || context.UnderPressure || context.Interrupted))
+            {
+                <p class="profile-meta">
+                    @string.Join(" · ", new[] { context.InCompany ? "In company" : null, context.UnderPressure ? "Under pressure" : null,
+                        context.Interrupted ? "Interrupted" : null }.OfType<string>())
+                </p>
+            }
+        </div>
+        <ProfileSubjects Data="Data" />
+        <ProfileInnerLife Data="Data" />
+        <ProfileTensions Data="Data.Psychology" />
+        <ProfilePatterns Data="Data" Panel="@Panel" />
+        <div class="profile-columns">
+            <div>
+                <h4>Current priorities</h4>
+                <p class="profile-meta">Higher scores mean stronger priorities. Each tactic is one possible response.</p>
+                @if (Data.Psychology.Motivations.Count == 0)
+                {
+                    <p class="profile-placeholder">There is no supported priority for this situation.</p>
+                }
+                @foreach (var drive in Data.Psychology.Motivations)
+                {
+                    <article class="profile-drive">
+                        <div class="timeline-heading-row"><b>@drive.Aim</b><strong>@drive.Priority/100</strong></div>
+                        <meter aria-label="@drive.Aim" min="0" max="100" value="@drive.Priority"></meter>
+                        <p>@drive.Tactic</p>
+                        @if (drive.Factors.Count != 0)
+                        {
+                            <p class="profile-meta">@string.Join(" · ", drive.Factors.Select(f => $"{Label(f.Trait)} {f.Value}%"))</p>
+                        }
+                    </article>
+                }
+            </div>
+            <div>
+                <h4>Active scores</h4>
+                <p class="profile-meta">Select a score to compare it across chapters.</p>
+                @if (Data.Psychology.Factors.Count == 0)
+                {
+                    <p class="profile-placeholder">No active scores for this selection.</p>
+                }
+                @foreach (var group in Data.Psychology.Factors.GroupBy(Layer).OrderBy(g => g.Key))
+                {
+                    <details class="profile-score-layer" open="@(group.Key == ProfileLayer.Relationship)">
+                        <summary>@group.Key (@group.Count())</summary>
+                        @foreach (var factor in group.OrderByDescending(f => f.Value))
+                        {
+                            <button type="button" class="profile-factor-link" @onclick="() => Select(factor.Trait, factor.Directed, Data.Psychology.Chapter, Data.Psychology.Minute)">
+                                <span>@Label(factor.Trait)</span><b>@factor.Value%</b>
+                            </button>
+                        }
+                    </details>
+                }
+            </div>
+        </div>
+    }
+    else
+    {
+        <p class="profile-meta">Turning points for @Data.Actor across this reading. A signed change is the event’s initial effect in percentage points. Later events and edits can change the current score.</p>
+        <ProfilePatterns Data="Data" Panel="@Panel" />
+        <div class="profile-columns">
+            <div>
+                <h4>Turning points (@Data.Events.Count)</h4>
+                @if (Data.Events.Count == 0)
+                {
+                    <p class="profile-placeholder">No turning points recorded for @Data.Actor on this path yet.</p>
+                }
+                @foreach (var point in Data.Events.Skip(offset).Take(PageSize))
+                {
+                    <button class="profile-history-row" type="button" @onclick="() => Select(point.Trait, point.TargetId != null, point.Chapter, point.Minute, point.TargetId)">
+                        <span class="profile-meta">Turn @point.Revision · Ch. @point.Chapter · +@point.Minute min</span>
+                        <b>@Label(point.Trait)@(Toward(point.TargetId)) · @Signed(point.Change)</b>
+                        <span>@point.Reason</span>
+                    </button>
+                }
+                @Pages(Data.Events.Count)
+            </div>
+            <div class="profile-typical">
+                <h4>Typical behavior</h4>
+                @if (Data.Target != null)
+                {
+                    <p class="profile-meta">Includes @Data.Actor’s personal history and evidence directed toward @Data.Target.</p>
+                }
+                <p class="profile-meta">@Data.Behavior.Samples samples
+                </p>
+                @if (Data.Behavior.Evidence.Count == 0)
+                {
+                    <p class="profile-placeholder">No cited behavior for this selection yet.</p>
+                }
+                @foreach (var item in Data.Behavior.Evidence.Skip(evidenceOffset).Take(PageSize))
+                {
+                    <article class="profile-history-evidence">
+                        <p class="profile-meta">Ch. @item.Chapter · +@item.Minute min · @item.Kind · @Audience(item)
+                            @if (item.Revision is int revision) { <span> · Turn @revision</span> }
+                        </p>
+                        @if (item.Trait is { } key && item.Value is int value)
+                        {
+                            <b>@Label(key)@(Toward(item.TargetId)) · @value%</b>
+                            @if (Data.Behavior.Typical(key) is int typical)
+                            {
+                                <span class="profile-meta"> · Typical @typical% (@Data.Behavior.Count(key) samples)</span>
+                            }
+                        }
+                        <p>@item.Evidence</p>
+                    </article>
+                }
+                @Pages(Data.Behavior.Evidence.Count, true)
+            </div>
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public ProfileDashboard Data { get; set; } = null!;
+    [Parameter, EditorRequired] public string Panel { get; set; } = "";
+    [Parameter, EditorRequired] public EventCallback Reverse { get; set; }
+    [Parameter, EditorRequired] public EventCallback<ProfileFocus> Selected { get; set; }
+
+    private const int PageSize = 6;
+    private static string Audience(BehaviorEvidence item) => item.InCompany switch
+    {
+        true => "In company",
+        false => "One to one",
+        null => item.Public ? "Observable" : "Private"
+    };
+    private int offset, evidenceOffset;
+    private string Title => Panel switch
+    {
+        "Perceptions" => $"How {Data.Target} sees {Data.Actor}",
+        "Motivations" => Data.Target == null ? Data.Actor : $"{Data.Actor} → {Data.Target}",
+        _ => $"{Data.Actor} · History"
+    };
+    private static string Label(string trait) => ProfileCharacteristic.Find(trait)?.Label ?? ProfileCharacteristic.Custom(trait).Label;
+    private static ProfileLayer Layer(ProfileFactor item) => item.Directed ? ProfileLayer.Relationship :
+        ProfileCharacteristic.Find(item.Trait)?.Layer ?? ProfileLayer.Personality;
+    private static string Signed(int value) => value.ToString("+0;-0;0", System.Globalization.CultureInfo.InvariantCulture);
+    private static string Samples(int count) => count == 1 ? "1 cue" : $"{count} cues";
+    private string Toward(string? id) => id == null ? "" : $" toward {Data.Names.GetValueOrDefault(id) ?? "another character"}";
+    private Task Observe(TraitObservation item) => Select(item.Trait, ProfileCharacteristic.Find(item.Trait)?.Directed == true,
+        item.Chapter, item.Minute);
+    private Task Select(string key, bool directed, int chapter, int minute, string? target = null) =>
+        Selected.InvokeAsync(new((directed ? "directed:" : "personal:") + key, chapter, minute, target));
+    private void Page(bool evidence, int change)
+    {
+        if (evidence) evidenceOffset += change;
+        else offset += change;
+    }
+    private RenderFragment Pages(int count, bool evidence = false) => @<div>
+        @if (count > PageSize)
+        {
+            var first = evidence ? evidenceOffset : offset;
+            <div class="timeline-heading-row">
+                <button type="button" class="text-link" disabled="@(first == 0)" @onclick="() => Page(evidence, -PageSize)">Previous</button>
+                <span class="profile-meta">@(first + 1)–@Math.Min(first + PageSize, count) of @count</span>
+                <button type="button" class="text-link" disabled="@(first + PageSize >= count)" @onclick="() => Page(evidence, PageSize)">Next</button>
+            </div>
+        }
+    </div>;
+}

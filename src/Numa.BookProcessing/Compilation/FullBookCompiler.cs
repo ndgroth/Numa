@@ -16,7 +16,10 @@ public static partial class FullBookCompiler
     private const string AgencyAct = CapabilityPreparation.SensoryAct + "|" + CapabilityPreparation.Opportunity;
     private const string DecisionAct = SourcePhrases.Handling + "|" + SourceHandling.Verbs +
         @"|wrote|handed|gave|heard|decided|chose|accepted|declined|refused|sent|received|recognized|recognised|showed|montra|interrogea|questionna";
-    private const string Act = Speech + "|" + CastEvidence.ResponseVerb + "|" + AgencyAct + "|" + DecisionAct + "|addressed" +
+    // Reported contact can establish the speaker's own scene without
+    // attributing a quotation or supplying the words of the exchange.
+    private const string AddressAct = "addressed|spoke to";
+    private const string Act = Speech + "|" + CastEvidence.ResponseVerb + "|" + AgencyAct + "|" + DecisionAct + "|" + AddressAct +
         @"|walked|smiled|turned|stood|sat|entered|approached|rose|went|looked|held|listened|leaned|felt|thought|remembered|laughed|nodded|stepped|watched|drew|ran|met|came|followed|returned|frowned|started|passed|burst|arrived|picked|waited|considered|wanted|remained|began";
     // Markdown cells are separated by pipes in source and middle dots after import.
     // A status in one of these cells does not establish a speaking or acting character.
@@ -26,14 +29,43 @@ public static partial class FullBookCompiler
     // Exclusions specific to a manuscript belong in the cast register's IgnoredNames.
     private static readonly HashSet<string> NotNames = new((
         "A An The I He She It We They You There Je Tu Il Elle On Nous Vous Ils Elles That This What Who No Yes One But " +
-        "And As When How If Now Here God Lord Providence Almighty Monsieur Madame Mr Mrs Mother Father Mama Mamma Papa " +
+        "And As When How If Now Here These Those God Lord Providence Almighty Monsieur Madame Mr Mrs Mother Father Mama Mamma Papa " +
         "Count Countess Prince Princess Emperor Officer General Captain Colonel Sergeant Aunt Uncle Grandpa Grandfather " +
         "Grandmother Son Daughter Everyone Someone Nobody Everybody Something Nothing People Man Woman Boy Girl Men Women " +
         "Then Soon Some All Both Neither Having Being So His Its Several Sometimes Grandma Tsar Guards Guard Emperors Army " +
         "Each Whoever Whenever Also Two Three First Last Book Chapter Why Please Come Well Ah Oh Let Just My Your Her Their At In To Of From"
     ).Split(' '), StringComparer.OrdinalIgnoreCase);
     private static readonly string[] Honorifics = ["prince", "princess", "count", "countess", "doctor", "dr", "sir", "lady", "captain", "general", "colonel", "mr", "mrs", "miss"];
-    private sealed record Line(SourceParagraph Paragraph, string Sentence, string Key);
+    internal static string[] Sentences(string passage) => SentenceBreak.Split(passage);
+    internal static bool PossibleName(string word) => !NotNames.Contains(word);
+    private sealed record Line(SourceParagraph Paragraph, string Sentence, string Key)
+    {
+        internal string Narrative { get; init; }=Sentence;
+        internal string NarrativeKey { get; init; }=Key;
+    }
+
+    // Locate quotations across the paragraph before splitting sentences.
+    // This also masks a named action in the middle of a long speech.
+    private static IEnumerable<Line> SourceLines(SourceParagraph paragraph)
+    {
+        var text=paragraph.Text;
+        var narration=SceneEvidenceIndex.Narration(text,0,text.Length);
+        int start=0;
+        foreach (Match boundary in SentenceBreak.Matches(text))
+        {
+            if (boundary.Index>start) yield return Extract(boundary.Index);
+            start=boundary.Index+boundary.Length;
+        }
+        if (start<text.Length) yield return Extract(text.Length);
+
+        Line Extract(int end)
+        {
+            var sentence=text[start..end];
+            var narrative=narration[start..end];
+            var line=new Line(paragraph,sentence,Fold(sentence));
+            return sentence==narrative ? line : line with { Narrative=narrative,NarrativeKey=Fold(narrative) };
+        }
+    }
     private sealed record Section(ImportedChapter Chapter, List<Line> Lines, string Text, string Location);
     private sealed record Focus(int Chapter, Line Line, int Score, string? AddressedBy = null);
 
@@ -53,8 +85,7 @@ public static partial class FullBookCompiler
         {
             token.ThrowIfCancellationRequested();
             var text = string.Join("\n\n", chapter.Paragraphs.Select(p => p.Text));
-            var lines = chapter.Paragraphs.SelectMany(p => SentenceBreak.Split(p.Text).Where(s => s.Length > 0)
-                .Select(s => new Line(p, s, Fold(s)))).ToList();
+            var lines = chapter.Paragraphs.SelectMany(SourceLines).ToList();
             // The chapter opens before any later move or destination has been revealed.
             var location = SourcePhrases.Location(lines[0].Sentence) ?? UnspecifiedLocation;
             sections.Add(new(chapter, lines, text, location));
@@ -217,8 +248,7 @@ public static partial class FullBookCompiler
         foreach (var route in scenes.GroupBy(s => s.Viewpoint))
         {
             var final = route.MaxBy(s => s.Order)!;
-            for (var i = 0; i < final.Choices.Count; i++) final.Choices[i] = final.Choices[i] with
-                { CallbackLabel = "", CallbackOutcome = "", CallbackTarget = null, CallbackSubject = null, AlternateEnding = null };
+            ClearFinalCallbacks(final);
         }
         var localVoice = request.Voice is null ? ManuscriptVoiceAnalysis.Measure(source) : null;
         // A selected-section reference can also supply explicitly authored conditions
@@ -232,8 +262,14 @@ public static partial class FullBookCompiler
         return request.DeferParticipation ? result : ParticipationImport.Prepare(result, source, token, reviewedScenes);
     }
 
-    [GeneratedRegex(@"^(?:" + DecisionAct + @"|returned)$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^(?:" + DecisionAct + @"|returned|followed|approached|entered|met|waved)$", RegexOptions.CultureInvariant)]
     private static partial Regex AmbiguousAct();
+
+    // A name inside a location or possessive phrase need not be the
+    // subject of the following verb. Directly tagged speakers are separate.
+    [GeneratedRegex(@"\b(?:of|at|from|by|towards?|near|across|along|upon|beyond|into|through|over|under|above|below|behind|beside)\s+(?:the\s+)?$",
+        RegexOptions.CultureInvariant|RegexOptions.IgnoreCase,100)]
+    private static partial Regex Modifier();
 
     [GeneratedRegex(@"\b\p{Ll}{2,80}\b", RegexOptions.CultureInvariant)]
     private static partial Regex LowercaseWord();
@@ -242,7 +278,8 @@ public static partial class FullBookCompiler
     // manuscript's usage before inferring a person from an ambiguous verb.
     private static string[] Discover(List<Section> sections, CancellationToken token, out HashSet<string> uncertain)
     {
-        var subjects = sections.SelectMany(c => c.Lines).SelectMany(l => SubjectMatches(l.Sentence, true))
+        var subjects = sections.SelectMany(c => c.Lines).SelectMany(l => SubjectMatches(l.Narrative, true)
+            .Where(s=>!Modifier().IsMatch(l.Narrative[..s.Offset])))
             .GroupBy(m => Fold(m.Name)).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).ToArray();
         var counts = subjects.Where(g => g.Count() == 1 && g.First().Offset == 0 &&
                 !g.First().Name.Contains(' ') && AmbiguousAct().IsMatch(g.First().Verb))
@@ -294,7 +331,7 @@ public static partial class FullBookCompiler
         private readonly Regex attribution;
         private readonly Regex recipient;
         private readonly Regex addressed;
-        public bool DirectAddress(Line line) => addressed.IsMatch(line.Key);
+        public bool DirectAddress(Line line) => addressed.IsMatch(line.NarrativeKey);
         public ActorMatcher(IEnumerable<string> names, bool reviewed = false)
         {
             var aliases = string.Join("|", names.Select(Fold).Where(n => n.Length >= 2 && !Honorifics.Contains(n)).OrderByDescending(n => n.Length).Select(Regex.Escape));
@@ -308,12 +345,22 @@ public static partial class FullBookCompiler
         public int Score(Line line)
         {
             if (line.Sentence.Length > 2000) return 0;
-            var action = subject.Match(line.Key);
-            if (!action.Success) action = attribution.Match(line.Key);
-            if (!action.Success) action = recipient.Match(line.Key);
+            var action = subject.Match(line.NarrativeKey);
+            if (!action.Success)
+            {
+                action = attribution.Match(line.Key);
+                if (action.Success)
+                {
+                    int tag=action.Groups["verb"].Index;
+                    if (tag>=line.NarrativeKey.Length ||
+                        !line.NarrativeKey.AsSpan(tag).StartsWith(line.Key.AsSpan(tag,action.Index+action.Length-tag),
+                            StringComparison.Ordinal)) return 0;
+                }
+            }
+            if (!action.Success) action = recipient.Match(line.NarrativeKey);
             if (!action.Success) return 0;
             // Do not turn a reported memory, comparison, or imagined action into a fresh encounter.
-            var before = line.Key[..action.Index];
+            var before = line.NarrativeKey[..action.Index];
             if (Regex.IsMatch(before, @"\b(?:as if|as though|dreamt|dreamed|imagined|supposed|remembered (?:how|that|when)|used to|in a dream|heard that|recalled how|(?:said|says|claimed|reported|wrote) (?:that|he|she|they|i|we))\b", RegexOptions.CultureInvariant))
                 return 0;
             if (!action.Groups["verb"].Success) return 1;
@@ -343,13 +390,49 @@ public static partial class FullBookCompiler
             detail is null ? [] : [detail], choices);
     }
 
-    private static AdaptedScene CharacterScene(string id, string name, Focus focus, Section section)
+    private static AdaptedScene CharacterScene(string id, string name, Focus focus, Section section) =>
+        CharacterScene(id,name,focus.Line,section.Chapter);
+
+    private static void ClearFinalCallbacks(AdaptedScene scene)
     {
-        var line = focus.Line;
+        for (var i=0;i<scene.Choices.Count;i++) scene.Choices[i]=scene.Choices[i] with
+            { CallbackLabel="",CallbackOutcome="",CallbackTarget=null,CallbackSubject=null,AlternateEnding=null };
+    }
+
+    // Narrow the recovery path to a pristine, generated excerpt in this very
+    // paragraph. Reconstruct the compiler's defaults for comparison only.
+    // An editorial change to even one choice or local detail disqualifies it.
+    internal static bool IsAutomaticExcerpt(CastProfile actor,ImportedChapter chapter,SourceParagraph paragraph,
+        AdaptedScene scene,bool final)
+    {
+        if (scene.RoleEnriched || scene.SourceContext!=paragraph.Text || scene.Evidence is not [var cue] ||
+            cue.ParagraphId!=paragraph.Id || !Sentences(paragraph.Text).Contains(scene.Passage) ||
+            paragraph.Text.IndexOf(scene.Passage,StringComparison.Ordinal)!=
+                paragraph.Text.LastIndexOf(scene.Passage,StringComparison.Ordinal)) return false;
+        var line=new Line(paragraph,scene.Passage,Fold(scene.Passage));
+        var expected=CharacterScene(actor.Id,actor.Name,line,chapter);
+        if (final) ClearFinalCallbacks(expected);
+        return ManuscriptCast.Hash(scene)==ManuscriptCast.Hash(expected);
+    }
+
+    internal static AdaptedScene ReviewedSourceScene(CastProfile actor,ImportedChapter chapter,SourceParagraph paragraph)
+    {
+        var line=new Line(paragraph,paragraph.Text,Fold(paragraph.Text));
+        var local=CharacterScene(actor.Id,actor.Name,line,chapter);
+        // A newly recovered observation has only the ordinary forward move.
+        // It must not attach an unreviewed callback to an existing encounter.
+        return CapabilityPreparation.Local(local with
+        {
+            Evidence=[new(paragraph.Id,paragraph.Text)],Choices=[local.Choices[0]]
+        },actor);
+    }
+
+    private static AdaptedScene CharacterScene(string id,string name,Line line,ImportedChapter chapter)
+    {
         var evidence = Cite(line);
         var quote = Short(line.Sentence,185);
         var excerpt = line.Sentence;
-        var label = Short(section.Chapter.Title,180);
+        var label = Short(chapter.Title,180);
         var detail = FindDetail([line]);
         var choices = new List<SceneChoice> { Continue($"Continue as {name}", "The moment passes.") };
         if (detail is not null)
@@ -360,7 +443,7 @@ public static partial class FullBookCompiler
             choices.Add(new(speech ? "Remember the words" : "Commit this moment to memory", $"One part of the encounter stays with {name}.",
                 quote, null, null, "Recall the earlier encounter", quote));
         }
-        return new AdaptedScene(section.Chapter.Number * 100 + 1, section.Chapter.Number,id,label,SourcePhrases.Location(excerpt) ?? UnspecifiedLocation,excerpt,[],
+        return new AdaptedScene(chapter.Number * 100 + 1,chapter.Number,id,label,SourcePhrases.Location(excerpt) ?? UnspecifiedLocation,excerpt,[],
             [], [evidence],detail is null ? [] : [detail],choices)
         { SourceContext = line.Paragraph.Text };
     }

@@ -1,0 +1,193 @@
+@namespace Numa.Web.Components.Pages
+@using Numa.Core
+@using Numa.Web.Services
+
+<details class="profile-relationship">
+    <summary>
+        Objectives, emotional memory and perception
+        <span>Current reading · Ch. @Current.Chapter · +@Current.Minute min · Turn @Current.Turn</span>
+    </summary>
+    <section aria-label="Current relationship">
+        <div class="timeline-heading-row">
+            <h3>@Current.Actor → @Current.Target</h3>
+            <button type="button" class="text-link" @onclick="Reverse">Swap direction</button>
+        </div>
+        <p class="profile-meta">This panel follows the saved turn, even during a preview. ≈ marks a derived or observed estimate.
+            Editing a score leaves past events unchanged.</p>
+        @if (Current.LastObserved is { } direct)
+        {
+            <div class="profile-observation">
+                <p><b>Observed by @Current.Target · Turn @direct.Revision</b> @direct.Event</p>
+            </div>
+        }
+        @{
+            var observed = Current.Comparisons.Where(c => c.Impression != null).ToArray();
+            var unrated = Current.Comparisons.Where(c => c.Impression == null).ToArray();
+        }
+        @foreach (var measure in observed.Take(3)) { @Comparison(measure) }
+        @if (observed.Length > 3)
+        {
+            <details class="profile-more-cues">
+                <summary>Other observed traits (@(observed.Length - 3))</summary>
+                @foreach (var measure in observed.Skip(3)) { @Comparison(measure) }
+            </details>
+        }
+        @if (unrated.Length > 0)
+        {
+            <section class="profile-no-cues" aria-label="No current estimates">
+                <h4>No current estimates</h4>
+                <p class="profile-meta">Only current scores are shown here. Expressed and perceived values need a supported cue. Check Reasoning for recorded evidence.</p>
+                @foreach (var measure in unrated)
+                {
+                    <div class="profile-unrated" data-comparison="@measure.Trait.Key" data-scope="directed">
+                        <h5>@measure.Trait.Label toward @Current.Target</h5>
+                        <span class="profile-meta profile-score-source">@Source(measure)</span>
+                        <b data-rating="actual" data-contempt="@(measure.Trait.Key == "contempt" ? "actual" : null)">@Actual(measure)</b>
+                    </div>
+                }
+            </section>
+        }
+        @if (Current.Dynamics.Count > 0)
+        {
+            <details class="profile-more-cues" data-pattern="dynamics">
+                <summary>Relationship dynamics · @Current.Dynamics.Count(d => d.Actual != null) of @Current.Dynamics.Count rated</summary>
+                <p class="profile-meta">Select a dimension to explore the graph. Use the date and minute controls there to change the preview.</p>
+                @foreach (var dynamicScore in Current.Dynamics.OrderByDescending(c => c.Actual.HasValue))
+                {
+                    <button class="profile-factor-link" type="button" data-dimension="@dynamicScore.Trait.Key"
+                            @onclick="() => Explore.InvokeAsync(dynamicScore.Trait.Key)">
+                        <span>@dynamicScore.Trait.Label <small class="profile-meta">@Source(dynamicScore)</small></span>
+                        <b>@Actual(dynamicScore)</b>
+                    </button>
+                }
+            </details>
+        }
+        <div class="profile-columns">
+            <div>
+                <h4>Current objectives</h4>
+                @if (Current.Objectives.Count == 0)
+                {
+                    <p class="profile-meta">No active objective for this pair here. Objectives depend on the current encounter and Free mode.</p>
+                }
+                else
+                {
+                    <p class="profile-meta">Relative priority for @Current.Actor, out of 100. A tactic is one possible response.</p>
+                    <ol class="profile-aims">
+                        @foreach (var goal in Current.Objectives)
+                        {
+                            <li>
+                                <div><b>@goal.Aim</b><strong>@goal.Priority/100</strong></div>
+                                <p>@goal.Tactic</p>
+                                @if (goal.Factors.Count != 0)
+                                {
+                                    <p class="profile-meta">@Factors(goal)</p>
+                                }
+                                @if (goal.FromRevision is int revision)
+                                {
+                                    <p class="profile-meta">Turn @revision
+                                        @if (goal.PerceivedContempt is int perceived)
+                                        {
+                                            <span> · Contempt @Current.Actor perceived from @Current.Target ≈@perceived%</span>
+                                        }
+                                    </p>
+                                }
+                            </li>
+                        }
+                    </ol>
+                }
+            </div>
+            <div>
+                <h4>Emotional memory</h4>
+                @if (Current.Memories.Count == 0)
+                {
+                    <p class="profile-meta">No emotional event recorded by @Current.Actor involving @Current.Target yet.</p>
+                }
+                else
+                {
+                    <p class="profile-meta">What @Current.Actor remembers about @Current.Target, newest first. Strength can fade or change after repair.</p>
+                    @foreach (var memory in Current.Memories)
+                    {
+                        <article class="profile-memory">
+                            <p class="profile-meta">Turn @memory.Revision · Ch. @memory.Chapter · Strength @memory.Strength/100</p>
+                            <b>@memory.Event</b>
+                            <p>@memory.Interpretation</p>
+                            @if (memory.ResolvedAt is int resolved)
+                            {
+                                <p class="profile-meta">Resolved on turn @resolved</p>
+                            }
+                            @if (memory.Witnesses.Count > 1)
+                            {
+                                <p class="profile-meta">Other witnesses · @(memory.Witnesses.Count - 1)</p>
+                            }
+                        </article>
+                    }
+                }
+            </div>
+        </div>
+    </section>
+</details>
+
+@code {
+    [Parameter, EditorRequired] public ProfileRelationship Current { get; set; } = null!;
+    [Parameter, EditorRequired] public EventCallback Reverse { get; set; }
+    [Parameter, EditorRequired] public EventCallback<string> Explore { get; set; }
+
+    private RenderFragment Comparison(ProfileComparison measure) => @<div @key="measure.Trait.Key"
+        data-comparison="@measure.Trait.Key" data-scope="@(measure.Trait.Directed ? "directed" : "personal")">
+        <h4>@measure.Trait.Label @(measure.Trait.Directed ? $"toward {Current.Target}" : $"· {Current.Actor} (personal)")</h4>
+        <dl class="profile-comparison">
+            <div>
+                <dt>Actual now</dt>
+                <dd data-rating="actual" data-contempt="@(measure.Trait.Key == "contempt" ? "actual" : null)">@Actual(measure)</dd>
+                <dd class="profile-score-source">@Source(measure)</dd>
+            </div>
+            <div>
+                <dt>Expressed</dt>
+                <dd data-rating="expressed" data-contempt="@(measure.Trait.Key == "contempt" ? "expressed" : null)">@Estimate(measure.Impression?.Expressed)</dd>
+                <dd>Last cue from @Current.Actor</dd>
+            </div>
+            <div>
+                <dt>Perceived</dt>
+                <dd data-rating="perceived" data-contempt="@(measure.Trait.Key == "contempt" ? "perceived" : null)">@Estimate(measure.Impression?.Perceived)</dd>
+                <dd>How @Current.Target read it</dd>
+            </div>
+        </dl>
+        @if (measure.Impression is { } impression)
+        {
+            <p class="profile-signal" data-kind="@impression.Source">
+                <b>@ProfileInspection.EvidenceKind(impression.Source) · Turn @impression.LatestRevision</b>
+                @if (impression.Source == "dialogue")
+                {
+                    <q class="profile-citation">@impression.Evidence</q>
+                }
+                else
+                {
+                    <span class="profile-citation">@impression.Evidence</span>
+                }
+            </p>
+            <p class="profile-meta profile-samples">
+                <span>@Context(impression)</span>
+                <span>Estimated confidence ≈@impression.Confidence%</span>
+            </p>
+        }
+    </div>;
+
+    private static string Actual(ProfileComparison measure) =>
+        measure.Actual is int value ? measure.Source == "Derived estimate" ? $"≈{value}%" : $"{value}%"
+            : measure.UseBaseline ? "Unknown" : "Inactive";
+    private static string Source(ProfileComparison measure) =>
+        measure.Source ?? (measure.UseBaseline ? "No current score" : "Baseline off");
+    private static string Estimate(int? value) => value.HasValue ? $"≈{value}%" : "Unknown";
+    private static string Context(ProfilePerception impression)
+    {
+        var samples = impression.SampleCount == 1 ? "1 direct cue" : $"{impression.SampleCount} direct cues";
+        return impression.PriorCount switch
+        {
+            0 => samples + " · No earlier cues used",
+            1 => samples + " · 1 earlier cue used",
+            var count => $"{samples} · {count} earlier cues used"
+        };
+    }
+    private string Factors(ProfileObjective goal) => string.Join(" · ", goal.Factors.Select(f =>
+        $"{ProfileCharacteristic.Find(f.Trait)?.Label ?? f.Trait} {(f.Directed ? "toward " + Current.Target : "(personal)")} {f.Value}%"));
+}

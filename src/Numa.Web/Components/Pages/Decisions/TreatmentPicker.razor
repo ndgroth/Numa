@@ -1,0 +1,130 @@
+@namespace Numa.Web.Components.Pages
+@using Numa.Core
+@using System.Globalization
+
+<section class="treatment-picker" aria-label="Narrative emphasis">
+    <div class="treatment-heading">
+        <span role="status">@(Selected==null ? "Original passage" : Selected.Name+" · "+Names[Selected.Level]+(Live ? " · AI wording" : ""))</span>
+        @if (Selected!=null)
+        {
+            <button type="button" class="text-link" disabled="@Busy" @onclick="()=>Display(null)">Return to original</button>
+        }
+        <button type="button" class="text-link" aria-expanded="@(open ? "true" : "false")" aria-controls="narrative-choices"
+                disabled="@Busy" @onclick="()=>open=!open">@(open ? "Close" : "Explore this moment")</button>
+    </div>
+    @if (open)
+    {
+        <div id="narrative-choices">
+            <p>Read the same moment with a different emphasis. Switching approved versions is free and does not take a turn.</p>
+            <div class="treatment-buttons">
+                @foreach(var option in Options.Options)
+                {
+                    <button class="button button-secondary" type="button" disabled="@Busy"
+                            aria-pressed="@(option==Selected && !Live ? "true" : "false")" @onclick="()=>Display(option)">
+                        @option.Name · @Names[option.Level]
+                    </button>
+                }
+            </div>
+            @if (Selected is {} current)
+            {
+                <p>Use the original for artwork, audio and notes. Your choices stay the same.</p>
+                @if (current.Rephrased!=null && !Live)
+                {
+                    <button type="button" class="text-link" disabled="@Busy" @onclick="()=>ShowLive.InvokeAsync(current)">Read saved AI wording</button>
+                }
+                else if (current.CanRephrase && SignedIn)
+                {
+                    @if (confirming)
+                    {
+                        <p>OpenRouter will receive the local excerpt and approved paragraph for rewriting and review. Up to @Limit can be charged even when the author’s version is retained.</p>
+                        <button type="button" class="text-link" disabled="@Busy" @onclick="()=>confirming=false">Cancel</button>
+                        <button type="button" class="button button-primary" disabled="@Busy" @onclick="()=>Request(current)">Request wording · up to @Limit</button>
+                    }
+                    else
+                    {
+                        <button type="button" class="text-link" disabled="@Busy" @onclick="()=>confirming=true">Request non-explicit AI wording</button>
+                    }
+                }
+            }
+            <details>
+                <summary>Reading preferences</summary>
+                <p>Choose an automatic level for supported passages. The closest approved version within your preference is shown. These settings stay in this browser. Live AI and Explicit have separate controls.</p>
+                <label>Default level
+                    <select disabled="@Busy" @bind="level">
+                        @foreach(var (i,name) in Names.Index()){<option value="@i">@name</option>}
+                    </select>
+                </label>
+                <div class="treatment-levels">
+                @foreach(var (kind,name) in LiteraryTreatment.Kinds)
+                {
+                    <label>@name
+                        <select disabled="@Busy" value="@levels.GetValueOrDefault(kind,-1)" @onchange="args=>SetLevel(kind,args)">
+                            <option value="-1">Default</option>
+                            @foreach(var (i,label) in Names.Index()){<option value="@i">@label</option>}
+                        </select>
+                    </label>
+                }
+                </div>
+                <div class="treatment-buttons">
+                    <button type="button" class="button button-primary" disabled="@Busy" @onclick="Apply">Use these preferences</button>
+                    <button type="button" class="text-link" disabled="@Busy" @onclick="Reset">Original on every passage</button>
+                </div>
+            </details>
+        </div>
+    }
+</section>
+
+@code {
+    private static readonly string[] Names=["Original","Subtle","Developed","Extensive"];
+    [Parameter,EditorRequired] public ReadingTreatments Options {get;set;}=null!;
+    [Parameter,EditorRequired] public Dictionary<string,int> Levels {get;set;}=null!;
+    [Parameter] public ReadingTreatment? Selected {get;set;}
+    [Parameter] public bool Live {get;set;}
+    [Parameter] public bool SignedIn {get;set;}
+    [Parameter] public int Budget {get;set;}
+    [Parameter] public bool Busy {get;set;}
+    [Parameter] public EventCallback<Dictionary<string,int>> SaveLevels {get;set;}
+    [Parameter] public EventCallback<ReadingTreatment?> Show {get;set;}
+    [Parameter] public EventCallback<ReadingTreatment> ShowLive {get;set;}
+    [Parameter] public EventCallback<ReadingTreatment> Rephrase {get;set;}
+    private bool open,confirming;
+    private int level;
+    private string Limit=>"€"+(Budget/100m).ToString("0.00",CultureInfo.InvariantCulture);
+    private Dictionary<string,int> levels=[];
+    private Dictionary<string,int>? loaded;
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(loaded,Levels)) return;
+        loaded=Levels;
+        level=Levels.GetValueOrDefault("all");
+        levels=new(Levels,StringComparer.Ordinal);
+    }
+    private void SetLevel(string kind,ChangeEventArgs e)
+    {
+        if(int.TryParse(e.Value?.ToString(),out var value) && value is >=0 and <=3) levels[kind]=value;
+        else levels.Remove(kind);
+    }
+    private Task Apply()
+    {
+        levels["all"]=level;
+        confirming=false;
+        return SaveLevels.InvokeAsync(new(levels,StringComparer.Ordinal));
+    }
+    private Task Reset()
+    {
+        levels.Clear();
+        level=0;
+        return Apply();
+    }
+    private Task Display(ReadingTreatment? item)
+    {
+        confirming=false;
+        return Busy ? Task.CompletedTask : Show.InvokeAsync(item);
+    }
+    private Task Request(ReadingTreatment item)
+    {
+        if (Busy || Selected!=item || !confirming || !item.CanRephrase || !SignedIn) return Task.CompletedTask;
+        confirming=false;
+        return Rephrase.InvokeAsync(item);
+    }
+}

@@ -1,0 +1,20 @@
+@namespace Numa.Web.Components
+
+<section class="notice-page reading-confirmation" aria-labelledby="age-title">
+    <p class="edition">@Title · @Age+</p>
+    <h1 id="age-title">Before you read</h1>
+    <p>@(GroupDisplay ? "Please confirm everyone viewing this screen meets the publisher’s age requirement." :
+        "This edition contains mature material. Confirm your age to open it. This choice stays in the current session.")</p>
+    <div class="notice-actions">
+        <button type="button" class="button button-primary" @onclick="Confirm">
+            @(GroupDisplay ? $"Everyone here is {Age} or older" : $"I’m {Age} or older and want to read")
+        </button>
+        <a class="text-link" href="/bookshelf">Return to bookshelf</a>
+    </div>
+</section>
+@code {
+    [Parameter,EditorRequired] public string Title { get; set; }="";
+    [Parameter,EditorRequired] public int Age { get; set; }
+    [Parameter] public bool GroupDisplay { get; set; }
+    [Parameter,EditorRequired] public EventCallback Confirm { get; set; }
+}

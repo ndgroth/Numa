@@ -14,8 +14,8 @@ internal static partial class CharacterStudies
         List<ResponsePolicy>? policies = null;
         foreach (var actor in available.Order(StringComparer.Ordinal))
         {
-            if (cast[actor].Study is not { Version:PolicyVersion or PerspectiveVersion } study) continue;
-            var local = study.Findings.Where(f => f.Aim != null && f.Toward != null &&
+            if (cast[actor].Study is not { Version:>=PolicyVersion and <=CausalVersion } study) continue;
+            var local = UsableFindings(study).Where(f => f.Aim != null && f.Toward != null &&
                 f.Basis is "source" or "inference" && f.Earlier == null && f.Chapter == scene.Chapter &&
                 (f.Toward == scene.Viewpoint || available.Contains(f.Toward)) &&
                 scene.Evidence.Any(e => e.ParagraphId == f.Evidence.ParagraphId &&

@@ -26,13 +26,14 @@ internal static partial class BookValidator
         IReadOnlyDictionary<string, FactDefinition> facts)
     {
         PlanForecast.ValidateChoices(book);
-        if (book.EventRules.Count > 512) throw new BookValidationException("An edition supports at most 512 event rules.");
+        if (book.EventRules.Count > BookEdition.EventRuleLimit)
+            throw new BookValidationException($"An edition supports at most {BookEdition.EventRuleLimit} event rules.");
         book.EventsById = Index(book.EventRules,r => r.Id,"eventRules");
         book.EventChildren=book.EventRules.Where(r=>r.AfterEvent!=null).ToLookup(r=>r.AfterEvent!,StringComparer.Ordinal);
         foreach (var child in book.EventRules.Where(r=>r.AfterEvent!=null))
         {
             if (book.FormatVersion<12 || child.Trigger!=null || child.OnEntry.Count!=0 || child.AlsoTriggeredBy.Count!=0 ||
-                child.PlanId!=null || child.AtMinute!=null || child.Repetitions!=1)
+                child.PlanId!=null && child.Initiative==null || child.AtMinute!=null || child.Repetitions!=1)
                 throw new BookValidationException($"'{child.Id}' needs one causal trigger and a relative delay in format 12.");
             var link=child;
             var seen=new HashSet<string>{link.Id};
@@ -111,7 +112,9 @@ internal static partial class BookValidator
                     discovery.Sense != null && discovery.Sense is not ("sight" or "hearing") ||
                     !scenes.TryGetValue(discovery.SceneId,out var observer) || string.IsNullOrWhiteSpace(discovery.Text) ||
                     discovery.Text.Length > 600 || observer.Id != site.Id &&
-                    (site.PlaceId is null || observer.PlaceId != site.PlaceId) && !site.Fixtures.Intersect(observer.Fixtures).Any())
+                    (site.PlaceId is null || observer.PlaceId != site.PlaceId) && !site.Fixtures.Intersect(observer.Fixtures).Any() &&
+                    !((rule.Initiative?.Ambition?.Followup?.SceneId==observer.Id || rule.Initiative?.Reaction!=null) &&
+                      AmbitionIndex.SamePlace(site,observer)))
                     throw new BookValidationException($"Event '{rule.Id}' needs a discovery at its site.");
                 References(discovery.Requires ?? [],factIds,rule.Id);
             }
@@ -125,19 +128,28 @@ internal static partial class BookValidator
                 PlanForecast.Problem(plan.Select(rule => rule.Forecast), first.ActorId,
                     actor => At(scenes[first.SiteSceneId], actor)) is { } problem)
                 throw new BookValidationException($"Plan '{plan.Key}' · {problem}");
-            if (plan.Count() is < 2 or > 8 || plan.Any(r => r.ActorId != first.ActorId ||
+            var alternatives=book.FormatVersion>=BookEdition.AdaptationFormat && first.Initiative?.Relationship!=null ? 10 : 8;
+            if (plan.Count()<2 || plan.Count()>alternatives || plan.Any(r => r.ActorId != first.ActorId ||
                 r.SiteSceneId != first.SiteSceneId || r.Delay != first.Delay || r.AtMinute != first.AtMinute ||
                 r.Initiative?.GraceMinutes != first.Initiative?.GraceMinutes ||
+                r.AfterEvent != first.AfterEvent || r.Initiative?.AfterResult != first.Initiative?.AfterResult ||
+                r.Initiative?.Resumption != first.Initiative?.Resumption ||
                 r.Initiative?.MessageId != first.Initiative?.MessageId ||
                 r.Initiative?.Request != first.Initiative?.Request ||
                 r.Trigger != first.Trigger || r.Permanent != first.Permanent || r.Contest!=first.Contest ||
                 !r.OnEntry.SequenceEqual(first.OnEntry) ||
                 !r.AlsoTriggeredBy.SequenceEqual(first.AlsoTriggeredBy) || !r.ResetBy.SequenceEqual(first.ResetBy)))
-                throw new BookValidationException($"Plan '{plan.Key}' requires two to eight alternatives with the same actor, site, trigger and timing.");
+                throw new BookValidationException($"Plan '{plan.Key}' requires 2 to {alternatives} alternatives with the same actor, site, trigger and timing.");
         }
         PredictionLearning.Validate(book, scenes);
         CharacterSchedules.Validate(book, scenes);
         StrategyStep.Validate(book, scenes);
+        Initiative.ValidateContinuations(book);
+        IndependentReaction.ValidatePlans(book);
+        GoalResumption.Validate(book,scenes);
+        book.Ambitions=AmbitionIndex.Validate(book,scenes);
+        book.RelayTopics = book.EventRules.Where(r => r.Initiative?.Relay != null)
+            .Select(r => (r.SiteSceneId,Topic:r.Topic!)).Distinct().ToLookup(p => p.SiteSceneId,p => p.Topic,StringComparer.Ordinal);
         var permanent = book.EventRules.Where(r => r.Permanent).SelectMany(r => r.Add).ToHashSet(StringComparer.Ordinal);
         if (permanent.Count > 0)
         {

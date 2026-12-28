@@ -76,6 +76,21 @@ internal static class StudioCastFilterChecks
             await Get(path + "?Filters.ActiveChapter=bad", 400);
             await Get(path + "?Filters.CitedChapter=5001", 400);
             await Get(path + "?Filters.ProfileRating=" + new string('x', 81), 400);
+            await Save(Path.Combine(folder,"source.json"),new ImportedBook("Harbour.pdf","harbour",4,[],[]));
+            await Save(Path.Combine(folder,CastRelationshipReport.FileName),new CastRelationshipReport(1,
+                [profile with { Period="Ch. 1",Levels=new Dictionary<string,string>{{"cruelty","High"},{"sadism","None shown"}} },
+                 profile with { Period="Ch. 2",Levels=new Dictionary<string,string>{{"cruelty","Low"},{"sadism","Unknown"}} }],[])
+                {Psychology=new Dictionary<string,ProfileAspect[]>{{"Iva",[new("privateIntentions",null,"Wait for the pilot.")]}}});
+            var themes=WebUtility.HtmlDecode(await Get($"/manuscripts/{project.Id}/review?tab=themes&member=Iva"));
+            Check.That(themes.Contains("Iva → Lee") && themes.Contains("Wait for the pilot.") &&
+                themes.Contains("Trait changes by period") && themes.Contains("None shown") && themes.Contains("Unknown") &&
+                themes.Contains("Review story responses") && themes.Contains("Ch. 2"),
+                "the private directed matrix distinguishes an unobserved motive from an unknown one and links to review");
+            var pair=WebUtility.HtmlDecode(await Get($"/manuscripts/{project.Id}/review?tab=themes"+
+                "&firstTrait=cruelty&secondTrait=sadism&firstLevel=High&secondLevel=None%20shown"));
+            Check.That(pair.Contains("2 paired periods") && pair.Contains("High and None shown, 1 period") &&
+                pair.Contains("Low and Unknown, 1 period") && pair.Contains("Author profile · Ch. 1") &&
+                !pair.Contains("Author profile · Ch. 2"),"cross-tabulated author ratings open exactly the selected evidence");
             Console.WriteLine("Passed Studio cast periods, citations, trait ratings, conflict and identity filters.");
         }
         finally { temp.Delete(true); }

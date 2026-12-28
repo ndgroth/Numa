@@ -1,0 +1,75 @@
+@namespace Numa.Web.Components.Pages
+@using Numa.Core
+@using Numa.Web.Services
+
+<div class="profile-patterns">
+    <details data-pattern="minds">
+        <summary>What @Data.Actor thinks others believe (@Review.Minds.Count)</summary>
+        @if (Review.Minds.Count == 0)
+        {
+            <p class="profile-meta">No direct evidence supports an assumption about another person's thoughts yet.</p>
+        }
+        @foreach (var entry in Review.Minds)
+        {
+            <article data-mind>
+                <div class="timeline-heading-row">
+                    <b>@Name(entry.SubjectId)@(entry.AboutId is { } about ? $" · about {Name(about)}" : "")</b>
+                    <span>Confidence ≈@entry.Confidence%</span>
+                </div>
+                <p>@entry.Assessment</p>
+                <p class="profile-meta">Turn @entry.Revision · Ch. @entry.Chapter · @entry.Basis</p>
+                @if (entry.Doubt is int doubt)
+                {
+                    <p class="profile-meta">Doubt ≈@doubt% · The other person's actual belief remains private.</p>
+                }
+            </article>
+        }
+    </details>
+    <details data-pattern="dependencies">
+        <summary>Sources of influence and dependence (@Review.Dependencies.Count)</summary>
+        @if (Review.Dependencies.Count == 0)
+        {
+            <p class="profile-meta">No outstanding loan, accepted commitment or sole report is supported here.</p>
+        }
+        @foreach (var entry in Review.Dependencies)
+        {
+            <article data-dependency>
+                <div class="timeline-heading-row">
+                    <b>@entry.Kind</b><span>Strength ≈@entry.Strength%</span>
+                </div>
+                <p>@Name(entry.HolderId) → @Name(entry.OtherId)</p>
+                <p>@entry.Basis</p>
+                <p class="profile-meta">Turn @entry.Revision · Ch. @entry.Chapter
+                    @if (entry.Deadline is int due) { <span> · Due at minute @due</span> }
+                </p>
+            </article>
+        }
+    </details>
+    <details data-pattern="reputation">
+        <summary>Reputation across the cast (@Review.Reputations.Count)</summary>
+        @if (Review.Reputations.Count == 0)
+        {
+            <p class="profile-meta">No supported judgments from witnesses or reports yet.</p>
+        }
+        else
+        {
+            <p class="profile-meta">Each observer has a separate view. 50% is neutral. Only the observer can act on their own judgment.</p>
+        }
+        @foreach (var entry in Review.Reputations)
+        {
+            <article data-reputation>
+                <div class="timeline-heading-row">
+                    <b>@Name(entry.ObserverId) → @Name(entry.SubjectId)</b><span>≈@entry.Value%</span>
+                </div>
+                <p>@entry.Basis</p>
+                <p class="profile-meta">Witnessed @entry.Witnessed · Reported @entry.Reported · Latest turn @entry.Revision · Ch. @entry.Chapter</p>
+            </article>
+        }
+    </details>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ProfileDashboard Data { get; set; } = null!;
+    [Parameter, EditorRequired] public ProfileSocialContext Review { get; set; } = null!;
+    private string Name(string id) => Data.Names.GetValueOrDefault(id) ?? "Unnamed person";
+}

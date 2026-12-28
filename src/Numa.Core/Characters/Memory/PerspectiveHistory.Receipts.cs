@@ -13,7 +13,15 @@ internal static partial class PerspectiveHistory
         {
             if (receipt.ActorId != actor || receipt.Revision < 0 || receipt.Revision > state.Revision ||
                 receipt.Minute > state.Minute || Origin(receipt.SceneId) is not { } source ||
-                source.ViewpointId != actor || receipt.SubjectId == actor ||
+                receipt.SubjectId == actor) continue;
+            // A companion deciding how to answer can remember a line they
+            // actually addressed to this listener from another viewpoint.
+            // This does not add the companion's account to the reader's notes.
+            if (source.ViewpointId != actor &&
+                (book.FormatVersion < BookEdition.InfluenceFormat || actor == here.ViewpointId ||
+                    receipt.Kind != "asserted" || receipt.SubjectId != here.ViewpointId ||
+                    !source.People.Any(p => p.Id == actor && !p.Masked))) continue;
+            if (source.ViewpointId != receipt.SubjectId &&
                 !source.People.Any(p => p.Id == receipt.SubjectId && !p.Masked)) continue;
             if (receipt is { Kind:"asserted", Claim:{ } claim })
                 yield return new(source,receipt.Revision,null,

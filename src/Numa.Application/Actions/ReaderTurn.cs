@@ -10,7 +10,7 @@ public sealed class ReaderTurn(
     Func<SavedRun, string?, string?, StoryWriter?> writerForDetour,
     IWorldSearch? search = null,
     ILocalActionInterpreter? localInterpreter = null,
-    Action<string>? stage = null)
+    Action<string>? stage = null, IExchangeReader? exchangeReader = null, IConductReader? conductReader = null)
 {
     internal static SavedRun Open(PublishedBook published, Reading state, List<ChoiceCard> menu)
     {
@@ -31,7 +31,8 @@ public sealed class ReaderTurn(
     }
 
     public async Task<SavedRun> AdvanceAsync(PublishedBook book, SavedRun save, TurnSubmission submission, string? request,
-        GenerationMode? automatic = null, ChoicePage? page = null, bool livePrompt = false)
+        GenerationMode? automatic = null, ChoicePage? page = null, bool livePrompt = false,
+        CancellationToken token = default)
     {
         var (_, _, actionId, choosingPersona, dialogueTarget, intervention) = submission;
         var environment = submission.ChangeEnvironment;
@@ -58,6 +59,7 @@ public sealed class ReaderTurn(
         var available = StoryEngine.Available(book.Book, before);
         if (SourceReading.CurrentCut(save) == null)
             available = ReadingControls.AfterInterventions(origin, available);
+        var fullPool = available;
         if (page != null && !choosingPersona && !environment && dialogueTarget == null && intervention == null)
             available = page.Available(book, save, available, actionId, request);
         if (SourceReading.CurrentCut(save) == null && !environment && intervention == null && !choosingPersona && actionId == null &&
@@ -145,6 +147,17 @@ public sealed class ReaderTurn(
         if (action.WorldAction != null)
             return Audit(await ReaderDetours.WorldMomentAsync(book, save, next, request, LocalMenu));
 
+        // Only a delivered free-form opening may receive fresh wording.
+        // Suggested follow-ups, scripted replies and other modes stay local.
+        if (action.Id=="speak-to-character" && request!=null && plan==null &&
+            automatic==GenerationMode.FullyDynamic && submission.Id!=Guid.Empty &&
+            save.Generation is { Mode:GenerationMode.FullyDynamic } settings && settings.Valid() &&
+            !related && !choosingPersona && current.Detour==null && intervention==null &&
+            SourceReading.CurrentCut(save)==null && page?.Remainder(book,save)==null &&
+            SocialDynamics.Transcript(next) is { Exchange:{Rule:0,Stage:"opening"},ActorId:{} listener } &&
+            RequestWriter() is { Enabled:true } composer)
+            next=await composer.ComposeDemandReplyAsync(book,save,next,listener);
+
         if (action.Interaction is { Mode.Signal: false } contact && plan == null &&
             automatic == GenerationMode.FullyDynamic && submission.Id != Guid.Empty &&
             save.Generation is { Mode: GenerationMode.FullyDynamic, DiscoverActions: true } &&
@@ -163,6 +176,14 @@ public sealed class ReaderTurn(
         // its own decisions, or only viewpoint links and no decisions at all.
         if (save.Input?.Choices is { } markerChoices)
             current = current with { Menu = [.. markerChoices] };
+        else if (page != null && current.Menu is { Count: > 0 } displayed &&
+            ChoicePage.Project(book, save, fullPool) is { } windows)
+        {
+            // A typed action or conversation can leave the passage early.
+            // Record only options visible on that page as offered or skipped.
+            current = current with { Menu = displayed.Where(c => !windows.TryGetValue(c.Id, out var window) ||
+                window.Overlaps(page.Start, page.End)).ToList() };
+        }
         var observed = intervention == null && !choosingPersona && LiteraryArrival.Observed(book,save,origin,page);
         next = ReaderActions.RememberMenu(next,current,observed,
             observed ? PerspectiveHistory.Observed(book.Book,origin,before) : (ushort)0);
@@ -193,10 +214,20 @@ public sealed class ReaderTurn(
             text += "\n\n" + paused.Remainder;
         }
         stage?.Invoke("render");
-        // Automatic spending covers the requested interaction only. Do not
-        // commission another scene or a menu after a successful resolution.
+        if (submission.Id != Guid.Empty && !choosingPersona && current.Detour == null && intervention == null &&
+            !environment && plan == null && origin.ViewpointId == destination.ViewpointId)
+        {
+            if (exchangeReader != null && !related && origin.Id == destination.Id &&
+                next.CharacterMemories.Count > 0 && next.CharacterMemories[^1].Revision == next.Revision)
+                next = await ExchangeAnalysis.ObserveAsync(book.Book, next, exchangeReader, token);
+            if (conductReader != null && source is "authored" or "reader" && !ReadingControls.Utility(action))
+                next = await ExchangeAnalysis.ConductAsync(book.Book, next, text, conductReader, token);
+            next = ProfileTimeline.RecordImpressions(book.Book, before, next);
+        }
+        // A prompt belongs to the character who acted. It cannot authorize
+        // sending the next viewpoint's private context to a menu provider.
         var personalize = automatic == null && intervention is null && origin.ReplyReturn == null &&
-            ReaderActions.CanPersonalize(request, action);
+            origin.ViewpointId == destination.ViewpointId && ReaderActions.CanPersonalize(request, action);
         var menu = await menuForScene(book, next, personalize ? request : null);
         stage?.Invoke("menu");
         var moment = new Moment(action.Label, destination.Id, destination.Location, destination.Chapter, next.Minute,

@@ -9,9 +9,19 @@ public sealed record ChoicePage(int Start, int End)
         IReadOnlyList<StoryAction>? available = null)
     {
         var current = reading.Moments[^1];
-        if (current.Detour != null ||
-            book.Metadata.ChoiceWindows?.GetValueOrDefault(current.SceneId) is not { } windows) return null;
-        if (Locate(book, reading) is not { } position) return null;
+        if (current.Detour!=null) return null;
+        var windows = book.Metadata.ChoiceWindows?.GetValueOrDefault(current.SceneId);
+        if (windows == null || Locate(book, reading) is not { } position)
+        {
+            var moment = book.Book.FindScene(current.SceneId)?.Interior;
+            bool interior = windows == null && (moment?.Attention != null || moment?.Adaptation != null);
+            if (!interior && book.Book.Continuations == null) return null;
+            var attention=(available ?? StoryEngine.Available(book.Book,reading.State))
+                .Where(a=>a.ContinuationOf != null || interior && (a.AttentionPath!=null || a.Stance!=null)).ToArray();
+            if (attention.Length==0) return null;
+            var final=new ChoiceWindow(ChoiceWindow.WordCount(current.Text));
+            return attention.ToDictionary(a=>a.Id,_=>final,StringComparer.Ordinal);
+        }
         // A consequence can precede the opening. Rebase the authored numbers
         // after any previous local answer, including a linked role excerpt.
         var shift = ChoiceWindow.WordCount(current.Text.AsSpan(0, position.Start)) +
@@ -20,7 +30,8 @@ public sealed record ChoicePage(int Start, int End)
         // These contacts are known at the end of the scene. The earlier
         // page must not reveal their names, offers or shared circumstances.
         var afterPassage = (available ?? StoryEngine.Available(book.Book,reading.State))
-            .Where(a => a.IsConversation || a.FulfillsIntention != null).ToArray();
+            .Where(a => a.ContinuationOf != null || a.IsConversation || a.FulfillsIntention != null ||
+                a.AttentionPath!=null || a.Stance!=null).ToArray();
         if (shift == 0 && afterPassage.Length == 0) return windows;
         var projected = windows.ToDictionary(pair => pair.Key, pair =>
             new ChoiceWindow(Math.Max(1, pair.Value.FirstWord + shift), pair.Value.LastWord + shift), StringComparer.Ordinal);

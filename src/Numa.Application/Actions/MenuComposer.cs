@@ -23,7 +23,9 @@ public sealed class MenuComposer(IStoryProvider provider, AiCreditAccess? credit
             {
                 var action = available.FirstOrDefault(a => a.Id == card.Id) ?? ReaderActions.SavedQuestion(available,card);
                 if (action == null || ReadingControls.Utility(action)) continue;
-                if (action.Id != card.Id || card.ReplyRecipientId != action.ReplyRecipientId ||
+                if (action.ContinuationOf != null && action.Label != card.Label)
+                    current = ChoiceCard.From(action);
+                else if (action.Id != card.Id || card.ReplyRecipientId != action.ReplyRecipientId ||
                     card.ReplyAgreementOrigin != action.ReplyAgreementOrigin)
                     current = card with { Id = action.Id, ReplyRecipientId = action.ReplyRecipientId,
                         ReplyAgreementOrigin = action.ReplyAgreementOrigin };
@@ -35,7 +37,8 @@ public sealed class MenuComposer(IStoryProvider provider, AiCreditAccess? credit
             available.Any(a => EncounterChoices.IsResponse(a) && !decisions.Any(c => c.Id == a.Id)))) return decisions;
         foreach (var action in StoryEngine.Suggest(book,state))
         {
-            if (decisions.Any(c => c.Id == action.Id || c.Label == action.Label))
+            // Suggestions consider the whole scene. A page may expose fewer actions.
+            if (!available.Any(a => a.Id == action.Id) || decisions.Any(c => c.Id == action.Id || c.Label == action.Label))
                 continue;
             if (decisions.Count < StoryEngine.MaximumSuggestions)
                 decisions.Add(ChoiceCard.From(action));
@@ -49,7 +52,8 @@ public sealed class MenuComposer(IStoryProvider provider, AiCreditAccess? credit
     // history never makes an ordinary choice, fork or fresh start billable.
     public async Task<List<ChoiceCard>> GenerateAsync(PublishedBook published, Reading state, string? prompt = null)
     {
-        if (state.Revision == 0 || !ReaderActions.IsStoryPrompt(prompt) ||
+        if (state.Revision == 0 || state.Turns.LastOrDefault()?.Interior is { Kind:not "acted" } ||
+            !ReaderActions.IsStoryPrompt(prompt) ||
             creditAccess is not null || !provider.Enabled)
             return Local(published,state);
         var book = published.Book;
@@ -65,7 +69,10 @@ public sealed class MenuComposer(IStoryProvider provider, AiCreditAccess? credit
             ReaderIntentions.Visible(book,scene,state,legal).Any(c=>c.ReadyAction!=null) ||
             book.ResponseIndex is { } responses && legal.Any(a => responses.IsOpportunity(scene, a)) ||
             legal.Count > 64 ||
-            legal.Any(a => a.IsReplyFollowUp || a.Topic is not null || a.Quiet || StoryEvents.IsTimely(book,scene,state,a)) ||
+            legal.Any(a => a.ContinuationOf != null || a.AfterReaction != null || a.AfterInterior != null || a.IsInterior || a.ExchangeRequires!=null ||
+                a.Interaction?.ExchangeFollowUp==true ||
+                a.Participation != null || a.ParticipationRequires != null || Wardrobe.RecalledChoice(scene,a) ||
+                a.IsReplyFollowUp || a.Topic is not null || a.Quiet || StoryEvents.IsTimely(book,scene,state,a)) ||
             book.NarrativeStyle?.Voice is not null)
             return Cards(StoryEngine.Suggest(book, state));
 
@@ -112,7 +119,7 @@ public sealed class MenuComposer(IStoryProvider provider, AiCreditAccess? credit
             Respond only with a JSON object, {"choices":["id","id"]}, containing distinct supplied IDs.
             """, input, 1200));
 
-        var cards = Resolve(selection, legal, scene);
+        var cards = Resolve(selection, legal, book, scene, state);
         return cards ?? Cards(StoryEngine.Suggest(book, state));
     }
 
@@ -121,7 +128,8 @@ public sealed class MenuComposer(IStoryProvider provider, AiCreditAccess? credit
     private static List<ChoiceCard> Cards(IEnumerable<StoryAction> actions) =>
         actions.Select(ChoiceCard.From).ToList();
 
-    private static List<ChoiceCard>? Resolve(JsonElement? result, IReadOnlyList<StoryAction> legal, Scene scene)
+    private static List<ChoiceCard>? Resolve(JsonElement? result, IReadOnlyList<StoryAction> legal,
+        BookEdition book, Scene scene, Reading state)
     {
         if (result is not { ValueKind: JsonValueKind.Object } response ||
             response.EnumerateObject().Count() != 1 || !response.TryGetProperty("choices", out var choices) ||
@@ -150,6 +158,9 @@ public sealed class MenuComposer(IStoryProvider provider, AiCreditAccess? credit
                 selected[replace < 0 ? selected.Count - 1 : replace] = contextual;
             }
         }
-        return Cards(selected);
+        // Only sort already accepted cards. Neither profile evidence nor its
+        // ranking enters the provider request or an existing saved menu.
+        return ProfileChoiceRanking.For(book, scene, state) is { } profile
+            ? Cards(selected.OrderByDescending(profile.Preference)) : Cards(selected);
     }
 }

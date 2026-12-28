@@ -47,7 +47,7 @@ public static partial class JointIntention
         ReaderIntentions.ValidateUtterance(move);
         ReaderIntentions.ValidateUtterance(side);
         var destination=book.FindScene(primary.To!);
-        if(primary.IsIncidental || primary.Timing != null || primary.Speech.Count>0 || primary.Handoff!=null || primary.Exchange!=null ||
+        if(primary.IsIncidental || primary.Timing != null || primary.Speech.Count>0 || primary.Hearing!=null || primary.Handoff!=null || primary.Exchange!=null ||
             primary.Account!=null || primary.Attempt!=null || primary.Object!=null || primary.Held!=null ||
             primary.Audible && (quiet || unseen) || destination?.ViewpointId!=scene.ViewpointId ||
             scene.SourceHandoffs.Count>0 || scene.SourceSituations.Count>0)throw Unable();

@@ -375,10 +375,11 @@ internal static class NarrativeRecoveryChecks
                     resolution ??= input.GetRawText();
                     Check.That(++drafts <= 2 && provider.LastMaxTokens is >= 420 and <= 1800 &&
                         outcome.GetString() == action.Passage && input.GetRawText() == resolution &&
-                        input.GetProperty("currentPublishedPassage").GetString() == book.Scene("flight-deck").Passage &&
+                        input.GetProperty("previous").GetString() == book.Scene("flight-deck").Passage &&
+                        input.GetProperty("currentPublishedPassage").ValueKind == JsonValueKind.Null &&
                         input.GetProperty("transition").GetString() == "departure" &&
                         input.GetProperty("fixedQuotes").GetArrayLength() == 0 && input.TryGetProperty("localStyle", out _),
-                        "each draft uses the same resolved action and visible evidence");
+                        "each draft uses the same resolved action and exactly one copy of the visible opening");
                     return JsonSerializer.Serialize(new { passage = drafts == 1 ? first : second });
                 }
                 Check.That(++reviews <= 2 && provider.LastMaxTokens == 350 &&

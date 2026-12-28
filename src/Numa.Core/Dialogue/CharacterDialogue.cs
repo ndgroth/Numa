@@ -93,21 +93,35 @@ public static partial class CharacterDialogue
     private static partial Regex QuotedLine();
 
     public static (StoryAction Action, Reading State) Speak(BookEdition book, Reading state, string target,
-        string words, string? reply, string? mode = null, bool signalReviewed = false)
+        string words, string? reply, string? mode = null, bool signalReviewed = false,bool reported=false)
+        => SpeakCore(book,state,target,words,reply,mode,signalReviewed,reported,null);
+
+    internal static (StoryAction Action,Reading State) SpeakCore(BookEdition book,Reading state,string target,
+        string words,string? reply,string? mode,bool signalReviewed,bool reported,ExchangeRule? trial,
+        ConversationVoice? trialVoice=null)
     {
-        var scene = book.Scenes.Single(s => s.Id == state.SceneId).At(state);
+        var scene = book.FindScene(state.SceneId)?.At(state) ?? throw new InvalidOperationException("The saved scene is unavailable.");
+        if (trialVoice!=null) scene=scene.WithVoice(trialVoice);
         var channel = ResolveMode(scene,target,mode);
         var person = Addressee(scene,target,words,channel);
         words = words.Trim();
+        if (reported)
+        {
+            var intended=ReportedRecipient(scene,state,words);
+            if (channel.Signal || intended.Target!=target || ResolveMode(scene,target,intended.Mode).Id!=channel.Id)
+                throw new InvalidOperationException("A reported instruction requires its original listener and language.");
+        }
+        if (!channel.Signal && ParticipationRules.Stop(book,scene,state,target,words) is { } stop)
+            return (stop, StoryEngine.Apply(book,state,stop.Id));
         if (channel.Signal && !signalReviewed && !EstablishedSignal(scene,words))
             throw new InvalidOperationException("Try a movement or sound established for this character.");
         CheckDelivery(scene,state,target,words,channel);
         var exchange = !channel.Signal && Attention.SoundReaches(scene,state,target,scene.ViewpointId) &&
             CanConvey(scene,target,scene.ViewpointId);
-        var passage = channel.Signal
+        var passage = reported ? words : channel.Signal
             ? SignalText(DialogueCast.Viewpoint(book,scene)?.Name ?? person.SubjectName ?? "Someone",words)
             : $"“{words}”";
-        List<SpokenSpan> speech = channel.Signal ? [] : [new(0,passage.Length,scene.ViewpointId) { Delivery = channel.Delivery }];
+        List<SpokenSpan> speech = channel.Signal || reported ? [] : [new(0,passage.Length,scene.ViewpointId) { Delivery = channel.Delivery }];
         var label = channel.Signal ? $"Signal to {person.Name}" : channel.Language is { } language
             ? $"Speak to {person.Name} in {language}" : $"Speak to {person.Name}";
         // A cited signal can answer a question. It cannot grant an agreement,
@@ -115,17 +129,17 @@ public static partial class CharacterDialogue
         var response = exchange ? null : VisibleResponse(scene,state,target,
             Profile(scene,target)?.Signal ?? (channel.Signal ? "returns a signal." : "responds without words."));
         if (response is not null) passage += "\n\n" + SignalText(person.Name,response);
-        var action = new StoryAction { Id="speak-to-character", Label=label, Passage=passage, Speech=speech };
+        var action = new StoryAction { Id="speak-to-character", Label=label, Passage=passage, Speech=speech,ReportedSpeech=reported };
         var next = StoryEngine.ApplyResolved(book,state,action);
-        next = Deliver(book,scene,state,next,action.Id,person,words,channel);
-        if (exchange && book.FormatVersion >= BookEdition.SimulationFormat)
+        next = Deliver(book,scene,state,next,action.Id,person,words,channel,trial:trial);
+        if (exchange && (book.FormatVersion >= BookEdition.SimulationFormat || ProfileTimeline.Enabled(book, next)))
             next = SocialInteractions.DecideSpeech(book,scene,state,next,person,words) ?? next;
         if (response != null && SocialDynamics.Transcript(next) is { } exchangeResult &&
             exchangeResult.ActorId == person.Id)
         {
             // The authored answer replaces the generic acknowledgment, including in replay.
             var spokenText = passage[..passage.IndexOf("\n\n",StringComparison.Ordinal)];
-            action = new StoryAction { Id=action.Id,Label=label,Passage=spokenText,Speech=speech };
+            action = new StoryAction { Id=action.Id,Label=label,Passage=spokenText,Speech=speech,ReportedSpeech=reported };
             next.Turns[^1] = next.Turns[^1] with { Passage=spokenText };
         }
         else if (response != null)
@@ -135,11 +149,20 @@ public static partial class CharacterDialogue
     }
 
     internal static Reading Deliver(BookEdition book, Scene scene, Reading before, Reading next, string actionId,
-        ScenePerson person, string words, DialogueMode channel)
+        ScenePerson person, string words, DialogueMode channel,ExchangeRule? trial=null,bool followUp=false)
     {
         var memories = new List<CharacterMemory>(next.CharacterMemories);
-        Remember(scene,person,next.Revision,memories,words,channel.Language,channel.Signal,answer:false,before,channel.Delivery);
+        Remember(scene,person,next.Revision,memories,words,channel.Language,channel.Signal,answer:false,before,channel.Delivery,
+            reported:next.Turns[^1].ReportedSpeech);
         next = next with { CharacterMemories=memories };
+        if (person.LocalAddress)
+            return channel.Signal || next.Turns[^1].ReportedSpeech ? next :
+                SocialInteractions.LocalReply(book, scene, next, person, words);
+        if (!channel.Signal && (actionId=="speak-to-character" || followUp) &&
+            SocialInteractions.RespondToAddress(book,scene,before,next,person,words,trial) is {} response)
+            return response;
+        // A report of an instruction is not an uttered promise or answer.
+        if (next.Turns[^1].ReportedSpeech) return next;
         if (!channel.Signal) next = Negotiations.Hear(book,scene,next,scene.ViewpointId,person.Id,words);
         next = SocialDynamics.Advance(book,scene,next,actionId,
             channel.Signal ? null : person.Id, words, channel.Signal ? person.Id : null);
@@ -149,18 +172,42 @@ public static partial class CharacterDialogue
     internal static string SignalText(string name, string gesture) =>
         $"{name} {gesture}" + (char.IsPunctuation(gesture[^1]) ? "" : ".");
 
+    // Attribute the event in the observer's own terms. A listener's private
+    // recognition or a canonical cast name cannot identify the speaker for
+    // a bystander. Keep the actual words separate from this attribution.
+    internal static string? MemoryName(Scene scene,Reading? state,string observer,string subject,string? fallback)
+    {
+        if (scene.People.Find(p => p.Id == subject && p.LocalAddress) is { } local) return local.Name;
+        if (subject == scene.ViewpointId && scene.People.Find(p => p.Id == observer && p.LocalAddress) is { } listenerHere)
+            return listenerHere.SubjectName;
+        var name=state==null ? fallback : CharacterReality.Identity(state,observer,subject)?.Detail ?? fallback;
+        if (observer==subject) return name;
+        if (scene.VoiceFor(subject) is {ListenerName:{} display} listener &&
+            (observer==scene.ViewpointId || name!=null && !listener.Permits(name))) return display;
+        if (subject!=scene.ViewpointId) return name;
+        if (scene.VoiceFor(observer) is {} voice) return voice.PublicName;
+        if (scene.Voices?.Any(v=>name!=null && !v.Permits(name))==true) return null;
+        if (scene.Exchanges is not {} rules) return name;
+        var own=rules.FirstOrDefault(r=>r.TargetId==observer && r.Address!=null)?.Address;
+        if (own!=null && state!=null && !DiscreetAddress.Restricted(scene,state,observer)) return name;
+        bool Public(string candidate)=>rules.All(r=>r.Address?.Permits(candidate)!=false);
+        if (name!=null && Public(name)) return name;
+        return own!=null && Public(own.PublicName) ? own.PublicName : null;
+    }
+
     internal static void Remember(Scene scene, ScenePerson partner, int revision, List<CharacterMemory> memories,
-        string expression, string? language, bool signal, bool answer,Reading? state=null, string? delivery=null)
+        string expression, string? language, bool signal, bool answer,Reading? state=null, string? delivery=null,bool reported=false)
     {
         var speaker = answer ? partner.Id : scene.ViewpointId;
         var listener = answer ? scene.ViewpointId : partner.Id;
         var senderKind = signal ? "sent-signal" : "said-to";
-        memories.Add(new(speaker,listener,senderKind,expression,scene.Id,revision,answer ? partner.SubjectName : partner.Name)
-            { Language = language });
+        memories.Add(new(speaker,listener,senderKind,expression,scene.Id,revision,
+            MemoryName(scene,state,speaker,listener,answer ? partner.SubjectName : partner.Name))
+            { Language = language, ReportedSpeech=reported });
         void Receive(string id, string? name, bool witness)
         {
             if (signal && (state == null ? !SeesSignal(scene,speaker,id) : !SignalReaches(scene,state,speaker,id,expression))) return;
-            if (state!=null) name=CharacterReality.Identity(state,id,speaker)?.Detail ?? name;
+            name=MemoryName(scene,state,id,speaker,name);
             if (witness && !signal && state != null &&
                 !Attention.Full(scene,state,speaker,id,language,expression,delivery,name,revision,memories)) return;
             var kind = signal ? "observed-signal" : !Understands(scene,id,language) ? "unfamiliar-speech" :
@@ -169,7 +216,7 @@ public static partial class CharacterDialogue
             // the listener. Learning a language later cannot translate this memory.
             memories.Add(kind == "unfamiliar-speech"
                 ? new(id,speaker,kind,"",scene.Id,revision,name)
-                : new(id,speaker,kind,expression,scene.Id,revision,name) { Language = language });
+                : new(id,speaker,kind,expression,scene.Id,revision,name) { Language = language, ReportedSpeech=reported });
         }
         Receive(listener,answer ? partner.Name : partner.SubjectName,false);
         foreach (var witness in scene.People.Where(p => p.Id != speaker && p.Id != listener &&
@@ -183,7 +230,7 @@ public static partial class CharacterDialogue
         (StoryAction Action, Reading State) spoken, string target, string reply)
     {
         var (action,state) = spoken;
-        var scene = book.Scenes.Single(s => s.Id == state.SceneId).At(state);
+        var scene = book.FindScene(state.SceneId)?.At(state) ?? throw new InvalidOperationException("The saved scene is unavailable.");
         var partner = Addressee(scene,target,reply);
         if (action.HasGeneratedReply || action.Id != "speak-to-character" || SocialInteractions.Resolved(state,target) ||
             state.Turns.LastOrDefault() is not { ActionId: "speak-to-character" } turn ||
@@ -192,7 +239,8 @@ public static partial class CharacterDialogue
             throw new InvalidOperationException("This turn has no outstanding reply from that character.");
         var passage = $"{action.Passage}\n\n“{reply}”";
         var speech = new List<SpokenSpan>(action.Speech) { new(action.Passage.Length+2,reply.Length+2,target) };
-        var answered = new StoryAction { Id=action.Id, Label=action.Label, Passage=passage, Speech=speech, HasGeneratedReply=true };
+        var answered = new StoryAction { Id=action.Id, Label=action.Label, Passage=passage, Speech=speech, HasGeneratedReply=true,
+            ReportedSpeech=action.ReportedSpeech };
         var turns = new List<Turn>(state.Turns);
         turns[^1] = turn with { Passage=passage, Speech=speech };
         var memories = new List<CharacterMemory>(state.CharacterMemories);

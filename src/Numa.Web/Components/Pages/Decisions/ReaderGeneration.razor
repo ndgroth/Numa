@@ -12,6 +12,10 @@
 {
     <button type="button" class="generation-active" popovertarget="reader-ai-options" disabled="@Busy" @onclick="Open">
         @Name(Current.Mode) · up to @Euro(Current.TurnLimitCents) per turn
+        @if (Current.Explicit && SupportsExpansion && !Brief)
+        {
+            <span> · Explicit on</span>
+        }
     </button>
 }
 <div popover class="tool-panel generation-panel" id="reader-ai-options" role="group" aria-label="Live AI and credits">
@@ -21,8 +25,12 @@
                 popovertarget="reader-ai-options" popovertargetaction="hide">×</button>
     </div>
     <div class="generation-mode">
+        @if (Library.UsesLocalWriting)
+        {
+            <p>Ollama writes and checks ordinary story turns locally without using credits. A failed local request stays local. Separately approved hosted features can still use credits.</p>
+        }
         <label class="mode-picker">This reading
-            <select id="generation-mode" @bind="mode" @bind:after="CheckSpend" disabled="@Busy" aria-describedby="generation-help">
+            <select id="generation-mode" @bind="mode" @bind:after="ModeChanged" disabled="@Busy" aria-describedby="generation-help">
                 <option value="@GenerationMode.Authored">Authored</option>
                 <option value="@GenerationMode.Hybrid">Hybrid</option>
                 <option value="@GenerationMode.FullyDynamic">Fully dynamic</option>
@@ -38,7 +46,7 @@
                     <text>AI can write replies and side scenes for your own requests. Prepared choices keep their original wording.</text>
                     break;
                 case GenerationMode.FullyDynamic:
-                    <text>AI can write replies and side scenes. In Free mode it can also infer and check the effects of unfamiliar methods you select. Both checks use your spending limits. Authored outcomes stay intact.</text>
+                    <text>AI can write replies and side scenes. In Free mode it can also infer and check the effects of unfamiliar methods you select. Authored outcomes stay intact.</text>
                     break;
             }
         </p>
@@ -47,16 +55,38 @@
             var proposed = Proposed;
             @if (mode == GenerationMode.FullyDynamic)
             {
+                @if (ConfirmedAdult && View.AudienceAge >= 18)
+                {
+                    <label class="generation-once expansion-setting">
+                        <input type="checkbox" role="switch" id="generation-explicit" @bind="explicitEnabled"
+                               aria-describedby="expansion-help" disabled="@(Busy || !SupportsExpansion || Brief)" />
+                        Explicit
+                    </label>
+                    <p id="expansion-help">
+                        @if (!SupportsExpansion)
+                        {
+                            <text>This edition has no passages approved for expansion. You’ll see the author’s original.</text>
+                        }
+                        else if (Brief)
+                        {
+                            <text>The brief version hides expansions. Return to the full passage to use this switch.</text>
+                        }
+                        else
+                        {
+                            <text>OpenRouter can add sexually explicit prose to approved scenes between consenting adults. Eligible passages expand automatically as you reach them. Writing and review can use credits within both limits. You can always read the original.</text>
+                        }
+                    </p>
+                }
                 <label class="generation-once">
                     <input type="checkbox" @bind="discoverActions" disabled="@Busy" />
                     Discover extra actions automatically
                 </label>
-                <p>In Free mode, entering a new scene can use credits to check a connection to a saved phrase, suggest an action or propose a question. Choosing a conversation can use credits to write and check the reply. Both steps count toward your limits.</p>
+                <p>In Free mode, entering a new scene can prompt a connection to a saved phrase, an action or a question. Choosing a conversation can trigger writing and review of the reply.</p>
                 <label class="generation-once">
                     <input type="checkbox" @bind="reviewMemories" disabled="@Busy" />
                     Review earlier details automatically
                 </label>
-                <p>In Free mode, Live AI can compare a new passage with earlier details this character saw, even if you marked nothing. Selection and review can both use credits. Connections prepared during import are free to read.</p>
+                <p>In Free mode, Live AI can compare a new passage with earlier details this character saw, even if you marked nothing. Connections prepared during import are free to read.</p>
             }
             <div class="generation-limits">
                 <label>Per turn (€)
@@ -95,15 +125,24 @@
             <p>Faithful follows prepared routes. To allow new prose, open Explore → Wait and plan and choose Guided or Free.</p>
             }
             <p class="generation-consent">
-                Eligible turns use credits without asking again, even after reopening this reading. Checks can cost credits even when you see the prepared text.
+                Eligible hosted requests use credits without asking again, even after reopening this reading. Hosted checks can cost credits even when you see the prepared text.
             </p>
             <button type="button" class="button button-primary" disabled="@(Busy || spend is null || proposed is null || proposed == Current)"
                     popovertarget="reader-ai-options" popovertargetaction="hide" @onclick="SaveMode">
-                @(mode == Current.Mode ? "Save spending limits" : $"Enable {Name(mode)}")
+                @(proposed?.Explicit==true && !Current.Explicit ? "Enable Explicit with these limits" :
+                    mode != Current.Mode ? $"Enable {Name(mode)}" :
+                    proposed?.Explicit==false && Current.Explicit ? "Turn off Explicit and save" : "Save spending limits")
             </button>
         }
         @if (Automatic)
         {
+            @if (Current.Explicit && ConfirmedAdult)
+            {
+                <button type="button" class="button button-secondary" disabled="@Busy"
+                        popovertarget="reader-ai-options" popovertargetaction="hide" @onclick="DisableExplicit">
+                    Turn off Explicit
+                </button>
+            }
             <button type="button" class="button button-secondary" disabled="@Busy" popovertarget="reader-ai-options"
                     popovertargetaction="hide" @onclick="Disable">Switch to Authored</button>
         }
@@ -111,9 +150,9 @@
         {
             <label class="generation-once">
                 <input type="checkbox" @bind:get="OneShot" @bind:set="(bool value) => OneShotChanged.InvokeAsync(value)" disabled="@Busy" />
-                Live AI for this prompt · up to @Euro(AiCreditAccess.PromptLimitCents)
+                Live AI for this prompt · @(Library.UsesLocalWriting ? "local" : $"up to {Euro(AiCreditAccess.PromptLimitCents)}")
             </label>
-            <p>You’ll review the prompt before spending credits. Saved choices are free.</p>
+            <p>You’ll review the prompt before sending it. Saved choices are free.</p>
         }
     </div>
     @if (View.CanRequestChapter && !AtCut)
@@ -128,6 +167,8 @@
     [Parameter, EditorRequired] public ReadingView View { get; set; } = null!;
     [Parameter] public bool Busy { get; set; }
     [Parameter] public bool AtCut { get; set; }
+    [Parameter] public bool ConfirmedAdult { get; set; }
+    [Parameter] public bool Brief { get; set; }
     [Parameter] public bool OneShot { get; set; }
     [Parameter] public EventCallback<bool> OneShotChanged { get; set; }
     [Parameter] public EventCallback PrepareChapter { get; set; }
@@ -135,7 +176,9 @@
 
     private GenerationSettings Current => View.Generation;
     private bool Automatic => Current.Mode != GenerationMode.Authored;
+    private bool SupportsExpansion => ConfirmedAdult && View.AudienceAge>=18 && View.ExpansionAvailable;
     private GenerationMode mode;
+    private bool explicitEnabled;
     private bool discoverActions;
     private bool reviewMemories;
     private string turnLimit = "", readingLimit = "";
@@ -155,6 +198,8 @@
         Cents(readingLimit, GenerationSettings.MaximumReadingLimitCents) is int reading
             ? new GenerationSettings(mode, turn, reading)
                 {
+                    Explicit = mode == GenerationMode.FullyDynamic && SupportsExpansion &&
+                        (Brief ? Current.Explicit : explicitEnabled),
                     DiscoverActions = mode == GenerationMode.FullyDynamic && discoverActions,
                     ReviewMemories = mode == GenerationMode.FullyDynamic && reviewMemories
                 } : null;
@@ -162,11 +207,18 @@
     private Task Open()
     {
         mode = Current.Mode;
+        explicitEnabled = Current.Explicit && SupportsExpansion;
         discoverActions = Current.DiscoverActions;
         reviewMemories = Current.ReviewMemories;
         turnLimit = Amount(Current.TurnLimitCents);
         readingLimit = Amount(Current.ReadingLimitCents);
         spend = null;
+        return CheckSpend();
+    }
+
+    private Task ModeChanged()
+    {
+        if (mode != GenerationMode.FullyDynamic) explicitEnabled=false;
         return CheckSpend();
     }
 
@@ -186,5 +238,8 @@
         ? Save.InvokeAsync(settings) : Task.CompletedTask;
 
     private Task Disable() => !Busy && Automatic
-        ? Save.InvokeAsync(Current with { Mode = GenerationMode.Authored, DiscoverActions = false, ReviewMemories = false }) : Task.CompletedTask;
+        ? Save.InvokeAsync(Current with { Mode = GenerationMode.Authored, DiscoverActions = false, ReviewMemories = false, Explicit = false }) : Task.CompletedTask;
+
+    private Task DisableExplicit() => !Busy && Current.Explicit
+        ? Save.InvokeAsync(Current with { Explicit = false }) : Task.CompletedTask;
 }

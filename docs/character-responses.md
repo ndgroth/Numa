@@ -2,6 +2,8 @@
 
 An editor can give one character a reason to answer another differently after a particular choice. The original passage remains the fallback if the character misses the action or cannot respond. A later invitation can depend on the response that actually occurred.
 
+For two competing motives, an independent act at a later encounter and a subsequent personal decision, see [Relationship development](relationship-development.md). The editor can track what the actor learns separately from the viewpoint’s change in trust.
+
 ## Review a response in Book Studio
 
 1. Import a project with a cast register or a manuscript and a cast ZIP. Prepare a draft. Open **Review relationships** on its project page. For an older project, preparing the draft with a verified cast also creates a missing relationship report.

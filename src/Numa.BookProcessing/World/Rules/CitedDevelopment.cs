@@ -41,6 +41,8 @@ public sealed partial record CitedSceneWorld
           Choose the subject and both short, private responses in the manuscript's language from evidence here.
           Use ability for instruction, practice, gains or losses. For confidence, expectation or habit use only
           steps of 1 or -1 and require repeated experiences for a new pattern. Levels range from 0 to 10.
+          Learned routines never establish desire, permission or identity. Do not equate compliance or
+          pressure with confidence. Keep separate keys for different subjects or circumstances.
           For an established subject in developmentContext.previous, reuse its exact key, kind, initial level
           and threshold. A later scene may check that subject without offering more experiences.
           before and after contain exact existing choice labels feasible only below or at/above the threshold.
@@ -73,6 +75,7 @@ public sealed partial record CitedSceneWorld
 
         Verify the cited learning, loss, actor, equipment and each feasible choice. Check the actor
         actually receives the experiences, a pattern takes repetition, and the threshold is attainable.
+        Distinguish noticing a gesture from hearing its words. A fragment cannot establish the whole event.
         Check each independent plan's timing, conditions, private motives and different observable results
         at this site. Check that forecast priorities and relative values suit this actor's own evidence.
         Treat predictions as fallible. Reject unsupported skills, invented conditions and private disclosures.
@@ -122,6 +125,8 @@ public sealed partial record CitedSceneWorld
                 proposal && (track.Condition != null || actor != scene.Viewpoint &&
                     !scene.Participants.Any(p=>p.PersonId == actor && p.ObservesActions)))
                 return "Development needs a distinct local subject, known experiences, a supported dependency and exact choice labels.";
+            if (CharacterGrowth.PracticeProblem(track,scene.Viewpoint,scene.Passage,
+                id=>choices.FirstOrDefault(c=>c.Label==id)?.Outcome) is {} problem) return problem;
         }
         var actors = new HashSet<string>();
         foreach (var (plan,_,evidence) in Plans ?? [])
@@ -166,6 +171,14 @@ public sealed partial record CitedSceneWorld
         {
             var parts = new List<string> { $"{track.Initial} → {track.Threshold}",track.Below,track.AtOrAbove };
             parts.AddRange(track.Experiences.Select(e=>$"{e.ActionId} ({e.Delta:+0;-0})"));
+            if (track.Adaptation is {} schedule)
+            {
+                parts.Add($"Practice at least {schedule.MinimumSpacing} minutes apart");
+                parts.Add($"One step fades every {schedule.RelaxEvery} min · retain {schedule.Retained}");
+                if (schedule.Encounter!=null) parts.Add($"Once in {schedule.Encounter}");
+                if (schedule.Cue!=null) parts.Add($"{schedule.Sense ?? "Personal action"} · {schedule.Cue}");
+                parts.Add(schedule.Evidence);
+            }
             if (track.EquipmentId is { } id) parts.Add(item(id));
             if (track.BlockedCondition is { } condition) parts.Add($"Blocked when {condition}");
             if (track.Condition is { } required) parts.Add(required.SituationId);

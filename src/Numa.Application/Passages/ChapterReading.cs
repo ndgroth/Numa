@@ -7,13 +7,13 @@ namespace Numa.Web.Services;
 public static class ChapterReading
 {
     public static async Task<SavedRun> ReplayAsync(PublishedBook edition, int chapter, string viewpointId,
-        CancellationToken token)
+        CancellationToken token, string? targetScene = null)
     {
         token.ThrowIfCancellationRequested();
         var book = edition.Book;
         var route = ChapterReplay.Plan(book, chapter, viewpointId, edition.StartReading, token,
             (state, available) => MenuComposer.Decisions(book, state, MenuComposer.Local(edition, state), available)
-                .Select(card => card.Id).ToArray());
+                .Select(card => card.Id).ToArray(), targetScene);
         if (route is null)
             throw new InvalidOperationException("Couldn’t reach this viewpoint from an authored opening. Try a different viewpoint or chapter.");
 
@@ -31,7 +31,8 @@ public static class ChapterReading
 
         token.ThrowIfCancellationRequested();
         var destination = edition.Scene(run.State.SceneId);
-        if (destination.Chapter != chapter || destination.ViewpointId != viewpointId || PovChoices.IsPicker(book, destination))
+        if (destination.Chapter != chapter || destination.ViewpointId != viewpointId || PovChoices.IsPicker(book, destination) ||
+            targetScene != null && targetScene != destination.Id)
             throw new InvalidOperationException("The replay didn’t reach the selected chapter and viewpoint.");
         return run;
     }

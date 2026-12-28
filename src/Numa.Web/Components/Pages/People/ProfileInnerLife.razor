@@ -1,0 +1,110 @@
+@namespace Numa.Web.Components.Pages
+@using Numa.Core
+@using Numa.Web.Services
+
+@{ var life = Data.InnerLife.Value; }
+<div class="profile-patterns">
+    <details data-pattern="identity">
+        <summary>Character portrait · @Data.Actor</summary>
+        <p class="profile-meta">Interpretations based on this reading. Select another relationship to compare.</p>
+        @if (life.Identity.Count == 0) { <p>No strong evidence for an interpretation at this point.</p> }
+        @foreach (var note in life.Identity)
+        {
+            <article>
+                <b>@note.Aspect</b>
+                <p>@note.Reading</p>
+                @if (note.Factors.Count != 0)
+                {
+                    <small>@string.Join(" · ", note.Factors.Select(f => $"{Label(f.Trait)} {f.Value}%" + (f.Directed ? $" toward {Data.Target}" : "")))</small>
+                }
+            </article>
+        }
+    </details>
+    @if (life.Relationship is { } course)
+    {
+        <details data-pattern="course">
+            <summary>Relationship trajectory · @Data.Actor → @Data.Target</summary>
+            <article>
+                <div class="timeline-heading-row"><b>@course.Description</b><span>Estimated confidence ≈@course.Confidence%</span></div>
+                <p>@course.Direction</p>
+                <p class="profile-meta">@course.Unresolved unresolved incidents</p>
+                @if (course.Approach != null) { <p>Likely approach · @course.Approach</p> }
+            </article>
+            <ul class="profile-factors">
+                @foreach (var row in course.Measures)
+                {
+                    <li>
+                        <span>@row.Quality<br /><small>@row.Basis</small></span>
+                        <b>@(row.Earlier is int earlier && earlier != row.Value ? $"{earlier}% → " : "")@(row.Value)%</b>
+                    </li>
+                }
+            </ul>
+        </details>
+    }
+    <details data-pattern="interpretations">
+        <summary>Interpretations and emotional memory (@life.Appraisals.Count)</summary>
+        @if (life.Appraisals.Count == 0) { <p>No delivered event has enough supporting evidence yet.</p> }
+        @foreach (var layer in life.Layers)
+        {
+            <article>
+                <b>@layer.Layer · @layer.Strength/100</b>
+                <p>@layer.Evidence</p>
+                <small>Turn @layer.Revision · @layer.MinutesAgo story minutes ago</small>
+            </article>
+        }
+        @foreach (var cue in life.Appraisals)
+        {
+            <article data-appraisal="@cue.Revision">
+                <b>@cue.Event · @Data.Names.GetValueOrDefault(cue.Other, "Other participant")</b>
+                <p>@cue.Meaning</p>
+                <p class="profile-meta">@Label(cue.Basis.Trait) @cue.Basis.Value% · Tendency to @cue.Impulse · Confidence ≈@cue.Confidence%</p>
+                <small>Ch. @cue.Chapter · Turn @cue.Revision · @(cue.InCompany ? "In company" : "One to one")</small>
+                @if (cue.ResolvedAt != null) { <small> · Resolved on turn @cue.ResolvedAt</small> }
+            </article>
+        }
+    </details>
+    <details data-pattern="stability">
+        <summary>Resistance to change and lasting effects (@life.Stability.Count)</summary>
+        <p class="profile-meta">Resistance compares earlier ratings of each trait. Repeated experience over time can leave a lasting change. A later author adjustment or contrary conduct can revise it.</p>
+        @foreach (var item in life.Stability)
+        {
+            <article>
+                <div class="timeline-heading-row"><b>@Label(item.Trait)</b><span>@item.Stage</span></div>
+                <p>@(item.Resistance.HasValue ? $"Resistance ≈{item.Resistance}%" : "Too few ratings for a resistance estimate") · @item.Anchors ratings</p>
+                @if (item.Experiences != 0)
+                {
+                    <small>@item.Experiences experiences across @item.Days story days · Retained change @Signed(item.Retained)</small>
+                }
+            </article>
+        }
+    </details>
+    @if (Data.Target != null)
+    {
+        <details data-pattern="learning">
+            <summary>What @Data.Actor expects from @Data.Target</summary>
+            @if (life.Habits.Count == 0) { <p>Too few comparable sequences to anticipate the next exchange.</p> }
+            @foreach (var habit in life.Habits)
+            {
+                <article>
+                    <b>@Data.Actor · @habit.After → @Data.Target · @habit.Expected</b>
+                    @if (habit.FollowUp != null) { <p>Possible follow-up · @Data.Actor · @habit.FollowUp</p> }
+                    @if (habit.Later != null) { <p>Later response · @Data.Target · @habit.Later</p> }
+                    <small>@habit.Samples sequences · @(habit.InCompany ? "In company" : "One to one") · Confidence ≈@habit.Confidence%</small>
+                </article>
+            }
+            @foreach (var item in life.Tested)
+            {
+                <article>
+                    <b>@(item.Expected == item.Actual ? "Matched" : "Unexpected response") · Turn @item.ObservedAt</b>
+                    <p>After @item.After on turn @item.PredictedAt · Expected @item.Expected · Observed @item.Actual</p>
+                </article>
+            }
+        </details>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ProfileDashboard Data { get; set; } = null!;
+    private static string Label(string trait) => ProfileCharacteristic.Find(trait)?.Label ?? trait;
+    private static string Signed(int value) => value.ToString("+0;-0;0", System.Globalization.CultureInfo.InvariantCulture);
+}

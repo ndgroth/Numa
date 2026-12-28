@@ -1,0 +1,23 @@
+@namespace Numa.Web.Components.Pages
+@using Numa.Web.Services
+
+<div class="simulation-insights">
+    <h5>@Data.Actor · motivations before the turn</h5>
+    <p class="profile-meta">@Data.Psychology.Situation.Description</p>
+    <ProfileTensions Data="Data.Psychology" />
+    @if (Data.Psychology.Motivations.Count == 0)
+    {
+        <p class="profile-meta">No supported priority here.</p>
+    }
+    @foreach (var drive in Data.Psychology.Motivations.Take(3))
+    {
+        <div class="simulation-drive">
+            <div class="timeline-heading-row"><b>@drive.Aim</b><strong>@drive.Priority/100</strong></div>
+            <p>@drive.Tactic</p>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public SimulationInsights Data { get; set; } = null!;
+}

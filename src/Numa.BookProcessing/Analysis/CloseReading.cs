@@ -7,7 +7,11 @@ namespace Numa.BookStudio;
 // Private working interpretations. Only the priority of a cited source passage
 // and a predefined writing technique may guide adaptation.
 public sealed record ReadingInsight(string Aspect, string Basis, string Interpretation, string Technique,
-    int Importance, StudioEvidence Evidence, StudioEvidence? Earlier);
+    int Importance, StudioEvidence Evidence, StudioEvidence? Earlier)
+{
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public EditorialEvidence? Verification { get; init; }
+}
 public sealed record ReadingAssessment(int Version, IReadOnlyList<ReadingInsight> Findings, int Passes,
     int Unverified, string? ReaderPriority)
 {
@@ -122,7 +126,7 @@ internal static class CloseReading
                         }
                         if (result.Findings.Count>0 && result.Findings.All(i=>i==null))
                             throw new InvalidDataException("Check the requested aspects, chronology, technique, importance and uncertainty.");
-                    },token,maxTokens:2000);
+                    },token,maxTokens:2000,structured:true);
                 if (ideas.Findings.Count==0) continue;
                 var invalid = await ReviewAsync(critic,ideas,aspects,entries,selection,retained,token);
                 if (invalid>0) { partial++; rejected+=invalid; }
@@ -133,12 +137,17 @@ internal static class CloseReading
         // cannot direct a scene merely because it was proposed first.
         var findings = retained.GroupBy(r=>(r.Aspect,r.Evidence,r.Earlier))
             .Select(g=>g.Distinct().Count()==1 ? g.First() : g.First() with { Basis="hypothesis" }).ToArray();
-        var priorityBySource = findings.Where(f=>f.Basis=="inference" && f.Importance==3)
+        return Apply(reading,new(Version,findings,passes.Count,failed,priority)
+            { PartialPasses=partial, RejectedFindings=rejected });
+    }
+
+    internal static LiteraryReading Apply(LiteraryReading reading,ReadingAssessment assessment)
+    {
+        var priorityBySource = assessment.Findings.Where(f=>f.Basis=="inference" && f.Importance==3)
             .SelectMany(f=>new[]{f.Evidence,f.Earlier}).OfType<StudioEvidence>().ToHashSet();
         return reading with
         {
-            Assessment = new(Version,findings,passes.Count,failed,priority)
-                { PartialPasses=partial, RejectedFindings=rejected },
+            Assessment = assessment,
             Observations = reading.Observations.Select(o=>priorityBySource.Contains(o.Evidence) && o.Basis=="source"
                 ? o with { Importance=3 } : o).ToArray()
         };
@@ -171,6 +180,14 @@ internal static class CloseReading
         }
         (int Number,bool Uncertain)[] clean=[];
         int bad=0;
+        // A position in the original array is unsafe after a bad row was
+        // removed. Constrain structured decoders to the surviving IDs too.
+        var choices = new { type="array",items=new { type="integer",@enum=proposals.Keys.ToArray() } };
+        var schema = JsonSerializer.SerializeToElement(new
+        {
+            type="object",properties=new { retain=choices,uncertain=choices },
+            required=new[] { "retain","uncertain" },additionalProperties=false
+        });
         await critic.ReadAsync<Review>(stage,StoryTask.Reasoning,prompt,input, review =>
         {
             if (review.Retain == null || review.Uncertain == null || review.Retain.Length + review.Uncertain.Length>12)
@@ -182,7 +199,7 @@ internal static class CloseReading
             bad=rows.Length-clean.Length;
             if (bad>0 && clean.Length==0)
                 throw new InvalidDataException("Use only these finding identifiers, at most once each: "+string.Join(", ",proposals.Keys)+".");
-        },token,maxTokens:450);
+        },token,maxTokens:450,responseSchema:schema);
         foreach (var row in clean)
         {
             var finding = Materialize(proposals[row.Number],selection);
@@ -231,10 +248,14 @@ internal static class CloseReading
         (item.Earlier!=null || item.Aspect is "subtext" or "testimony" or "world" or "voice");
 
     internal static bool Valid(ReadingAssessment assessment,Dictionary<StudioEvidence,(int Order,int Offset)> citations) =>
-        assessment is { Version:Version, Passes: >= 2 and <= 3, Findings.Count: <= 18, Unverified: >= 0 } &&
+        assessment is { Version:Version or 2, Passes: >= 2 and <= 3, Findings.Count: <= 18, Unverified: >= 0 } &&
         assessment.PartialPasses>=0 && assessment.RejectedFindings>=assessment.PartialPasses &&
         assessment.Unverified <= assessment.Passes-assessment.PartialPasses &&
         (assessment.ReaderPriority==null || ImportFeedback.Valid(assessment.ReaderPriority)) &&
         assessment.Findings.All(f=>Valid(f) && citations.TryGetValue(f.Evidence,out var b) &&
-            (f.Earlier==null || citations.TryGetValue(f.Earlier,out var a) && a.CompareTo(b)<0));
+            (f.Earlier==null || citations.TryGetValue(f.Earlier,out var a) && a.CompareTo(b)<0) &&
+            (assessment.Version == 1 ? f.Verification == null :
+                f.Verification is { Passed:true } proof &&
+                EditorialEvidenceChecks.Valid(proof,f.Earlier?.Quote ?? "",f.Evidence.Quote,"") &&
+                EditorialEvidenceChecks.HasSourceFigures(f.Interpretation,f.Earlier?.Quote ?? "",f.Evidence.Quote,proof)));
 }

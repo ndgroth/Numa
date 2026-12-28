@@ -42,6 +42,35 @@
         </div>
         <p>@report.CosmeticPairs compared pairs had no observed downstream difference or reached the same ending.
             @report.InconclusivePairs lacked a common continuation.</p>
+        @if (test.PlannedChoices is { Version:1 } plans)
+        {
+            <p>Planned decisions · @plans.Verified of @plans.Planned pairs passed both choices and the skipped path in the compiled edition.
+                @plans.BothSuggested pairs showed both earned actions in their respective menus.
+                @plans.WitnessedActions actions left a verified memory with another character.</p>
+        }
+        @if (test.Agency is { Version:1 } agency)
+        {
+            <p>Separate checks of earned decisions · @agency.Verified of @agency.Compared playable pairs opened
+                an exclusive later action after reload. @agency.Suggested appeared among the suggestions.</p>
+            <p>@agency.Cosmetic showed no later difference. @agency.Observed showed a change without a verified action.
+                @agency.Separated could not follow the same route. @agency.Limited reached the step limit.
+                @agency.Rejected failed verification. @agency.Unavailable lacked two eligible choices.
+                @agency.Unreached were not reached.</p>
+            @if (agency.Interventions is { Version:1, Compared:>0 } impact)
+            {
+                <details>
+                    <summary>What changed after @impact.Compared pairs of decisions?</summary>
+                    <p>Each pair starts from the same reading. A decision can change more than one thing.</p>
+                    <ol>
+                        <li>Personal · @impact.Personal changed visible knowledge or possessions.</li>
+                        <li>Interpersonal · @impact.Interpersonal changed a visible relationship or another character’s behaviour.</li>
+                        <li>Narrative · @impact.Narrative opened a verified later action on just one path.</li>
+                        <li>Structural · @impact.Structural led directly to two different endings.</li>
+                    </ol>
+                    <p>Longer alternative histories are tested separately.</p>
+                </details>
+            }
+        }
         @if (test.Histories is {} histories)
         {
             <p>@histories.Proposed alternative histories prepared · @histories.Reached reached in play · @histories.Verified verified · @histories.DistinctEndings distinct endings.</p>

@@ -8,6 +8,19 @@ public static class BookProcessingServices
 {
     internal const string AnalysisClient = "book-analysis";
 
+    public static void AddRoutedStoryWriter(this IServiceCollection services, IConfiguration config,
+        bool development, bool studio = false)
+    {
+        if (development) services.TryAddSingleton<OllamaTextClient>();
+        services.AddStoryWriter(config, development, sp =>
+        {
+            var hosted = sp.GetRequiredService<IStoryProvider>();
+            if (!development || sp.GetService<OllamaTextClient>() is not { } local ||
+                !local.Configured(studio ? LocalTextTask.Draft : LocalTextTask.Reader)) return hosted;
+            return new OllamaWritingProvider(local, hosted, studio, sp.GetService<AiCreditAccess>());
+        });
+    }
+
     public static IServiceCollection AddPersonalBookProcessing(this IServiceCollection services)
     {
         AddAuthoringClients(services);
@@ -34,6 +47,13 @@ public static class BookProcessingServices
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         services.AddHttpClient<OpenRouterImages>(client => client.Timeout = TimeSpan.FromMinutes(6))
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+        services.AddHttpClient(OllamaProfileReader.ClientName, client =>
+        {
+            client.BaseAddress = new Uri("http://127.0.0.1:11434/");
+            client.Timeout = TimeSpan.FromSeconds(55);
+            client.MaxResponseContentBufferSize = 48 * 1024;
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false });
+        services.TryAddSingleton<OllamaProfileReader>();
         services.AddHttpClient<OllamaActionInterpreter>(client =>
         {
             client.BaseAddress = new Uri("http://127.0.0.1:11434/");
@@ -57,6 +77,7 @@ public static class BookProcessingServices
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Numa:Ai:Enabled"] = "true",
+                ["Numa:Ai:Expansion:Enabled"] = "false",
                 ["Numa:Ai:TimeoutSeconds"] = "120"
             }).Build();
         return new OpenRouterClient(services.GetRequiredService<IHttpClientFactory>().CreateClient(AnalysisClient), config,

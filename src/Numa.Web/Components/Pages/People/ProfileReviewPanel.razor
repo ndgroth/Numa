@@ -1,0 +1,493 @@
+@namespace Numa.Web.Components.Pages
+@using Numa.Core
+@using Numa.Web.Services
+@inject CharacterProfileService Profiles
+@implements IDisposable
+
+<section id="profile-review" class="profile-overview profile-simulation profile-network" aria-label="Manuscript consistency review">
+    <header>
+        <h3>Manuscript review</h3>
+        <p>Check published evidence and shared author ratings across the book. Private reading adjustments are excluded.</p>
+    </header>
+    @if (error != null)
+    {
+        <p class="timeline-warning" role="alert">@error</p>
+    }
+    else if (session is not { } current)
+    {
+        <p role="status">Checking character evidence…</p>
+    }
+    else
+    {
+        var index = current.Index;
+        @if (current.ContactWarning != null) { <p class="timeline-warning" role="alert">@current.ContactWarning</p> }
+        <p class="profile-meta">@index.Chapters.Length chapters · @index.Entries.Count.ToString("N0") recorded ratings · @builtInCount of @ProfileCharacteristic.Defaults.Count built-in traits rated</p>
+        @if (index.Limited)
+        {
+            <p class="timeline-warning">This edition reached a review limit. Counts and checks cover only the material inspected.</p>
+        }
+        <fieldset disabled="@Busy">
+            <legend class="timeline-hidden">Review filters</legend>
+            <div class="timeline-heading-row" role="group" aria-label="Review views">
+                <div class="timeline-level">
+                    @foreach (var tab in Enum.GetValues<Mode>())
+                    {
+                        <button type="button" class="@(tab == mode ? "button button-primary" : "text-link")"
+                                data-review-mode="@tab.ToString().ToLowerInvariant()" aria-pressed="@(tab == mode ? "true" : "false")"
+                                @onclick="() => ChangeMode(tab)">@tab</button>
+                    }
+                </div>
+                @if (mode != Mode.Discoveries)
+                {
+                    <button type="button" class="text-link" id="review-clear" @onclick="Clear">Clear filters</button>
+                }
+            </div>
+            @if (mode == Mode.Discoveries)
+            {
+                <ProfileTraitDiscoveryPanel ReadingId="ReadingId" Revision="Revision" Names="index.DiscoveryNames"
+                    Preferred="@(actor.Length > 0 ? actor : Preferred ?? index.MainSubject)" Changed="ReloadReview" />
+            }
+            else
+            {
+            @if (people.Length > 256)
+            {
+                <label>Find names in the cast
+                    <input type="text" maxlength="80" @bind="search" @bind:event="oninput" placeholder="Narrow the character menus" />
+                </label>
+            }
+            <div class="network-filters">
+                <label>Character
+                    <select id="review-actor" @bind="actor" @bind:after="Filter">
+                        @if (!StudyMode) { <option value="">All characters</option> }
+                        @foreach (var person in People(actor))
+                        {
+                            <option value="@person.Key">@person.Value</option>
+                        }
+                    </select>
+                </label>
+                <label>Toward
+                    <select id="review-target" @bind="toward" @bind:after="Filter">
+                        <option value="">All scopes</option>
+                        <option value="@Personal">Personal only</option>
+                        @foreach (var person in People(toward))
+                        {
+                            <option value="@person.Key">@person.Value</option>
+                        }
+                    </select>
+                </label>
+                <label>Trait
+                    <select id="review-trait" @bind="trait" @bind:after="Filter">
+                        <option value="">All traits</option>
+                        @foreach (var item in definitions)
+                        {
+                            <option value="@item.Key">@item.Label</option>
+                        }
+                    </select>
+                </label>
+                <label>@(StudyMode ? "Through chapter" : "Chapter")
+                    <input id="review-chapter" type="number" placeholder="All" min="0" max="@index.Chapters.LastOrDefault()"
+                           @bind="chapter" @bind:after="Filter" />
+                </label>
+            </div>
+            <div class="network-tools">
+                @if (mode is not (Mode.Ranges or Mode.Facets))
+                {
+                    <label>@(mode == Mode.Checks ? "Check" : mode == Mode.Development ? "Theme" : "Source")
+                        <select id="review-kind" @bind="kind" @bind:after="Filter">
+                            <option value="">All</option>
+                            @foreach (var option in options)
+                            {
+                                <option value="@option">@option</option>
+                            }
+                        </select>
+                    </label>
+                }
+                else if (mode == Mode.Ranges)
+                {
+                    <label class="timeline-present"><input type="checkbox" @bind="ratedOnly" @bind:after="Filter" /> Rated traits only</label>
+                }
+                <div class="network-pages">
+                    <span role="status">@ResultsLabel</span>
+                    <button class="text-link" type="button" id="review-previous" disabled="@(start == 0)" @onclick="Previous">Previous</button>
+                    <button class="text-link" type="button" id="review-next" disabled="@(start + PageSize >= Count)" @onclick="Next">Next</button>
+                </div>
+            </div>
+            @if (StudyMode && study is { } report)
+            {
+                <div class="profile-situation" data-review-study="@actor">
+                    <b>@report.Summary</b>
+                    <p class="profile-meta">Published passages and dated cast assessments only. The study keeps alternative scenes, conflicting scores and uncertain evidence separate. @report.SetAside set aside · @report.AuthorEdits author adjustments excluded.</p>
+                </div>
+                @if (mode == Mode.Facets)
+                {
+                    <p class="profile-meta">Expand a trait to inspect topics and behavior in its citations. Counts can overlap. Related ratings keep their own scale. Select a trait to compare changes at matching moments. A shared trend needs two shifts of at least ten points in both ratings and cannot establish a cause.</p>
+                    @if (Count == 0) { <p class="profile-placeholder">No supported facets match these filters.</p> }
+                    <div class="profile-patterns">
+                    @foreach (var group in report.Facets.Skip(start).Take(PageSize))
+                    {
+                        <article @key="group" data-review-facets="@group.Trait.Key">
+                            <details>
+                                <summary>
+                                    @group.Trait.Label
+                                    @if (group.Target is { } recipient) { <span> toward @index.Names[recipient]</span> }
+                                    <span class="profile-meta"> · @(group.DirectCount == 0 ? "No direct rating" : $"{group.DirectCount} direct {(group.DirectCount == 1 ? "rating" : "ratings")}")</span>
+                                </summary>
+                                <p>@group.Trait.Description</p>
+                                @foreach (var aspect in group.Aspects)
+                                {
+                                    <details data-review-facet="@(aspect.Related ?? group.Trait.Key)">
+                                        <summary>
+                                            @aspect.Name · @(aspect.Related == null ? group.Trait.Label : index.Traits[aspect.Related].Label)
+                                            @(aspect.Low == aspect.High ? $"{aspect.Low}%" : $"{aspect.Low}–{aspect.High}%")
+                                        </summary>
+                                        <p class="profile-meta">@(aspect.Related == null ? "Direct evidence" : "Related trait") · @aspect.Count observations
+                                            @if (aspect.Count > 2) { <span> · First and latest shown</span> }
+                                        </p>
+                                        @foreach (var example in aspect.Examples) { @Citation(example) }
+                                    </details>
+                                }
+                                <button type="button" class="text-link" @onclick="() => StudyTrait(group)">View development</button>
+                            </details>
+                        </article>
+                    }
+                    </div>
+                }
+                else
+                {
+                    <p class="profile-meta">Compare the first and latest observations and the largest shifts between recorded moments. A gap does not establish what happened in between. Audience requires explicit wording.</p>
+                    @if (Count == 0) { <p class="profile-placeholder">Too little comparable evidence for this selection. Try another theme or open Facets.</p> }
+                    <div class="profile-patterns">
+                    @foreach (var insight in insights.Skip(start).Take(PageSize))
+                    {
+                        <article @key="insight" data-review-insight="@insight.Category">
+                            <div class="timeline-heading-row"><b>@insight.Heading</b><span class="profile-intent-status">@insight.Category</span></div>
+                            <p>@insight.Summary</p>
+                            <details>
+                                <summary>Supporting evidence (@insight.Evidence.Length)</summary>
+                                @foreach (var example in insight.Evidence)
+                                {
+                                    <p><b>@Title(index, example)</b></p>
+                                    @Citation(example)
+                                    @StageButton(example, current)
+                                }
+                            </details>
+                        </article>
+                    }
+                    </div>
+                }
+            }
+            else if (mode == Mode.Checks)
+            {
+                <p class="profile-meta">These are questions for the author. A change of 35 points or a difference of 20 at one moment can be deliberate. Dismissals last while this tab is open.</p>
+                @if (dismissed.Count > 0)
+                {
+                    <button class="text-link" type="button" id="review-restore" @onclick="Restore">Restore dismissed checks (@dismissed.Count)</button>
+                }
+                @if (Count == 0)
+                {
+                    <p class="profile-placeholder">No open checks match these filters. Browse Evidence to inspect the recorded ratings.</p>
+                }
+                <div class="profile-patterns">
+                    @foreach (var issue in checks.Skip(start).Take(PageSize))
+                    {
+                        <article @key="issue.Id" data-review-check="@issue.Category">
+                            <div class="timeline-heading-row">
+                                <b>@issue.Category · @Title(index, issue.Current)</b>
+                                <button class="text-link" type="button" data-review-dismiss="@issue.Id" @onclick="() => Dismiss(issue.Id)">Dismiss</button>
+                            </div>
+                            <p>@issue.Reason</p>
+                            @if (issue.Other is { } other)
+                            {
+                                <div class="profile-columns">
+                                    <div>@Citation(other)</div>
+                                    <div>@Citation(issue.Current)</div>
+                                </div>
+                            }
+                            else
+                            {
+                                @Citation(issue.Current)
+                            }
+                            @StageButton(issue.Current, current)
+                        </article>
+                    }
+                </div>
+            }
+            else if (mode == Mode.Evidence)
+            {
+                <label class="timeline-step"><input type="checkbox" id="review-band" @bind="showBand" /> Show editorial uncertainty ranges</label>
+                @if (showBand)
+                {
+                    <label>Working margin · ±@margin points
+                        <input type="range" min="0" max="25" step="1" id="review-margin" @bind="margin" @bind:event="oninput" />
+                    </label>
+                    <p class="profile-meta">The margin expands the recorded spread at the same moment. Strong inferences use half. Explicit values use the recorded spread alone. These are working ranges for review, without statistical calibration.</p>
+                }
+                <p class="profile-meta">@located exact text matches · @uncertain model ratings without recorded confidence · @adjustments author adjustments. A match verifies the quoted words. Their interpretation still needs judgment.</p>
+                @if (Count == 0) { <p class="profile-placeholder">No recorded evidence matches these filters.</p> }
+                <div class="profile-patterns">
+                    @foreach (var row in entries.Skip(start).Take(PageSize))
+                    {
+                        <article data-review-source="@row.Source">
+                            <b>@Title(index, row)</b>
+                            @Citation(row)
+                            @StageButton(row, current)
+                        </article>
+                    }
+                </div>
+            }
+            else
+            {
+                <p class="profile-meta">Observed minimum and maximum across the selected records. A blank range means there is no recorded value. Derived and interpolated values are excluded.</p>
+                @if (Count == 0) { <p class="profile-placeholder">No traits match these filters.</p> }
+                <div class="profile-patterns">
+                    @foreach (var item in ranges.Skip(start).Take(PageSize))
+                    {
+                        <article data-review-range="@item.Trait.Key">
+                            <div class="timeline-heading-row">
+                                <b>@item.Trait.Label · @(item.Trait.Directed ? "Relationship" : "Personal")</b>
+                                <strong>@(item.Low == null ? "—" : item.Low == item.High ? $"{item.Low}%" : $"{item.Low}–{item.High}%")</strong>
+                            </div>
+                            <p class="profile-meta">@item.Count ratings · @item.People characters · @item.Located text matches · @item.ModelCount model · @item.AuthorCount author</p>
+                            @if (item.Count > 0)
+                            {
+                                <button type="button" class="text-link" @onclick="() => Inspect(item.Trait.Key)">Inspect evidence</button>
+                                @if (actor.Length != 0 && index.AppliesTo(actor, item.Trait.Key))
+                                {
+                                    <button type="button" class="text-link" @onclick="() => Expand(item.Trait.Key)">Explore facets</button>
+                                }
+                            }
+                            else if (!index.AppliesTo(actor, item.Trait.Key))
+                            {
+                                <p class="profile-meta">Inapplicable to this installation.</p>
+                            }
+                            else if (item.Trait.DynamicRelationship)
+                            {
+                                <p class="profile-meta">Unknown here. This trait can also be estimated during play.</p>
+                            }
+                            else { <p class="profile-meta">Unknown for this selection.</p> }
+                        </article>
+                    }
+                </div>
+            }
+            }
+        </fieldset>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Guid ReadingId { get; set; }
+    [Parameter, EditorRequired] public int Revision { get; set; }
+    [Parameter] public string? Preferred { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter, EditorRequired] public EventCallback<SimulationDraft> Review { get; set; }
+
+    private const int PageSize = 6;
+    private const string Personal = "@personal";
+    private enum Mode { Checks, Evidence, Ranges, Facets, Development, Discoveries }
+
+    private Mode mode;
+    private ProfileReviewSession? session;
+    private CancellationTokenSource? loading;
+    private (Guid Id, int Revision)? key;
+    private string? error;
+    private string actor = "", toward = "", trait = "", kind = "", search = "";
+    private int? chapter;
+    private int start, builtInCount, located, uncertain, adjustments;
+    private bool ratedOnly, showBand;
+    private int margin = 10;
+    private readonly HashSet<int> dismissed = [];
+    private string[] options = [];
+    private KeyValuePair<string, string>[] people = [];
+    private ProfileCharacteristic[] definitions = [];
+    private ProfileFinding[] checks = [];
+    private ReviewEntry[] entries = [];
+    private ProfileRange[] ranges = [];
+    private bool StudyMode => mode is Mode.Facets or Mode.Development;
+    private ReviewDevelopment? study;
+    private ReviewInsight[] insights = [];
+    private int Count => mode switch
+    {
+        Mode.Checks => checks.Length, Mode.Evidence => entries.Length, Mode.Facets => study?.Facets.Length ?? 0,
+        Mode.Development => insights.Length, _ => ranges.Length
+    };
+    private string ResultsLabel => Count == 0 ? "0 results" : $"{start + 1}–{Math.Min(start + PageSize, Count)} of {Count:N0}";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (key == (ReadingId, Revision)) return;
+        key = (ReadingId, Revision);
+        session = null;
+        await ReloadReview();
+    }
+
+    private async Task ReloadReview()
+    {
+        bool initial = session == null;
+        loading?.Cancel();
+        using var request = new CancellationTokenSource();
+        loading = request;
+        error = null;
+        dismissed.Clear();
+        try
+        {
+            var next = await Profiles.OpenReviewAsync(ReadingId, Revision, request.Token);
+            if (request.IsCancellationRequested) return;
+            session = next;
+            var index = next.Index;
+            builtInCount = index.Entries.Select(e => e.Trait).Distinct()
+                .Count(t => t != null && ProfileCharacteristic.Find(t) != null);
+            definitions = index.Traits.Values.OrderBy(t => t.Label, StringComparer.CurrentCultureIgnoreCase).ToArray();
+            var included = index.Entries.SelectMany(e => new[] { e.Actor, e.Target })
+                .Concat(index.Findings.Select(f => f.Current.Actor)).OfType<string>().ToHashSet();
+            people = index.Names.Where(p => included.Contains(p.Key)).OrderByDescending(p => p.Key == Preferred)
+                .ThenBy(p => p.Value, StringComparer.CurrentCultureIgnoreCase).ToArray();
+            if (initial)
+            {
+                Clear();
+                ChangeMode(Mode.Checks);
+            }
+            else ChangeMode(mode);
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        catch (Exception)
+        {
+            if (!request.IsCancellationRequested) error = "Review was unavailable. Reopen this profile to check the current edition.";
+        }
+        finally { if (loading == request) loading = null; }
+    }
+
+    private IEnumerable<KeyValuePair<string, string>> People(string selected) =>
+        people.Where(p => p.Key == selected || p.Value.Contains(search.Trim(), StringComparison.CurrentCultureIgnoreCase))
+            .OrderByDescending(p => p.Key == selected).Take(256);
+
+    private void ChangeMode(Mode next)
+    {
+        if (session == null) return;
+        mode = next;
+        if (next == Mode.Discoveries) return;
+        kind = "";
+        var index = session.Index;
+        options = (next == Mode.Checks ? index.Findings.Select(f => f.Category) : index.Entries.Select(e => e.Source))
+            .Distinct().Order().ToArray();
+        Filter();
+    }
+
+    private void Clear()
+    {
+        actor = toward = trait = kind = search = "";
+        chapter = null;
+        ratedOnly = false;
+        Filter();
+    }
+
+    private void Filter()
+    {
+        if (session == null) return;
+        start = 0;
+        var index = session.Index;
+        if (StudyMode)
+        {
+            if (actor.Length == 0)
+                actor = people.Any(p => p.Key == Preferred) ? Preferred! : index.MainSubject ?? people.FirstOrDefault().Key ?? "";
+            study = index.Development(actor, toward is "" or Personal ? null : toward, toward == Personal,
+                trait.Length == 0 ? null : trait, chapter);
+            options = study.Insights.Select(n => n.Category).Distinct().Order().ToArray();
+            if (!options.Contains(kind)) kind = "";
+            insights = study.Insights.Where(i => kind.Length == 0 || i.Category == kind).ToArray();
+            return;
+        }
+        bool Match(ReviewEntry e) => (actor.Length == 0 || e.Actor == actor) &&
+            (toward.Length == 0 || (toward == Personal ? e.Target == null : e.Target == toward)) &&
+            (trait.Length == 0 || trait == e.Trait) && (chapter == null || e.InChapter(chapter.Value));
+        if (mode == Mode.Checks)
+        {
+            checks = index.Findings.Where(f => !dismissed.Contains(f.Id) &&
+                (kind.Length == 0 || f.Category == kind) && (Match(f.Current) || f.Other != null && Match(f.Other))).ToArray();
+            return;
+        }
+        entries = index.Entries.Where(e => Match(e) && (kind.Length == 0 || e.Source == kind)).ToArray();
+        if (mode == Mode.Ranges)
+        {
+            ranges = index.Ranges(entries).Where(r => (!ratedOnly || r.Count > 0) &&
+                (trait.Length == 0 || trait == r.Trait.Key) &&
+                (toward.Length == 0 || r.Trait.Directed == (toward != Personal) ||
+                    r.Trait.Group == "Discovered" && r.Count > 0)).ToArray();
+            return;
+        }
+        located = entries.Count(e => e.Located == true);
+        uncertain = entries.Count(e => e.Source == "Local model" && !e.Confidence.HasValue);
+        adjustments = entries.Count(e => e.Author);
+    }
+
+    private void Previous() => start = Math.Max(0, start - PageSize);
+    private void Next() { if (start + PageSize < Count) start += PageSize; }
+    private void Inspect(string chosen) { trait = chosen; ChangeMode(Mode.Evidence); }
+    private void Expand(string chosen) { trait = chosen; ChangeMode(Mode.Facets); }
+    private void StudyTrait(ReviewTraitStudy group)
+    {
+        trait = group.Trait.Key;
+        toward = group.Target ?? Personal;
+        ChangeMode(Mode.Development);
+    }
+    private void Dismiss(int id)
+    {
+        var was = start;
+        dismissed.Add(id);
+        Filter();
+        start = Math.Min(was, Math.Max(0, Count - 1) / PageSize * PageSize);
+    }
+    private void Restore() { dismissed.Clear(); Filter(); }
+
+    private static string Title(ProfileReviewIndex index, ReviewEntry row)
+    {
+        var name = index.Names.GetValueOrDefault(row.Actor) ?? "Character";
+        if (row.Target is { } id) name += " → " + index.Names.GetValueOrDefault(id);
+        return row.Trait is { } key ? name + " · " + index.Traits[key].Label : name;
+    }
+
+    private RenderFragment Citation(ReviewEntry row) => @<div class="profile-history-evidence">
+        <p><b>Ch. @row.Chapter</b>
+            @if (row.Point is { } p)
+            {
+                @if (p.ThroughChapter > p.Chapter) { <span>–@p.ThroughChapter</span> }
+                @if (p.Minute != 0) { <span> · +@p.Minute min</span> }
+                <strong> · @(p.Value)%</strong>
+                @if (p.SceneId != null) { <span> · Scene-specific</span> }
+            }
+        </p>
+        <p class="profile-meta">@row.Source
+            @if (row.Located != null) { <span> · @(row.Located == true ? "Exact text match" : "Citation unmatched")</span> }
+            @if (row.Source == "Local model")
+            {
+                <span> · @(row.Confidence.HasValue ? $"{row.Confidence}% confidence" : "Confidence unavailable")</span>
+            }
+        </p>
+        @if (session?.Index.Quality(row) is { } quality)
+        {
+            @if (mode == Mode.Evidence && showBand && quality.Band(margin) is { } band)
+            {
+                <p data-editorial-band><b>Editorial range · @(band.Low == band.High ? $"{band.Low}%" : $"{band.Low}–{band.High}%")</b></p>
+            }
+            <p class="profile-meta" data-quality="@quality.Classification">
+                <b>@quality.Classification</b>
+                @if (quality.High > quality.Low) { <span> · Recorded spread @quality.Low–@quality.High% at this moment</span> }
+                <span> · Distinct citations here @(quality.DistinctCitations == 16 ? "16+" : quality.DistinctCitations.ToString())</span>
+                @if (quality.OpposingRatings > 0) { <span> · Conflicting ratings @quality.OpposingRatings</span> }
+                <span> · Chapters with ratings @quality.Chapters</span>
+            </p>
+        }
+        <p>@row.Citation</p>
+    </div>;
+
+    private RenderFragment StageButton(ReviewEntry row, ProfileReviewSession data) => @<div>
+        @if (data.AuthorRevision >= 0 && row.Draft() is { } point)
+        {
+            <button type="button" class="text-link" data-review-edit="@point.Trait"
+                    @onclick="() => Review.InvokeAsync(new SimulationDraft(point, data.Revision, data.AuthorRevision))">
+                Review author point
+            </button>
+        }
+    </div>;
+
+    public void Dispose() => loading?.Cancel();
+}

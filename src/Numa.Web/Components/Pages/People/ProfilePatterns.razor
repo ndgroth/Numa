@@ -1,0 +1,168 @@
+@namespace Numa.Web.Components.Pages
+@using Numa.Core
+@using Numa.Web.Services
+
+<div class="profile-patterns">
+    @if (Panel == "Perceptions")
+    {
+        <section class="profile-forecast" aria-label="Next encounter">
+            <h4>What @Data.Target expects from @Data.Actor next</h4>
+            @if (Data.Forecasts.Count == 0)
+            {
+                <p class="profile-meta">Too little comparable evidence for a forecast.</p>
+            }
+            @foreach (var entry in Data.Forecasts.Take(2))
+            {
+                <article>
+                    <p><b>@entry.Expected</b> · @entry.Context</p>
+                    <p class="profile-meta">Estimated confidence ≈@entry.Confidence% · @entry.Samples comparable encounters</p>
+                </article>
+            }
+        </section>
+        <details data-pattern="expectations">
+            <summary>Earlier predictions and outcomes (@Data.Expectations.Count)</summary>
+            @if (Data.Expectations.Count == 0)
+            {
+                <p class="profile-meta">No prediction has enough comparable earlier encounters yet.</p>
+            }
+            @foreach (var entry in Data.Expectations.Skip(expectationStart).Take(Limit))
+            {
+                <article>
+                    <p class="profile-meta">Turn @entry.Revision · Ch. @entry.Chapter · @entry.Samples earlier encounters</p>
+                    <p class="profile-meta">@entry.Context</p>
+                    <p><b>Expected</b> @entry.Expected</p>
+                    <p><b>Observed</b> @entry.Actual</p>
+                    <p>@entry.Reason</p>
+                    <p class="profile-meta">Surprise @entry.Surprise/100 · Significance @entry.Significance/100</p>
+                </article>
+            }
+            @Pages(expectationStart, Data.Expectations.Count, next => expectationStart = next)
+        </details>
+    }
+    else if (Panel == "Motivations")
+    {
+        <ProfileResilience Data="Data" />
+        <ProfileOpportunityHistory Data="Data" />
+    }
+    else if (Panel == "History")
+    {
+        var voice = Data.Voice;
+        var sensitivities = Data.Sensitivities();
+        <details data-pattern="sensitivity">
+            <summary>Sensitivity and recovery (@sensitivities.Count)</summary>
+            @if (sensitivities.Count == 0) { <p class="profile-meta">No supported reaction pattern on this path yet.</p> }
+            @foreach (var item in sensitivities)
+            {
+                <article>
+                    <b>@item.Trigger · @item.Intensity/100</b>
+                    <p class="profile-meta">@With(item.TargetId) · Turn @item.Revision · @Amount(item.Examples, "example")</p>
+                    <p>@item.Reason</p>
+                    @if (item.RecoveryMinutes is int minutes) { <p>Expected recovery · @minutes story minutes</p> }
+                </article>
+            }
+        </details>
+        <details data-pattern="voice">
+            <summary>Voice and manner · @Data.Actor</summary>
+            @if (Data.VoiceBasis is { } source)
+            {
+                <article data-voice-source>
+                    <b>Earlier published dialogue · @Data.Actor</b>
+                    <p>@source.Description</p>
+                    <p class="profile-meta">@Amount(source.Samples, "distinct line") sampled · @Amount(source.TypicalWords, "word") per line · @source.Questions% questions</p>
+                    <p class="profile-meta">First person @source.FirstPerson% · Second person @source.SecondPerson% · Multiple sentences @source.MultipleSentences%</p>
+                    <small>These patterns guide wording. A line counts as a memory only when the character experiences it.</small>
+                </article>
+            }
+            <b>This reading · @Amount(voice.SpeechSamples, "line") · @Amount(voice.GestureSamples, "gesture")</b>
+            @if (voice.SpeechSamples == 0 && voice.GestureSamples == 0 && voice.Patterns.Count == 0)
+            {
+                <p class="profile-meta">No speech or gestures to compare yet.</p>
+            }
+            @if (voice.SpeechSamples > 0)
+            {
+                <p class="profile-meta">
+                    @if (voice.TypicalWords is int words) { <span>@Amount(words, "word") per line</span> }
+                    @if (voice.QuestionPercent is int questions) { <span> · @questions% questions</span> }
+                    @if (voice.WordsInPrivate is int solo) { <span> · @Amount(solo, "word") one to one</span> }
+                    @if (voice.WordsInCompany is int shared) { <span> · @Amount(shared, "word") in company</span> }
+                </p>
+                <p class="profile-meta">Refusals @voice.Refusals · Directives @voice.Directives · Interruptions @voice.Interruptions · Silences @voice.Silences</p>
+                @if (voice.ExplanationPercent is int explains)
+                {
+                    <p class="profile-meta">Gives reasons @explains% · Qualifies a statement @voice.QualificationPercent% · Formal address @voice.FormalAddressPercent%
+                        @if (voice.MedianWordLength is int length) { <span> · Median word length @length letters</span> }
+                    </p>
+                }
+            }
+            @if (voice.Patterns.Count != 0)
+            {
+                <ul>
+                    @foreach (var pattern in voice.Patterns) { <li>@pattern</li> }
+                </ul>
+            }
+        </details>
+        <details data-pattern="associations">
+            <summary>Memory associations (@Data.Associations.Count)</summary>
+            @if (Data.Associations.Count == 0)
+            {
+                <p class="profile-meta">No earlier experience matches the current surroundings.</p>
+            }
+            @foreach (var entry in Data.Associations.Skip(associationStart).Take(Limit))
+            {
+                <article>
+                    <p class="profile-meta">Turn @entry.Revision · Ch. @entry.Chapter · @With(entry.TargetId)</p>
+                    <b>@entry.Kind · @entry.Cue</b>
+                    <p>@entry.Reason</p>
+                    <p class="profile-meta">@entry.Episode · Strength @entry.Strength/100 · @Amount(entry.Count, "occurrence")
+                        @if (entry.Resolved) { <span> · Resolved</span> }
+                    </p>
+                </article>
+            }
+            @Pages(associationStart, Data.Associations.Count, next => associationStart = next)
+        </details>
+        <details data-pattern="adaptations">
+            <summary>Adaptation over time (@Data.Adaptations.Count)</summary>
+            @if (Data.Adaptations.Count == 0)
+            {
+                <p class="profile-meta">No adaptation has been recorded on this path yet.</p>
+            }
+            else
+            {
+                <p class="profile-meta">These signals show how experiences built up or faded. They are already included in the reading.</p>
+            }
+            @foreach (var entry in Data.Adaptations.Skip(adaptationStart).Take(Limit))
+            {
+                <article>
+                    <p class="profile-meta">Turn @entry.Revision · Ch. @entry.Chapter · @With(entry.TargetId)</p>
+                    <b>@(ProfileCharacteristic.Find(entry.Trait)?.Label ?? entry.Trait) · @entry.Kind</b>
+                    <p>@entry.Reason</p>
+                    <p class="profile-meta">Change @Signed(entry.Change) @(Math.Abs(entry.Change) == 1 ? "point" : "points") · Strength @entry.Strength/100 · @Amount(entry.Count, "occurrence")</p>
+                </article>
+            }
+            @Pages(adaptationStart, Data.Adaptations.Count, next => adaptationStart = next)
+        </details>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ProfileDashboard Data { get; set; } = null!;
+    [Parameter, EditorRequired] public string Panel { get; set; } = "";
+
+    private const int Limit = 4;
+    private int expectationStart, associationStart, adaptationStart;
+    private string With(string? id) => id == null ? Data.Actor :
+        $"{Data.Actor} with {Data.Names.GetValueOrDefault(id) ?? "another character"}";
+    private static string Signed(int value) => value.ToString("+0;-0;0", System.Globalization.CultureInfo.InvariantCulture);
+    private static string Amount(int count, string noun) => $"{count} {noun}{(count == 1 ? "" : "s")}";
+
+    private RenderFragment Pages(int start, int count, Action<int> move) => @<div>
+        @if (count > Limit)
+        {
+            <div class="timeline-heading-row">
+                <button type="button" class="text-link" disabled="@(start == 0)" @onclick="() => move(start - Limit)">Previous</button>
+                <span class="profile-meta">@(start + 1)–@Math.Min(start + Limit, count) of @count</span>
+                <button type="button" class="text-link" disabled="@(start + Limit >= count)" @onclick="() => move(start + Limit)">Next</button>
+            </div>
+        }
+    </div>;
+}

@@ -1,0 +1,201 @@
+@namespace Numa.Web.Components.Pages
+@using Numa.Core
+@using Numa.Web.Services
+
+<section class="profile-inspector" aria-label="Reading decisions">
+    <header>
+        <h3>Why did they react this way?</h3>
+        <p>@Report.Viewpoint · Chapter @Report.Chapter · +@Report.Minute min</p>
+    </header>
+    <section class="profile-assessments" aria-label="Recent evidence">
+        <h4>Recent evidence</h4>
+        @if (Report.Assessments.Count == 0)
+        {
+            <p class="timeline-hint">No recent assessment is recorded for this reading.</p>
+        }
+        else
+        {
+            <p class="profile-meta">Model estimates describe one event. Private decisions stay with the actor. See Private changes for any effect on current scores.</p>
+            @for (int index = 0; index < Report.Assessments.Count; index++)
+            {
+                var item = Report.Assessments[index];
+                <details class="profile-assessment" data-kind="@item.Kind" data-status="@item.Status"
+                         data-revision="@item.Revision" open="@(index == 0 && item.Status == "rated")">
+                    <summary>
+                        <span class="profile-assessment-heading">
+                            <span class="profile-meta">Turn @item.Revision · Ch. @item.Chapter</span>
+                            <b>@Report.Name(item.ActorId)@(item.TargetId is { } target ? " → " + Report.Name(target) : "")</b>
+                            <span>@ProfileInspection.EvidenceKind(item.Kind)</span>
+                            <span class="profile-assessment-result">@Status(item)</span>
+                        </span>
+                    </summary>
+                    @if (item.Status == "rated")
+                    {
+                        <ul>
+                            @foreach (var cue in item.Cues)
+                            {
+                                <li>
+                                    <div>
+                                        <b>@Label(cue.Trait) ≈@cue.Value%</b>
+                                        <small>Estimated confidence ≈@cue.Confidence%</small>
+                                    </div>
+                                    @if (item.Kind == "dialogue")
+                                    {
+                                        <q class="profile-citation">@cue.Evidence</q>
+                                    }
+                                    else
+                                    {
+                                        <span class="profile-citation">@cue.Evidence</span>
+                                    }
+                                </li>
+                            }
+                        </ul>
+                    }
+                    else if (item.Status == "insufficient")
+                    {
+                        <p>The analysis found too little evidence to rate a trait for this event.</p>
+                    }
+                    else if (item.Status == "unavailable")
+                    {
+                        <p>No usable assessment was returned. The event remains part of this reading.</p>
+                    }
+                </details>
+            }
+        }
+    </section>
+    <div class="profile-columns">
+        <div>
+            <h4>Recent exchanges</h4>
+            @if (Report.Exchanges.Count == 0)
+            {
+                <p class="timeline-hint">No exchange recorded on this path yet. A conversation with someone who can hear you can appear here.</p>
+            }
+            @foreach (var exchange in Report.Exchanges)
+            {
+                <article class="profile-exchange">
+                    <p class="profile-meta">Turn @exchange.Revision · Ch. @exchange.Chapter
+                        @if (exchange.Reaction is { } recorded)
+                        {
+                            <span> · +@recorded.Minute min</span>
+                        }
+                    </p>
+                    <h5>@Report.Name(exchange.Actor) → @Report.Name(exchange.Target)</h5>
+                    @if (exchange.Line is { Length: > 0 } line)
+                    {
+                        <blockquote>@line</blockquote>
+                    }
+                    <strong>@exchange.Outcome</strong>
+                    @if (exchange.Reaction is { } response)
+                    {
+                        <p>@response.Summary</p>
+                        <ProfileDeliberation Decision="response.Strategy" />
+                        @if (exchange.Causes.Count > 0)
+                        {
+                            <ul class="profile-meta" aria-label="Earlier events behind the reply">
+                                @foreach (var earlierEvent in exchange.Causes) { <li>@earlierEvent</li> }
+                            </ul>
+                        }
+                        else if (response.EpisodeRevision is int revision)
+                        {
+                            <small>Recalled turn @revision</small>
+                        }
+                        @if (response.Impression is int estimate)
+                        {
+                            <small> · Perceived contempt @estimate%</small>
+                        }
+                        <ul class="profile-factors" aria-label="Scores at delivery">
+                            @foreach (var item in response.Factors)
+                            {
+                                <li><span>@Label(item.Trait) <small>@(item.Directed ? "toward " + Report.Name(exchange.Target) : "personal")</small>
+                                    @if (item.Context is { } context && item.ContextRevision is int earlier)
+                                    {
+                                        <small> · @context · turn @earlier</small>
+                                    }
+                                    @if (item.Usual is int typical) { <small> · usual @typical%</small> }
+                                    </span>
+                                    <b>@item.Value%</b></li>
+                            }
+                        </ul>
+                        @if (response.Pressure)
+                        {
+                            <p class="profile-meta">The listener was responding under pressure.</p>
+                        }
+                    }
+                    else
+                    {
+                        <p class="timeline-hint">This exchange has no recorded profile factors.</p>
+                    }
+                </article>
+            }
+        </div>
+        <div>
+            <h4>Private changes</h4>
+            <p class="timeline-hint">Each row compares the score without events in this reading to the score now. Both include your edits.</p>
+            @if (Report.Effects.Count == 0)
+            {
+                <p>No recent events are affecting scores right now.</p>
+            }
+            @foreach (var effect in Report.Effects)
+            {
+                <div class="profile-effect">
+                    <div><b>@Label(effect.Trait)</b>
+                        <strong>@Percent(effect.WithoutEvents) → @Percent(effect.Current)</strong>
+                    </div>
+                    <p>@Report.Name(effect.ActorId)@(effect.TargetId == null ? "" : " → " + Report.Name(effect.TargetId))</p>
+                    <small>Turn @effect.Revision · @effect.Event</small>
+                </div>
+            }
+            <h4>Suggestion weights</h4>
+            <p class="timeline-hint">Current profile influence ranges from −3 to +3. Other rules still determine the final order. Saved choices keep their order.</p>
+            @if (Report.Suggestions.Count == 0)
+            {
+                <p>No eligible suggestions to compare here.</p>
+            }
+            @foreach (var choice in Report.Suggestions)
+            {
+                <details class="profile-suggestion">
+                    <summary><b>@Signed(choice.Preference.Score)</b>@choice.Label</summary>
+                    @if (choice.Preference.Skipped)
+                    {
+                        <p class="timeline-hint">Previously passed over. Positive weight suppressed.</p>
+                    }
+                    @if (choice.Preference.Contributions.Count == 0)
+                    {
+                        <p class="timeline-hint">No matching score changed this suggestion.</p>
+                    }
+                    <ul class="profile-factors">
+                        @foreach (var factor in choice.Preference.Contributions)
+                        {
+                            <li><span>@(factor.Evidence ?? $"{Label(factor.Trait)} {factor.Value}%")
+                                @if (factor.TargetId != null) { <small>toward @Report.Name(factor.TargetId)</small> }
+                                @if (factor.Usual is int typical) { <small> · usual @typical%</small> }
+                            </span><b>@Signed(factor.Adjustment)</b></li>
+                        }
+                    </ul>
+                </details>
+            }
+        </div>
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public ProfileInspection Report { get; set; } = null!;
+    private static string Status(ProfileAssessment entry) => entry.Status switch
+    {
+        "rated" => entry.Cues.Count == 1 ? "1 estimate" : $"{entry.Cues.Count} estimates",
+        "insufficient" => "Insufficient evidence",
+        "unavailable" => "Analysis unavailable",
+        _ => "No assessment recorded"
+    };
+    private static string Label(string trait) => trait switch
+    {
+        "accountDoubt" => "Doubt about the account",
+        "observedReputation" => "Reputation with this observer",
+        "observedReliance" => "Reliance on a resource",
+        "perceivedContempt" => "Perceived contempt",
+        "perceivedDismissiveness" => "Perceived dismissiveness",
+        _ => ProfileCharacteristic.Find(trait)?.Label ?? trait
+    };
+    private static string Percent(int? value) => value.HasValue ? $"{value}%" : "Unknown";
+    private static string Signed(int value) => value.ToString("+0;-0;0", System.Globalization.CultureInfo.InvariantCulture);
+}

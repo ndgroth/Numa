@@ -56,7 +56,16 @@ internal static class StudioRecoveryChecks
                 await workspace.ResumeUploadsAsync(default);
                 Check.That(secondProvider.Calls==1 && ReadStatus(paused).Stage=="Paused" && ReadStatus(finished).Stage=="Ready to play",
                     "startup queues interrupted work once and recognizes both an old manual pause and a committed edition");
-                await workspace.CancelAsync(id);
+                if (OperatingSystem.IsWindows())
+                {
+                    // Simulate a file watcher which holds a handle without
+                    // delete sharing just as an author pauses generation.
+                    using var watcher = File.OpenRead(Path.Combine(root.FullName,id.ToString("N"),"status.json"));
+                    var release = Task.Run(async () => { await Task.Delay(60); watcher.Dispose(); });
+                    await workspace.CancelAsync(id);
+                    await release;
+                }
+                else await workspace.CancelAsync(id);
                 await Until(() => workspace.Status(id).Stage=="Paused" && !workspace.Status(id).Busy);
                 Check.That(!ReadStatus(id).ResumeUpload,"the author's pause clears the restart intent");
             }

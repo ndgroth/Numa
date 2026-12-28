@@ -45,6 +45,11 @@ internal static partial class AlternativeHistories
         token.ThrowIfCancellationRequested();
         if (draft.Histories is not { Version: Version, Paths.Count: >0 } plan ||
             draft.Literary?.SourceHash != source.Sha256 || !draft.IncludesCompleteSource) return draft;
+        if (plan.Paths.Any(p=>p.RetainedEvent!=null))
+        {
+            plan=RecheckEvents(draft,source,plan);
+            draft=draft with { Histories=plan };
+        }
         var paths = plan.Paths.ToArray();
         var directory = Directory.CreateDirectory(Path.Combine(cache,"continuations-v2")).FullName;
         var writer = new StudioModelCalls(provider,directory);
@@ -53,6 +58,7 @@ internal static partial class AlternativeHistories
         foreach (var (index,path) in paths.Index())
         {
             token.ThrowIfCancellationRequested();
+            if (path.RetainedEvent!=null) continue;
             var chapters = sectionLimit>EncounterLimit ? PlanChapters(draft,source,path,token) : [];
             if (chapters.Count(c=>c.Treatment!="unknown")>EncounterLimit &&
                 chapters.Any(c=>c.Chapter>path.LaterChapter && c.Treatment!="unknown"))
@@ -128,8 +134,8 @@ internal static partial class AlternativeHistories
             (string.IsNullOrWhiteSpace(origin.Location) || origin.Location==FullBookCompiler.UnspecifiedLocation)) return [];
         var roles = ManuscriptCast.UniqueNames(draft.Cast.Where(c=>c.Id!=FullBookCompiler.BaselineId));
         var affected = CausalDescendants(draft,path).ToHashSet();
-        var uncertain = path.Dependencies.Select(d=>d.ParagraphId).ToHashSet(StringComparer.Ordinal);
-        var evidence = draft.Literary!.Observations.Where(o=>o.Basis=="source" && o.Kind!="belief" &&
+        var uncertain = path.Dependencies.Concat(CausalReading.Uncertain(draft,path)).Select(d=>d.ParagraphId).ToHashSet(StringComparer.Ordinal);
+        var evidence = CausalReading.Observations(draft).Where(o=>o.Basis=="source" && o.Kind!="belief" &&
             TryActor(o,path.Viewpoint,roles,out _)).ToLookup(o=>o.Evidence.ParagraphId);
         var eligible = new List<Opportunity>();
         foreach (var scene in route)

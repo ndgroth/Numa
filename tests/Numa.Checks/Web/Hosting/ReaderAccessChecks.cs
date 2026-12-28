@@ -25,12 +25,12 @@ internal static class ReaderAccessChecks
         {
             Check.That((await database.OwnedBookIdsAsync(owner)).SequenceEqual(["quay-check", "railway-check"]),
                 "one account registration grants each starter title once and excludes inaccessible uploads");
-            Check.That(await database.IsAccountActiveAsync(owner),
+            Check.That(await database.IsAccountActiveAsync(owner, 0),
                 "session validation recognises a new account");
-            var results = await Task.WhenAll(Enumerable.Range(0, 7).Select(_ => database.RecordAccountLoginAsync(owner, false)));
+            var results = await Task.WhenAll(Enumerable.Range(0, 7).Select(_ => database.RecordAccountLoginAsync(owner, false, 0)));
             var locked = await database.AccountAsync(owner);
             Check.That(results.Count(recorded => recorded) == 5 && locked?.LockedUntil != null &&
-                !await database.RecordAccountLoginAsync(owner, true),
+                !await database.RecordAccountLoginAsync(owner, true, 0),
                 "competing requests cannot advance a locked account or clear its lock early");
             await using var connection = new NpgsqlConnection(connectionString);
             await connection.OpenAsync();
@@ -40,20 +40,67 @@ internal static class ReaderAccessChecks
                 """, connection);
             expire.Parameters.AddWithValue(owner);
             await expire.ExecuteNonQueryAsync();
-            Check.That(await database.RecordAccountLoginAsync(owner, false) &&
+            Check.That(await database.RecordAccountLoginAsync(owner, false, 0) &&
                 await database.AccountAsync(owner) is { FailedAttempts: 1, LockedUntil: null } &&
-                await database.RecordAccountLoginAsync(owner, true) &&
+                await database.RecordAccountLoginAsync(owner, true, 0) &&
                 await database.AccountAsync(owner) is { FailedAttempts: 0, LockedUntil: null },
                 "an expired lock starts a fresh attempt counter and the next successful sign-in clears it");
+            await CheckResetAsync(database, connection, owner);
+            Check.That(!await database.IsAccountActiveAsync(owner, 0) && !await database.RecordAccountLoginAsync(owner, true, 0) &&
+                !await database.RecordAccountLoginAsync(owner, false, 0) && !await database.DeleteAccountAsync(owner, 0) &&
+                await database.AccountAsync(owner) is { PasswordVersion: 1, FailedAttempts: 0 } &&
+                await database.IsAccountActiveAsync(owner, 1) && await database.RecordAccountLoginAsync(owner, true, 1),
+                "changing a password invalidates old sessions and in-flight password checks");
         }
         finally { await database.DeleteAccountAsync(owner); }
-        Check.That(!await database.IsAccountActiveAsync(owner) && !await database.RecordAccountLoginAsync(owner, true),
+        Check.That(!await database.IsAccountActiveAsync(owner, 1) && !await database.RecordAccountLoginAsync(owner, true, 1),
             "a deleted account cannot retain a session or finish a concurrent sign-in");
-        Console.WriteLine("Passed concurrent PostgreSQL account lockout, expiry, retry and deletion checks.");
+        Console.WriteLine("Passed concurrent PostgreSQL account lockout, reset, expiry, retry and deletion checks.");
+    }
+
+    private static async Task CheckResetAsync(PostgresReadingStore database, NpgsqlConnection connection, string owner)
+    {
+        var account = (await database.AccountAsync(owner))!;
+        const string code = "U74HAC42F3VZ6B8G";
+        const string replacement = "Y9PA83CFHKZ7SV6A";
+        async Task ExpireAsync()
+        {
+            await using var expire = new NpgsqlCommand("""
+                UPDATE numa_reader.accounts SET reset_requested_at=now()-interval '16 minutes' WHERE id=$1
+                """, connection);
+            expire.Parameters.AddWithValue(owner);
+            await expire.ExecuteNonQueryAsync();
+        }
+
+        Check.That(await database.RequestPasswordResetAsync(account, code, default) &&
+            !await database.RequestPasswordResetAsync(account, replacement, default),
+            "a repeated request cannot replace a fresh code during the cooldown");
+        for (var i = 0; i < 5; i++)
+            Check.That(!await database.ResetPasswordAsync(account, replacement, "wrong", default), "incorrect reset code");
+        Check.That(!await database.ResetPasswordAsync(account, code, "wrong", default) &&
+            await database.AccountAsync(owner) == account, "exhausting a code does not lock or change the reader login");
+        await ExpireAsync();
+        Check.That(await database.RequestPasswordResetAsync(account, code, default), "a new code can be issued");
+        await ExpireAsync();
+        Check.That(!await database.ResetPasswordAsync(account, code, "wrong", default), "expired code rejected");
+        for (var i = 0; i < 5; i++) await database.RecordAccountLoginAsync(owner, false, 0);
+        Check.That(await database.RequestPasswordResetAsync(account, replacement, default) &&
+            !await database.ResetPasswordAsync(account, code, "wrong", default) &&
+            await database.AccountAsync(owner) is { LockedUntil: not null }, "requesting a reset leaves a login lock intact");
+        var results = await Task.WhenAll(Enumerable.Range(0, 3).Select(_ =>
+            database.ResetPasswordAsync(account, replacement, "changed", default)));
+        var current = (await database.AccountAsync(owner))!;
+        Check.That(results.Count(ok => ok) == 1 && current is
+            { PasswordVersion: 1, PasswordHash: "changed", FailedAttempts: 0, LockedUntil: null } &&
+            !await database.ResetPasswordAsync(current, replacement, "wrong", default) &&
+            !await database.RequestPasswordResetAsync(account, code, default) &&
+            (await database.OwnedBookIdsAsync(owner)).SequenceEqual(["quay-check", "railway-check"]),
+            "only one reset wins, clears the lock and preserves the reader's library");
     }
 
     internal static async Task RunAsync()
     {
+        await CheckResetDeliveryAsync();
         using var valid = new StringReader(new string('s', 128) + "\r\n");
         Check.That((await AdministratorSetup.ReadSecretAsync(valid)).Length == 128, "the deployed administrator setup accepts a piped secret");
         foreach (var value in new[] { "", "too-short", new string('s', 129), "one-password\nsecond-line" })
@@ -85,6 +132,15 @@ internal static class ReaderAccessChecks
             using var provider = new ProviderStub();
             using var http = new HttpClient(provider);
             var (writer, menus) = ProviderStub.Services(http, false);
+            var sessions = new MemoryStore();
+            var previous = new ReaderLibrary(catalog, sessions, new TestIdentity("member", registered: true), writer, menus);
+            Check.That(await previous.OwnerAsync() == "member", "a legacy reader session starts at password version zero");
+            sessions.PasswordVersion = 1;
+            await Check.ThrowsAsync<InvalidOperationException>(() => previous.OwnerAsync(),
+                "a password change ends access from an already open reader circuit");
+            var refreshed = new ReaderLibrary(catalog, sessions,
+                new TestIdentity("member", registered: true, passwordVersion: 1), writer, menus);
+            Check.That(await refreshed.OwnerAsync() == "member", "the new reader session carries the current password version");
             var settings = new ConfigurationBuilder().AddInMemoryCollection().Build();
             var promotions = new BookPromotions(settings);
             var guest = new ReaderLibrary(catalog, store, new TestIdentity("guest"), writer, menus, promotions: promotions);
@@ -124,6 +180,27 @@ internal static class ReaderAccessChecks
         }
         finally { root.Delete(true); }
         Console.WriteLine("Passed paid shelf access, server-configured promotions, account boundaries and private journal exports.");
+    }
+
+    private static async Task CheckResetDeliveryAsync()
+    {
+        var settings = new ConfigurationBuilder().AddInMemoryCollection().Build();
+        var local = new LinkedProfileAuthorChecks.Host(Environment.CurrentDirectory);
+        var hosted = new LinkedProfileAuthorChecks.Host(Environment.CurrentDirectory) { EnvironmentName = Environments.Production };
+        await using var test = new PostgresReadingStore("Host=127.0.0.1;Port=1;Database=numa_reader_test;Username=numa_reader_app");
+        await using var production = new PostgresReadingStore("Host=127.0.0.1;Port=1;Database=numa_reader_prod;Username=numa_reader_app");
+        Check.That(new PasswordResetDelivery(settings, local, test).Local &&
+            !new PasswordResetDelivery(settings, hosted, test).Available &&
+            !new PasswordResetDelivery(settings, local, production).Available,
+            "only a local reader with a local development or test database can deliver codes to disk");
+        settings["Numa:FeedbackMail:Host"] = "relay.example.invalid";
+        Check.That(!new PasswordResetDelivery(settings, local, test).Available,
+            "a misconfigured relay never falls back to local delivery");
+        settings["Numa:FeedbackMail:From"] = "sender@example.invalid";
+        Check.That(new PasswordResetDelivery(settings, hosted, production) is { Available: true, Local: false } &&
+            PasswordResetDelivery.CanEmail("reader@example.invalid") &&
+            !PasswordResetDelivery.CanEmail("reader") && !PasswordResetDelivery.CanEmail("a@example.invalid,b@example.invalid"),
+            "recovery requires one account mailbox and does not depend on the feedback recipient");
     }
 
     private static async Task CheckExportsAsync(BookCatalog catalog, MemoryStore store, ReaderLibrary reader, ReadingView reading)

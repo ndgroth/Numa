@@ -21,7 +21,9 @@ customElements.define("numa-spotlight", class extends HTMLElement {
             const automaticFade = 1800;
             const motion = matchMedia("(prefers-reduced-motion: reduce)");
             const images = frames.map(frame => frame.querySelector("img"));
-            let visible = false, current = 0, requested = 0, revision = 0, fade;
+            const available = index => images[index].naturalWidth || pictures[index].querySelector("video.playing");
+            let visible = false, current = 0, moving = false, fade;
+            let loopCurrent = frames.length === 1;
             let held = slot.held;
             slot.held = null;
             const release = () => {
@@ -39,7 +41,7 @@ customElements.define("numa-spotlight", class extends HTMLElement {
                 fade?.finish();
                 release();
                 const picture = pictures[current];
-                if (!images[current].naturalWidth) return;
+                if (!available(current)) return;
                 return {picture, release: videos.retain(picture)};
             };
             let loading = !!held, revealing = false;
@@ -64,6 +66,10 @@ customElements.define("numa-spotlight", class extends HTMLElement {
                     }
                     return;
                 }
+                if (loopCurrent) {
+                    videos.update(pictures[current], null, canPlay(), motion.matches, {loop: true});
+                    return;
+                }
                 // A still between two teasers shouldn't consume the second
                 // player's activation. Keep just the next film ready for it.
                 let next;
@@ -71,8 +77,9 @@ customElements.define("numa-spotlight", class extends HTMLElement {
                     next = pictures[(current + i) % pictures.length].dataset.video;
                     if (next || !players) break;
                 }
-                videos.update(pictures[current], next, canPlay(), motion.matches,
-                    frames.length > 1 && !holdFrame() ? {photoMs: 10000, overlapMs: automaticFade, advance: () => move(1, true)} : null);
+                const rotation = moving || holdFrame() ? null :
+                    {photoMs: 10000, overlapMs: automaticFade, advance: () => move(1, true)};
+                videos.update(pictures[current], next, canPlay(), motion.matches, rotation);
             };
             const reveal = async () => {
                 const picture = pictures[0];
@@ -82,7 +89,7 @@ customElements.define("numa-spotlight", class extends HTMLElement {
                 if (signal.aborted) return;
                 loading = false;
                 picture.style.opacity = "";
-                if (!images[0].naturalWidth && !picture.querySelector("video.playing") && frames.length > 1)
+                if (!available(0) && frames.length > 1)
                     return move(1);
                 if (motion.matches) release();
                 else {
@@ -92,45 +99,21 @@ customElements.define("numa-spotlight", class extends HTMLElement {
                 }
                 schedule();
             };
-            const move = async (step, automatic = false) => {
-                if (loading) return;
-                videos.cancelAdvance();
-                const ticket = ++revision;
-                // Leave the displayed slide intact until its replacement is decoded.
-                for (let tries = 0; tries < frames.length; tries++) {
-                    requested = (requested + step + frames.length) % frames.length;
-                    if (requested === current) return schedule();
-                    const image = images[requested];
-                    try { await image.decode(); } catch { /* Skip unavailable artwork. */ }
-                    if (signal.aborted || ticket !== revision) return;
-                    if (automatic && (!canPlay() || holdFrame())) {
-                        requested = current;
-                        return;
-                    }
-                    if (image.naturalWidth) break;
-                }
+            const show = (requested, automatic) => {
                 const outgoing = pictures[current], incoming = pictures[requested];
-                if (canPlay()) await videos.ready(incoming);
-                if (signal.aborted || ticket !== revision) {
-                    if (incoming !== pictures[current] && incoming !== pictures[requested]) videos.discard(incoming);
-                    return;
-                }
-                if (automatic && (!canPlay() || holdFrame())) {
-                    videos.discard(incoming);
-                    requested = current;
-                    return;
-                }
                 const changed = images[current].src !== images[requested].src || outgoing.dataset.video !== incoming.dataset.video;
+                const dissolve = !motion.matches && changed && available(current);
                 fade?.finish();
                 frames[current].inert = true;
                 current = requested;
+                loopCurrent = false;
                 frames[current].inert = false;
                 const cleanup = () => {
                     release();
                     outgoing.removeAttribute("data-under");
                     if (outgoing !== pictures[current]) videos.discard(outgoing);
                 };
-                if (!motion.matches && changed && outgoing.querySelector("img").naturalWidth) {
+                if (dissolve) {
                     outgoing.setAttribute("data-under", "");
                     fade = incoming.animate([{opacity: 0}, {opacity: 1}], {
                         duration: automatic ? automaticFade : 600, easing: "ease-in-out"
@@ -138,7 +121,35 @@ customElements.define("numa-spotlight", class extends HTMLElement {
                     videos.crossfade(outgoing, incoming, fade);
                     fade.finished.then(cleanup, cleanup);
                 } else cleanup();
-                schedule();
+            };
+            const move = async (step, automatic = false) => {
+                // Focus and visibility events can reschedule the outgoing film while
+                // decoding. Only advance from the last frame the reader actually saw.
+                if (loading || moving || signal.aborted) return;
+                moving = true;
+                videos.cancelAdvance();
+                const paused = () => automatic && (!canPlay() || holdFrame());
+                try {
+                    for (let offset = 1; offset < frames.length; offset++) {
+                        const index = (current + step * offset + frames.length) % frames.length;
+                        const image = images[index], picture = pictures[index];
+                        if (image.dataset.src && !image.hasAttribute("src")) image.src = image.dataset.src;
+                        try { await image.decode(); } catch { /* The film can still play. */ }
+                        if (signal.aborted || paused()) return;
+                        if (canPlay()) await videos.ready(picture);
+                        if (signal.aborted) return;
+                        if (!paused() && available(index)) return show(index, automatic);
+                        videos.discard(picture);
+                        if (paused()) return;
+                    }
+                    // Re-arming an ended clip with no usable neighbours would
+                    // retry the same failures immediately. A swipe can retry.
+                    if (automatic) loopCurrent = true;
+                    release();
+                } finally {
+                    moving = false;
+                    schedule();
+                }
             };
             motion.addEventListener("change", () => {
                 if (motion.matches) fade?.finish();

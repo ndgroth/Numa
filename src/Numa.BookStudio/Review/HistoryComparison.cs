@@ -26,10 +26,19 @@ internal sealed record HistoryComparison(string Opportunity, IReadOnlyList<Histo
     internal const int MaximumSteps = 800;
     internal const int LegacyLimit = 20;
     internal const int AdvanceLimit = 24;
+    internal bool Rejoined { get; init; }
+    internal static bool Extended(AlternativeHistory path) => path.Continuation?.Reconstruction!=null || path.Future!=null;
+
+    // At the reckoning the editor can try all three earned endings, the
+    // continuation and the changed future. The reader's menu still supplies
+    // at most four suggestions. Other eligible commands are marked by name.
+    internal const int MaximumChoices = 5;
+    internal static int ChoiceLimit(AlternativeHistory path) =>
+        path.Future==null ? StoryEngine.MaximumSuggestions : MaximumChoices;
     private const int CheckpointBytes = 4*1024*1024;
     private sealed record Opening(Reading Initial, StoryAction? Prepare, List<HistoryStep> Source, string? Stop);
     private sealed record EditorKey(string Session);
-    private sealed record ReplayKey(Guid Project, string Revision, string Digest, string Topic, string Continuation);
+    private sealed record ReplayKey(Guid Project, string Revision, string Digest, string Topic, string? Continuation, string? Future);
     private sealed record Checkpoint(ReplayKey Route, Opening Opening, string Steps, byte[] Saved, HistoryStep[] Taken, bool Withdrawn);
 
     private static Opening? Approach(PublishedBook edition, StudioDraft draft, AlternativeHistory history,
@@ -65,6 +74,8 @@ internal sealed record HistoryComparison(string Opportunity, IReadOnlyList<Histo
         var original = new List<HistoryStep>();
         var baseline = state;
         var through = Math.Max(history.LaterChapter,history.Continuation?.Encounters.LastOrDefault()?.Chapter ?? 0);
+        if (history.Future is {} future)
+            through = Math.Max(through,future.Return?.Chapter ?? future.Encounters[^1].Chapter);
         bool reached = false;
         seen.Clear();
         while (original.Count < limit)
@@ -90,13 +101,14 @@ internal sealed record HistoryComparison(string Opportunity, IReadOnlyList<Histo
         token.ThrowIfCancellationRequested();
         var book = edition.Book;
         var topic = EditionCompiler.HistoryKey(history);
-        var longRoute = history.Continuation?.Reconstruction != null;
+        var longRoute = Extended(history);
         var limit = longRoute ? MaximumSteps : LegacyLimit;
         // A 384-encounter route would otherwise replay over 73,000 preceding
         // moves if an editor walked it one click at a time. Keep just the last
         // exact prefix, never a caller-supplied state. Undo can replay from origin.
         var editor = longRoute && session!=null ? new EditorKey(session) : null;
-        var key = new ReplayKey(project.Id,project.Draft!,edition.Digest,topic,history.Continuation?.Fingerprint ?? "");
+        var key = new ReplayKey(project.Id,project.Draft!,edition.Digest,topic,
+            history.Continuation?.Fingerprint,history.Future?.Fingerprint);
         var cached = editor!=null && editions.Get<Checkpoint>(editor) is {} candidate && candidate.Route==key ? candidate : null;
         var opening = cached?.Opening ?? Approach(edition,draft,history,topic,
             longRoute ? MaximumSteps : MatchedHistory.ChapterApproachDepth,token);
@@ -108,18 +120,24 @@ internal sealed record HistoryComparison(string Opportunity, IReadOnlyList<Histo
                 throw new InvalidDataException("This comparison could not be restored.");
         var taken = new List<HistoryStep>(cursor?.Taken ?? []);
         var withdrawn = cursor?.Withdrawn ?? false;
-        StoryAction[] Options() => withdrawn || edition.Scene(run.State.SceneId).Ending ? [] :
-            StoryEngine.Available(book,run.State).Where(a=>a.Topic==topic ||
+        var reaction = history.Future?.Reaction;
+        var contact = reaction==null ? null : HistoryReactions.ContactId(history);
+        var wait = reaction==null ? null : HistoryReactions.WaitId(history);
+        bool InHistory(StoryAction action) => action.Topic==topic || action.Id==contact || action.Id==wait;
+        bool Rejoined() => history.Future?.Return!=null && taken.Count>0 && run.State.Turns.LastOrDefault() is {} last &&
+            edition.Scene(last.FromSceneId).Actions.Any(a=>a.Id==last.ActionId && a.HistoryReturn!=null);
+        StoryAction[] Options() => withdrawn || Rejoined() || edition.Scene(run.State.SceneId).Ending ? [] :
+            StoryEngine.Available(book,run.State).Where(a=>InHistory(a) ||
                 run.State.SceneId==state.SceneId && opening.Prepare!=null && a.To==null && a.Topic==null &&
-                a.Requires.Any(f=>opening.Prepare.Add.Contains(f) && a.Remove.Contains(f))).Take(StoryEngine.MaximumSuggestions).ToArray();
+                a.Requires.Any(f=>opening.Prepare.Add.Contains(f) && a.Remove.Contains(f))).Take(ChoiceLimit(history)).ToArray();
         async Task PlayAsync(StoryAction action)
         {
             token.ThrowIfCancellationRequested();
             var prior = run.State;
             run = await MatchedHistory.PlayAsync(edition,run,action.Id,token);
-            withdrawn = action.Topic!=topic;
+            withdrawn = !InHistory(action);
             taken.Add(new(edition.Scene(prior.SceneId).Chapter,action.Label,
-                run.State.Turns[^1].Passage,run.State.Minute-prior.Minute));
+                action.Id==wait ? run.Moments[^1].Text : run.State.Turns[^1].Passage,run.State.Minute-prior.Minute));
         }
 
         for (int i=taken.Count;i<steps.Length;i++)
@@ -131,7 +149,7 @@ internal sealed record HistoryComparison(string Opportunity, IReadOnlyList<Histo
         // Never commit, investigate, choose between two moves or end a route
         // automatically. Stop before the first genuine decision or closing move.
         bool SingleForward(StoryAction[] moves) => longRoute && taken.Count<limit &&
-            run.State.SceneId!=state.SceneId && moves is [{To:{} destination}] &&
+            run.State.SceneId!=state.SceneId && moves is [{To:{} destination,HistoryReturn:null}] &&
             destination!=run.State.SceneId && !edition.Scene(destination).Ending;
         var actions = Options();
         int advanced=0;
@@ -158,6 +176,6 @@ internal sealed record HistoryComparison(string Opportunity, IReadOnlyList<Histo
             relation.To==history.Counterpart && run.State.Facts.Contains(f.Id) && !state.Facts.Contains(f.Id))?.Label;
         return new(ReaderActions.Opening(edition.Scene(state.SceneId).At(state),state),opening.Source,opening.Stop,taken,options,
             current.Title,ReaderActions.Opening(current,run.State),current.Chapter,current.Ending,withdrawn,run.State.Minute-state.Minute,
-            stance,steps,SingleForward(actions),advanced);
+            stance,steps,SingleForward(actions),advanced) { Rejoined=Rejoined() };
     }
 }

@@ -60,6 +60,13 @@ public sealed partial class ReaderLibrary
                 result.Passage.EndsWith("\n\n" + r.Passage, StringComparison.Ordinal)) == true)
             return card with { EarlierChoiceTurn = cause };
 
+        if (result.OfferRevision is int reply && reply>0 && reply<turn &&
+            (book.ResponseIndex?.MatchesMove(result,reply)==true ||
+             book.Responses?.Any(r=>r.SubjectId==scene.ViewpointId && ResponseIndex.MatchesRecall(r,result,reply))==true))
+            return card with { EarlierChoiceTurn=reply };
+        if (result.Wear?.EarlierRevision is int earlierContact && earlierContact > 0 && earlierContact < turn &&
+            scene.World?.Body?.Demands.FirstOrDefault(d=>d.ActionId==result.ActionId)?.Wear is { Recall:not null })
+            return card with { EarlierChoiceTurn=earlierContact };
         if (CallbackFact(book, result) is not { } fact || !origin.Facts.Contains(fact)) return card;
         for (int n = turn - 1; n >= Math.Max(1, turn - CallbackLookback); n--)
         {

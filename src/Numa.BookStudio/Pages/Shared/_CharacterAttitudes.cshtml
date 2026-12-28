@@ -1,0 +1,65 @@
+@model Numa.BookStudio.Pages.ReviewModel
+@{
+    var t=Model.Themes!;
+    var visible=t.Attitudes.Where(a=>t.Member==null || a.From==t.Member || a.To==t.Member)
+        .OrderByDescending(a=>a.From==t.Member).ThenByDescending(a=>a.Reverse!=null)
+        .ThenByDescending(a=>a.ParallelChapters.Length).ToArray();
+}
+<details class="theme-coverage" open="@(t.Member!=null)">
+    <summary>Directed attitudes · @t.Attitudes.Length private entries · @(t.Attitudes.Count(a=>a.Reverse!=null)/2) pairs with both accounts</summary>
+    <p>These are the author’s descriptions. They have no automatic start date or effect on the reading.
+       Two routes in the same chapter can give different accounts of an event. Neither person gains the other’s knowledge.</p>
+    <form method="get" class="actions">
+        <input type="hidden" name="tab" value="themes" />
+        <label>Whose relationships
+            <select name="member">
+                <option value="">All characters</option>
+                @foreach(var member in t.Members)
+                {
+                    <option value="@member" selected="@(member==t.Member)">@member</option>
+                }
+            </select>
+        </label>
+        <button type="submit">Show both directions</button>
+        <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="themes" asp-route-member="@t.Member"
+           asp-route-q="Directed attitude">Search all @visible.Length entries</a>
+    </form>
+    @foreach(var link in visible.Take(6))
+    {
+        <article>
+            <h4>@link.From → @link.To</h4>
+            <p>@link.Text</p>
+            @if(link.Reverse is {} other)
+            {
+                <strong>@link.To → @link.From</strong>
+                <p>@other</p>
+            }
+            @if(link.Disclosure is {} know)
+            {
+                <p>Original chronology · Private recognition @(know.RecognitionChapter?.ToString() ?? "unknown") · Acknowledgement @(know.AcknowledgementChapter?.ToString() ?? "unknown")</p>
+            }
+            <p class="hint">@link.Encounters.Length scenes with both present · @link.ParallelChapters.Length chapters with choices for both</p>
+            <div class="chapter-questions">
+                @foreach(var chapter in link.ParallelChapters.Take(10))
+                {
+                    <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="themes" asp-route-member="@link.From" asp-route-counterpart="@link.ToId"
+                       asp-route-compareChapter="@chapter" asp-fragment="history-results">Ch. @chapter</a>
+                }
+            </div>
+            @if(link.ParallelChapters.Length>10)
+            {
+                <form method="get" action="#history-results" class="actions">
+                    <input type="hidden" name="tab" value="themes" />
+                    <input type="hidden" name="member" value="@link.From" />
+                    <input type="hidden" name="counterpart" value="@link.ToId" />
+                    <label>Chapter for this pair
+                        <select name="compareChapter">
+                            @foreach(var n in link.ParallelChapters.Take(512)){<option value="@n">@n</option>}
+                        </select>
+                    </label>
+                    <button type="submit">Revisit these viewpoints</button>
+                </form>
+            }
+        </article>
+    }
+</details>

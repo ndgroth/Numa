@@ -61,13 +61,24 @@ internal static class ConsequenceActionChecks
         var missed=await Submit(start,"Walk to the cabin");
         var other=await Submit(seen,"Follow Ren");
         var recall=Pool(arrival).Single(a=>a.FollowUp==FollowUpKind.Recall);
-        Check.That(new[]{start,seen,missed,other}.All(r=>Pool(r).All(a=>a.FollowUp==null)) &&
-            !Pool(arrival).Any(a=>a.Account?.Basis=="reported"),
+        // A conversation in a shared language is available independently
+        // of the inspection. It must not hint at the private observation.
+        var ordinary=Pool(missed).Where(a=>a.FollowUp!=null).ToArray();
+        Check.That(ordinary is [{ FollowUp:FollowUpKind.Dialogue,Interaction.Target:"ren" }] &&
+            !ordinary[0].Passage.Contains(Detail) && !ordinary[0].Label.Contains("plate") &&
+            !Pool(missed).Any(a=>a.Account?.Basis=="reported"),
+            "skipping the inspection leaves only ordinary dialogue with the speaker who can understand");
+        bool SameConversation(SavedRun run)=>Pool(run).Where(a=>a.FollowUp!=null && a.Id!=recall.Id)
+            .Select(a=>(a.Id,a.Label,a.Passage)).SequenceEqual(ordinary.Select(a=>(a.Id,a.Label,a.Passage)));
+        Check.That(new[]{start,seen,other}.All(r=>Pool(r).All(a=>a.FollowUp==null)) &&
+            SameConversation(arrival) && !Pool(arrival).Any(a=>a.Account?.Basis=="reported"),
             "only a past inspection by this actor unlocks preparation, and it does not share the result");
+        Check.Throws<InvalidOperationException>(()=>StoryEngine.Apply(book,missed.State,recall.Id),"a skipped inspection cannot be prepared");
         Check.Throws<InvalidOperationException>(()=>StoryEngine.Apply(book,other.State,recall.Id),"other viewpoint cannot replay a private discovery");
         var prepared=Reload(await Submit(arrival,recall.Label));
         Check.That(prepared.State.CharacterMemories.Where(m=>m.Item==Detail).Select(m=>m.CharacterId).SequenceEqual(["protagonist"]) &&
-            Pool(prepared).All(a=>a.FollowUp==null),"preparation is private and cannot be harvested repeatedly");
+            SameConversation(prepared) && Pool(prepared).All(a=>a.Id!=recall.Id),"preparation is private and cannot be harvested repeatedly");
+        Check.Throws<InvalidOperationException>(()=>StoryEngine.Apply(book,prepared.State,recall.Id),"a saved preparation is single-use");
         var report=Pool(prepared).Single(a=>a.Account?.Basis=="reported");
         var told=Reload(await Submit(prepared,report.Label));
         Check.That(report.Account!.HeardBy.SequenceEqual(["ren"]) && told.State.CharacterMemories.Any(m=>

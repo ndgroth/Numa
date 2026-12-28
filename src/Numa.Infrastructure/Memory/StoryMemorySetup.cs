@@ -6,7 +6,8 @@ namespace Numa.Web.Services;
 
 public static class StoryMemorySetup
 {
-    public static void AddStoryWriter(this IServiceCollection services, IConfiguration config, bool development)
+    public static void AddStoryWriter(this IServiceCollection services, IConfiguration config, bool development,
+        Func<IServiceProvider, IStoryProvider>? writingProvider = null)
     {
         if (config.GetValue<bool?>("Numa:Ai:SemanticRecall:Enabled") ??
             (development && config.GetValue<bool>("Numa:Ai:Enabled")))
@@ -20,6 +21,7 @@ public static class StoryMemorySetup
                 config["Numa:Ai:SemanticRecall:Model"] ?? "bge-m3", sp.GetRequiredService<ILogger<OllamaMemoryRanker>>(),
                 sp.GetService<PostgresReadingStore>()));
         }
-        services.AddScoped<StoryWriter>();
+        if (writingProvider == null) services.AddScoped<StoryWriter>();
+        else services.AddScoped(sp => new StoryWriter(writingProvider(sp), memoryRanker: sp.GetService<IStoryMemoryRanker>()));
     }
 }

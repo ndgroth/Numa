@@ -125,8 +125,31 @@ internal static partial class PerspectiveEvaluation
             await File.WriteAllBytesAsync(answerKey,JsonSerializer.SerializeToUtf8Bytes(key,JsonSerializerOptions.Web));
             Console.WriteLine("Synthetic scoring fixture with deliberate attribution errors and unsupported findings.");
             await ReportAsync(manuscript,adaptation,answerKey);
+
+            var generated = FullBookCompiler.CreateDraft(source,new("The lock","Writer","",["Nela"]));
+            var profiled = generated with
+            {
+                Literary=reading,
+                Cast=generated.Cast.Select(c => c.Name == "Nela"
+                    ? c with { Study=Study(Finding(0,"knowledge","knows")) } : c).ToList()
+            };
+            string edition = Path.Combine(directory.FullName,"edition");
+            EditionCompiler.Write(edition,"lock","1.0","The lock","Writer",profiled,source,
+                [profiled.Cast.Single(c => c.Name == "Nela").Id]);
+            var manifest = Path.Combine(edition,"authoring","adaptation.json");
+            var publishedKey = key with { Expectations=[first with { Observer="Nela" }] };
+            await File.WriteAllBytesAsync(answerKey,JsonSerializer.SerializeToUtf8Bytes(publishedKey,JsonSerializerOptions.Web));
+            Check.That((await EvaluateFileAsync(manuscript,manifest,answerKey)).Rows is [Outcome.Found],
+                "the private manifest emitted by the compiler retains a finding with omitted optional fields");
+            foreach (var (version,hash) in new[] { (2,source.Sha256),(1,new string('0',64)) })
+            {
+                await File.WriteAllBytesAsync(adaptation,JsonSerializer.SerializeToUtf8Bytes(
+                    new { formatVersion=version,sha256=hash,draft=profiled },JsonSerializerOptions.Web));
+                await Check.ThrowsAsync<InvalidDataException>(() => ReportAsync(manuscript,adaptation,answerKey),
+                    "the envelope version and hash must match even when the nested study is valid");
+            }
             await File.AppendAllTextAsync(manuscript,"\n");
-            await Check.ThrowsAsync<InvalidDataException>(() => ReportAsync(manuscript,adaptation,answerKey),
+            await Check.ThrowsAsync<InvalidDataException>(() => ReportAsync(manuscript,manifest,answerKey),
                 "a changed manuscript requires a new key even when the visible prose stays the same");
         }
         finally { directory.Delete(recursive:true); }

@@ -8,6 +8,7 @@ internal sealed record GroupScreen(string BookId, string Book, string Cover, str
     long Revision, int Section, int Page, int Pages, bool Waiting, bool Finished, IReadOnlyList<string> Roles)
 {
     internal ChapterConditions? Conditions { get; init; }
+    internal int? AudienceAge { get; init; }
     internal IReadOnlyList<string> Earlier { get; init; } = [];
 
     internal static GroupScreen For(SharedRoom room, SharedBook book, PairedStory story)
@@ -23,6 +24,7 @@ internal sealed record GroupScreen(string BookId, string Book, string Cover, str
             state.Section, page, section.Views[0].Pages.Length, room.Waiting, room.Finished,
             seats.Select(i => book.Roles[i]).ToArray())
         {
+            AudienceAge=book.AudienceAge,
             Earlier = text != null && story.IsChapterReading
                 ? Enumerable.Range(0, page).Select(CommonPage).OfType<string>().ToArray() : []
         };

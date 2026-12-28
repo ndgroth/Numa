@@ -86,8 +86,8 @@ public static class VolumeContinuity
     private static IEnumerable<(string Id,string Name)> Objects(BookEdition book) =>
         book.Scenes.SelectMany(s=>s.Possessions.Select(p=>(p.Id,p.Name)).Concat(s.InitialPlacements.Select(p=>(p.Id,p.Name))));
 
-    private static IEnumerable<(string Actor,DevelopmentTrack Track)> Tracks(BookEdition book) =>
-        book.Scenes.SelectMany(scene=>(scene.World?.Development ?? []).Where(t=>!t.Dependent)
+    private static IEnumerable<(string Actor,DevelopmentTrack Track)> Tracks(BookEdition book,string? scope=null) =>
+        book.Scenes.Where(s=>s.HistoryScope==scope).SelectMany(scene=>(scene.World?.Development ?? []).Where(t=>!t.Dependent)
             .Select(t=>(t.Actor(scene),t)));
 
     public static bool Connects(BookEdition first, Reading state, BookEdition next) =>
@@ -232,12 +232,15 @@ public static class VolumeContinuity
         }
 
         var skills = from.Development.Intersect(to.Development).ToHashSet(StringComparer.Ordinal);
-        var oldTracks = Tracks(first).DistinctBy(t => (t.Actor,t.Track.Key))
+        var exitScope=first.ScenesById[prior.SceneId].HistoryScope;
+        var oldTracks = Tracks(first,exitScope).DistinctBy(t => (t.Actor,t.Track.Key))
             .ToDictionary(t => (t.Actor,t.Track.Key), t => t.Track);
         var tracks = Tracks(next).Where(t => oldTracks.TryGetValue((t.Actor,t.Track.Key),out var old) && t.Track.SameScale(old))
             .Select(t => (t.Actor,t.Track.Key)).ToHashSet();
         var development = prior.DevelopmentHistory.AsEnumerable().Reverse()
-            .Where(d=>people.Contains(d.ActorId) && skills.Contains(d.Key)).DistinctBy(d=>(d.ActorId,d.Key))
+            .Where(d=>people.Contains(d.ActorId) && skills.Contains(d.Key) && d.Revision<=prior.Revision &&
+                !(d.PractisedAt>prior.Minute) && first.FindScene(d.SceneId)?.HistoryScope==exitScope)
+            .DistinctBy(d=>(d.ActorId,d.Key))
             .Select(d=>tracks.Contains((d.ActorId,d.Key))
                 ? new CharacterDevelopment(d.ActorId,d.Key,d.Level,d.Level,opening.SceneId,"previous-volume",0)
                     { PractisedAt = Rebase(d.PractisedAt) }

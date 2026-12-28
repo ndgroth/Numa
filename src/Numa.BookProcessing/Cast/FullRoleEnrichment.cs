@@ -22,12 +22,14 @@ public static partial class FullRoleEnrichment
 
     public static async Task<StudioDraft> EnrichAsync(StudioDraft draft, IStoryProvider provider, string cacheDir,
         IProgress<StudioProgress>? progress = null, CancellationToken token = default, int maxAttempts = 2, int concurrency = 6,
-        IReadOnlyDictionary<int, string>? revisionReviewKeys = null)
+        IReadOnlyDictionary<int, string>? revisionReviewKeys = null, ImportedBook? source = null)
     {
         if (!draft.IncludesCompleteSource) throw new InvalidDataException("A whole-book source draft is required.");
+        if(maxAttempts is <1 or >2) throw new ArgumentOutOfRangeException(nameof(maxAttempts));
+        if (source != null)
+            draft = await ConsequencePlanning.PrepareAsync(draft,source,provider,cacheDir,progress,token);
         var directory = Directory.CreateDirectory(Path.Combine(cacheDir, "source-role-scenes-v1")).FullName;
         var result = draft.Scenes.ToArray();
-        if(maxAttempts is <1 or >2) throw new ArgumentOutOfRangeException(nameof(maxAttempts));
         var cast = draft.Cast.ToDictionary(c=>c.Id);
         var quotations = EditionCompiler.PerspectiveBindings(draft,[],cast);
         var directions=Digest(string.Join("\n",WritePrompt,PreparedExploration.Instructions,CitedEmotionalReaction.Instructions,
@@ -75,6 +77,7 @@ public static partial class FullRoleEnrichment
             }
         }
         var pending=new List<Work>();
+        var unresolved = new bool[result.Length];
         int enriched=0, recovered=0, quiet=0;
         foreach(var work in candidates)
         {
@@ -101,6 +104,7 @@ public static partial class FullRoleEnrichment
                 continue;
             }
             pending.Add(work);
+            unresolved[work.Index] = true;
         }
         int completed=enriched+recovered+quiet;
         progress?.Report(new("Writing character routes",completed,candidates.Count,$"Loaded {enriched} rewrites, {recovered} reviewed choice sets and {quiet} unchanged passages from checkpoints."));
@@ -151,7 +155,7 @@ public static partial class FullRoleEnrichment
                     var approved=new HashSet<int>();
                     if(proposed.Count>0)
                     {
-                        var review=await provider.AskAsync(StoryTask.Reasoning,ReviewPrompt+direction+"\n"+CitedEmotionalReaction.Review+CapabilityPreparation.Agency,new{period=draft.Setting.Period,voice=draft.Voice,scenes=input,
+                        var review=await LiteraryAnalysis.Critic(provider).AskAsync(StoryTask.Reasoning,ReviewPrompt+direction+"\n"+CitedEmotionalReaction.Review+CapabilityPreparation.Agency,new{period=draft.Setting.Period,voice=draft.Voice,scenes=input,
                             proposals=proposed.Select(p=>new{id=p.Key,scene=p.Value})},1500,ct);
                         if(review is {} judgment && judgment.ValueKind==JsonValueKind.Object && judgment.TryGetProperty("approved",out var ids) && ids.ValueKind==JsonValueKind.Array)
                         {
@@ -173,23 +177,31 @@ public static partial class FullRoleEnrichment
                             continue;
                         }
                         result[work.Index]=Merge(work,value);
+                        unresolved[work.Index] = false;
                         await CacheAsync(Path.Combine(directory,work.Hash+".json"),value,ct);
                         remaining.Remove(work);
                         if (value.Quiet) Interlocked.Increment(ref quiet);
                         else Interlocked.Increment(ref enriched);
                     }
                 }
-                var retained = await RecoverChoicesAsync(remaining,alternatives,feedback,draft,provider,directory,ct);
+                var retained = await RecoverChoicesAsync(remaining,alternatives,feedback,draft,LiteraryAnalysis.Critic(provider),directory,ct);
                 foreach (var (index,scene) in retained) result[index]=scene;
                 Interlocked.Add(ref recovered,retained.Count);
-                foreach(var unresolved in remaining)
-                    await CacheAsync(Path.Combine(directory,unresolved.Hash+".review.json"),
-                        new{unresolved.Scene.Chapter,unresolved.RoleName,finding=feedback.GetValueOrDefault(unresolved.Index),
-                            retainedChoices=result[unresolved.Index].Choices.Count(c=>c.RecoveredFromReview)},ct);
+                foreach(var work in remaining)
+                {
+                    if (retained.ContainsKey(work.Index)) unresolved[work.Index] = false;
+                    await CacheAsync(Path.Combine(directory,work.Hash+".review.json"),
+                        new{work.Scene.Chapter,work.RoleName,finding=feedback.GetValueOrDefault(work.Index),
+                            retainedChoices=result[work.Index].Choices.Count(c=>c.RecoveredFromReview)},ct);
+                }
                 int done=Interlocked.Add(ref completed,batch.Length);
                 progress?.Report(new("Writing character routes",done,candidates.Count,$"{Volatile.Read(ref enriched)} scenes approved; source-based scenes retained elsewhere."));
             });
         }
+        if (draft.Literary?.WholeBook is { } review)
+            recovered += await RecoverDecisionsAsync(candidates.Where(w => unresolved[w.Index] ||
+                result[w.Index].Choices.Any(c => c.RecoveredFromReview)),result,review,
+                draft.Setting,provider,directory,progress,token);
         progress?.Report(new("Character routes ready",candidates.Count,candidates.Count,$"{enriched} approved rewrites, {recovered} reviewed choice sets, {quiet} quiet passages and {candidates.Count-enriched-recovered-quiet} other source-based encounters."));
         return draft with { Scenes=result.ToList() };
     }

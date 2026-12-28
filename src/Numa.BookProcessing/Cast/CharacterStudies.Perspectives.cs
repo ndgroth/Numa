@@ -113,8 +113,11 @@ internal static partial class CharacterStudies
         concealment separate. One finding per actor, source, aspect and direction. Do not backdate.
 
         Also consider desire, fear, boundary, loyalty, trigger, attitude, manipulate, help, interfere
-        and conflict. Use toward for attitude, manipulate, help and interfere. Conflict and change
-        require earlier. Use basis inference for implied motives or hypothesis for uncertainty. Never
+        and conflict. For a character under pressure also consider value, insecurity, coping, prejudice,
+        history, vulnerability, pressure, contradiction and ambition. Separate a reported past from
+        confirmed events. Compare what is said with what is done. Never diagnose a person.
+        Use toward for attitude, manipulate, help and interfere. Conflict, change, contradiction,
+        coping and prejudice require earlier. Use inference for implied motives or hypothesis for uncertainty. Never
         increase the certainty of the cited evidence or generalize an isolated act into biography.
         Leave perspective null for inferences, hypotheses and moments not observed by this actor.
         Only for a locally demonstrated conversational aim toward someone, you may add aim protect,
@@ -134,7 +137,9 @@ internal static partial class CharacterStudies
         """;
 
     private const string PerspectiveReview = """
-        NUMA_CHARACTER_EVIDENCE_REVIEW. Check findings independently against the supplied actor's
+        NUMA_CHARACTER_EVIDENCE_REVIEW. Reject diagnoses, generalizations from an isolated act,
+        and accounts that turn social pressure into willingness or a recollection into certain fact.
+        Check findings independently against the supplied actor's
         moments. Return {"accepted":[],"uncertain":[],"perspectives":[]} using only the number field
         on each finding. Never use source or chapter as a finding number.
         Put directly supported findings and sound interpretations in accepted. Use uncertain for

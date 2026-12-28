@@ -1,0 +1,32 @@
+@model ReviewModel
+@{
+    var network=Model.Network!;
+}
+<section class="paper review-overview" aria-labelledby="cast-scope">
+    <h3 id="cast-scope">Across the published manuscript</h3>
+    <p>These private notes use the verified manuscript and the cast profiles supplied with edition @Model.Edition.
+        Automatic import review scores do not apply to this publication.</p>
+    <dl class="review-metrics">
+        <div><dt>Chapters scanned</dt><dd>@network.Chapters.ToString("N0")</dd></div>
+        <div><dt><a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="network" asp-route-networkView="people">Named characters found</a></dt><dd>@network.Roles.ToString("N0")</dd></div>
+        <div><dt>Recurring characters</dt><dd>@network.RecurringRoles.ToString("N0")</dd></div>
+        <div><dt>Pairs named together</dt><dd>@network.PairCount.ToString("N0")</dd></div>
+        <div><dt><a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="network" asp-route-networkView="relationships">Pairs with profile evidence</a></dt><dd>@network.DirectedPairCount.ToString("N0")</dd></div>
+        <div><dt><a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="network" asp-route-networkView="groups">Recurring groups</a></dt><dd>@network.GroupCount.ToString("N0")</dd></div>
+    </dl>
+    <p>An arrow follows the direction described in an author profile. The profile can cite a chapter
+        even when the characters appear in separate paragraphs. Co-mentions alone do not establish allegiance.</p>
+    @if (Model.Member is {} focus)
+    {
+        <h4>Follow a connection from @focus</h4>
+        <nav class="actions" aria-label="Related characters">
+            <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="characters" asp-route-q="@focus">Read @(focus)’s profile</a>
+            @foreach (var link in BookReviewRecords.Connections(network,focus))
+            {
+                <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="network" asp-route-member="@link.Other">@link.Label</a>
+            }
+        </nav>
+    }
+    <p class="hint">The counts cover the full scan. Records show selected examples and chapter links.
+        The chapter filter searches these examples. Ambiguous names can leave gaps in the scan.</p>
+</section>

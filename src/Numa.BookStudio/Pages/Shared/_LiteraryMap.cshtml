@@ -1,0 +1,253 @@
+@using Numa.Core
+@model Numa.BookStudio.Pages.ReviewModel
+@{
+    var panel=Model.LiteraryMap!;
+    var all=panel.Map;
+    var matches=panel.Matches;
+    var roleNames=panel.Viewpoints;
+    var kinds=LiteraryTreatment.Kinds;
+    var labels=LiterarySignals.Dimensions;
+    var origins=LiteraryMapView.Origins;
+    var states=LiteraryMapView.States;
+    var motif=all.Motifs.FirstOrDefault(m=>m.Name==Model.MapMotif);
+}
+<details class="theme-coverage literary-map" id="literary-map" open="@panel.Open">
+    <summary>Literary chapter map · @all.Passages.Select(p=>p.Chapter).Distinct().Count() chapters · @all.Motifs.Count recurring details</summary>
+    <p>Follow a detail across the book, check how different characters encounter it and test a decision from the opening.
+        A word match raises a question. It establishes no intention, agreement or permission.</p>
+    <form method="get" class="map-controls" asp-fragment="literary-map">
+        <input type="hidden" name="tab" value="themes" />
+        <input type="hidden" name="mapPage" value="1" />
+        <label>Dimension
+            <select name="mapArea">
+                <option value="">All dimensions</option>
+                @foreach (var (id,label) in labels)
+                {
+                    <option value="@id" selected="@(id==Model.MapArea)">@label</option>
+                }
+            </select>
+        </label>
+        <label>Viewpoint
+            <select name="mapViewpoint">
+                <option value="">All viewpoints</option>
+                @foreach (var name in roleNames.Take(256).Concat(roleNames.Skip(256).Where(v=>v==Model.MapViewpoint)))
+                {
+                    <option value="@name" selected="@(name==Model.MapViewpoint)">@name</option>
+                }
+            </select>
+        </label>
+        <label>Treatment or proposal
+            <select name="mapKind">
+                <option value="">All passages</option>
+                @foreach (var (id,name) in kinds)
+                {
+                    <option value="@id" selected="@(id==Model.MapKind)">@name</option>
+                }
+            </select>
+        </label>
+        <label>Evidence
+            <select name="mapEvidence">
+                <option value="">Any source</option>
+                @foreach (var (id,name) in origins)
+                {
+                    <option value="@id" selected="@(id==Model.MapEvidence)">@name</option>
+                }
+            </select>
+        </label>
+        <label>Review status
+            <select name="mapState">
+                <option value="">Every status</option>
+                @foreach (var (id,name) in states)
+                {
+                    <option value="@id" selected="@(id==Model.MapState)">@name</option>
+                }
+            </select>
+        </label>
+        <label>Recurring detail
+            <select name="mapMotif">
+                <option value="">All details</option>
+                @foreach (var item in all.Motifs.Take(200).Concat(all.Motifs.Skip(200).Where(m=>m.Name==Model.MapMotif)))
+                {
+                    <option value="@item.Name" selected="@(item.Name==Model.MapMotif)">@item.Name · @item.Chapters.Count chapters</option>
+                }
+            </select>
+        </label>
+        <label>Chapter
+            <input name="mapChapter" type="number" min="1" value="@panel.Selected" placeholder="All chapters" />
+        </label>
+        <div class="actions">
+            <button type="submit">Show passages</button>
+            <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="themes" asp-route-mapPage="1" asp-fragment="literary-map">Clear</a>
+        </div>
+    </form>
+    <dl class="review-metrics" aria-label="Matching passages">
+        <div><dt>Passages</dt><dd>@matches.Count</dd></div>
+        <div><dt>Authored treatments</dt><dd>@matches.Sum(p=>p.Treatments.Count)</dd></div>
+        <div><dt>Treatments to consider</dt><dd>@matches.Sum(p=>p.Suggestions.Count)</dd></div>
+        <div><dt>Proposed outcome treatments</dt><dd>@matches.Sum(p=>p.AfterDecision.Count)</dd></div>
+        <div><dt>Explicit approvals</dt><dd>@matches.Count(p=>p.IsApproved)</dd></div>
+        <div><dt>Candidates</dt><dd>@matches.Count(p=>p.Site.Status==ExpansionStatus.Candidate)</dd></div>
+        <div><dt>Missing evidence</dt><dd>@matches.Count(p=>p.Site.Status==ExpansionStatus.Incomplete)</dd></div>
+        <div><dt>Protected</dt><dd>@matches.Count(p=>p.Protected)</dd></div>
+    </dl>
+    <p class="hint">A passage may have several authored treatments. Proposals identify places for an editor to review.
+        Approval, candidate, missing evidence and protected status
+        concern explicit expansion. Narration stays protected. A live reading can still block an approved passage.</p>
+    @if (motif!=null)
+    {
+        <h4>@motif.Name · @panel.Timeline.Length matching chapters</h4>
+        <nav class="chapter-questions" aria-label="Recurring detail timeline">
+            @foreach (var moment in panel.Timeline.Skip(Math.Max(0,Array.FindIndex(panel.Timeline,r=>r.Number==panel.Selected)-10)).Take(22))
+            {
+                <a asp-page="/Review" asp-all-route-data="@panel.Link(moment.Number)" asp-fragment="literary-map"
+                    aria-current="@(moment.Number==panel.Selected ? "page" : null)">Ch. @Model.ChapterLabel(moment.Number)</a>
+            }
+        </nav>
+    }
+    @if (panel.Selected is int n)
+    {
+        <nav class="actions" aria-label="Chapter timeline">
+            @if (panel.Previous is int previous)
+            {
+                <a asp-page="/Review" asp-all-route-data="@panel.Link(previous)" asp-fragment="literary-map">← Chapter @Model.ChapterLabel(previous)</a>
+            }
+            <a asp-page="/Review" asp-all-route-data="@panel.Link()" asp-fragment="literary-map">All matching chapters</a>
+            @if (panel.Next is int next)
+            {
+                <a asp-page="/Review" asp-all-route-data="@panel.Link(next)" asp-fragment="literary-map">Chapter @Model.ChapterLabel(next) →</a>
+            }
+        </nav>
+        <h3>Chapter @Model.ChapterLabel(n)</h3>
+        <div class="actions">
+            @if (matches.Any(p=>!p.Narration))
+            {
+                <a class="button secondary" asp-page="/Review" asp-all-route-data="@panel.Link(n,panel.Current,true)" asp-fragment="map-playtest">Play and reload</a>
+            }
+            @if (matches.Count>0 && Model.HasManuscript)
+            {
+                <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="themes" asp-route-sourceChapter="@n">Read the manuscript</a>
+            }
+            else if (matches.Count>0 && Model.Project!=null)
+            {
+                <a asp-page="/Source" asp-route-id="@Model.Id" asp-route-section="@n">Read the source section</a>
+            }
+        </div>
+        <div id="map-playtest">
+            @if (panel.Probes.Count>0)
+            {
+                <p><strong>@panel.Probes.Count(p=>p.Played) of @panel.Probes.Count tested passages had a decision played and reloaded.</strong>
+                    @panel.Probes.Sum(p=>p.Available.Count) treatments and @panel.Probes.Count(p=>p.ExplicitEligible) explicit expansions passed their access checks.</p>
+                <p class="hint">Up to eight checks per page, starting from the book’s own openings. These checks cover story rules.
+                    The reader also checks the current page and personal settings. The test generates no prose.</p>
+                <a href="#history-results">Compare the chapter’s choice histories</a>
+            }
+        </div>
+    }
+    @if (matches.Count==0)
+    {
+        <p>No passages match this selection.</p>
+    }
+    else if (panel.Selected==null)
+    {
+        <div class="theme-matrix" tabindex="0" role="region" aria-label="Literary timeline">
+            <table>
+                <caption>@panel.Timeline.Length matching chapters · choose a chapter to inspect the passages</caption>
+                <thead><tr><th>Chapter</th><th>Viewpoints</th><th>Editorial and authored evidence</th><th>Words to inspect</th><th>Treatments</th></tr></thead>
+                <tbody>
+                    @foreach (var row in panel.Visible)
+                    {
+                        var marks=row.Passages.SelectMany(p=>p.Marks).ToArray();
+                        var evidence=marks.Where(m=>m.Origin!=LiteraryOrigin.Wording).Select(m=>m.Label).Distinct().ToArray();
+                        <tr>
+                            <th scope="row"><a asp-page="/Review" asp-all-route-data="@panel.Link(row.Number)" asp-fragment="literary-map">Ch. @Model.ChapterLabel(row.Number)</a></th>
+                            <td>@row.Passages.Select(p=>p.Viewpoint).Distinct().Count()</td>
+                            <td>@string.Join(" · ",evidence.Take(3).DefaultIfEmpty("—"))
+                                @if(evidence.Length>3){<small> +@(evidence.Length-3)</small>}
+                            </td>
+                            <td>@string.Join(", ",marks.Where(m=>m.Word!=null).Select(m=>m.Word).Distinct().Take(5).DefaultIfEmpty("—"))</td>
+                            <td>@row.Passages.Sum(p=>p.Treatments.Count) authored · @row.Passages.Sum(p=>p.Suggestions.Count) leads · @row.Passages.Sum(p=>p.AfterDecision.Count) proposed after decisions</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+    else
+    {
+        @foreach (var p in panel.Visible.Single().Passages)
+        {
+            var check=panel.Probes.FirstOrDefault(c=>c.Site==p.Site);
+            <article>
+                <p class="review-kind">@p.Viewpoint · @states[LiteraryMapView.Status(p)]</p>
+                <h4>@(p.Action?.Label ?? p.Scene.Title)</h4>
+                <p>@p.Site.Reason</p>
+                @if (check!=null)
+                {
+                    <p><strong>@(check.Played ? "Decision played and reloaded" : check.Reached ? "Reached without a verified decision" : "Unreached on sampled paths")</strong></p>
+                    @if (p.IsApproved)
+                    {
+                        <p>@(check.ExplicitEligible ? "Explicit access verified after reload" : "Explicit access unverified on this path")</p>
+                    }
+                }
+                @foreach (var treatment in p.Treatments)
+                {
+                    <p>@kinds[treatment.Kind] · Level @treatment.Level · @(check==null ? "Untested" :
+                        check.Available.Contains(treatment) ? "Available after reload" : "Availability unverified")</p>
+                }
+                @if (p.AfterDecision.Count>0)
+                {
+                    <p>Unpublished · @string.Join(" · ",p.AfterDecision.Select(t=>kinds[t.Kind]))</p>
+                    <a asp-page="/Review" asp-all-route-data="@panel.Link(p.Chapter,panel.Current,true)" asp-fragment="history-results">Rehearse the proposed wording</a>
+                }
+                @if (p.Suggestions.Count>0)
+                {
+                    <details>
+                        <summary>Treatments to consider · @p.Suggestions.Count</summary>
+                        @foreach (var idea in p.Suggestions)
+                        {
+                            <strong>@kinds[idea.ReviewKind!] · @idea.Label</strong>
+                            <blockquote>@idea.Cue</blockquote>
+                        }
+                        <p class="hint">These cues locate a passage for review. Only an authored treatment can appear in the reader.</p>
+                    </details>
+                }
+                @foreach (var mark in p.Marks.OrderByDescending(m=>m.Area==Model.MapArea).Take(20))
+                {
+                    <details>
+                        <summary>@origins[mark.Origin.ToString()] · @labels[mark.Area] · @mark.Label</summary>
+                        @if (mark.Cue!=null){<blockquote>@mark.Cue</blockquote>}
+                        @if (mark.Motif!=null && all.Motifs.FirstOrDefault(m=>m.Name.Equals(mark.Motif,StringComparison.OrdinalIgnoreCase)) is {} trail)
+                        {
+                            <a asp-page="/Review" asp-all-route-data="@panel.Link(motif:trail.Name)" asp-fragment="literary-map">Follow this detail · @trail.Chapters.Count chapters</a>
+                        }
+                    </details>
+                }
+                @if (p.Marks.Count>20){<p class="hint">Showing 20 of @p.Marks.Count observations. Filter by dimension to prioritise another reading.</p>}
+                <div class="actions">
+                    @if (!p.Narration)
+                    {
+                        <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="routes" asp-route-chapter="@p.Chapter"
+                            asp-route-compareRole="@p.Scene.ViewpointId" asp-route-compareScene="@p.Scene.Id" asp-fragment="compare-choices">Test choices</a>
+                        <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="characters" asp-route-q="@p.Viewpoint">Character profile</a>
+                    }
+                    @if (p.Site.DraftIndex is int edit)
+                    {
+                        <a asp-page="/Edit" asp-route-id="@Model.Id" asp-route-kind="scene" asp-route-index="@edit">Review the working scene</a>
+                        @if (p.Action==null && !p.Protected)
+                        {
+                            <a asp-page="/Treatments" asp-route-id="@Model.Id" asp-route-index="@edit">Compare treatments</a>
+                        }
+                    }
+                </div>
+            </article>
+        }
+    }
+    @if(panel.Pages>1)
+    {
+        <nav class="review-pager" aria-label="Literary map pages">
+            @if (panel.Current>1){<a asp-page="/Review" asp-all-route-data="@panel.Link(panel.Selected,panel.Current-1)" asp-fragment="literary-map">Previous</a>}
+            <span>Page @panel.Current of @panel.Pages</span>
+            @if (panel.Current<panel.Pages){<a asp-page="/Review" asp-all-route-data="@panel.Link(panel.Selected,panel.Current+1)" asp-fragment="literary-map">Next</a>}
+        </nav>
+    }
+</details>

@@ -50,6 +50,7 @@ public sealed partial class StudioWorkspace
         if (File.Exists(ready)) return;
         Directory.CreateDirectory(shared);
         foreach (var name in new[] { "cast-pass", "cast-cache", "voice-cache", "thread-cache", "setting-cache", "role-cache",
+                     "ambition-cache", "initiative-cache",
                      "world-cache", "social-cache", "reunion-cache", "transfer-cache", "world-continuity-cache", "paired-cache",
                      "section-cache", "section-review-cache", "sound-cache", "dialogue-cache", "media-cache" })
         {
@@ -114,11 +115,17 @@ public sealed partial class StudioWorkspace
     }
 
     internal StudioDraft CreateCompleteDraft(StudioProject project, ImportedBook source, StudioRequest request,
-        ManuscriptCast? cast = null, CancellationToken token = default)
+        ManuscriptCast? cast = null, CancellationToken token = default) =>
+        CreateCompleteDraft(project,source,request,cast,token,out _);
+
+    private StudioDraft CreateCompleteDraft(StudioProject project,ImportedBook source,StudioRequest request,
+        ManuscriptCast? cast,CancellationToken token,out bool automatic)
     {
         var reference = personal || project.PreviousCastCount > 0 || project.RevisionCache != null ? null : FindReviewedMaterial(project);
-        var draft = FullBookCompiler.CreateDraft(source, request, reference, token,
-            FullBookCompiler.ReadCastIdentities(Folder(project.Id), source), cast);
+        var register=FullBookCompiler.ReadCastIdentities(Folder(project.Id),source);
+        automatic=reference==null && project.RevisionCache==null &&
+            register is { Characters.Count:0,IgnoredNames.Count:0,Encounters.Count:0 };
+        var draft = FullBookCompiler.CreateDraft(source, request, reference, token,register,cast);
         if (ReadWording(project, source) is { Count: > 0 } edits)
             FullBookCompiler.RestoreRevisionWording(source, draft, edits);
         return draft;
@@ -131,7 +138,8 @@ public sealed partial class StudioWorkspace
         project = project with { RevisionCache = previous.RevisionCache ?? previous.Id,
             RevisionCacheSourceHash = previous.RevisionCacheSourceHash ?? baseline.Source.Sha256,
             BookId = previous.BookId, Edition = NextEdition(Version.Parse(previous.Edition)), Title = previous.Title,
-            Author = previous.Author, Period = previous.Period, Viewpoints = previous.Viewpoints, KeyScenesOnly = previous.KeyScenesOnly };
+            Author = previous.Author, Period = previous.Period, Viewpoints = previous.Viewpoints,
+            KeyScenesOnly = previous.KeyScenesOnly, ThemeSelection=previous.ThemeSelection };
         if (!bundle)
         {
             await TeaserSequence.CopyAsync(Folder(previous.Id), Folder(project.Id), project.BookId, token);

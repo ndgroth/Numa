@@ -14,6 +14,7 @@ public sealed partial class PostgresReadingStore : IReadingStore, IModelTaskSett
     private readonly SemaphoreSlim operationSlots;
     private readonly TimeSpan operationWait;
     private readonly string database;
+    public bool SupportsLocalRecovery { get; }
     private readonly SemaphoreSlim ratingLock = new(1, 1);
     private IReadOnlyList<RatingDisplay>? ratingMatrix;
     private readonly IConfiguration? modelConfig;
@@ -31,6 +32,9 @@ public sealed partial class PostgresReadingStore : IReadingStore, IModelTaskSett
             throw new InvalidOperationException("Select an explicit Numa reader database and the numa_reader_app login.");
 
         database = settings.Database;
+        SupportsLocalRecovery = database is "numa_reader_dev" or "numa_reader_test" &&
+            (string.Equals(settings.Host, "localhost", StringComparison.OrdinalIgnoreCase) ||
+             System.Net.IPAddress.TryParse(settings.Host, out var address) && System.Net.IPAddress.IsLoopback(address));
         // All application objects are qualified. Resolve functions and operators in the system catalog.
         settings.SearchPath = "pg_catalog";
         settings.NoResetOnClose = false;

@@ -12,6 +12,7 @@ public sealed class SpeakerAssignmentsModel(StudioWorkspace workspace) : PageMod
     public StudioProject Book { get; private set; } = null!;
     internal List<SpeakerQuestion> Rows { get; } = [];
     internal Dictionary<string, SpeakerOpinion> Opinions { get; } = [];
+    internal bool LocalReview => workspace.LocalSpeakerReview;
     internal string? Requested { get; private set; }
     internal IReadOnlyDictionary<string, string> Names { get; private set; } = null!;
     internal HashSet<string> Approved { get; private set; } = [];
@@ -105,16 +106,18 @@ public sealed class SpeakerAssignmentsModel(StudioWorkspace workspace) : PageMod
         return Page();
     }
 
-    public async Task<IActionResult> OnPostOpinionAsync(Guid id, string expected, string key, CancellationToken token)
+    public async Task<IActionResult> OnPostOpinionAsync(Guid id, string expected, string key, CancellationToken token,
+        bool localOnly = false)
     {
         if (!ModelState.IsValid) return BadRequest();
         if (await OnGetAsync(id, token) is not PageResult || expected != Book.Draft ||
-            Rows.SingleOrDefault(r => r.Key == key && r.Saved == null && r.Advice.Review != null) is not { } target)
+            Rows.SingleOrDefault(r => r.Key == key && r.Saved == null && r.Advice.Review != null &&
+                !Approved.Contains(r.Position.Id)) is not { } target)
             return StatusCode(409, "The draft or passage changed. Reopen the speaker review.");
         Requested = key;
         try
         {
-            if (await workspace.SpeakerOpinionAsync(Book, target, request: true, token) is { } opinion)
+            if (await workspace.SpeakerOpinionAsync(Book, target, request: true, token, localOnly) is { } opinion)
             {
                 Opinions[key] = opinion;
                 return Page();

@@ -17,6 +17,10 @@
 <div class="intro"><p class="kicker">Manuscript</p><h1>@p.Title</h1><p>@if(p.Pages > 0){<text>@p.Pages.ToString("N0") pages · </text>}@p.Chapters sections <span>·</span> @p.Paragraphs.ToString("N0") source paragraphs</p></div>
 <div class="actions review-entry">
     <a class="button secondary" asp-page="/Review" asp-route-id="@p.Id">Book Review</a>
+    @if (Model.Playtest?.Editorial is { Version:1 } && p.Build == p.Draft)
+    {
+        <a class="button secondary" asp-page="/Review" asp-route-id="@p.Id" asp-route-tab="quality" asp-fragment="editorial">Editorial priorities</a>
+    }
     @if (Model.Source.Chapters.FirstOrDefault() is { } firstChapter)
     {
         <a class="button secondary" asp-page="/Source" asp-route-id="@p.Id" asp-route-section="@firstChapter.Number">Search source</a>
@@ -103,6 +107,7 @@ else if(p.CastDigest != null){<p class="notice">The cast ZIP is saved with this 
         <p>These interpretations are private to Book Studio. Review how each character responds to others before generating the edition.</p>
         <div class="actions">
             <a class="button secondary" asp-page="/Relationships" asp-route-id="@p.Id">Review relationships (@relationships.Records.Count)</a>
+            <a class="button secondary" asp-page="/Review" asp-route-id="@p.Id" asp-route-tab="themes">Themes and relationships</a>
             @if (relationships.Findings.Count > 0)
             {
                 <a asp-page="/Relationships" asp-route-id="@p.Id" asp-route-findings="true">Check conflicts and warnings (@relationships.Findings.Count)</a>
@@ -116,6 +121,21 @@ else if(p.CastDigest != null){<p class="notice">The cast ZIP is saved with this 
 <label>Setting and period<textarea name="period" maxlength="1200" placeholder="Optional. Add a date, region or material constraint the adaptation should respect.">@p.Period</textarea></label>
 @if (Model.Revision is null) { <label>Source sections<input name="sections" value="@p.Sections" maxlength="700" placeholder="Entire manuscript, or section numbers such as 4, 9, 11–14"/></label> }
 <label class="inline"><input name="keyScenesOnly" type="checkbox" value="true" checked="@p.KeyScenesOnly"/> Adapt one key scene per character per source section</label>
+<details>
+    <summary>Optional theme specialists</summary>
+    <p class="hint">A complete build searches all sections for each selected theme. Studio compares up to three pairs
+        per theme, including returning characters and changes of perspective. The readings stay private.</p>
+    <fieldset>
+        <legend>Include in the next complete build</legend>
+        @foreach (var area in LiterarySpecialists.ThemeAreas)
+        {
+            <label class="inline"><input type="checkbox" name="themeDisciplines" value="@area.Id"
+                checked="@p.ThemeDisciplines.Contains(area.Id)"/> @area.Label</label>
+        }
+    </fieldset>
+    <p class="hint">Each pair can add two billed text requests. The whole review allows up to two extra passages
+        and two format retries. A disagreement leaves the question open.</p>
+</details>
 <details><summary>Publication details</summary><div class="pair"><label>Book ID<input name="bookId" value="@p.BookId" pattern="[a-z0-9][a-z0-9\-]{0,63}" required/></label><label>Edition<input name="edition" value="@p.Edition" required/></label></div></details>
 <p class="hint">The complete build uses all @p.Chapters source sections and prepares voiced choices, optional explorations, portraits, illustrations and sound cues. OpenRouter text and image requests are billed to your account. Completed work is cached for resuming.</p>
 <div class="actions"><button asp-page-handler="Complete" disabled="@status.Busy">@(Model.Revision is null ? "Generate complete illustrated book" : "Build revised edition")</button>
@@ -279,7 +299,17 @@ else if(p.Draft!=null && p.Build==null && !status.Busy){<form method="post" asp-
             </ul>
         </details>
     }
-    @if (test.Requests is { } requests)
+    @if (p.Build==p.Draft && test.Ambitions is { Proposed:>0 })
+    {
+        <p><a asp-page="/Review" asp-route-id="@p.Id" asp-route-tab="events" asp-route-q="Character ambitions">Character ambitions</a>
+            · Review how competition and support affect the reader’s later choices.</p>
+    }
+    @if (p.Build==p.Draft && test.Requests?.Revisits is { Proposed:>0 })
+    {
+        <p><a asp-page="/Review" asp-route-id="@p.Id" asp-route-tab="events" asp-route-q="Goals across chapters">Goals across chapters</a>
+            · Compare the earlier conversation with later decisions and playtest results.</p>
+    }
+    @if (test.Requests is { RequestTriggers:>0 } requests)
     {
         <details>
             <summary>Spoken requests (@requests.Trials.Count of @requests.RequestTriggers tested)</summary>
@@ -391,7 +421,8 @@ else if(p.Draft!=null && p.Build==null && !status.Busy){<form method="post" asp-
 </details>
 </aside></div>
 <partial name="_IntelligenceReport" model="Model" />
-@if (Model.Draft?.Histories is { Paths.Count: >0 } alternatives)
+@{ var currentCauses = Model.Draft is { Causality: not null } causalDraft && CausalReading.Valid(causalDraft, Model.Source); }
+@if (Model.Draft?.Histories is { Paths.Count: >0 } alternatives && (Model.Draft.Causality == null || currentCauses))
 {
     <section class="paper" id="histories" aria-labelledby="history-heading">
         <p class="kicker">Private editorial review</p>
@@ -404,6 +435,10 @@ else if(p.Draft!=null && p.Build==null && !status.Busy){<form method="post" asp-
         @if (p.Build==p.Draft && Model.Playtest?.Histories is {} verifiedPaths)
         {
             <p>@verifiedPaths.Verified of @verifiedPaths.Proposed paths verified · @verifiedPaths.DistinctEndings endings reached</p>
+            @if (verifiedPaths.Futures is { Version:1 } futures)
+            {
+                <partial name="_FutureCoverage" model="futures" />
+            }
             @if (verifiedPaths.Continued>0)
             {
                 <p>@verifiedPaths.Continued extended paths · @verifiedPaths.Encounters encounters tested ·
@@ -484,6 +519,26 @@ else if(p.Draft!=null && p.Build==null && !status.Busy){<form method="post" asp-
         <p>Review how later evidence changes an earlier interpretation, who knew about it and which follow-ups were withheld.</p>
         <div class="actions">
             <a asp-page="/Review" asp-route-id="@p.Id" asp-route-tab="analysis">Review evidence</a>
+            @if (currentCauses)
+            {
+                <a asp-page="/Review" asp-route-id="@p.Id" asp-route-tab="analysis" asp-route-q="Causal readings">Causal readings</a>
+            }
+            @if (d.Routing != null && (d.Causality == null || currentCauses) && EditorialOrchestration.Valid(d, Model.Source))
+            {
+                <a asp-page="/Review" asp-route-id="@p.Id" asp-route-tab="analysis" asp-route-q="Specialist review">Specialist review</a>
+            }
+            @if (literary.WholeBook != null)
+            {
+                <a asp-page="/Review" asp-route-id="@p.Id" asp-route-tab="analysis" asp-route-q="Whole book">Whole book interpretations</a>
+                @if (d.ConsequencePlans?.Matches(d) == true)
+                {
+                    <a asp-page="/Review" asp-route-id="@p.Id" asp-route-tab="analysis" asp-route-q="Consequence plans">Consequence plans</a>
+                }
+                @if (d.DecisionReview?.Matches(d) == true)
+                {
+                    <a asp-page="/Review" asp-route-id="@p.Id" asp-route-tab="analysis" asp-route-q="Decision review">Decision review</a>
+                }
+            }
             <a asp-page="/Review" asp-route-id="@p.Id" asp-route-tab="analysis" asp-route-q="Character study">Character studies</a>
             <a asp-page="/Review" asp-route-id="@p.Id" asp-route-tab="analysis" asp-route-q="Editorial decision">Editorial decisions</a>
         </div>

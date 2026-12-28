@@ -6,7 +6,7 @@ using Numa.Web.Services;
 
 namespace Numa.Checks;
 
-internal sealed class TestIdentity(string owner, string? name = null, bool registered = false) : AuthenticationStateProvider
+internal sealed class TestIdentity(string owner, string? name = null, bool registered = false, int? passwordVersion = null) : AuthenticationStateProvider
 {
     public override Task<AuthenticationState> GetAuthenticationStateAsync()
     {
@@ -14,6 +14,7 @@ internal sealed class TestIdentity(string owner, string? name = null, bool regis
         var claims = new List<Claim> { claim };
         if (name is not null) claims.Add(new Claim(ClaimTypes.Name, name));
         if (registered) claims.Add(new Claim("numa.account", "true"));
+        if (passwordVersion is int version) claims.Add(ReaderSession.PasswordVersionClaim(version));
         return Task.FromResult(new AuthenticationState(new ClaimsPrincipal(new ClaimsIdentity(claims, "checks"))));
     }
 }
@@ -27,7 +28,9 @@ internal class MemoryStore : IReadingStore, IUploadAccess
         Task.FromResult<IReadOnlyList<string>>(owner == "author" && PersonalBook is { } id ? [id] : []);
     public Task<bool> CanReadUploadAsync(string? owner,string bookId) =>
         Task.FromResult(PersonalBook != bookId || owner is "author" or "reviewer");
-    public Task<bool> IsAccountActiveAsync(string id) => Task.FromResult(true);
+    public int PasswordVersion { get; set; }
+    public Task<bool> IsAccountActiveAsync(string id, int passwordVersion, CancellationToken cancellationToken = default) =>
+        Task.FromResult(passwordVersion == PasswordVersion);
     internal async Task<TestIdentity> BookOwnerAsync(string id, string bookId)
     {
         await GrantBookAsync(id, bookId, default);

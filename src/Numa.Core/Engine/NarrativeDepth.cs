@@ -140,7 +140,8 @@ public static partial class NarrativeDepth
 
         foreach(var entry in next.DevelopmentHistory.Skip(before.DevelopmentHistory.Count))
             if(entry.ActorId==actor && entry.ActionId==action.Id &&
-                before.DevelopmentHistory.FindLast(d=>d.ActorId==actor && d.Key==entry.Key) is { } prior &&
+                before.DevelopmentHistory.FindLast(d=>d.ActorId==actor && d.Key==entry.Key &&
+                    book.FindScene(d.SceneId)?.HistoryScope==origin.HistoryScope) is { } prior &&
                 Different(prior.Revision) && before.Turns[prior.Revision-1].ActionId==prior.ActionId &&
                 book.FindScene(prior.SceneId)?.Actions.Find(a=>a.Id==prior.ActionId) is { } former)
                 yield return ("automatic/practice/"+entry.Key,new(former.Label,action.Label,prior.Revision){Automatic=true});

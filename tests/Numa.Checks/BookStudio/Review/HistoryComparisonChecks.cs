@@ -22,7 +22,8 @@ internal static class HistoryComparisonChecks
     internal static Task RunAsync(StudioDraft draft,ImportedBook source,string directory,EditionPlaytestReport report) =>
         RenderAsync(draft,source,directory,report,false);
 
-    internal static async Task RenderAsync(StudioDraft draft,ImportedBook source,string directory,EditionPlaytestReport report,bool longRoute)
+    internal static async Task RenderAsync(StudioDraft draft,ImportedBook source,string directory,EditionPlaytestReport report,
+        bool longRoute,bool future=false)
     {
         var root=Directory.CreateTempSubdirectory("numa-history-review-");
         try
@@ -63,7 +64,8 @@ internal static class HistoryComparisonChecks
             var session=app.Services.GetRequiredService<ISessionStore>()
                 .Create("comparison",TimeSpan.FromMinutes(10),TimeSpan.FromMinutes(1),()=>true,true);
             session.SetString("studio-reading:sentinel","Stay here");
-            var path=draft.Histories!.Paths.Single(p=>p.Continuation?.Recall!=null);
+            var path=draft.Histories!.Paths.Single(p=>future ? p.Future!=null :
+                p.Continuation?.Recall!=null || p.RetainedEvent!=null);
             var uri=$"/manuscripts/{project.Id}/histories";
             var start=$"?revision={revision}&thread={Uri.EscapeDataString(path.ThreadId)}";
             async Task<string> View(string query,int status=200)
@@ -91,7 +93,18 @@ internal static class HistoryComparisonChecks
                 return await View(moves[label]);
             }
 
-            if(longRoute) await LongHistoryComparisonChecks.FollowAsync(path,start,View,Choose);
+            if (path.RetainedEvent is {} independent)
+            {
+                var opening=await View(start);
+                Check.That(opening.Contains("Independent event preserved") && opening.Contains(independent.Quote) &&
+                    opening.Contains(path.Later.Quote),"the prevented event and independent outcome have separate citations");
+                var committed=await Choose(opening,path.Story.Commit.Label);
+                var change=await Choose(committed,path.Story.Relent.Label);
+                Check.That(change.Contains(path.Story.Reckoning) && Choices(change).ContainsKey(path.Story.Close.Label),
+                    "the comparison presents the full reconstructed scene and a real ending");
+            }
+            else if(future) await FutureDisplayChecks.FollowAsync(path,start,View,Choose);
+            else if(longRoute) await LongHistoryComparisonChecks.FollowAsync(path,start,View,Choose);
             else await ShortRouteAsync(path,start,View,Choose);
             await View(start+"&steps=4",409);
             await View(start+"&steps=0",400);
@@ -100,6 +113,8 @@ internal static class HistoryComparisonChecks
             Check.That(project==workspace.Project(project.Id) && (await View(start)).Contains(path.Story.Dependency) &&
                 session.Keys.Single()=="studio-reading:sentinel" && session.GetString("studio-reading:sentinel")=="Stay here",
                 "invalid input, replay and undo leave the same project open");
+            if(future && path.Future?.Return!=null)
+                await FutureDisplayChecks.MismatchAsync(workspace,project,draft,source,start,View);
             Console.WriteLine("Passed Studio history review, source links, withdrawal, conditional endings and private replay.");
         }
         finally {root.Delete(recursive:true);}

@@ -19,18 +19,21 @@ public static partial class SocialDynamics
         var changes = new List<SocialChange>();
         var people = scene.People.ToDictionary(p=>p.Id,StringComparer.Ordinal);
         var viewpoint = scene.ViewpointId;
-        string? Name(string viewer,string id) => CharacterReality.Identity(state,viewer,id)?.Detail ??
-            (id == viewpoint ? scene.ViewpointName : scene.Canonical.People.First(p => p.Id == id).Name);
+        string? Name(string viewer,string id) => CharacterDialogue.MemoryName(scene,state,viewer,id,
+            id == viewpoint ? scene.ViewpointName : scene.Canonical.People.First(p => p.Id == id).Name);
         bool Heard(string id) => WorldRules.CanSense(scene,id,"hearing");
         bool Saw(string id) => WorldRules.CanSense(scene,id,"sight");
         var informed = new HashSet<string>();
-        var cue = scheduled ? null : scene.World?.Reality?.Subtext.FirstOrDefault(s=>s.Conversation==rule.Key);
+        var subtext = scheduled || scene.World?.Reality is not { Subtext.Count:>0 } reality ||
+            scene.World.Social?.Conversations.Any(c=>ReferenceEquals(c,rule))!=true ? null :
+            reality.Subtext.FirstOrDefault(s=>s.Conversation==rule.Key);
         var current=book.ScenesById[state.SceneId];
         bool present=!scheduled || !travelling && current.Id==scene.Id;
         var absent = present ? null : current.ViewpointId;
         var observed=new List<(string Speaker,string Listener,string Words)>();
-        if (cue!=null && WorldRules.CanSense(scene,viewpoint,cue.Sense) && PassageSafety.Allows(book,scene,state,cue.Cue))
-            text.Append(cue.Cue);
+        var cue=subtext!=null && Attention.NoticesCue(scene,state,rule.ActorId,subtext.Sense) &&
+            PassageSafety.AllowsCue(book,scene,state,subtext) ? subtext : null;
+        if (cue!=null) text.Append(cue.Cue);
         string? response = null;
         foreach (var beat in rule.Beats)
         {
@@ -40,6 +43,7 @@ public static partial class SocialDynamics
             if(scheduled && (speaker==current.ViewpointId || listener==current.ViewpointId ||
                 listener==viewpoint || !people[speaker].CanConverse || !people[listener].CanConverse))return null;
             if (informed.Count > 0 && !informed.Contains(speaker)) return null;
+            int priorMemories = memories.Count;
             string? language = beat.Language;
             bool reaches = true;
             if (beat.Verbal)
@@ -53,13 +57,24 @@ public static partial class SocialDynamics
                     if (!reaches && (!report || speaker == rule.Beats[0].SpeakerId)) return null;
                     language=actual;
                 }
-                else if(!Heard(viewpoint) || !CharacterDialogue.TryGroupLanguage(scene,speaker,listener,ref language))return null;
+                else
+                {
+                    if (!Heard(viewpoint) || !CharacterDialogue.TryGroupLanguage(scene,speaker,listener,ref language))
+                    {
+                        // A bystander can see a cue during an exchange whose
+                        // language or sound is unavailable to that observer.
+                        if (subtext?.Observation==null || viewpoint==listener ||
+                            !CharacterDialogue.TryLanguage(scene,speaker,listener,out var actual,language) ||
+                            language!=null && !language.Equals(actual,StringComparison.OrdinalIgnoreCase)) return null;
+                        language=actual;
+                    }
+                    reaches=Attention.Reaches(scene,state,speaker,listener,language,beat.Text,beat.Form,memories);
+                }
             }
-            else if (!Saw(viewpoint) || !Saw(listener)) return null;
+            else if (!Saw(viewpoint) || !Saw(listener) || !Attention.Sightline(scene,speaker,listener)) return null;
 
             // A present viewpoint can be an incidental observer too. Build the
             // displayed exchange only after resolving what this person received.
-            int priorMemories = memories.Count;
             memories.Add(new(speaker,listener,beat.Verbal ? "said-to" : "sent-signal",beat.Text,scene.Id,
                 state.Revision,Name(speaker,listener)) { Language=language });
             informed.Clear();
@@ -95,13 +110,13 @@ public static partial class SocialDynamics
                         interpretation: witness ? null : beat.MisunderstoodAs);
                 if (!witness && beat.IfResponse==null) response = outcome;
             }
-            if (recruitment) response = null;
+            if (recruitment || !reaches && beat.IfResponse==null) response = null;
             if (reaches) Receive(listener,false);
             // A scripted offer of help must not override a refused invitation.
             // Dropping the exchange here also discards all provisional effects.
             if (recruitment && response is not ("heard" or "accepted")) return null;
             // Repeating another person's words is not a new promise or acceptance.
-            if(beat.Verbal && !report)observed.Add((speaker,listener,beat.Text));
+            if(reaches && beat.Verbal && !report)observed.Add((speaker,listener,beat.Text));
             if (listener != viewpoint && present &&
                 (beat.Verbal ? Heard(viewpoint) || scheduled && Attention.Sees(scene,speaker,viewpoint) : Saw(viewpoint)))
                 Receive(viewpoint,true);
@@ -139,9 +154,16 @@ public static partial class SocialDynamics
         }
         foreach(var line in observed)
             state=Negotiations.Hear(book,scene,state,line.Speaker,line.Listener,line.Words);
-        if(!scheduled && text.Length != 0)
+        if (cue?.Observation is {} key)
+        {
+            state=CharacterReality.ObserveSubtext(scene,state,key,out var interpretation);
+            if (interpretation!=null && PassageSafety.Allows(book,scene,state,interpretation))
+                text.Append("\n\n").Append(interpretation);
+        }
+        if(!scheduled && (text.Length != 0 || subtext?.Observation!=null &&
+            memories.Any(m=>m.Kind is "heard-from" or "observed-signal")))
             changes.Add(new(state.Revision,scene.Id,rule.Key,rule.ActorId,viewpoint,"exchange")
-                { Detail=text.ToString(),Minute=state.Minute,Speech=speech.Count==0 ? null : speech });
+                { Detail=text.Length==0 ? null : text.ToString(),Minute=state.Minute,Speech=speech.Count==0 ? null : speech });
         return state with { CharacterMemories=[..state.CharacterMemories,..memories], SocialHistory=[..state.SocialHistory,..changes] };
     }
 
@@ -165,8 +187,7 @@ public static partial class SocialDynamics
         string? absent,string? rememberedName)
     {
         var speaker = beat.SpeakerId;
-        SocialAttitude Toward(string subject) => changes.FindLast(c=>c.ActorId==observer && c.SubjectId==subject &&
-            c.Attitude!=null)?.Attitude ?? Attitude(state,observer,subject);
+        SocialAttitude Toward(string subject) => BufferedAttitude(state,changes,observer,subject);
         var relation = Toward(speaker);
         var prior = memories.FindLast(m=>m.CharacterId==observer && m.Topic==rule.Topic) ??
             KnowledgeHistory.Preferred(state,observer,rule.Topic);
@@ -244,46 +265,54 @@ public static partial class SocialDynamics
             changes.Add(new(state.Revision,scene.Id,rule.Key,observer,target,"reaction")
                 { Minute=state.Minute,Response=status,Attitude=value,Detail=detail });
 
-        void UpdateReputation(CharacterMemory claim,int direction)
+        void UpdateReputation(CharacterMemory claim,int direction) =>
+            WeighReputation(state,scene,rule.Key,rule.Topic,observer,beat.AboutId,claim,direction,changes);
+    }
+
+    private static SocialAttitude BufferedAttitude(Reading state,List<SocialChange> changes,string observer,string subject) =>
+        changes.FindLast(c=>c.ActorId==observer && c.SubjectId==subject &&
+            c.Attitude!=null)?.Attitude ?? Attitude(state,observer,subject);
+
+    internal static void WeighReputation(Reading state,Scene scene,string key,string topic,string observer,string? aboutId,
+        CharacterMemory claim,int direction,List<SocialChange> changes)
+    {
+        // A relay carries the original source's vote. Include changes buffered
+        // by earlier beats, but never receipts outside this listener's timeline.
+        var origin = EvidenceLineage.SourceOf(claim);
+        if (origin=="speaker/"+observer) return;
+        bool Matches(SocialChange entry) => entry.ActorId==observer && entry.Reputation?.Topic==topic &&
+            entry.EvidenceSource==origin && (aboutId==null || entry.SubjectId==aboutId) &&
+            entry.Revision<=state.Revision && entry.Minute<=state.Minute;
+        var previous = changes.FindLast(Matches) ?? state.SocialHistory.FindLast(Matches);
+        var target = aboutId ?? previous?.SubjectId;
+        if (target==null) return;
+        var effect = previous?.Reputation;
+        bool same = effect!=null && previous?.EvidenceVersion==claim.EvidenceVersion &&
+            StatementMeaning.Equivalent(effect.Statement,claim.Item,claim.PaidDaysPerWeek);
+        if (direction==0)
         {
-            // A relay carries the original source's vote. Include changes buffered
-            // by earlier beats, but never receipts outside this listener's timeline.
-            var origin = EvidenceLineage.SourceOf(claim);
-            if (origin=="speaker/"+observer) return;
-            bool Matches(SocialChange entry) => entry.ActorId==observer && entry.Reputation?.Topic==rule.Topic &&
-                entry.EvidenceSource==origin && (beat.AboutId==null || entry.SubjectId==beat.AboutId) &&
-                entry.Revision<=state.Revision && entry.Minute<=state.Minute;
-            var previous = changes.FindLast(Matches) ?? state.SocialHistory.FindLast(Matches);
-            var target = beat.AboutId ?? previous?.SubjectId;
-            if (target==null) return;
-            var effect = previous?.Reputation;
-            bool same = effect!=null && previous?.EvidenceVersion==claim.EvidenceVersion &&
-                StatementMeaning.Equivalent(effect.Statement,claim.Item,claim.PaidDaysPerWeek);
-            if (direction==0)
-            {
-                // A correction disputes only the accepted account it contradicts.
-                // Older saves without a recorded effect retain their existing opinion.
-                if (!same || effect?.Direction==0) return;
-            }
-            else
-            {
-                if (same && (effect?.Direction==direction || effect?.Direction==0)) return;
-                if ((previous?.EvidenceVersion ?? 0) > (claim.EvidenceVersion ?? 0) ||
-                    CorrectionHistory.Superseded(state,claim)) return;
-            }
-            var current = Toward(target);
-            // Keep unrelated gains or losses, including changes made since the
-            // original report. Never undo a point that was clipped at the limit.
-            var baseline = Adjust(current,reputation:-(effect?.Applied ?? 0));
-            var adjusted = direction!=0 && effect?.Direction==direction
-                ? current : Adjust(baseline,reputation:direction);
-            changes.Add(new(state.Revision,scene.Id,rule.Key,observer,target,"reaction")
-            {
-                Minute=state.Minute,Response="reputation",Attitude=adjusted,
-                EvidenceSource=origin,EvidenceVersion=claim.EvidenceVersion,
-                Reputation=new(rule.Topic,claim.Item,direction,adjusted.Reputation-baseline.Reputation)
-            });
+            // A correction disputes only the accepted account it contradicts.
+            // Older saves without a recorded effect retain their existing opinion.
+            if (!same || effect?.Direction==0) return;
         }
+        else
+        {
+            if (same && (effect?.Direction==direction || effect?.Direction==0)) return;
+            if ((previous?.EvidenceVersion ?? 0) > (claim.EvidenceVersion ?? 0) ||
+                CorrectionHistory.Superseded(state,claim)) return;
+        }
+        var current = BufferedAttitude(state,changes,observer,target);
+        // Keep unrelated gains or losses, including changes made since the
+        // original report. Never undo a point that was clipped at the limit.
+        var baseline = Adjust(current,reputation:-(effect?.Applied ?? 0));
+        var adjusted = direction!=0 && effect?.Direction==direction
+            ? current : Adjust(baseline,reputation:direction);
+        changes.Add(new(state.Revision,scene.Id,key,observer,target,"reaction")
+        {
+            Minute=state.Minute,Response="reputation",Attitude=adjusted,
+            EvidenceSource=origin,EvidenceVersion=claim.EvidenceVersion,
+            Reputation=new(topic,claim.Item,direction,adjusted.Reputation-baseline.Reputation)
+        });
     }
 
     internal static SocialAttitude Adjust(SocialAttitude prior,int trust=0,int suspicion=0,int loyalty=0,int reputation=0,

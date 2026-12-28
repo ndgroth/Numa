@@ -171,6 +171,28 @@
                             <label><input type="checkbox" data-appearance="protectcontrast" checked /> Preserve text contrast</label>
                         </div>
                     </details>
+                    <details>
+                        <summary>Content notices</summary>
+                        <p>Pause before marked passages in personal readings. Changes apply on the next arrival. Your journal retains the original text.</p>
+                        <label><input type="checkbox" data-notice="all" /> Pause at every author notice</label>
+                        @foreach (var (value,label) in new[] { ("intensity","Thematic intensity"), ("language","Strong language"), ("detail","Explicit detail"), ("violence","Violence"), ("sexual","Sexual content") })
+                        {
+                            <label>@label
+                                <select data-notice="@value">
+                                    <option value="4">No pause</option>
+                                    <option value="3">High</option>
+                                    <option value="2">Moderate or higher</option>
+                                    <option value="1">Any marked level</option>
+                                </select>
+                            </label>
+                        }
+                        <label><input type="checkbox" data-notice="brief" /> Prefer the author’s brief version when available</label>
+                        <p>For marked passages and adult editions</p>
+                        <label><input type="checkbox" data-notice="hideArt" /> Hide passage illustrations and portraits</label>
+                        <label><input type="checkbox" data-notice="muteVoice" /> Disable read-aloud</label>
+                        <label><input type="checkbox" data-notice="muteEffects" /> Silence scene audio</label>
+                        <p>These settings stay in this browser. Each participant confirms adult access separately.</p>
+                    </details>
                     <label>Layout
                         <select data-appearance="layout">
                             <option value="illustrated">Illustrated</option>

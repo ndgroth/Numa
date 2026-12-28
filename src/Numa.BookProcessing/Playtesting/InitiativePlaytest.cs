@@ -2,14 +2,18 @@ using Numa.Core;
 
 namespace Numa.BookStudio;
 
-public sealed record InitiativeRequestReview(int RequestTriggers, IReadOnlyList<RequestTrial> Trials);
+public sealed record InitiativeRequestReview(int RequestTriggers, IReadOnlyList<RequestTrial> Trials)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public GoalRevisitCoverage? Revisits { get; init; }
+}
 public sealed record RequestTrial(int Chapter, string ActionId, string Label, int Scheduled, int Applied, int Cancelled,
     int Pending, RequestComparison? Comparison);
 public sealed record RequestComparison(int Minute, int NewObservations, int ChoicesGained, int ChoicesLost);
 
 // Probe one eligible example per spoken request. Several actors or competing
 // plans can answer the same request, so count decisions separately from requests.
-internal sealed class InitiativePlaytest
+internal sealed partial class InitiativePlaytest
 {
     private const int TrialLimit = 16, DetourLimit = 16, MinuteLimit = 1440;
     private readonly BookEdition book;
@@ -24,13 +28,16 @@ internal sealed class InitiativePlaytest
         var rules = book.EventRules.Where(r => r.Initiative?.Request != null && r.Trigger != null).ToArray();
         byScene = rules.ToLookup(r => r.Trigger!.SceneId, StringComparer.Ordinal);
         remaining = rules.Select(r => r.Trigger!).ToHashSet();
+        revisits = RevisitPlans(book);
+        revisitSites = revisits.Take(TrialLimit).ToLookup(r=>r.Earlier.SiteSceneId,StringComparer.Ordinal);
     }
 
-    internal InitiativeRequestReview? Report() => trials.Count + remaining.Count == 0 ? null :
-        new(trials.Count + remaining.Count, trials.ToArray());
+    internal InitiativeRequestReview? Report() => trials.Count + remaining.Count == 0 && revisits.Length == 0 ? null :
+        new(trials.Count + remaining.Count, trials.ToArray()) { Revisits=Coverage() };
 
     internal void Check(Reading state, Scene scene, IReadOnlyList<StoryAction> available, CancellationToken token)
     {
+        if (revisits.Length>0) ProbeRevisits(state,scene,token);
         if (Full || scene.Interventions.Count > 0 || PovChoices.IsPicker(book, scene)) return;
         Probe(state, scene, available, token);
         // A request may be in an optional room one action off the principal

@@ -100,6 +100,8 @@ public sealed partial class StoryAction
     internal (string Passage,string? To,ResponseTrace? Response) Result(BookEdition book,Scene scene,Reading state)
     {
         var (passage, to) = Inspection?.Resolve(book,scene,state,this) ?? Discretion?.Resolve(scene,state,this) ?? (Passage,To);
+        if (scene.Direction is {Return:{} change} direction && change.Applies(book,scene,state,direction.Cue,Id))
+            passage+="\n\n"+change.Reflection;
         return book.ResponseIndex?.Resolve(book,scene,state,this,passage,to) ?? (passage,to,null);
     }
 }

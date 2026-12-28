@@ -1,0 +1,70 @@
+@namespace Numa.Web.Components.Pages
+@using Numa.Core
+@using Numa.Web.Services
+
+<details data-pattern="principles">
+    <summary>Principles and boundaries (@Data.Principles.Count)</summary>
+    @if (Data.Principles.Count == 0)
+    {
+        <p class="profile-meta">No repeated choices or specific refusals recorded here for @Data.Actor.</p>
+    }
+    @foreach (var entry in Data.Principles)
+    {
+        <article>
+            <p><b>@entry.Principle</b> · @Status(entry)</p>
+            <p class="profile-meta">@Participants(entry) · Ch. @entry.Chapter · Turn @entry.Revision</p>
+            @if (entry.Subject != null)
+            {
+                <p>@entry.Subject</p>
+            }
+            <p>@entry.Reason</p>
+            @if (entry.Examples > 1)
+            {
+                <p class="profile-meta">@entry.Examples supporting @(entry.Boundary ? "responses" : "choices")</p>
+            }
+            @foreach (var exception in entry.Exceptions)
+            {
+                <p><b>Exception</b> · Ch. @exception.Chapter · Turn @exception.Revision<br />@exception.Reason</p>
+            }
+        </article>
+    }
+    @if (Data.Principles.Any(p => p.Boundary))
+    {
+        <p class="profile-meta">Each limit concerns its own request or activity. A later exchange alone grants no permission.</p>
+    }
+</details>
+@{
+    var load = Data.Strain;
+}
+<details data-pattern="strain">
+    <summary>Stress and recovery</summary>
+    <p class="profile-meta">@Data.Actor · This reading</p>
+    @if (load.Samples > 0)
+    {
+        <article>
+            <p><b>Stress ≈@load.Stress%</b> · Reserve ≈@load.Reserve%</p>
+            <p>Estimated stress eased ≈@load.Recovery%</p>
+            <p class="profile-meta">Estimated from @load.Samples recent @(load.Samples == 1 ? "experience" : "experiences").</p>
+            <p class="profile-meta">Stress fades over two story days. Reserve rebuilds over six.</p>
+        </article>
+    }
+    @if (load.Fatigue != null)
+    {
+        <article>
+            <p><b>Physical fatigue @load.Fatigue%</b></p>
+            <p class="profile-meta">Last measured against endurance on turn @load.FatigueRevision.</p>
+        </article>
+    }
+    <p class="profile-meta">@load.Reason</p>
+</details>
+
+@code {
+    [Parameter, EditorRequired] public ProfileDashboard Data { get; set; } = null!;
+
+    private string Participants(ProfilePrinciple entry) => entry.TargetId is { } id
+        ? $"{Data.Actor} with {Data.Names.GetValueOrDefault(id) ?? "another character"}" : Data.Actor;
+
+    private static string Status(ProfilePrinciple entry) => entry.Boundary
+        ? entry.Active ? "Specific limit" : "Earlier limit"
+        : entry.Active ? "Observed pattern" : "Mixed evidence";
+}

@@ -1,0 +1,55 @@
+@model ReviewModel
+@{
+    var network=Model.Network!;
+}
+<section class="paper review-overview" aria-labelledby="cast-scope">
+    <h3 id="cast-scope">Across the manuscript</h3>
+    <p>Studio checked @network.Paragraphs.ToString("N0") paragraphs in @network.Chapters.ToString("N0") sections.
+        The counts cover the complete draft. Search and filters apply to the records below.</p>
+    <dl class="review-metrics">
+        <div><dt><a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="network" asp-route-networkView="people">Cast members</a></dt><dd>@network.Roles.ToString("N0")</dd></div>
+        <div><dt>Recurring characters</dt><dd>@network.RecurringRoles.ToString("N0")</dd></div>
+        <div><dt>Pairs named together</dt><dd>@network.PairCount.ToString("N0")</dd></div>
+        <div><dt><a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="network" asp-route-networkView="relationships">Pairs with directed evidence</a></dt><dd>@network.DirectedPairCount.ToString("N0")</dd></div>
+        <div><dt><a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="network" asp-route-networkView="groups">Recurring groups</a></dt><dd>@network.GroupCount.ToString("N0")</dd></div>
+        <div><dt>Characters needing review</dt><dd>@network.Gaps.ToString("N0")</dd></div>
+    </dl>
+    @if (network.ReviewedGroups is {} groups)
+    {
+        <p><a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="network" asp-route-networkView="groups">Review @groups.First.Name and @groups.Second.Name</a>
+            across sections @groups.EarlierChapter and @groups.LaterChapter.</p>
+    }
+    <p>Names in the same paragraph can belong to strangers or rivals. An arrow shows the direction of a cited
+        interpretation. A possible action describes one way the story could unfold. Open the source passage to check it.</p>
+    @if (Model.Member is {} focus && BookReviewRecords.Connections(network,focus).ToArray() is {Length:>0} links)
+    {
+        <h4>Follow a connection from @focus</h4>
+        <nav class="actions" aria-label="Related characters">
+            @foreach (var link in links)
+            {
+                <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="network" asp-route-member="@link.Other"
+                   aria-label="Review @link.Other">@link.Label</a>
+            }
+        </nav>
+    }
+    @if (network.Priorities.Count>0)
+    {
+        <p><a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="network" asp-route-networkView="gaps">Start with passages to review</a>
+            · Check early and late appearances of recurring characters with limited coverage.</p>
+    }
+    @if (Model.ReviewedAmbitions?.Version==4)
+    {
+        <p><a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="events" asp-route-q="Social network">Continuous social playtest</a>
+            · Check which effects a reader can reach on the same route.</p>
+    }
+    <p class="hint">These private notes show selected moments in source order. The section filter searches those examples.
+        @if (network.People.Count<network.Roles || network.Pairs.Count<network.PairCount || network.Groups.Count<network.GroupCount)
+        {
+            <text>The list includes @network.People.Count timelines, @network.Pairs.Count pairs and @network.Groups.Count groups from the full scan.</text>
+        }
+        @if (network.SkippedCrowds>0)
+        {
+            <text>Studio skipped @network.SkippedCrowds.ToString("N0") crowded paragraphs when comparing names.</text>
+        }
+    </p>
+</section>

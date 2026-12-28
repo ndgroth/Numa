@@ -15,6 +15,8 @@ public sealed record HistoryPreparation(int Version, int Examined, int InvalidRe
     public int UnusedSections { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public int UnusedBatches { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SeparatesEvents { get; init; }
 }
 public sealed record AlternativeHistory(string ThreadId, string Viewpoint, int OriginOrder, int Chapter, int LaterChapter,
     StudioEvidence Earlier, StudioEvidence Later, IReadOnlyList<StudioEvidence> Dependencies, string? Counterpart,
@@ -22,6 +24,10 @@ public sealed record AlternativeHistory(string ThreadId, string Viewpoint, int O
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public HistoryContinuation? Continuation { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public HistoryFuture? Future { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public StudioEvidence? RetainedEvent { get; init; }
 }
 public sealed record HistoryStory(string Dependency, string Goal, PreparedTurn Prepare, PreparedTurn Withdraw,
     PreparedTurn Commit, string Dilemma, PreparedTurn Pursue, PreparedTurn Relent, string Reckoning,
@@ -34,18 +40,25 @@ internal static partial class AlternativeHistories
     private const int MaximumPaths = 3;
     private sealed record Candidate(string ThreadId, AdaptedScene Origin, string Actor, int LaterChapter,
         StudioEvidence Earlier, StudioEvidence Later, IReadOnlyList<StudioEvidence> Dependencies,
-        string? Counterpart, string? Other, int Score);
+        string? Counterpart, string? Other, int Score,Preservation? Preserve=null);
     private sealed record Proposal(HistoryStory? Story);
     private sealed record Critique(bool Causal, bool Possible, bool LocalKnowledge, bool Distinct,
-        bool Compatible, bool Language);
+        bool Compatible, bool Language,bool? Independent=null,bool? Preserved=null);
     private sealed record SourceInput(string Actor, string? Counterpart, string Passage, string Earlier,
-        string Consequence, int From, int To, IReadOnlyList<string> ExistingChoices);
+        string Consequence, int From, int To, IReadOnlyList<string> ExistingChoices)
+    {
+        [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public KeptSentence? Retained { get; init; }
+    }
+    private sealed record KeptSentence(string Text,bool Before);
 
     internal static async Task<StudioDraft> PrepareAsync(StudioDraft draft, ImportedBook source, IStoryProvider provider,
         string cache, IProgress<StudioProgress>? progress, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (!draft.IncludesCompleteSource || draft.Literary == null) return draft;
+        if (!draft.IncludesCompleteSource || draft.Literary == null ||
+            draft.Histories is { Paths.Count:>0 } || !CausalReading.Valid(draft,source)) return draft;
+        draft=draft with { Histories=null };
         var candidates = Select(draft,source);
         if (candidates.Length == 0) return draft with { Histories=null };
         var directory = Directory.CreateDirectory(Path.Combine(cache,"histories-v1")).FullName;
@@ -62,35 +75,45 @@ internal static partial class AlternativeHistories
             {
                 var evidence = Input(candidate);
                 var proposal = await writer.ReadAsync<Proposal>("alternative history",StoryTask.Prose,
-                    WritePrompt,evidence,result =>
+                    candidate.Preserve==null ? WritePrompt : WriteEvent,evidence,result =>
                     {
-                        if (result.Story is { } story && Problem(candidate,story) is { } reason)
+                        if (Assemble(candidate,result.Story) is { } story && Problem(candidate,story) is { } reason)
                             throw new InvalidDataException(reason);
-                    },token);
-                if (proposal.Story is not { } proposed) continue;
+                    },token,singleAttempt:candidate.Preserve!=null);
+                if (Assemble(candidate,proposal.Story) is not { } proposed) continue;
                 var critique = await critic.ReadAsync<Critique>("alternative history review",StoryTask.Reasoning,
-                    ReviewPrompt,new { evidence,proposed },_ => { },token,maxTokens:750);
+                    candidate.Preserve==null ? ReviewPrompt : ReviewEvent,
+                    candidate.Preserve is {} retained ? new { evidence,proposed,prior=retained.Cause.Quote } :
+                        new { evidence,proposed },_ => { },token,maxTokens:750,singleAttempt:candidate.Preserve!=null);
                 if (critique is not { Causal:true, Possible:true, LocalKnowledge:true, Distinct:true,
-                    Compatible:true, Language:true }) continue;
+                    Compatible:true, Language:true } || candidate.Preserve!=null &&
+                    critique is not { Independent:true,Preserved:true }) continue;
                 paths.Add(Bind(candidate,proposed));
             }
             catch (InvalidDataException ex) when (StudioModelCalls.IsInvalidReply(ex)) { invalid++; }
         }
         progress?.Report(new("Alternative histories checked",candidates.Length,candidates.Length,
             $"{paths.Count} optional routes retained. The source remains available."));
-        return draft with { Histories=new(Version,candidates.Length,invalid,paths) };
+        return draft with { Histories=new(Version,candidates.Length,invalid,paths)
+            { SeparatesEvents=CausalReading.MixedPassages(draft).Count!=0 } };
     }
 
     private static SourceInput Input(Candidate c) => new(c.Actor,c.Other,c.Origin.Passage,
-        c.Earlier.Quote,c.Later.Quote,c.Origin.Chapter,c.LaterChapter,c.Origin.Choices.Select(choice => choice.Label).Take(12).ToArray());
+        c.Earlier.Quote,c.Later.Quote,c.Origin.Chapter,c.LaterChapter,c.Origin.Choices.Select(choice => choice.Label).Take(12).ToArray())
+    {
+        Retained=c.Preserve is {} retained ? new(retained.Evidence.Quote,retained.Before) : null
+    };
 
     private static AlternativeHistory Bind(Candidate c, HistoryStory story) =>
         new(c.ThreadId,c.Origin.Viewpoint,c.Origin.Order,c.Origin.Chapter,c.LaterChapter,c.Earlier,c.Later,c.Dependencies,
             c.Counterpart,story,ManuscriptCast.Hash(new { Version, c.ThreadId, c.Origin.Viewpoint, c.Origin.Order,
-                c.Actor, c.Other, c.Origin.Passage, c.Earlier, c.Later, c.Dependencies, story }));
+                c.Actor, c.Other, c.Origin.Passage, c.Earlier, c.Later, c.Dependencies, story }))
+            { RetainedEvent=c.Preserve?.Evidence };
 
     internal static IReadOnlyList<string> Problems(StudioDraft draft, ImportedBook source)
     {
+        if (!CausalReading.Valid(draft,source))
+            return ["Review the causal readings against the current source passages and viewpoints."];
         if (draft.Histories is not { } plan) return [];
         const string invalid = "Rebuild the alternative histories from the current manuscript and character routes.";
         if (!draft.IncludesCompleteSource || draft.Literary == null || plan.Version is not (Version or ContinuationVersion or ReconstructionVersion) ||
@@ -114,8 +137,10 @@ internal static partial class AlternativeHistories
                 candidates.FirstOrDefault(c => c.ThreadId == path.ThreadId && c.Origin.Viewpoint == path.Viewpoint &&
                     c.Origin.Order == path.OriginOrder) is not { } candidate ||
                 path.Dependencies == null || !path.Dependencies.SequenceEqual(candidate.Dependencies) ||
-                path with { Dependencies=candidate.Dependencies, Continuation=null } != Bind(candidate,path.Story) ||
+                candidate.Preserve!=null && (!plan.SeparatesEvents || path.Future!=null || path.Continuation!=null) ||
+                path with { Dependencies=candidate.Dependencies, Continuation=null, Future=null } != Bind(candidate,path.Story) ||
                 Problem(candidate,path.Story) != null ||
+                path.Future is {} future && !ValidFuture(draft,source,path,future) ||
                 path.Continuation is {} trail && (plan.Version == Version ||
                     (trail.Reconstruction!=null
                         ? plan.Version!=ReconstructionVersion || !ValidReconstruction(draft,source,path,trail)
@@ -142,6 +167,8 @@ internal static partial class AlternativeHistories
             !Text(story.PursueStance,160) || !Text(story.RelentStance,160) ||
             StudioSource.Key(story.PursueStance!) == StudioSource.Key(story.RelentStance!))
             return "Provide distinct visible attitudes only toward the supplied counterpart.";
+        if (candidate.Preserve is {} kept && !Preserved(candidate,story,kept))
+            return "The other event must occur exactly once in its original position. Leave it out of the replacement.";
         // A review can reject a paraphrased spoiler. Also reject verbatim copying
         // of a later-only phrase before sending a proposal to that review.
         var future = StudioSource.Key(candidate.Later.Quote);

@@ -18,13 +18,15 @@
     </div>
     @if (Model.CanPlay)
     {
-        <a class="button secondary" asp-page="/Preview" asp-route-id="@Model.Id">Play edition</a>
+        <a class="button secondary" asp-page="/Preview" asp-route-id="@Model.Id">@(Model.Project==null && Model.Benchmark is {} selected && selected.Subject.BookId!=Model.Id ? $"Play {Model.Title}" : "Play edition")</a>
     }
 </div>
 <nav class="review-tabs" aria-label="Book review sections">
     @foreach (var tab in ReviewModel.Tabs)
     {
         if (tab.Id is "quality" or "paired" && Model.Project==null) continue;
+        if (tab.Id=="benchmark" && Model.Project!=null && !Model.NetworkAvailable) continue;
+        if (tab.Id is "network" or "editorial" && !Model.NetworkAvailable) continue;
         <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="@tab.Id"
            aria-current="@(tab.Id == Model.Tab && !Model.SourceChapter.HasValue ? "page" : null)">@tab.Title</a>
     }
@@ -60,7 +62,22 @@
 @if (Model.SourceChapter is int chapter)
 {
     <section class="paper review-source">
-        <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="progression" asp-route-chapter="@chapter">Back to chapter @Model.ChapterLabel(chapter) progression</a>
+        @if (Model.Tab=="editorial")
+        {
+            <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="editorial" asp-route-chapter="@chapter">Back to chapter @Model.ChapterLabel(chapter) editorial review</a>
+        }
+        else if (Model.Tab=="themes")
+        {
+            <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="themes" asp-route-chapter="@chapter">Back to themes in chapter @Model.ChapterLabel(chapter)</a>
+        }
+        else if (Model.Tab=="network")
+        {
+            <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="network" asp-route-chapter="@chapter">Back to chapter @Model.ChapterLabel(chapter) connections</a>
+        }
+        else
+        {
+            <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="progression" asp-route-chapter="@chapter">Back to chapter @Model.ChapterLabel(chapter) progression</a>
+        }
         @if (Model.SourceText is { } source)
         {
             <h2>Chapter @Model.ChapterLabel(chapter) · @source.Title</h2>
@@ -72,6 +89,10 @@
             <p>The referenced source text is unavailable.</p>
         }
     </section>
+}
+else if (Model.Tab=="benchmark")
+{
+    <partial name="_Benchmark" model="Model" />
 }
 else if (Model.Tab == "paired")
 {
@@ -229,6 +250,32 @@ else
 {
     <section class="review-results" aria-labelledby="review-heading">
         <h2 id="review-heading">@Model.TabTitle</h2>
+        @if (Model.Themes!=null)
+        {
+            <partial name="_Themes" model="Model" />
+        }
+        @if (Model.Direction!=null)
+        {
+            <partial name="_EditorialReview" model="Model" />
+        }
+        @if (Model.Tab=="network" && Model.Network!=null && Model.Project==null)
+        {
+            <partial name="_PublishedNetwork" model="Model" />
+        }
+        else if (Model.Tab=="network" && Model.Network!=null)
+        {
+            <partial name="_CastNetwork" model="Model" />
+        }
+        @if (Model.Tab=="quality" && Model.NetworkAvailable)
+        {
+            <p class="hint"><a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="benchmark">Edition benchmark</a>
+                · Compare the compiled book with the reference edition and check the effect of the import review.</p>
+            <p class="hint"><a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="editorial">Editorial review</a>
+                · Compare character evidence, competing readings and the results of testing later choices.</p>
+            <p class="hint"><a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="network">Social network</a>
+                · Inspect relationships, recurring groups and <a asp-page="/Review" asp-route-id="@Model.Id"
+                    asp-route-tab="network" asp-route-networkView="gaps">passages to review</a> across the manuscript.</p>
+        }
         @if (Model.Tab == "routes")
         {
             <partial name="_RouteComparison" model="Model" />
@@ -251,6 +298,75 @@ else
                     <text>Compile an edition to review its unassigned quotations.</text>
                 }
             </p>
+        }
+        @if (Model.ReviewedAmbitions != null && (Model.Tab == "quality" || Model.Tab == "events" && !Model.Filtering))
+        {
+            <p class="hint"><a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="events" asp-route-q="Character ambitions">Character ambitions</a>
+                · Compare competing aims, the signs a reader can discover and the choices they open.</p>
+            var segments=AmbitionReview.Segments(Model.ReviewedAmbitions);
+            @if (Model.ReviewedAmbitions.Version==4)
+            {
+                <p class="hint"><a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="events" asp-route-q="Social network">Continuous social playtest</a>
+                    · Follow earlier decisions and changes in reputation through each viewpoint’s reading.</p>
+            }
+            @if (segments.Any(s=>s.Development!=null))
+            {
+                <p class="hint"><a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="events" asp-route-q="Character development">Character development</a>
+                    · See how an earlier success or setback can change a later decision.</p>
+            }
+            @if (segments.Any(s=>s.Circle!=null))
+            {
+                <p class="hint"><a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="events" asp-route-q="Social circle">Social circle</a>
+                    · Trace who saw an act of help, who heard about it and how it could affect a later alliance.</p>
+            }
+        }
+        @if (Model.ReviewedGoals != null && (Model.Tab == "quality" || Model.Tab == "events" && !Model.Filtering))
+        {
+            <p class="hint"><a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="events" asp-route-q="Goals across chapters">Goals across chapters</a>
+                · Review when a character can return to an earlier question and what the playtest reached.</p>
+        }
+        @if (Model.Causality != null && (Model.Tab == "quality" || Model.Tab == "analysis" && !Model.Filtering))
+        {
+            <p class="hint"><a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="analysis" asp-route-q="Causal readings">Causal readings</a>
+                · Compare possible causes with competing explanations and the cited passages.</p>
+        }
+        @if (Model.Routing != null && (Model.Tab == "quality" || Model.Tab == "analysis" && !Model.Filtering))
+        {
+            <p class="hint"><a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="analysis" asp-route-q="Specialist review">Specialist review</a>
+                · See which passages needed another reading, what changed and how much was reserved.</p>
+        }
+        @if (Model.Editorial is { } editorial)
+        {
+            <section id="editorial" class="paper intelligence" aria-labelledby="editorial-title">
+                <h3 id="editorial-title">Editorial priorities</h3>
+                <p>Start with incomplete checks and areas that need review. A checked area covers only the evidence
+                    and routes tested. Unmeasured means there was too little evidence to assess that area.</p>
+                <div class="assessment-grid">
+                    @foreach (var check in editorial.Checks)
+                    {
+                        <article>
+                            <div class="metric-heading"><strong>@check.Area</strong><span>@check.Status</span></div>
+                            <p>@check.Evidence</p>
+                            <small>@check.NextCheck</small>
+                        </article>
+                    }
+                </div>
+                <div class="actions">
+                    @if (Model.WholeBook != null)
+                    {
+                        <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="analysis" asp-route-q="Whole book">Whole book interpretations</a>
+                    }
+                    @if (Model.ConsequencePlans != null)
+                    {
+                        <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="analysis" asp-route-q="Consequence plans">Consequence plans</a>
+                    }
+                    <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="analysis">Review cited evidence</a>
+                    @if (Model.CanPlay)
+                    {
+                        <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="routes">Compare routes</a>
+                    }
+                </div>
+            </section>
         }
         @if (Model.Tab=="quality" && Model.Quality is { } quality)
         {
@@ -303,9 +419,32 @@ else
         {
             <p class="error" role="alert">Playable records are unavailable. @error</p>
         }
-        <form method="get" class="review-filters">
+        @if (Model.Themes?.Comparison is {} contrast)
+        {
+            <h3 id="trait-results">@RelationshipsModel.TraitName(contrast.First) @contrast.Row · @RelationshipsModel.TraitName(contrast.Second) @contrast.Column</h3>
+        }
+        <form method="get" class="review-filters" id="@(Model.Direction!=null ? "editorial-filter" : null)">
+            @if(Model.Themes?.Comparison is {} comparison)
+            {
+                <input type="hidden" name="firstTrait" value="@comparison.First" />
+                <input type="hidden" name="secondTrait" value="@comparison.Second" />
+                <input type="hidden" name="firstLevel" value="@comparison.Row" />
+                <input type="hidden" name="secondLevel" value="@comparison.Column" />
+            }
             <input type="hidden" name="tab" value="@Model.Tab" />
             <label>Search records<input type="search" name="q" value="@Model.Query" maxlength="160" /></label>
+            @if (Model.Themes is {} themes && themes.Members.Length>0)
+            {
+                <label>Character
+                    <select name="member">
+                        <option value="">All characters</option>
+                        @foreach (var name in themes.Members)
+                        {
+                            <option selected="@(name==themes.Member)" value="@name">@name</option>
+                        }
+                    </select>
+                </label>
+            }
             @if (Model.ChapterLabels is { } labels)
             {
                 <label>Chapter<select name="chapter"><option value="">All chapters</option>
@@ -315,6 +454,40 @@ else
             else
             {
                 <label>@(Model.Project is null ? "Chapter" : "Source section")<input type="number" min="0" name="chapter" value="@Model.Chapter" /></label>
+            }
+            @if (Model.Direction is {} direction)
+            {
+                <label>Review area
+                    <select name="editorialView">
+                        <option value="">All areas</option>
+                        @foreach (var view in direction.Views)
+                        {
+                            <option value="@view.Id" selected="@(Model.EditorialView==view.Id)">@view.Label</option>
+                        }
+                    </select>
+                </label>
+            }
+            @if (Model.Network!=null)
+            {
+                <label>Record type
+                    <select name="networkView">
+                        <option value="">All records</option>
+                        @foreach (var view in BookReviewRecords.NetworkViews)
+                        {
+                            if (view.Id=="gaps" && Model.Project==null) continue;
+                            <option value="@view.Id" selected="@(Model.NetworkView==view.Id)">@view.Label</option>
+                        }
+                    </select>
+                </label>
+                <label>Character
+                    <select name="member">
+                        <option value="">All characters</option>
+                        @foreach (var name in Model.NetworkNames)
+                        {
+                            <option value="@name" selected="@(Model.Member==name)">@name</option>
+                        }
+                    </select>
+                </label>
             }
             @if (Model.Tab == "routes" && Model.CanPlay)
             {
@@ -350,6 +523,10 @@ else
         {
             <p class="paper">
                 @if (Model.Filtering) { <text>No records match these filters.</text> }
+                else if (Model.Tab=="editorial" && Model.Project==null) { <text>The published manuscript and matching profiles could not be verified.</text> }
+                else if (Model.Tab=="editorial" && Model.Direction==null) { <text>Editorial review requires a complete draft matching this manuscript.</text> }
+                else if (Model.Tab=="network" && Model.Project==null) { <text>Studio needs a verified published manuscript and its matching cast profiles to show this network.</text> }
+                else if (Model.Tab=="network" && !Model.NetworkAvailable) { <text>Social review requires a complete draft that matches the current manuscript.</text> }
                 else if (Model.Tab == "analysis" && Model.Project is null) { <text>No saved AI analysis is available for this authored edition.</text> }
                 else if (Model.Project is not null && !Model.HasDraft) { <text>No draft has been generated for this manuscript yet.</text> }
                 else { <text>No records are available in this section.</text> }
@@ -367,7 +544,35 @@ else
                     <div>
                         <p class="review-kind">@entry.Kind</p>
                         <h3>@entry.Title</h3>
+                        @if (entry.CompareEncounter is {} encounter)
+                        {
+                            <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="routes"
+                               asp-route-chapter="@encounter.Chapter" asp-route-compareRole="@encounter.ViewpointId"
+                               asp-route-compareScene="@encounter.Id" asp-fragment="compare-choices">Test choices in @encounter.Title</a>
+                        }
+                        @if (entry.Relationship is int relationIndex && Model.Project is {Draft:not null} themeProject)
+                        {
+                            <a asp-page="/Response" asp-route-id="@themeProject.Id" asp-route-entry="@relationIndex">Review story responses</a>
+                        }
                         @if (!string.IsNullOrWhiteSpace(entry.Summary)) { <p>@entry.Summary</p> }
+                        @if (entry.PlannedPaths.Count > 0)
+                        {
+                            <div class="history-pair">
+                                @foreach (var (index, path) in entry.PlannedPaths.Index())
+                                {
+                                    <section class="branch-comparison">
+                                        <p class="review-kind">@(path.Caption ?? $"Choice {index + 1}")</p>
+                                        <h4>@path.Label</h4>
+                                        <dl class="review-fields">
+                                            @foreach (var field in path.Fields)
+                                            {
+                                                <dt>@field.Label</dt><dd class="review-value">@field.Value</dd>
+                                            }
+                                        </dl>
+                                    </section>
+                                }
+                            </div>
+                        }
                         @if (entry.HistoryThread is {} history && Model.Project is { Draft: {} version } manuscript)
                         {
                             <a asp-page="/Histories" asp-route-id="@manuscript.Id" asp-route-revision="@version"
@@ -420,7 +625,7 @@ else
                                     }
                                     else if (citation.Chapter is int cited && Model.HasManuscript)
                                     {
-                                        <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-sourceChapter="@cited">Read manuscript chapter @Model.ChapterLabel(cited)</a>
+                                        <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-sourceChapter="@cited" asp-route-tab="@(Model.Tab is "network" or "editorial" or "themes" ? Model.Tab : null)">Read manuscript chapter @Model.ChapterLabel(cited)</a>
                                     }
                                     else if (citation.Paragraph is { } missing)
                                     {

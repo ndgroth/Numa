@@ -38,14 +38,14 @@ public static class PreviewNavigation
         };
         var turn = new ReaderTurn(writerForRequest, (edition, state, _) => Task.FromResult(MenuComposer.Local(edition, state)),
             WriterForDetour, localInterpreter: localInterpreter);
-        return Compact(await turn.AdvanceAsync(book, save, submission, request));
+        return Compact(book.Book, await turn.AdvanceAsync(book, save, submission, request));
     }
 
     private static Moment Snapshot(string label, string text, Scene scene, string actor, Reading state, string? request, List<ChoiceCard> menu) =>
         new(label, scene.Id, scene.Location, scene.Chapter, state.Minute, [], text, PassageLayout.Illustration(scene,state), request, "authored", menu, actor)
         { ArrivalIndex=SceneContinuity.ArrivalIndex(scene,state), ChangedClaims=SceneContinuity.ChangedClaims(scene,state) };
 
-    private static SavedRun Compact(SavedRun run)
+    private static SavedRun Compact(BookEdition book,SavedRun run)
     {
         var last = run.Moments[^1];
         // Keep whether a proposal was made for the engine's offer cooldown and preserve detour titles for sound continuity.
@@ -73,7 +73,21 @@ public static class PreviewNavigation
         {
             var turns = state.Turns.ToList();
             var expired = turns.Count - RecentLimit - 1;
-            turns[expired] = turns[expired] with { Passage = "", Label = "", Location = "" };
+            // A reviewed reply is evidence for delayed initiatives. Retain
+            // just that suffix, or the short consumed personal choice, for
+            // the same bounded history window the engine can inspect.
+            var old = turns[expired];
+            var reply = old.Response?.ResponseId is string id
+                ? book.Responses?.FirstOrDefault(r=>r.Id==id && (r.DevelopmentPlan!=null || r.Recall!=null)) : null;
+            var suffix = reply != null && old.Passage.EndsWith("\n\n"+reply.Passage,StringComparison.Ordinal)
+                ? "\n\n"+reply.Passage : "";
+            var choice = old.OfferRevision != null && old.Passage.Length<=600 && old.Label.Length<=160;
+            turns[expired] = old with { Passage = choice ? old.Passage : suffix, Label = choice ? old.Label : "", Location = "" };
+            if (turns.Count > 4096)
+            {
+                var previous = turns.Count-4097;
+                turns[previous] = turns[previous] with { Passage="", Label="" };
+            }
             state = state with { Turns = turns };
         }
         return run with { State = state, JournalArrivalMinute = run.Moments.Count > RecentLimit ? run.SceneArrivalMinute() : null,

@@ -41,8 +41,10 @@ public static class DecisionAnalysis
                 var actionsB=StoryEngine.Available(book,b).Where(Decision).Select(c=>c.Label);
                 if(!actionsA.SetEquals(actionsB))choices++;
                 if(branch)routes++;
-                if(endA!=endB || endA && branch)endings++;
+                if(endA!=endB || endA && (branch || a.Turns[^1].ActionId != b.Turns[^1].ActionId &&
+                    (a.Turns[^1].ContinuationOf != null || b.Turns[^1].ContinuationOf != null)))endings++;
                 if(!a.Facts.SequenceEqual(b.Facts) || !Balances(a).SequenceEqual(Balances(b)) ||
+                    a.Turns.LastOrDefault()?.Participation != b.Turns.LastOrDefault()?.Participation ||
                     !Inventory(a).SequenceEqual(Inventory(b)) || !a.SocialHistory.SequenceEqual(b.SocialHistory) ||
                     !a.DevelopmentHistory.SequenceEqual(b.DevelopmentHistory) || !a.CharacterMemories.SequenceEqual(b.CharacterMemories) ||
                     !a.Progress.SequenceEqual(b.Progress) || !a.Events.Select(e=>(e.RuleId,e.Outcome,e.DueMinute))
@@ -65,7 +67,7 @@ public static class DecisionAnalysis
         new {i.SourceId,i.Name,i.OriginSceneId,i.HolderId,i.Container,i.CarrierId,i.AttachedAt,i.Placement,i.LentBy,i.Consumed,i.OriginalOwnerId});
     private static bool Consequential(StoryAction action)=>!action.IsIncidental &&
         (action.Add.Count+action.Remove.Count+action.SituationChanges.Count+action.ArcChanges.Count>0 ||
-         action.Pursuit!=null || action.Handoff!=null || action.Exchange!=null || action.EmotionalEffect!=null ||
+         action.Participation!=null || action.Pursuit!=null || action.Handoff!=null || action.Exchange!=null || action.EmotionalEffect!=null ||
          action.Document!=null || action.Message!=null || action.Carrier!=null || action.Team!=null || action.Inspection!=null ||
          action.Account?.Basis=="cover" || action.Timing!=null || action.To!=null);
     private static Reading Project(BookEdition book,Reading state,int horizon)=>

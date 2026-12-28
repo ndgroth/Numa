@@ -5,7 +5,7 @@ internal static partial class AlternativeHistories
     private static bool KnownSite(AdaptedScene scene) => !string.IsNullOrWhiteSpace(scene.PlaceId) ||
         !string.IsNullOrWhiteSpace(scene.Location) && scene.Location!=FullBookCompiler.UnspecifiedLocation;
 
-    private static bool SameSite(AdaptedScene from,AdaptedScene to) => KnownSite(from) && KnownSite(to) &&
+    internal static bool SameSite(AdaptedScene from,AdaptedScene to) => KnownSite(from) && KnownSite(to) &&
         from.PlaceId==to.PlaceId && (from.PlaceId!=null || from.Location==to.Location);
 
     private static bool Standalone(AdaptedScene scene,bool replace,StudioEvidence evidence)

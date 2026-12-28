@@ -14,7 +14,7 @@ public static partial class FullBookCompiler
     {
         var known = cast.SelectMany(p => p.Aliases.Append(p.Name)).Select(Fold).ToHashSet();
         var actors = sections.SelectMany(s => s.Lines.Where(l => l.Sentence.Length <= 500)
-            .Select(l => (Section:s, Line:l, Role:DescribedActor().Match(l.Sentence).Groups["role"].Value)))
+            .Select(l => (Section:s, Line:l, Role:DescribedActor().Match(l.Narrative).Groups["role"].Value)))
             .Where(item => item.Role.Length is > 4 and <= 80 && !ignored.Contains(Fold(item.Role)) &&
                 !known.Contains(Fold(item.Role)) && !known.Contains(Fold(item.Role[4..])))
             .GroupBy(item => item.Role).Where(g => g.Select(item => item.Section.Chapter.Number).Distinct().Count() == 1);
@@ -40,7 +40,7 @@ public static partial class FullBookCompiler
     private static readonly Regex Addressee = new(@"^\s+(?<name>(?:(?:Dr\.|Mr\.|Mrs\.|Ms\.|Miss)\s+)?\p{Lu}[\p{L}\-]+(?:\s+\p{Lu}[\p{L}\-]+)?)(?![\p{L}’'])\b", RegexOptions.CultureInvariant);
     // One local act or exchange is enough. Frequency can help resolve an alias later.
     private static readonly Regex EncounterAction = new(@"^(?:" + Speech + "|" + CastEvidence.ResponseVerb + "|" + AgencyAct + "|" + DecisionAct +
-        @"|addressed|walked|entered|approached|looked|listened|watched|stepped|met|followed|returned|smiled|laughed|nodded)$", RegexOptions.CultureInvariant);
+        "|" + AddressAct + @"|walked|entered|approached|looked|listened|watched|stepped|met|followed|returned|smiled|laughed|nodded)$", RegexOptions.CultureInvariant);
 
     private static void AddCastRoutes(List<Section> sections, List<CastProfile> cast,List<AdaptedScene> scenes,CancellationToken token,
         IReadOnlyList<SourceCastIdentity> reviewedNames, IReadOnlySet<string> ignored, IReadOnlySet<string> uncertain,
@@ -69,14 +69,14 @@ public static partial class FullBookCompiler
         {
             token.ThrowIfCancellationRequested();
             foreach(var line in section.Lines)
-            foreach(var (hits,spoken) in new[] {(SpeechOrAction.Matches(line.Sentence),false),(SpeakerAfter.Matches(line.Sentence),true)})
+            foreach(var (hits,spoken) in new[] {(SpeechOrAction.Matches(line.Narrative),false),(SpeakerAfter.Matches(line.Narrative),true)})
             foreach(Match hit in hits)
             {
                 var prefix=line.Sentence[..hit.Index].TrimEnd();
                 if(spoken && (prefix.Length==0 || !"”’\"'?!.,—»".Contains(prefix[^1]) || !prefix.Any(ch=>"“”\"‘«".Contains(ch))))continue;
                 if(!spoken && Regex.IsMatch(prefix,@"\b(from|at|like|by|about|called|of|to|magazine|gazette|newspaper)$",RegexOptions.IgnoreCase))continue;
                 var name=CleanName(hit.Groups["name"].Value);
-                if(name is null)continue;
+                if(name is null || !spoken && Modifier().IsMatch(line.Narrative[..hit.Index]))continue;
                 var key=Fold(name);
                 if (!spoken && uncertain.Contains(key)) continue;
                 var chapter = section.Chapter.Number;
@@ -90,11 +90,13 @@ public static partial class FullBookCompiler
                 if (!spoken && SourcePhrases.PlacementVerb().IsMatch(verb) &&
                     SourcePhrases.Placement(line.Sentence, line.Paragraph.Text)?.Actor != hit.Groups["name"].Value) continue;
                 Record(actor, new(chapter, line, score));
-                if (!spoken && verb is ("asked" or "told" or "addressed"))
+                // A direct addressee can have a viewpoint even when the
+                // manuscript never gives them a line. Do not copy dialogue
+                // about an exchange into the cast as a second exchange.
+                if (!spoken && Listener(line,hit,verb) is {} recipient &&
+                    LocalName(recipient, chapter) is { } listener && Fold(listener) != Fold(actor))
                 {
-                    var recipient = CleanName(Addressee.Match(line.Sentence[(hit.Index + hit.Length)..]).Groups["name"].Value);
-                    if (recipient is not null && LocalName(recipient, chapter) is { } listener && Fold(listener) != Fold(actor))
-                        Record(listener, new(chapter, line, 1, name));
+                    Record(listener, new(chapter, line, 1, name));
                 }
             }
         }
@@ -204,6 +206,23 @@ public static partial class FullBookCompiler
                 scenes.Add(scene);
             }
         }
+    }
+
+    private static string? Listener(Line line,Match hit,string verb)
+    {
+        int end=hit.Index+hit.Length;
+        if (verb is "said" or "replied" or "whispered" or "called")
+        {
+            if (!line.Sentence.AsSpan(end).StartsWith(" to ",StringComparison.Ordinal)) return null;
+            end+=3;
+        }
+        else if (verb is not ("asked" or "told" or "addressed" or "spoke to")) return null;
+        var recipient=Addressee.Match(line.Narrative[end..]).Groups["name"];
+        if (!recipient.Success) return null;
+        int length=end+recipient.Index+recipient.Length-hit.Index;
+        if (ParticipationImport.Nonlocal(line.Narrative) ||
+            !line.Narrative.AsSpan(hit.Index,length).SequenceEqual(line.Sentence.AsSpan(hit.Index,length))) return null;
+        return CleanName(recipient.Value);
     }
 
     private static string? CleanName(string value)

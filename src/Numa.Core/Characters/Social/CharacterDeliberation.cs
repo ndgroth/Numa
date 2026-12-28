@@ -33,10 +33,11 @@ public sealed partial class Scene
 
 internal enum SocialDecision
 {
-    None, Invite, AskForEvidence, Clarify, Probe, CheckUnderstanding, Defer, Decline, Withdraw, Remind, Reconsider
+    None, Invite, AskForEvidence, Clarify, Probe, CheckUnderstanding, CheckAwareness, Defer, Decline, Withdraw, Remind,
+    Reconsider, WeighRisk, Explore
 }
 
-internal static class CharacterDeliberation
+internal static partial class CharacterDeliberation
 {
     // Projections use only the deciding actor's receipts. In particular we do
     // not ask whether the other person really believes a statement or whether
@@ -120,22 +121,32 @@ internal static class CharacterDeliberation
         scene.ResponsePolicies?.FirstOrDefault(p => p.ActorId == actor && p.TowardId == other);
 
     internal static SocialDecision Decide(BookEdition book, Scene scene, Reading state, ScenePerson partner,
-        string words, string? topic = null)
+        string words, string? topic, out ProfileReaction? reaction)
     {
+        reaction = null;
         var actor = partner.Id;
         var other = scene.ViewpointId;
-        if (book.FormatVersion < BookEdition.SimulationFormat ||
-            ReaderIntentions.Freedom(state) != NarrativeFreedom.Free || !SocialInteractions.Recognized(scene,state,partner) ||
+        if (ReaderIntentions.Freedom(state) != NarrativeFreedom.Free || !SocialInteractions.Recognized(scene,state,partner) ||
             !state.CharacterMemories.AsEnumerable().Reverse().TakeWhile(m => m.Revision == state.Revision)
                 .Any(m => m.CharacterId == actor && m.SubjectId == other && m.Kind == "heard-from" &&
                     m.Item == words && KnowledgeHistory.Current(state,m))) return SocialDecision.None;
 
-        var policy = Policy(scene,actor,other);
-        var aim = policy?.Aim;
-        var prior = Exchanges(book,state,actor,other,words,topic);
-        var relation = SocialDynamics.Attitude(state,actor,other);
-        var limit = Math.Clamp((policy?.PressureLimit ?? 3) + Math.Sign(relation.Willingness) +
-            (aim == "distance" ? -1 : aim == "support" ? 1 : 0), 2, 8);
+        var profile = Profile(book,scene,state,actor,other,topic,words);
+        var policy = profile == null ? Policy(scene,actor,other) : null;
+        var aim = profile?.Aim ?? policy?.Aim;
+        var prior = profile == null ? Exchanges(book,state,actor,other,words,topic) :
+            (profile.Pressure,profile.Repeated,profile.Faded);
+        // Older packages have no response policies. A current profile can
+        // colour a voluntary question without enabling newer story rules.
+        if (book.FormatVersion < BookEdition.SimulationFormat)
+        {
+            if (topic != null || !words.EndsWith('?')) return SocialDecision.None;
+            var answer = ProfileTimeline.Reply(book, state, actor, other, prior.Pressure > 0, out var adjustment, words);
+            if (prior.Pressure > 0 && answer != SocialDecision.Decline) return SocialDecision.None;
+            reaction = adjustment;
+            return answer ?? SocialDecision.None;
+        }
+        var limit = profile?.PressureLimit ?? Limit(policy,SocialDynamics.Attitude(state,actor,other));
 
         // Hard boundaries and actual refusal receipts outrank the general
         // agenda. A relationship alone never predicts a specific agreement.
@@ -144,9 +155,31 @@ internal static class CharacterDeliberation
         if (aim == "protect" && KnowledgeHistory.InCompany(scene,state,actor,other)) return SocialDecision.Defer;
         if (topic == null && !words.EndsWith('?')) return SocialDecision.None;
 
-        // Only a question about this subject, from the person kept in
-        // the dark, can meet an earlier decision to conceal it.
-        if (book.FormatVersion >= BookEdition.PerspectiveFormat)
+        SocialDecision? outlook = profile?.Outlook;
+        if (profile != null)
+        {
+            if (outlook is SocialDecision.Decline or SocialDecision.Defer) return outlook.Value;
+            if (profile.Influence == SocialDecision.Defer) return SocialDecision.Defer;
+            if (aim is null or "support" && profile.Influence is { } response &&
+                response != SocialDecision.Invite) return response;
+        }
+        else if (book.FormatVersion >= BookEdition.InfluenceFormat)
+        {
+            if (policy == null)
+            {
+                var records = PerspectiveHistory.For(book,scene,state,actor);
+                var question = " " + StoryEngine.NormalizeWords(topic ?? words) + " ";
+                int after = LastDisguise(state,actor,other);
+                if (book.FormatVersion >= BookEdition.OutlookFormat)
+                    outlook = OutlookHistory.Reply(records,state,actor,other,question,after,
+                        Math.Max(after,LastDisguise(state,other,actor)));
+                if (outlook == SocialDecision.Decline) return SocialDecision.Decline;
+                if (Influence(book,scene,state,actor,other,question,after,records) is { } response)
+                    return response == SocialDecision.Invite && outlook == SocialDecision.Defer
+                        ? SocialDecision.Defer : response;
+            }
+        }
+        else if (book.FormatVersion >= BookEdition.PerspectiveFormat)
         {
             var after = LastDisguise(state,actor,other);
             var question = " " + StoryEngine.NormalizeWords(topic ?? words) + " ";
@@ -163,15 +196,33 @@ internal static class CharacterDeliberation
         if (expectation == Expectation.Doubt) return SocialDecision.AskForEvidence;
         if (expectation == Expectation.Heard && (prior.Repeated || aim is "probe" or "verify"))
             return SocialDecision.CheckUnderstanding;
+        if (prior.Repeated && aim is null or "support" &&
+            ProfileTimeline.Reply(book, state, actor, other, true, out var repeated, words) == SocialDecision.Decline)
+        {
+            reaction = repeated;
+            return SocialDecision.Decline;
+        }
         if (prior.Repeated) return SocialDecision.Reconsider;
         if (prior.Faded) return SocialDecision.Remind;
+        if (aim is null or "support" && book.ResponseIndex?.LaterReply(book,scene,state,actor,topic ?? words) is { } reply)
+            return reply;
+        if (profile != null && aim is null or "support")
+        {
+            if (outlook is SocialDecision.WeighRisk or SocialDecision.AskForEvidence or SocialDecision.Clarify)
+                return outlook.Value;
+            if (profile.Approach() is { } approach) return approach;
+            if (profile.Influence == SocialDecision.Invite) return SocialDecision.Invite;
+        }
+        if (outlook == null && aim is null or "support" &&
+            ProfileTimeline.Reply(book, state, actor, other, false, out reaction, words) is { } replyStyle)
+            return replyStyle;
         return aim switch
         {
             "protect" => SocialDecision.Clarify,
             "probe" => expectation == Expectation.Claim ? SocialDecision.CheckUnderstanding : SocialDecision.Probe,
             "verify" => SocialDecision.AskForEvidence,
             "support" => SocialDecision.Invite,
-            _ => SocialDecision.None
+            _ => outlook ?? SocialDecision.None
         };
     }
 
@@ -192,7 +243,7 @@ internal static class CharacterDeliberation
     }
 
     private static (int Pressure, bool Repeated, bool Faded) Exchanges(BookEdition book,
-        Reading state, string actor, string other, string words, string? topic)
+        Reading state, string actor, string other, string words, string? topic,Func<string,bool>? onRoute=null)
     {
         var pressure = 0;
         var repeated = false;
@@ -214,6 +265,7 @@ internal static class CharacterDeliberation
             .Select(s => s.Revision).ToHashSet();
         var recent = state.CharacterMemories.TakeLast(Horizon).Where(m => m.Revision < state.Revision &&
             m.Revision > after && m.CharacterId == actor && m.SubjectId == other &&
+            (onRoute == null || onRoute(m.SceneId) && KnowledgeHistory.LearnedMinute(state,m) <= state.Minute) &&
             m.ReportedBy == null && !m.Confidential).ToArray();
         var emotional = recent.Where(m=>MemorySalience.IsEmotional(m) && KnowledgeHistory.Current(state,m))
             .Select(m=>m.Revision).ToHashSet();

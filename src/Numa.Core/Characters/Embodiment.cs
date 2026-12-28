@@ -4,6 +4,8 @@ namespace Numa.Core;
 // manuscript. No default anatomy, number of limbs or clothing is assumed.
 public sealed record PhysicalProfile(string Key,string Posture,int Grips,int Endurance,IReadOnlyList<PhysicalDemand> Demands)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<Wearable>? Wardrobe { get; init; }
     public int InitialFatigue { get; init; }
     public string? Clothing { get; init; }
     public decimal? Width { get; init; }
@@ -13,6 +15,8 @@ public sealed record PhysicalProfile(string Key,string Posture,int Grips,int End
 public sealed record PractisedEffort(string Track,int Effort,string Evidence);
 public sealed record PhysicalDemand(string ActionId)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public WearRequirement? Wear { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public PractisedEffort? Practice { get; init; }
     public string? Posture { get; init; }
@@ -24,7 +28,11 @@ public sealed record PhysicalDemand(string ActionId)
     public string? EndClothing { get; init; }
     public int? EndOccupancy { get; init; }
 }
-public sealed record BodyState(int Revision,string ActorId,string Key,string Posture,string? Clothing,int Fatigue,int Occupied);
+public sealed record BodyState(int Revision,string ActorId,string Key,string Posture,string? Clothing,int Fatigue,int Occupied)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public GaitState? Gait { get; init; }
+}
 
 public static class Embodiment
 {
@@ -47,14 +55,15 @@ public static class Embodiment
                 learned.Evidence is {Length:>=3 and <=240} && !string.IsNullOrWhiteSpace(learned.Evidence)) &&
             (d.Clearance==null || d.Clearance>0 && p.Width!=null) &&
             new[]{d.Posture,d.EndPosture,d.Clothing,d.EndClothing}.All(v=>v==null ||
-                !string.IsNullOrWhiteSpace(v) && v.Length<=100 && !v.Any(char.IsControl)));
+                !string.IsNullOrWhiteSpace(v) && v.Length<=100 && !v.Any(char.IsControl))) && Wardrobe.Valid(p);
 
-    private static BodyState Current(PhysicalProfile p,Scene scene,Reading state) =>
+    internal static BodyState Current(PhysicalProfile p,Scene scene,Reading state) =>
         state.BodyHistory.FindLast(s=>s.ActorId==scene.ViewpointId && s.Key==p.Key) ??
             new(0,scene.ViewpointId,p.Key,p.Posture,p.Clothing,p.InitialFatigue,0);
 
-    private static int Held(Scene scene,Reading state) => state.PersonalItems.Count(i=>
-        i.HolderId==scene.ViewpointId && !i.Consumed && i.Container==null && i.Placement==null);
+    private static int Held(Scene scene,Reading state,string? afterClothing = null) => state.PersonalItems.Count(i=>
+        i.HolderId==scene.ViewpointId && !i.Consumed && i.Container==null && i.Placement==null &&
+        !Wardrobe.WornInPlace(scene,state,i.SourceId,afterClothing));
 
     internal static bool CanHold(Scene scene,Reading state) => HasFreeGrips(scene, state, 1);
 
@@ -62,12 +71,13 @@ public static class Embodiment
         scene.World?.Body is not { } profile ||
         profile.Grips - Current(profile, scene, state).Occupied - Held(scene, state) >= required;
 
-    private static int Effort(Scene scene,Reading state,PhysicalDemand demand)
+    internal static int Effort(Scene scene,Reading state,PhysicalDemand demand)
     {
+        int extra = Wardrobe.MovementCost(scene,state,demand.Wear);
         if(demand.Practice is { } learned && scene.World?.Development?.FirstOrDefault(t=>
             t.Actor(scene)==scene.ViewpointId && t.Key==learned.Track) is { } track && CharacterGrowth.Meets(scene,state,track))
-            return learned.Effort;
-        return demand.Effort;
+            return learned.Effort+extra;
+        return demand.Effort+extra;
     }
 
     internal static bool Eligible(Scene scene,Reading state,StoryAction action)
@@ -80,11 +90,16 @@ public static class Embodiment
             actor==scene.ViewpointId && !state.PersonalItems.Any(i=>i.Id==update.Id && i.HolderId==actor && i.Container==null) &&
             held+body.Occupied>=p.Grips) return false;
         if (action.Handoff?.ToId==scene.ViewpointId && held+body.Occupied>=p.Grips) return false;
+        if (p.Wardrobe != null && demand?.EndClothing is { } clothing)
+        {
+            if (Held(scene,state,clothing)+(demand.EndOccupancy ?? body.Occupied)>p.Grips) return false;
+        }
+        else if (demand?.EndOccupancy+held>p.Grips) return false;
         return demand==null || (demand.Posture==null || demand.Posture==body.Posture) &&
+            Wardrobe.Permits(scene,state,demand) &&
             (demand.Clothing==null || demand.Clothing==body.Clothing) && !(p.Width>demand.Clearance) &&
             body.Fatigue+Effort(scene,state,demand)<=p.Endurance &&
-            (demand.FreeGrips==0 || p.Grips-body.Occupied-held>=demand.FreeGrips) &&
-            !(demand.EndOccupancy+held>p.Grips);
+            (demand.FreeGrips==0 || p.Grips-body.Occupied-held>=demand.FreeGrips);
     }
 
     internal static Reading Record(Scene scene,Reading before,Reading next,StoryAction action)
@@ -95,7 +110,7 @@ public static class Embodiment
         var rest=action.Id=="wait-in-place" && p.RestMinutes>0 ? (next.Minute-before.Minute)/p.RestMinutes : 0;
         var after=body with { Fatigue=Math.Clamp(body.Fatigue+(demand==null ? 0 : Effort(scene,before,demand))-rest,0,p.Endurance),
             Posture=demand?.EndPosture??body.Posture,Clothing=demand?.EndClothing??body.Clothing,
-            Occupied=demand?.EndOccupancy??body.Occupied };
+            Occupied=demand?.EndOccupancy??body.Occupied,Gait=Wardrobe.NextGait(scene,before,next,body,demand) };
         return after==body ? next : next with { BodyHistory=[..next.BodyHistory,after with { Revision=next.Revision }] };
     }
 
@@ -107,5 +122,8 @@ public static class Embodiment
             if (text!=null && PassageSafety.Allows(book,scene,state,text)) yield return text;
         yield return $"Free grips {Math.Max(0,p.Grips-Held(scene,state)-body.Occupied)} of {p.Grips} · Fatigue {body.Fatigue} of {p.Endurance}";
         if (p.Width!=null) yield return $"Width {p.Width} {p.Unit}";
+        if (body.Gait is { } gait && Wardrobe.CurrentGait(scene,state,gait) &&
+            PassageSafety.Allows(book,scene,state,gait.Description)) yield return gait.Description;
+        foreach (var detail in Wardrobe.Observations(book,scene,state)) yield return detail;
     }
 }

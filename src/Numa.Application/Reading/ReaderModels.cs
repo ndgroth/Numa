@@ -139,6 +139,15 @@ public sealed record ReadingView(Guid Id, int Revision, string BookId, string Bo
     IReadOnlyList<BookmarkCard> Bookmarks, IReadOnlyList<string> Inventory, string? ViewpointName = null)
 {
     internal StoredRun? Snapshot { get; init; }
+    internal PublishedBook? ReadingEdition { get; init; }
+    public IReadOnlyList<ContentNotice> Notices { get; init; } = [];
+    public int? AudienceAge { get; init; }
+    public bool ExpansionAvailable { get; init; }
+    public bool CanExpand { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore] public string? ExplicitPassage { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore] public ReadingTreatments? Treatments { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore] public string? BriefPassage { get; init; }
+    public ParticipationProgress? Participation { get; init; }
     public IReadOnlyList<PassageConnection> Connections { get; init; } = [];
     [System.Text.Json.Serialization.JsonIgnore]
     public Guid? DebugSourceId => Snapshot?.Save.DebugSourceId;
@@ -151,6 +160,14 @@ public sealed record ReadingView(Guid Id, int Revision, string BookId, string Bo
     public ChapterDeparture? Departure { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public ReadingArtwork? Artwork { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public InteriorNote? Interior { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public PrivateAimPreview? PrivateAim { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public AttentionImpression? FirstImpression { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public AdaptationNote? Routine { get; init; }
     public IReadOnlyList<string> Relationships { get; init; } = [];
     public IReadOnlyList<string> Surroundings { get; init; } = [];
     [System.Text.Json.Serialization.JsonIgnore]
@@ -207,6 +224,12 @@ public sealed record Moment(string Title, string SceneId, string Location, int C
     List<CharacterMemory>? CharacterMemories = null, List<CharacterBelief>? CharacterBeliefs = null,
     List<CharacterTrait>? CharacterTraits = null)
 {
+    // A personal presentation layer. Text remains the canonical input to
+    // continuity, voice, illustrations, exports, journals and subsequent prompts.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ExpansionReceipt? Expansion { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public WordingReceipt? Wording { get; init; }
     public const string ReflectionSource = "reviewed AI reflection";
     public const string ComparisonSource = "passage comparison";
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -228,6 +251,11 @@ public sealed record Moment(string Title, string SceneId, string Location, int C
     public int? ReturnCut { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public string JournalText => ReadThrough is { } length && length>=0 && length<Text.Length ? Text[..length] : Text;
+
+    // Navigation and reply metadata are resolved from eligible actions
+    // each time the menu is opened. Only the ordered IDs and labels persist.
+    public bool HasSameSavedMenu(Moment other) =>
+        (Menu ?? []).Select(c => (c.Id,c.Label)).SequenceEqual((other.Menu ?? []).Select(c => (c.Id,c.Label)));
     public int? ArrivalIndex { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public List<int>? ChangedClaims { get; init; }

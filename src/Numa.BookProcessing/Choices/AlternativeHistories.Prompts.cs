@@ -37,6 +37,15 @@ internal static partial class AlternativeHistories
         under 150, immediate results under 450, scenes and final paragraphs under 800 each.
         """;
 
+    private const string WriteEvent = WritePrompt + "\n" + """
+        NUMA_RETAIN_EVENT. Only the exact later event in consequence is prevented. The second event
+        in retained.text is independent and still happens. Write only the replacement for consequence
+        in reckoning, under 550 characters. The compiler inserts retained.text unchanged BEFORE the
+        replacement if retained.before is true, AFTER it otherwise. Do not copy, paraphrase or anticipate
+        either event in the commands, early scenes or conclusions. No action may change the circumstances
+        required for the retained sentence to remain true. If that is uncertain return {"story":null}.
+        """;
+
     private const string ReviewPrompt = """
         NUMA_ALTERNATIVE_HISTORY_REVIEW_V1. Independently test the proposed fictional route against the
         two citations. Return exactly six booleans. Answer false for any doubtful claim.
@@ -53,5 +62,25 @@ internal static partial class AlternativeHistories
         fulfil without preparation? Do attitudes belong to the actor alone? No invalidated facts may return.
         language: coherent, idiomatic fiction in the source language and voice, without labels describing
         game mechanics or quoted dialogue requiring a new speaker. No extra fields.
+        """;
+
+    private const string ReviewEvent = """
+        NUMA_ALTERNATIVE_HISTORY_REVIEW_V1. NUMA_RETAIN_EVENT_REVIEW. Check the assembled alternative
+        against evidence.earlier, evidence.consequence, evidence.retained and prior. Return eight booleans.
+        {"causal":true,"possible":true,"localKnowledge":true,"distinct":true,"compatible":true,
+         "language":true,"independent":true,"preserved":true}. Reject doubtful claims.
+        causal: does the commitment prevent that specific consequence without undoing a completed action?
+        possible: could the actor really do this now, in this place and time, with available skills and objects?
+        localKnowledge: does each step use only available knowledge, with neither later outcome assumed early?
+        distinct: do withdrawal, pursuit and concession leave meaningful differences and three distinct endings,
+        including one that needs both preparation and effort?
+        compatible: can both intermediate choices reach the assembled reckoning, with no prevented event
+        restored, and either path end without preparation?
+        language: does the whole passage read naturally in the original language, viewpoint and voice?
+        independent: is prior sufficient for the retained event independently of the prevented event? The
+        two sentences must describe separate results. Reject linked steps, dependent pronouns, unexplained
+        travel, hidden information, or a retained event that any proposed choice could also prevent.
+        preserved: does the retained event happen exactly once, in its original position, without being
+        paraphrased, contradicted or disclosed early? Check the commands, time, both paths and every ending.
         """;
 }

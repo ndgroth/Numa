@@ -1,0 +1,178 @@
+@model Numa.BookStudio.Pages.ReviewModel
+@{
+    var t=Model.Themes!;
+    var groups=t.Periods.GroupBy(p=>(p.Record.Actor,p.Record.Subject)).ToArray();
+    var pair=groups.OrderByDescending(g=>g.Key.Actor==t.Member).ThenByDescending(g=>g.Count()).FirstOrDefault();
+}
+<div class="paper theme-review">
+    <p class="kicker">Private editorial review · Whole edition</p>
+    <dl class="review-metrics">
+        <div><dt>Psychology profiles</dt><dd>@t.Imported</dd></div>
+        <div><dt>Relationship periods</dt><dd>@t.Authored</dd></div>
+        <div><dt>AI comparisons reviewed</dt><dd>@(t.Study?.Findings.Count.ToString() ?? "—")</dd></div>
+        <div><dt>Responses approved</dt><dd>@(t.Approved?.ToString() ?? "—")</dd></div>
+        <div><dt>Responses compiled</dt><dd>@(t.Compiled?.ToString() ?? "—")</dd></div>
+        <div><dt>Played and reloaded</dt><dd>@(t.Tested==0 ? "—" : $"{t.Observed} of {t.Tested}")</dd></div>
+    </dl>
+    <p class="hint">A dash means no matching evidence is available. These counts cover dedicated response rules. Other authored choices can also change the story.</p>
+    @if (Model.LiteraryMap is { Map.Passages.Count:>0 })
+    {
+        <partial name="_LiteraryMap" model="Model" />
+    }
+    @if (t.Expansions.Count>0 && t.Member==null && t.Comparison==null)
+    {
+        <details id="expansion-review" open="@(Model.ExpansionSearchResult!=null || Model.SearchUnavailable!=null)">
+            <summary>Optional adult expansions · @t.Expansions.Count(s=>s.Status==ExpansionStatus.Approved) approved</summary>
+            @if (Model.CanSearchExpansions)
+            {
+                <p>Find unmarked passages about intimacy with the local embedding model. This sends excerpts to the editor’s local Ollama service. It never uses reader credits or changes any approvals.</p>
+                <form method="post" asp-page-handler="FindExpansions" asp-fragment="expansion-review" class="actions">
+                    <input type="hidden" name="digest" value="@Model.ReplayDigest" />
+                    <label>Chapter (optional)
+                        <input type="number" min="1" name="searchChapter" />
+                    </label>
+                    <button type="submit">Find passages for review</button>
+                </form>
+                @if (Model.SearchUnavailable!=null) { <p role="status">@Model.SearchUnavailable</p> }
+                @if (Model.ExpansionSearchResult is {} found)
+                {
+                    <p role="status">Examined @found.Examined of @found.Considered excerpts · @found.Leads.Count leads</p>
+                    <p class="hint">A match means the topic may be relevant. Check the people, their ages, the precise activity and the surrounding circumstances before considering a change.</p>
+                    @foreach(var lead in found.Leads)
+                    {
+                        <details>
+                            <summary>Ch. @lead.Site.Scene.Chapter · @lead.Site.Scene.ViewpointName · @(lead.NeedsBoundaryReview ? "Review power and boundaries" : "Check the context")</summary>
+                            <blockquote>@lead.Passage</blockquote>
+                            <p>@lead.Site.Reason</p>
+                            @if (lead.Site.DraftIndex is int index)
+                            {
+                                <a asp-page="/Edit" asp-route-id="@Model.Id" asp-route-kind="scene" asp-route-index="@index">Review in the working scene</a>
+                            }
+                        </details>
+                    }
+                }
+            }
+            <p>These counts cover character openings and participation decisions. A candidate still needs editorial review. A conversation alone never qualifies.</p>
+            <div class="actions">
+                @foreach(var category in t.Expansions.GroupBy(s=>s.Status).OrderBy(g=>g.Key))
+                {
+                    if (category.Key==ExpansionStatus.Unmarked)
+                    {
+                        <span>@category.Count() unmarked openings</span>
+                    }
+                    else
+                    {
+                        <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="themes"
+                           asp-route-q="@("Expansion review · "+category.Key)">@category.Key · @category.Count()</a>
+                    }
+                }
+            </div>
+            <p class="hint">Incomplete entries identify evidence gaps. Authored entries stay unchanged. Open the source of a working draft to approve or withdraw a specific cue.</p>
+        </details>
+    }
+    @if (t.Compiled!=null)
+    {
+        <p>@t.Opportunities follow-up choices played · @t.Participation participation choices · @t.Wearables distinct wearable objects</p>
+        @if (t.Recalls>0) { <p>@t.PlayedRecalls of @t.Recalls later recollections played and reloaded.</p> }
+        <p>@t.Sites.Count relationship periods have matching encounters with authored choices. Test those choices from the character’s opening to check availability.</p>
+    }
+    <div class="actions">
+        <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="themes" asp-route-q="Private editorial brief">Scene directions</a>
+        <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="routes">Compare choice histories</a>
+        <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="items">Inspect objects</a>
+        @if (Model.NetworkAvailable)
+        {
+            <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="editorial">Review interpretations</a>
+        }
+    </div>
+    @if (t.Index.Length>0)
+    {
+        <partial name="_ThematicCoverage" model="Model" />
+    }
+    @if (t.Attitudes.Length>0)
+    {
+        <partial name="_CharacterAttitudes" model="Model" />
+    }
+    @if (t.Findings.Count>0)
+    {
+        <details><summary>Check @t.Findings.Count import findings</summary>
+            <ul>@foreach(var finding in t.Findings.Take(24)){<li>@finding</li>}</ul>
+        </details>
+    }
+    @if (t.Traits.Length>1)
+    {
+        <partial name="_TraitComparison" model="Model" />
+    }
+    @if (Model.ResponsePlans!=null && t.Comparison==null)
+    {
+        @if (Model.ResponsePlans.Voices.Count>0 && Model.ReplayDigest!=null)
+        { <partial name="_VoiceTrials" model="Model" /> }
+        @if (Model.ResponsePlans.Comparisons.Count>0)
+        {
+            <partial name="_PairedInterpretation" model="Model" />
+        }
+        @if (Model.ResponsePlans.Proposals.Count>0) { <partial name="_ResponseRehearsal" model="Model" /> }
+        @if (t.WardrobeNotes.Count>0)
+        {
+            <h3>Wardrobe evidence</h3>
+            <p>@t.WardrobeNotes.Count cited observations · @t.WardrobeNotes.Where(n=>n.Identified).DistinctBy(n=>n.Article.Key).Count() article identities · @t.WardrobeNotes.Where(n=>n.ByClass).DistinctBy(n=>n.Article.Key).Count() article classes · @t.WardrobeNotes.Count(n=>n.Unlinked) unlinked details</p>
+            <p>@t.WardrobeNotes.Count(n=>n.Signal!=null) sensory associations</p>
+            @if (t.WardrobeNotes.Any(n=>n.Echo!=null))
+            {
+                <p>Compare earlier and later passages. Each proposed connection includes a competing interpretation.</p>
+                <div class="pair">
+                    @foreach (var link in t.WardrobeNotes.Where(n=>n.Echo!=null).GroupBy(n=>n.Echo!.Relation).OrderBy(g=>g.Key))
+                    {
+                        <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="themes" asp-route-q="@("Material comparison · "+link.Key)">@link.Key · @link.Count()</a>
+                    }
+                </div>
+            }
+            <div class="pair">
+                @foreach(var kind in t.WardrobeNotes.Where(n=>n.Signal!=null).GroupBy(n=>n.Signal!.Sense).OrderByDescending(g=>g.Count()))
+                {
+                    <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="themes" asp-route-q="@(kind.Key+" cue")">@kind.Key · @kind.Count()</a>
+                }
+            </div>
+            @foreach(var warning in t.MaterialConflicts(Context.RequestAborted).Take(12))
+            { <p class="notice">@warning</p> }
+            <p class="hint">A mention, a memory and a worn item can have different consequences. These private proposals leave inventory and movement unchanged.</p>
+            <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="themes" asp-route-q="Proposed wardrobe reference">Review the article histories</a>
+            @if (t.WardrobeNotes.Any(n=>n.ByClass))
+            {
+                <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="themes" asp-route-q="Article class">Review repeated types without asserting the same item</a>
+            }
+            <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="themes" asp-route-q="Unlinked material observation">Review unlinked details</a>
+        }
+    }
+    @if (t.Comparison==null && pair!=null && pair.Any(p=>p.Record.Levels.Count>0))
+    {
+        <h3>@pair.Key.Actor → @pair.Key.Subject</h3>
+        <p>These are the author’s assessments in this direction. Select a character below to inspect another profile.</p>
+        <div class="theme-matrix" tabindex="0" role="region" aria-label="Trait changes by period">
+            <table>
+                <thead><tr><th scope="col">Trait</th>@foreach (var p in pair.Take(16)){<th scope="col">@p.Record.Period</th>}</tr></thead>
+                <tbody>
+                    @foreach (var trait in pair.SelectMany(p=>p.Record.Levels.Keys).Distinct().Take(32))
+                    {
+                        <tr><th scope="row">@RelationshipsModel.TraitName(trait)</th>
+                            @foreach (var p in pair.Take(16))
+                            {
+                                var level=p.Record.Levels.GetValueOrDefault(trait);
+                                <td data-rating="@ResponseReview.Strength(level)">@(level ?? "—")</td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (Model.Project is {} project)
+        {
+            <p>@t.Missing periods between characters in this selection have no approved response.</p>
+            <a asp-page="/Relationships" asp-route-id="@project.Id">Review all imported evidence</a>
+        }
+        else
+        {
+            <a asp-page="/Review" asp-route-id="@Model.Id" asp-route-tab="characters" asp-route-q="@pair.Key.Actor">Inspect the published profile</a>
+        }
+    }
+</div>

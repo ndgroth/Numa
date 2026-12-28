@@ -45,24 +45,28 @@ public static partial class KnowledgeHistory
             // correction before verification supersedes their original account.
             var proof=inspection;
             inspection=null;
-            int checkedAt=ObservedMinute(state,proof);
-            string source=EvidenceLineage.SourceOf(m);
-            if (m.InCompany!=inCompany || proof.Revision<=m.Revision || checkedAt<LearnedMinute(state,m) ||
-                m.ValidUntil<=checkedAt || source==EvidenceLineage.SourceOf(proof) ||
-                m.LocationBound && (proof.SceneId!=m.SceneId ||
-                    state.Turns.Skip(m.Revision).Take(proof.Revision-m.Revision).Any(t=>t.SceneId!=m.SceneId)))
-                continue;
-            var relation=StatementMeaning.Compare(m.Item,proof.Item,
-                StatementMeaning.SharedDays(m.PaidDaysPerWeek,proof.PaidDaysPerWeek));
+            if (m.InCompany != inCompany) continue;
+            var relation = IndependentCheck(state, m, proof);
             if (relation is not (ClaimRelation.Equivalent or ClaimRelation.Contradictory)) continue;
-            // A later condition is not evidence that an earlier, dated
-            // message was dishonest at the time it was sent.
-            if (relation==ClaimRelation.Contradictory && m.ObservedAt<m.ReceivedAt &&
-                m.ValidUntil==null && checkedAt>m.ObservedAt) continue;
-            if (!seen.Add((source,StoryEngine.MatchText(m.Item)))) continue;
+            if (!seen.Add((EvidenceLineage.SourceOf(m),StoryEngine.MatchText(m.Item)))) continue;
             if (relation==ClaimRelation.Equivalent) matched++;
             if (seen.Count==8) break;
         }
         return (matched,seen.Count);
+    }
+
+    internal static ClaimRelation IndependentCheck(Reading state, CharacterMemory claim, CharacterMemory proof)
+    {
+        int checkedAt = ObservedMinute(state, proof);
+        if (proof.Revision <= claim.Revision || checkedAt < LearnedMinute(state, claim) ||
+            claim.ValidUntil <= checkedAt || EvidenceLineage.SourceOf(claim) == EvidenceLineage.SourceOf(proof) ||
+            claim.LocationBound && (proof.SceneId != claim.SceneId ||
+                state.Turns.Skip(claim.Revision).Take(proof.Revision - claim.Revision).Any(t => t.SceneId != claim.SceneId)))
+            return ClaimRelation.Unresolved;
+        var relation = StatementMeaning.Compare(claim.Item, proof.Item,
+            StatementMeaning.SharedDays(claim.PaidDaysPerWeek, proof.PaidDaysPerWeek));
+        // A later condition cannot disprove a report of an earlier one.
+        return relation == ClaimRelation.Contradictory && claim.ObservedAt < claim.ReceivedAt &&
+            claim.ValidUntil == null && checkedAt > claim.ObservedAt ? ClaimRelation.Unresolved : relation;
     }
 }

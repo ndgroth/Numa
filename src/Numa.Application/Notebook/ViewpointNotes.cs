@@ -43,6 +43,7 @@ public sealed record ViewpointNotes(IReadOnlyList<RecordedVisit> Visits, IReadOn
     public IReadOnlyList<ReadingNote> Overheard { get; init; } = [];
     public IReadOnlyList<AccountNote> Accounts { get; init; } = [];
     public IReadOnlyList<PerspectiveNote> Perspectives { get; init; } = [];
+    public IReadOnlyList<OutlookNote> Outlook { get; init; } = [];
     public IReadOnlyList<string> OtherObservations { get; init; } = [];
     public int PlayableChapters { get; init; }
 
@@ -192,6 +193,7 @@ public sealed record ViewpointNotes(IReadOnlyList<RecordedVisit> Visits, IReadOn
                 .Where(Visible).Distinct().Take(12).ToArray()
             : [];
         var placements = placed.Values.Where(p => Visible(p.Text)).OrderByDescending(p => p.Turn).ToArray();
+        var history = PerspectiveTimeline.Review(published,save,reviewed);
         return new(visits, people, discoveries.OrderByDescending(n => n.Turn).ToArray(),
             relationships.Distinct().OrderByDescending(n => n.Turn).ToArray(), placements, mail, agenda, commitments,
             completeScene ? IncidentalActions.VisiblePlacements(scene,state).Where(Visible).ToArray() : [])
@@ -202,7 +204,8 @@ public sealed record ViewpointNotes(IReadOnlyList<RecordedVisit> Visits, IReadOn
             Agreements = completeScene ? ReadingReview.History(book, scene, state) : [],
             ToAnswer = Pending(true),
             Accounts = accounts,
-            Perspectives = PerspectiveTimeline.For(published,save,reviewed),
+            Perspectives = history.Perspectives,
+            Outlook = history.Outlook,
             // Accounts have their own disclosure, correction and freshness checks.
             // The broad KnownFacts summary must not put a withdrawn report back here.
             OtherObservations = observations.Except(evidence.Values.Select(f => f.Label)).Where(Visible).ToArray(),

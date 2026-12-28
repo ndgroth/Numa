@@ -97,17 +97,19 @@
         @if (row.Saved == null && row.Advice.Review is { } review)
         {
             <section aria-label="AI second opinion">
-                <h3>AI second opinion</h3>
+                <h3>@(Model.LocalReview ? "Local second opinion with Ollama" : "AI second opinion")</h3>
                 @if (!Model.Opinions.TryGetValue(row.Key, out var opinion))
                 {
                     <p class="hint">Send the two turn types and @review.Input.Clues.Length numbered clues for this exchange.
-                        Names, manuscript text and notes stay here. Your provider may charge for one request.</p>
+                        Names, manuscript text and notes stay here.
+                        @(Model.LocalReview ? "This request stays on the Studio server." : "Your provider may charge for one request.")</p>
                     <form method="post" asp-page-handler="Opinion" asp-route-id="@id" asp-route-chapter="@Model.Chapter"
                           asp-route-q="@Model.Q" asp-route-kind="@Model.Kind" asp-route-number="@Model.Number"
                           asp-route-exchange="@Model.Exchange" asp-fragment="exchange-@pos.Id">
                         <input type="hidden" name="expected" value="@Model.Book.Draft" />
                         <input type="hidden" name="key" value="@row.Key" />
-                        <button>Ask AI for a second opinion</button>
+                        <input type="hidden" name="localOnly" value="@(Model.LocalReview ? "true" : "false")" />
+                        <button>@(Model.LocalReview ? "Ask Ollama for a second opinion" : "Ask AI for a second opinion")</button>
                     </form>
                 }
                 else if (opinion.Suggestion is { First: { } actor, Second: { } respondent } suggestion)

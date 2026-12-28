@@ -12,6 +12,10 @@ public sealed record StudioProject(Guid Id, string Title, string Author, string 
     string? Draft = null, string? Build = null, string? Published = null, string Sections = "", bool KeyScenesOnly = false, bool Illustrated = false)
 {
     public string? PreparedFor { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public string? ThemeSelection { get; init; }
+    [JsonIgnore]
+    public string[] ThemeDisciplines => ThemeSelection?.Split(',',StringSplitOptions.RemoveEmptyEntries) ?? [];
     public bool? PendingCompleteBook { get; init; }
     public int PreviousCastCount { get; init; }
     public string? CastDigest { get; init; }
@@ -37,6 +41,8 @@ public sealed partial class StudioWorkspace
     private readonly string root;
     private readonly string cityGazetteerPath;
     private readonly bool personal;
+    private readonly string? benchmarkBook;
+    private readonly string analysisDepth;
     private readonly IServiceProvider services;
     private readonly CancellationToken stopping;
     private readonly ConcurrentDictionary<Guid, SemaphoreSlim> gates = new();
@@ -56,6 +62,8 @@ public sealed partial class StudioWorkspace
     internal StudioWorkspace(IConfiguration config, IServiceProvider services, IHostApplicationLifetime lifetime, bool personal)
     {
         this.personal = personal;
+        benchmarkBook=BenchmarkReview.ReferenceId(config);
+        analysisDepth=WholeBookHierarchy.Normalize(config[personal ? "Numa:Uploads:AnalysisDepth" : "Numa:Studio:AnalysisDepth"]);
         var configured = config[personal ? "Numa:Uploads:Path" : "Numa:Studio:Path"];
         root = NumaDataPaths.Workspace(AppContext.BaseDirectory, personal ? "personal-uploads" : "book-studio", configured, config);
         cityGazetteerPath = Path.Combine(NumaDataPaths.Root(AppContext.BaseDirectory, config), "geography", "cities15000.zip");
@@ -164,7 +172,8 @@ public sealed partial class StudioWorkspace
         try
         {
             using (var file = File.Create(temp)) JsonSerializer.Serialize(file, value, Json);
-            File.Move(temp, path, true);
+            if (value is StudioStatus) AtomicRename.ReplaceFile(temp,path);
+            else File.Move(temp, path, true);
         }
         finally { File.Delete(temp); }
     }
@@ -345,7 +354,8 @@ public sealed partial class StudioWorkspace
         progress.TryRemove(id, out _);
     }
 
-    private StudioProject Settings(Guid id, string title, string author, string key, string edition, string period, string viewpoints, string sections = "", bool keyScenesOnly = false)
+    private StudioProject Settings(Guid id, string title, string author, string key, string edition, string period, string viewpoints,
+        string sections = "", bool keyScenesOnly = false,IReadOnlyList<string>? themeDisciplines=null)
     {
         if (string.IsNullOrWhiteSpace(title) || title.Length > 200 || string.IsNullOrWhiteSpace(author) || author.Length > 160 ||
             !BookKey().IsMatch(key) || !Version.TryParse(edition, out _) || edition.Length > 24 ||
@@ -357,16 +367,20 @@ public sealed partial class StudioWorkspace
         if (Revision(id) is { } revision && (key != current.BookId || Version.Parse(edition) <= Version.Parse(revision.Edition)))
             throw new InvalidDataException("Keep the book ID and choose an edition number higher than the source version it replaces.");
         _ = StudioSections.Select(Source(id), sections);
-        return current with { Sections = sections.Trim(), KeyScenesOnly = keyScenesOnly, Title = title.Trim(), Author = author.Trim(), BookId = key, Edition = edition, Period = period.Trim(), Viewpoints = viewpoints.Trim() };
+        var themes=LiterarySpecialists.ThemeSelection(themeDisciplines ?? current.ThemeDisciplines);
+        return current with { Sections = sections.Trim(), KeyScenesOnly = keyScenesOnly, Title = title.Trim(), Author = author.Trim(),
+            BookId = key, Edition = edition, Period = period.Trim(), Viewpoints = viewpoints.Trim(),
+            ThemeSelection=personal || themes.Length==0 ? null : string.Join(',',themes) };
     }
-    public async Task SaveSetupAsync(Guid id, string title, string author, string key, string edition, string period, string viewpoints, string sections = "", bool keyScenesOnly = false)
+    public async Task SaveSetupAsync(Guid id, string title, string author, string key, string edition, string period, string viewpoints,
+        string sections = "", bool keyScenesOnly = false,IReadOnlyList<string>? themeDisciplines=null)
     {
         var gate = Gate(id);
         await gate.WaitAsync();
         try
         {
             RequireIdle(id);
-            var project = Settings(id, title, author, key, edition, period, viewpoints, sections, keyScenesOnly);
+            var project = Settings(id, title, author, key, edition, period, viewpoints, sections, keyScenesOnly,themeDisciplines);
             if (project == Project(id)) return;
             Save(FileIn(id, "project.json"), project with { Build = null, Review = null, Published = null, PreparedFor = null, PendingCompleteBook = null });
             var status = new StudioStatus("Settings saved", "Generate with these settings, or check an edited draft.");
@@ -376,9 +390,11 @@ public sealed partial class StudioWorkspace
         finally { gate.Release(); }
     }
 
-    public async Task GenerateAsync(Guid id, string title, string author, string key, string edition, string period, string viewpoints, string sections = "", bool keyScenesOnly = false, bool completeBook = false, bool automaticUpload = false)
+    public async Task GenerateAsync(Guid id, string title, string author, string key, string edition, string period, string viewpoints,
+        string sections = "", bool keyScenesOnly = false, bool completeBook = false, bool automaticUpload = false,
+        IReadOnlyList<string>? themeDisciplines=null)
         => await StartGenerationAsync(id, title, author, key, edition, period, viewpoints, sections, keyScenesOnly,
-            completeBook, automaticUpload, default);
+            completeBook, automaticUpload, default,themeDisciplines);
 
     public async Task GenerateUploadAsync(StudioProject project, PersonalUpload upload, CancellationToken token)
     {
@@ -389,14 +405,14 @@ public sealed partial class StudioWorkspace
 
     private async Task<GenerationJob> StartGenerationAsync(Guid id, string title, string author, string key, string edition,
         string period, string viewpoints, string sections, bool keyScenesOnly, bool completeBook, bool automaticUpload,
-        CancellationToken token)
+        CancellationToken token,IReadOnlyList<string>? themeDisciplines=null)
     {
         var gate = Gate(id);
         await gate.WaitAsync(token);
         try
         {
             RequireIdle(id);
-            var p = Settings(id, title, author, key, edition, period, viewpoints, completeBook ? "" : sections, keyScenesOnly);
+            var p = Settings(id, title, author, key, edition, period, viewpoints, completeBook ? "" : sections, keyScenesOnly,themeDisciplines);
             if (p.RevisionCache is not null && !completeBook)
                 throw new InvalidOperationException("Build the complete revision. Studio reuses analysis where the inputs still match.");
             return await QueueAsync(p, completeBook, automaticUpload && completeBook, allowResume: automaticUpload, token);
@@ -477,12 +493,16 @@ public sealed partial class StudioWorkspace
 
     private sealed record RouteCheckpoint(string InputKey, string? StartingDraft, StudioDraft Draft);
 
-    private static string GenerationKey(StudioProject project, ImportedBook manuscript, bool completeBook) =>
-        Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+    private string GenerationKey(StudioProject project, ImportedBook manuscript, bool completeBook)
+    {
+        var key=Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
         {
-            version = 2, manuscript.Sha256, project.Title, project.Author, project.BookId, project.Edition,
+            version = 3, analysisDepth, manuscript.Sha256, project.Title, project.Author, project.BookId, project.Edition,
             project.Period, project.Viewpoints, project.Sections, project.KeyScenesOnly, completeBook
         })));
+        // Preserve the key for existing workspaces without a thematic review.
+        return completeBook && project.ThemeSelection!=null ? ManuscriptCast.Hash(new {key,project.ThemeSelection}) : key;
+    }
 
     // Older builds saved the complete draft and its source hash before compiling,
     // but had no pending-generation marker. An explicit resume can adopt that draft.
@@ -530,6 +550,7 @@ public sealed partial class StudioWorkspace
             await modelSlot.WaitAsync(stop.Token);
             try
             {
+                using var measurement=new ImportMeasurement();
                 using var scope = services.CreateScope();
                 var provider = Writer(scope);
                 var preparation = PreparationWriter(provider);
@@ -663,8 +684,7 @@ public sealed partial class StudioWorkspace
             var store = scope.ServiceProvider.GetService<PostgresReadingStore>();
             var priority = store == null || reading.Observations.Count==0 ? null : await store.ImportPriorityAsync(token);
             var cache = AnalysisCache(project,"thread-cache");
-            reading = await CloseReading.AssessAsync(source,reading,preparation,cache,priority,reporter,token);
-            literary = await LiteraryAnalysis.AnalyzeAsync(source,reading,preparation,cache,reporter,token);
+            literary = await WholeBookAnalysis.ReadAsync(source,reading,preparation,cache,priority,reporter,token,analysisDepth);
         }
         var threads = literary?.Threads ?? await StudioStoryThreads.AnalyzeAsync(source,preparation,
             AnalysisCache(project,"thread-cache"),reporter,token,requireCompletedAnalysis:true,baselineSourceHash:baselineSourceHash);
@@ -674,16 +694,25 @@ public sealed partial class StudioWorkspace
         if (completeBook)
         {
             reporter.Report(new("Building complete text", 0, source.Chapters.Count, "Linking every section and the requested viewpoints."));
-            draft = CreateCompleteDraft(project, source, request, cast, token) with { Literary = literary?.Reading };
+            draft = CreateCompleteDraft(project, source, request, cast, token,out var automatic) with { Literary = literary?.Reading };
             if (string.IsNullOrWhiteSpace(project.Period))
                 draft = draft with { Setting=await CompleteSetting.InferAsync(provider,source,draft.Setting,
                     AnalysisCache(project,"setting-cache"),token,draft.Literary) };
             draft = cast.Reconcile(draft,source);
             if (supplied != null) draft = supplied.BindProfiles(draft);
+            if (draft.Literary is {Connections:null} evidence)
+            {
+                var links=await NarrativeConnections.ReadAsync(source,evidence,draft.Cast,preparation,
+                    AnalysisCache(project,"thread-cache"),analysisDepth,reporter,token);
+                draft=draft with {Literary=evidence with {Connections=links}};
+            }
             draft = await FullCastProfiles.EnrichAsync(draft,provider,AnalysisCache(project,"cast-cache"),reporter,token,source,seed);
+            draft = await CausalReading.PrepareAsync(draft,source,preparation,
+                AnalysisCache(project,"thread-cache"),reporter,token,
+                recoverMissing:automatic && seed==null && supplied==null,discover:true);
             draft = await FullRoleEnrichment.EnrichAsync(draft,provider,AnalysisCache(project,"role-cache"),reporter,token,
                 concurrency:scope.ServiceProvider.GetRequiredService<IConfiguration>().GetValue("Numa:Studio:WritingConcurrency",6),
-                revisionReviewKeys:source.RevisionReviewKeys);
+                revisionReviewKeys:source.RevisionReviewKeys,source:source);
             draft = await AlternativeHistories.PrepareAsync(draft,source,preparation,
                 AnalysisCache(project,"thread-cache"),reporter,token);
         }
@@ -769,6 +798,10 @@ public sealed partial class StudioWorkspace
                 throw new InvalidDataException("Review new or edited responses beside their source in Book Studio.");
             if (!(draft.ApprovedConversations ?? []).SequenceEqual(current?.ApprovedConversations ?? []))
                 throw new InvalidDataException("Review or withdraw conversations beside their source in Book Studio.");
+            if (!(draft.ApprovedExpansions ?? []).SequenceEqual(current?.ApprovedExpansions ?? []))
+                throw new InvalidDataException("Review or withdraw explicit expansions beside their source in Book Studio.");
+            if (!(draft.ApprovedTreatments ?? []).SequenceEqual(current?.ApprovedTreatments ?? []))
+                throw new InvalidDataException("Review or withdraw literary treatments beside their source in Book Studio.");
             if (!(draft.ApprovedReplies ?? []).SequenceEqual(current?.ApprovedReplies ?? []))
                 throw new InvalidDataException("Review or withdraw reply scenes beside their source in Book Studio.");
             if (!(draft.SpeakerReviews ?? []).SequenceEqual(current?.SpeakerReviews ?? []))
@@ -838,6 +871,13 @@ public sealed partial class StudioWorkspace
     private int ImportConcurrency() => Math.Clamp(services.GetRequiredService<IConfiguration>()
         .GetValue("Numa:Studio:ImportConcurrency",6),1,8);
 
+    internal Task<StudioDraft> PrepareThemeStudyAsync(StudioProject project,StudioDraft draft,ImportedBook source,
+        IStoryProvider provider,IProgress<StudioProgress>? report,CancellationToken token) =>
+        !personal && project.PendingCompleteBook==true && project.ThemeDisciplines is {Length:>0} disciplines
+            ? LiterarySpecialists.PrepareThemesAsync(draft,source,provider,AnalysisCache(project,"thread-cache"),
+                report,token,disciplines,services.GetRequiredService<IConfiguration>()["Numa:Studio:ThemeReference"])
+            : Task.FromResult(draft with {ThemeStudy=null});
+
     private static bool NeedsVoiceAnalysis(StudioDraft draft, ImportedBook source) => draft.Voice is null ||
         draft.VoiceAnalysis is { } provenance &&
         (provenance.Version != ManuscriptVoiceAnalysis.Version || provenance.SourceSha256 != source.Sha256);
@@ -865,6 +905,12 @@ public sealed partial class StudioWorkspace
         {
             progress[p.Id] = new("Checking participation", "Matching named speakers and listeners to local source passages.", Busy: true);
             draft = ParticipationImport.Prepare(draft, source, token);
+            if (draft.IncludesCompleteSource && draft.Initiatives == null && !localBuild && !reviewEdit)
+            {
+                using var initiativeScope = services.CreateScope();
+                draft = await InitiativeReview.EnrichAsync(draft,source,Writer(initiativeScope),AnalysisCache(p,"initiative-cache"),
+                    new ProgressSink(update => progress[p.Id] = new(update.Stage,update.Detail,update.Completed,update.Total,true)),token);
+            }
         }
         if (cast != null && !File.Exists(FileIn(p.Id, CastRelationshipReport.FileName)))
             await cast.WriteRelationshipsAsync(Folder(p.Id), token);
@@ -874,7 +920,8 @@ public sealed partial class StudioWorkspace
             new ResponseReview(cast.Relationships).Validate(draft);
         }
         var deferCommit = reviewEdit || draft.ApprovedResponses.Count > 0 || draft.ApprovedConversations is { Count: > 0 } ||
-            draft.ApprovedReplies is { Count: > 0 } || draft.SpeakerReviews is { Count: > 0 };
+            draft.ApprovedReplies is { Count: > 0 } || draft.SpeakerReviews is { Count: > 0 } ||
+            draft.ApprovedExpansions is { Count: > 0 } || draft.ApprovedTreatments is {Count:>0};
         if (NeedsVoiceAnalysis(draft,source))
         {
             using var voiceScope = services.CreateScope();
@@ -921,6 +968,38 @@ public sealed partial class StudioWorkspace
         var report = new ProgressSink(update => progress[p.Id] = new(update.Stage,update.Detail,update.Completed,update.Total,true));
         var writer = localBuild ? StudioModelCalls.CacheOnly : Writer(scope);
         var preparation = PreparationWriter(writer);
+        BenchmarkReview? firstReview=null;
+        if (preparedFor != null && !localBuild && !reviewEdit && !deferCommit)
+        {
+            if (draft.IncludesCompleteSource && draft.Literary?.SourceHash==source.Sha256 &&
+                draft.Direction==null && draft.DecisionReview==null)
+            {
+                var reference=await BenchmarkReview.ReferenceAsync(benchmarkBook,
+                    scope.ServiceProvider.GetService<PostgresReadingStore>(),token);
+                draft=await BenchmarkReview.PrepareAsync(draft,source,roles,reference,preparation,
+                    AnalysisCache(p,"benchmark-cache"),report,token);
+                firstReview=draft.BenchmarkReview;
+            }
+            draft = await LiteraryDirection.PrepareAsync(draft,source,preparation,
+                AnalysisCache(p,"direction-cache"),report,token,firstReview?.Priorities);
+            var beforeRevision=draft;
+            draft = await LiterarySpecialists.PrepareAsync(draft,source,roles,preparation,
+                AnalysisCache(p,"thread-cache"),report,token);
+            draft=await PrepareThemeStudyAsync(p,draft,source,preparation,report,token);
+            draft = await ConsequenceEditing.ImproveAsync(draft,source,roles,preparation,
+                AnalysisCache(p,"role-cache"),report,token);
+            draft = await AlternativeHistories.DevelopAsync(draft,source,roles,preparation,
+                AnalysisCache(p,"thread-cache"),report,token);
+            draft = await AmbitionReview.PrepareAsync(draft,source,roles,preparation,
+                AnalysisCache(p,"ambition-cache"),report,token);
+            draft = await GroupReview.PrepareAsync(draft,source,preparation,
+                AnalysisCache(p,"group-cache"),report,token);
+            if (firstReview!=null)
+            {
+                draft=await firstReview.ConfirmAsync(beforeRevision,draft,source,roles,report,token);
+                firstReview=draft.BenchmarkReview;
+            }
+        }
         List<ChapterOpportunity>? opportunities = null;
         if (draft.IncludesCompleteSource)
         {
@@ -933,6 +1012,7 @@ public sealed partial class StudioWorkspace
         if (preparedFor is not null)
             draft = await ManuscriptGeography.PrepareAsync(draft,source,preparation,cityGazetteerPath,
                 AnalysisCache(p,"geography-cache"),report,token);
+        if (firstReview!=null) draft=firstReview.Finish(draft);
         Save(DraftPath(p),draft);
         EditionCompiler.WriteVersion(Path.Combine(Folder(p.Id), "editions"), version, p.BookId, p.Edition, p.Title, p.Author, draft, source, roles);
         var directory = BuildPath(p with { Build=revision });
@@ -981,6 +1061,7 @@ public sealed partial class StudioWorkspace
             report.Report(new("Preparing Foley",0,edition.Book.Scenes.Count,"Matching approved recordings to audible scene cues."));
             detail+=" "+await PrepareFoleyAsync(built,edition,foley,!localBuild,token);
         }
+        playtest=playtest with {Effort=ImportMeasurement.Snapshot()};
         Save(FileIn(p.Id, "project.json"), SaveReviewedBuild(built, playtest, edition));
         return new("Ready to play", $"{detail} Playtested {playtest.RoutesCompleted} routes.");
     }

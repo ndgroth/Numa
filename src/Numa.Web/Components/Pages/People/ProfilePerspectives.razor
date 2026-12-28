@@ -1,0 +1,71 @@
+@namespace Numa.Web.Components.Pages
+@using Numa.Core
+@using Numa.Web.Services
+
+@if (Data.Perspectives.Count != 0)
+{
+    <details class="profile-more-cues" data-pattern="perspectives">
+        <summary>Six perspectives · @Data.Actor and @Data.Target</summary>
+        <p class="profile-meta">Self-assessments, intentions and expectations come from the speaker's own statements. Each may be mistaken. Unknown means the reading has no supporting evidence.</p>
+        <label>Trait
+            <select @bind="selected" aria-label="Perspective trait">
+                @foreach (var entry in Data.Perspectives)
+                {
+                    <option value="@entry.Trait">@Label(entry.Trait)</option>
+                }
+            </select>
+        </label>
+        @{ var row = Data.Perspectives.FirstOrDefault(e => e.Trait == selected) ?? Data.Perspectives[0]; }
+        <dl class="profile-comparison" data-perspective="@row.Trait">
+            <div><dt>Actual now</dt><dd>@Level(row.Actual, false)</dd><dd>@Data.Actor</dd></div>
+            @Claim("Self-perceived", row.Self)
+            @Claim("Intended expression", row.Intended)
+            <div><dt>Expressed</dt><dd>@Level(row.Impression?.Expressed)</dd><dd>@Turn(row.Impression?.LatestRevision)</dd></div>
+            <div><dt>Perceived by @Data.Target</dt><dd>@Level(row.Impression?.Perceived)</dd><dd>@Turn(row.Impression?.LatestRevision)</dd></div>
+            @Claim("Expected perception", row.Expected)
+        </dl>
+        @if (row.Presentation is { } presentation)
+        {
+            @if (presentation.LikelyDisplay is int displayEstimate)
+            {
+                <p class="profile-signal"><b>Possible display now ≈@displayEstimate%</b> · @presentation.Reason</p>
+            }
+            @if (presentation.Discrepancy != null)
+            {
+                <p class="profile-signal"><b>@(presentation.NeedsReview ? "Review this gap" : "Evidence for this gap")</b> · @presentation.Discrepancy</p>
+            }
+        }
+        @foreach (var (title, account) in new[] { ("Self-assessment",row.Self), ("Intention",row.Intended), ("Expected perception",row.Expected) })
+        {
+            @if (account != null)
+            {
+                <p class="profile-signal"><b>@title · Ch. @account.Chapter · @account.Confidence% confidence</b> @account.Evidence</p>
+            }
+        }
+        @if (row.Impression is { } display)
+        {
+            <p class="profile-signal"><b>Observed cue</b> @display.Evidence</p>
+        }
+    </details>
+}
+@if (Data.ContextPatterns.Count > 0)
+{
+    <details class="profile-more-cues" data-pattern="contexts">
+        <summary>How expression changes with the setting</summary>
+        @foreach (var pattern in Data.ContextPatterns)
+        {
+            <p><b>@Label(pattern.Trait) · @pattern.Context</b> ≈@pattern.Typical% in @pattern.Samples examples, compared with ≈@pattern.Elsewhere% in @pattern.OtherSamples other examples.</p>
+        }
+    </details>
+}
+@code {
+    [Parameter, EditorRequired] public ProfileDashboard Data { get; set; } = null!;
+    private string? selected;
+    private static string Label(string trait) => ProfileCharacteristic.Find(trait)?.Label ?? trait;
+    private static string Level(int? value, bool approximate = true) => value.HasValue ?
+        (approximate ? "≈" : "") + value + "%" : "Unknown";
+    private static string Turn(int? revision) => revision == null ? "" : $"Turn {revision}";
+    private RenderFragment Claim(string title, ProfileStatement? claim) => @<div>
+        <dt>@title</dt><dd>@Level(claim?.Value)</dd><dd>@Turn(claim?.Revision)</dd>
+    </div>;
+}

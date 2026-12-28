@@ -8,31 +8,59 @@ from playwright.sync_api import expect, sync_playwright
 from first_reader import expect_centred, open_book_menu, reach_scene, show_actions
 
 
+def open_test_passage(page):
+    """Exercise local confirmation and notice screens in a fresh test session."""
+    room = page.locator(".reading-room")
+    confirmation = page.locator(".reading-confirmation")
+    notice = page.get_by_role("button", name="Read this passage", exact=True)
+    expect(confirmation.or_(notice).or_(room).first).to_be_visible(timeout=20000)
+    if confirmation.is_visible():
+        expect(page.locator("[data-chapter-jump-trigger],[data-character-timeline-trigger]")).to_have_count(0)
+        confirmation.get_by_role("button", name="I’m 18 or older and want to read", exact=True).click()
+        expect(notice.or_(room).first).to_be_visible(timeout=20000)
+    if notice.is_visible():
+        notice.click()
+    expect(room).to_be_visible(timeout=20000)
+
+
 def check_shortcut(page):
     """Run the actual keyboard listener with and without the developer-only trigger."""
-    page.set_content('<input aria-label="Draft"><span hidden></span>')
+    page.set_content('<input aria-label="Draft"><span hidden></span><button hidden></button><dialog></dialog>')
     page.add_script_tag(path=Path(__file__).resolve().parents[2] / "src/Numa.Web/wwwroot/chapter-jump.js")
     page.evaluate("""() => {
-        window.opens = 0;
+        window.opens = window.profiles = 0;
         document.querySelector("span").onclick = () => ++opens;
+        document.querySelector("button").onclick = () => ++profiles;
         document.addEventListener("keydown", event => {
-            if (event.key.toLowerCase() === 'j') window.handled = event.defaultPrevented;
+            if (["j","p"].includes(event.key.toLowerCase())) window.handled = event.defaultPrevented;
         });
     }""")
 
     def ignored(shortcut):
         page.keyboard.press(shortcut)
-        assert page.evaluate("!handled && opens === 0"), shortcut
+        assert page.evaluate("!handled && opens === 0 && profiles === 0"), shortcut
 
     ignored("Control+Shift+J")
+    ignored("Control+Shift+P")
     page.locator("span").evaluate("el => el.dataset.chapterJumpTrigger = ''")
-    for shortcut in ("Alt+Shift+J", "Control+Alt+Shift+J", "Control+J", "Shift+J"):
-        ignored(shortcut)
+    page.locator("button").evaluate("el => el.dataset.characterTimelineTrigger = ''")
+    for key in ("J", "P"):
+        for chord in ("Alt+Shift+", "Control+Alt+Shift+", "Control+", "Shift+"):
+            ignored(chord + key)
     page.get_by_label("Draft").focus()
     ignored("Control+Shift+J")
+    ignored("Control+Shift+P")
     page.get_by_label("Draft").blur()
+    page.locator("dialog").evaluate("el => el.showModal()")
+    ignored("Control+Shift+P")
+    page.locator("dialog").evaluate("el => el.close()")
+    page.locator("button").evaluate("el => el.disabled = true")
+    ignored("Control+Shift+P")
+    page.locator("button").evaluate("el => el.disabled = false")
     page.keyboard.press("Control+Shift+J")
-    assert page.evaluate("handled && opens === 1")
+    assert page.evaluate("handled && opens === 1 && profiles === 0")
+    page.keyboard.press("Control+Shift+P")
+    assert page.evaluate("handled && opens === 1 && profiles === 1")
 
 
 def check(page, base):
@@ -50,6 +78,9 @@ def check(page, base):
 
     def open_jump():
         trigger = page.locator("[data-chapter-jump-trigger]")
+        # Escape closes the browser dialog before Blazor receives 'close'.
+        # Wait for the previous session to release its chapter selector.
+        expect(dialog.locator("#jump-chapter")).to_have_count(0)
         expect(trigger).to_be_attached()
         expect(trigger).to_be_hidden()
         expect(button("Jump to chapter")).to_have_count(0)
@@ -63,6 +94,8 @@ def check(page, base):
         page.locator("#jump-chapter").select_option(str(chapter))
         page.locator("#jump-viewpoint").select_option(label=name)
         button("Start debug reading").click()
+        expect(page).not_to_have_url(original, timeout=20000)
+        open_test_passage(page)
         expect(page.locator(".debug-reading")).to_be_visible(timeout=20000)
         reach_scene(page)
         expect(page.locator(".chapter-number:visible")).to_contain_text(f"Chapter {chapter} ")
@@ -76,6 +109,7 @@ def check(page, base):
         button("Discard debug reading").click()
         button("Discard and return").click()
         expect(page).to_have_url(original)
+        open_test_passage(page)
         expect(page.locator(".debug-reading")).to_have_count(0)
         expect(page.locator(".chapter-number")).to_contain_text("Chapter 1 ")
 
@@ -83,6 +117,7 @@ def check(page, base):
     button("Start a new reading of Nika").click()
     dialog = page.locator("#chapter-jump")
     try:
+        open_test_passage(page)
         open_jump()
         page.keyboard.press("Escape")
         expect(dialog).not_to_be_visible()
@@ -124,13 +159,16 @@ def check(page, base):
         show_actions(page)
         page.locator("#reader-choices [data-choice-key]").filter(has_text="Note when Karla left").click()
         destination = page.locator(".chapter-number[data-destination]", has_text="Chapter 79 ")
-        expect(button("Confirm decision").or_(destination)).to_be_attached()
+        # A committed decision can include bounded local conduct analysis
+        # and a journal write before the next chapter is rendered.
+        expect(button("Confirm decision").or_(destination)).to_be_attached(timeout=12000)
         if button("Confirm decision").is_visible():
             button("Confirm decision").click()
-        expect(destination).to_be_attached()
+        expect(destination).to_be_attached(timeout=12000)
         reach_scene(page)
         expect(destination).to_be_visible()
         page.reload()
+        open_test_passage(page)
         expect(page.locator(".debug-reading")).to_be_visible()
         expect(destination).to_be_visible()
         readings = shelf()
@@ -138,6 +176,7 @@ def check(page, base):
         expect(page.get_by_role("article", name="Nika", exact=True).locator(".shelf-resume")).to_have_attribute(
             "href", urlsplit(original).path)
         page.goto(late)
+        open_test_passage(page)
         discard()
         expect(page.locator(".reading-room")).to_have_attribute("data-revision", revision)
         page.set_viewport_size({"width": 390, "height": 844})
@@ -161,6 +200,9 @@ if __name__ == "__main__":
         check_shortcut(browser.new_page())
         print("Chapter jump respects developer access, keyboard modifiers and draft focus.")
         if sys.argv[1:] != ["--offline"]:
-            check(browser.new_page(), sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:5088")
+            from profile_session import local_reading
+            base = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:5088"
+            with local_reading(browser, base) as page:
+                check(page, base)
             print("Passed chapter jump, journal, shelf isolation, reload, alternate viewpoint and discard.")
         browser.close()

@@ -91,6 +91,7 @@ public sealed record PublishedBook(BookEdition Book, WorldGuide Guide, string Di
     }
     public IReadOnlyList<BookTeaser> TeaserSlides { get; private init; } = [];
     public CatalogMetadata Metadata { get; init; } = new();
+    public int? AudienceAge => Book.AdultReading ? Math.Max(18,Metadata.MinimumAge??0) : Metadata.MinimumAge;
     public bool DatabaseBacked { get; init; }
     public string? UploadStatus { get; init; }
     public bool Public => UploadStatus is null or "approved";
@@ -105,10 +106,11 @@ public sealed record PublishedBook(BookEdition Book, WorldGuide Guide, string Di
         scene.Interventions.Count > 0 || scene.Id == "choose-viewpoint" ? [] :
         Situations.Visible(Book,scene,state,alsoKnownTo,limit:16);
 
-    public IEnumerable<string> Experiences(Scene scene, Reading state) =>
+    public IEnumerable<string> Experiences(Scene scene, Reading state) => Experiences(scene,state,includeEvidence:false);
+    private IEnumerable<string> Experiences(Scene scene, Reading state,bool includeEvidence) =>
         scene.Interventions.Count > 0 || scene.Id == "choose-viewpoint" ? [] :
         WorldLaws.Visible(Book,scene,state).Concat(CharacterGrowth.Visible(Book,scene,state))
-            .Concat(CharacterReality.Visible(Book,scene,state)).Concat(StoryTime.Visible(Book,scene,state))
+            .Concat(CharacterReality.Visible(Book,scene,state,includeEvidence)).Concat(StoryTime.Visible(Book,scene,state))
             .Concat(ReaderIntentions.VisibleEvents(scene,state))
             .Concat(ReadingConcepts.Context(scene,state))
             .Concat(Embodiment.Visible(Book,scene,state))
@@ -116,14 +118,15 @@ public sealed record PublishedBook(BookEdition Book, WorldGuide Guide, string Di
 
     public IEnumerable<string> ContextFor(Scene scene, Reading state) =>
         WorldRules.Observations(scene,state).Concat(WorldRules.RouteDescriptions(Book,scene,state))
-            .Concat(Experiences(scene,state))
+            .Concat(Experiences(scene,state,includeEvidence:true))
             .Concat(SceneContinuity.VisibleConditions(Book,scene,state))
             .Concat(IncidentalActions.VisiblePlacements(scene, state))
             .Concat(VisibleWorld(scene, state).Select(entry => $"{entry.Name}. {entry.Description}"))
             .Concat(scene.At(state).People.Where(person=>!CharacterReality.Masked(scene,state,person.Id))
                 .Select(person => (Person: person, Profile: Book.Characters.FirstOrDefault(character => character.Id == person.Id)))
                 .Where(item => !string.IsNullOrWhiteSpace(item.Profile?.PublicDescription))
-                .Select(item => $"{item.Person.Name}. {item.Profile!.PublicDescription}"));
+                .Select(item => $"{item.Person.Name}. {item.Profile!.PublicDescription}"))
+            .Where(line=>scene.World?.Reality?.Subtext.Count is not >0 || PassageSafety.Allows(Book,scene,state,line));
     public string? AssetUrl(string? name, Guid? readingId = null)
     {
         if (name is null || !Assets.ContainsKey(name)) return null;
@@ -522,4 +525,9 @@ public interface IWorldSearch
 public interface IEditionEditorialFiles
 {
     Task<byte[]?> EditorialFileAsync(string bookId, string edition, string name, CancellationToken token);
+}
+
+public interface IProfileEditionSource
+{
+    Task<PublishedBook> ForReadingAsync(PublishedBook edition, CancellationToken token);
 }

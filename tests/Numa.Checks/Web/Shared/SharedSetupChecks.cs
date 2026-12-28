@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Numa.Web.Components;
 using Numa.Web.Components.Pages;
 using Numa.Web.Services;
 
@@ -73,6 +74,13 @@ internal static class SharedSetupChecks
         public TestNavigation() => Initialize("https://localhost/", "https://localhost/together/start/gold-rush");
     }
 
+    private sealed class InvitationComponents : IComponentActivator
+    {
+        internal ReadingConfirmation? Prompt { get; private set; }
+        public IComponent CreateInstance(Type type) => type == typeof(ReadingConfirmation)
+            ? Prompt = new ReadingConfirmation() : (IComponent)Activator.CreateInstance(type)!;
+    }
+
     internal static async Task GoldRushAsync(BookCatalog catalog)
     {
         const string owner = "shared-setup";
@@ -87,13 +95,23 @@ internal static class SharedSetupChecks
         var shared = new SharedLibrary(library, catalog, unopened, new EphemeralDataProtectionProvider());
         var picker = new SharedRoutePicker(await shared.SetupAsync(id));
         var invitation = picker.Review!;
+        var components=new InvitationComponents();
         await using var services = new ServiceCollection().AddLogging().AddSingleton(shared)
+            .AddSingleton<IComponentActivator>(components)
             .AddSingleton<NavigationManager>(new TestNavigation()).BuildServiceProvider();
         await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
         var html = await renderer.Dispatcher.InvokeAsync(async () =>
         {
             var result = await renderer.RenderComponentAsync<StartTogether>(ParameterView.FromDictionary(
                 new Dictionary<string, object?> { [nameof(StartTogether.BookId)] = id }));
+            var before=WebUtility.HtmlDecode(result.ToHtmlString());
+            Check.That(invitation.Story.AudienceAge is >=18 && components.Prompt is { GroupDisplay:false } &&
+                before.Contains("Before you read") && before.Contains($"I’m {invitation.Story.AudienceAge} or older") &&
+                before.Contains("Return to bookshelf") && !before.Contains("Find your character") &&
+                !before.Contains("shared-roles") && !before.Contains("Review invitation") &&
+                !before.Contains("Create invitation") && !before.Contains("<img") && provider.Calls==0,
+                "mature shared setup shows only the individual age confirmation before disclosing the cast or invitation");
+            await components.Prompt!.Confirm.InvokeAsync();
             return WebUtility.HtmlDecode(result.ToHtmlString());
         });
         Check.That(invitation.Story.IsChapterReading && html.Contains("Find your character") &&
@@ -101,7 +119,8 @@ internal static class SharedSetupChecks
             html.Contains("<details class=\"shared-advanced\">") && html.Contains("class=\"shared-roles\"") &&
             html.Contains("Review invitation") && html.Contains($"<dd>{invitation.Role}</dd>") &&
             html.Contains($"Open seats ({invitation.Story.Roles.Length - 1})") && html.Contains(picker.OtherRoles(invitation.Story)) &&
-            html.Contains("Create invitation") && !html.Contains("Most joint decisions") && provider.Calls == 0,
+            html.Contains("Create invitation") && !html.Contains("Before you read") &&
+            !html.Contains("Most joint decisions") && provider.Calls == 0,
             "render the actual chapter invitation with its reviewed role and unclaimed seats, without provider calls");
         Console.WriteLine("Passed Nika shared setup and invitation rendering.");
     }

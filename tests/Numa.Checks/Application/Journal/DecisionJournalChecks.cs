@@ -26,6 +26,13 @@ internal static class DecisionJournalChecks
             journal.Search("", mostConsequencesFirst: true).First() == first &&
             reader.ReviewDecisions(other).Search("").All(d => d.EarlierChoiceTurn == null),
             "Karla's decision is indexed at departure and the chapter 30 callback points back only on that path");
+        var compared = await journal.CompareAsync(first.Turn, first.OtherSuggestions.ToList().IndexOf(alternate.Label));
+        Check.That(journal.Trace(1).Steps is [{ Turn:1 },{ Turn:4,Chapter:30,FromTurn:1 }] &&
+            reader.ReviewDecisions(other).Trace(1).Steps.Count == 1,
+            "The journal traces Karla's choice to the chapter 30 decision only on the matching path.");
+        Check.That(compared is { Complete: false, ThroughTurn: 3, DifferenceTurn: not null } &&
+            compared.Summary.Contains("turn 4") && compared.Summary.Contains(current.History[4].Title),
+            "Changing Karla's departure preserves the intervening choices and closes the later message.");
         var branch = await reader.ForkAsync(current.Id, first.RestartTurn);
         var revised = await reader.ChooseAsync(branch.Id, branch.Revision, alternate.Id, branch.SubmissionId);
         Check.That(branch.History.Count == 1 && branch.Id != current.Id && revised.History[1].Title == other.History[1].Title &&

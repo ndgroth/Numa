@@ -25,6 +25,12 @@ internal sealed class LiteraryExcerpts
             "constraint" => "resources, limits, deadlines and changes in state",
             "routine" => "daily routines, schedules and exceptions",
             "institution" => "institutions, authority and conditions of access",
+            "relationship" => "current audience, who can hear, private exchanges and pressure from witnesses",
+            "promise" => "speaker, recipient, actual terms, deadline and whether a commitment was accepted",
+            "choice" => "physical alternatives still open now, their cost and any closing opportunity",
+            "belief" => "separate reported or suspected information from visible facts and physical access",
+            "motive" => "a present aim and which existing actions could credibly serve it without disclosing private thoughts",
+            "revelation" => "who could perceive this now and which bystanders lack the evidence",
             _ => null
         };
 

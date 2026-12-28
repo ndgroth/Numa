@@ -40,6 +40,16 @@ Each group of up to six sections can use one prose request and one independent r
 
 A rejected group grants no knowledge, movement or future option. Later independent sections can still qualify at the last established site. A withheld journey prevents later scenes from assuming arrival. A failed ending leaves the shorter approved history playable.
 
+### Causal conditions and earned endings
+
+The private causal reading (version 2) can record the proposed event order, exact clauses and separately cited participants in a pair of passages. A character can be an actor, contributor, witness, recipient of information, mistaken observer or reporter. These are editorial interpretations. They grant no memory. A report, confused attribution or reversed event order blocks a direct dependency for that viewpoint. A long paragraph can contribute a unique complete sentence to the private comparison while still failing the stricter whole-paragraph check for a new viewpoint.
+
+The planner keeps contributing factors and indirect explanations apart from necessary, direct causes. A contrary test can prevent an older, broader thread from cancelling a timer. An uncertain outcome also places its possible downstream effects under review. Multiple influences can be recorded without assuming any one of them determines what happens. The first version of the causal study retains its original plan.
+
+A changed future can now carry a second ending earned by pursuit. The author and critic use their existing requests. This option needs a replacement scene, its own outcome, a separate affirmative judgment and an engine rehearsal after both pursuit and concession. The common ending always remains available. The private future record adds the conditional ending in version 2 and reads earlier version 1 records unchanged. The public edition uses standard guarded actions. For an optional return the rehearsal follows the remaining principal route to the original ending and checks each step for lost eligibility and reinstated events. Other choices still rely on the independent review of the remaining sections.
+
+Studio reports personal and interpersonal differences visible after reload, narrative opportunities proved exclusive to one reading and immediate structural differences where both choices reach distinct endings. These are overlapping counts from the bounded decision sample. Longer routes and their distinct endings are reported separately. To check for accidental dependencies in a long route, four rehearsals take all delayed decisions, none, alternating decisions and their complement. This checks both taking and skipping the decisions without enumerating every possible combination.
+
 Try [comparing the original and alternative paths](compare-histories.md) without moving a saved preview.
 
 ## What changes during play

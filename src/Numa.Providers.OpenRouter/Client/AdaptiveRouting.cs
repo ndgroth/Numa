@@ -23,17 +23,69 @@ internal static class AdaptiveRouting
 
     internal sealed record Alternate(ModelTaskSettings Settings,Prices Prices,int DeadlineMs,int PrimaryMs,int ExpectedMs);
 
+    private static bool Price(string? text,out decimal value) =>
+        decimal.TryParse(text,NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out value) && value>=0;
+
+    internal static bool ValidModel(string model) =>
+        model.All(c=>char.IsAsciiLetterOrDigit(c) || c is '/' or '_' or '-' or '.' or ':');
+
+    internal static decimal EditorialBudget(IConfiguration config)
+    {
+        var root=config.GetSection("Numa:Ai:Adaptive");
+        return bool.TryParse(root["Enabled"],out var enabled) && enabled &&
+            bool.TryParse(root["LiteraryAnalysis"],out var literary) && literary &&
+            Price(root["Editorial:MaximumUsd"],out var maximum) ? maximum : 0m;
+    }
+
+    internal sealed record Specialist(StoryTask Task,string Model,string? Effort,Prices Prices,decimal MaximumUsd,int DeadlineMs);
+
+    // A second opinion may never silently resolve to the original model.
+    // Malformed optional settings leave the ordinary import route available.
+    internal static Specialist? Editorial(IConfiguration config,StoryTask task,int timeoutSeconds)
+    {
+        var budget=EditorialBudget(config);
+        if (budget<=0 || task is not (StoryTask.Prose or StoryTask.Reasoning)) return null;
+        var root=config.GetSection("Numa:Ai:Adaptive");
+        var settings=root.GetSection($"{task}:Specialist");
+        var model=settings["Model"]?.Trim();
+        var effort=settings["ReasoningEffort"]?.Trim();
+        var deadline=timeoutSeconds*1000;
+        if (root["TargetMs"] is {} latency)
+        {
+            if (!int.TryParse(latency,out int target)) return null;
+            deadline=Math.Min(deadline,target);
+        }
+        var ceiling=Prices.For(task);
+        if (model is not {Length:>0 and <=180} || !ValidModel(model) ||
+            effort is not (null or "none" or "minimal" or "low" or "medium" or "high" or "xhigh") ||
+            model.Equals(root["Reasoning:Fast:Model"]?.Trim(),StringComparison.OrdinalIgnoreCase) ||
+            model.Equals(root["Reasoning:Deep:Model"]?.Trim(),StringComparison.OrdinalIgnoreCase) ||
+            !int.TryParse(settings["ExpectedMs"],out var expected) || expected<=0 || expected>deadline ||
+            !Price(root["TargetUsd"],out var limit) || limit<=0 ||
+            !Price(settings["InputPerMillion"],out var input) || input>ceiling.Input ||
+            !Price(settings["OutputPerMillion"],out var output) || output>ceiling.Output ||
+            input+output==0) return null;
+        return new(task,model,effort,new(input,output),Math.Min(limit,budget),deadline);
+    }
+
+    internal static ModelTaskSettings? AdultText(StoryTask task,ModelTaskSettings primary)
+    {
+        if (task is not (StoryTask.Prose or StoryTask.Reasoning or StoryTask.ActionSelection) ||
+            string.IsNullOrWhiteSpace(primary.Model) ||
+            primary.AdultModel is not {Length:>0 and <=200} model ||
+            model.Equals(primary.Model.Trim(),StringComparison.OrdinalIgnoreCase) ||
+            !ValidModel(model) ||
+            primary.AdultReasoningEffort is not (null or "none" or "minimal" or "low" or "medium" or "high" or "xhigh"))
+            return null;
+        return new(model,primary.AdultReasoningEffort,null);
+    }
+
     // The operator can assign a separate model for a declined fiction request.
     // It competes for the same single retry as the availability fallback.
     internal static Alternate? ForFiction(IConfiguration config,StoryTask task,ModelTaskSettings primary,
         int inputBytes,int outputTokens,int timeoutSeconds)
     {
-        if (task is not (StoryTask.Prose or StoryTask.Reasoning or StoryTask.ActionSelection) ||
-            primary.AdultModel is not {Length:>0 and <=200} model ||
-            model.Equals(primary.Model.Trim(),StringComparison.OrdinalIgnoreCase) ||
-            model.Any(c=>!char.IsAsciiLetterOrDigit(c) && c is not ('/' or '_' or '-' or '.' or ':')) ||
-            primary.AdultReasoningEffort is not (null or "none" or "minimal" or "low" or "medium" or "high" or "xhigh"))
-            return null;
+        if (AdultText(task,primary) is not {} selected) return null;
 
         var prices=Prices.For(task);
         int deadline=timeoutSeconds*1000;
@@ -45,7 +97,7 @@ internal static class AdaptiveRouting
                 return null;
         }
         // A refusal is explicit. Never cut the first generation short to force a switch.
-        return deadline>0 ? new(new(model,primary.AdultReasoningEffort,null),prices,deadline,deadline,0) : null;
+        return deadline>0 ? new(selected,prices,deadline,deadline,0) : null;
     }
 
     // Both requests must fit the declared budget at their price ceilings. The
@@ -59,10 +111,8 @@ internal static class AdaptiveRouting
         var settings=root.GetSection($"{task}:Fallback");
         var model=settings["Model"]?.Trim();
         var effort=settings["ReasoningEffort"]?.Trim() ?? primary.ReasoningEffort;
-        static bool Price(string? text,out decimal value) =>
-            decimal.TryParse(text,NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out value) && value>=0;
         if (model is not { Length: >0 and <=180 } || model.Equals(primary.Model?.Trim(),StringComparison.OrdinalIgnoreCase) ||
-            model.Any(c=>!char.IsAsciiLetterOrDigit(c) && c is not ('/' or '_' or '-' or '.' or ':')) ||
+            !ValidModel(model) ||
             effort is not (null or "none" or "minimal" or "low" or "medium" or "high" or "xhigh") ||
             !int.TryParse(root["TargetMs"],out var target) || target <= 0 ||
             !int.TryParse(settings["ExpectedMs"],out var expected) || expected<=0 ||

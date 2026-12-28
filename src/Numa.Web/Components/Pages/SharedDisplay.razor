@@ -10,6 +10,10 @@
         <p>Sign in as a reader who has joined this book.</p>
         <a class="button button-primary" data-screen-exit href="/bookshelf">Return to library</a>
     }
+    else if (!confirmed && screen is {AudienceAge:>=18} adult)
+    {
+        <ReadingConfirmation Title="@adult.Book" Age="@adult.AudienceAge.Value" GroupDisplay="true" Confirm="()=>confirmed=true" />
+    }
     else if (screen is { } view)
     {
         <numa-lighting aria-hidden="true" hidden></numa-lighting>
@@ -71,12 +75,14 @@
     private CancellationTokenSource? lifetime;
     private GroupScreen? screen;
     private bool unavailable, interrupted;
+    private bool confirmed;
 
     protected override async Task OnParametersSetAsync()
     {
         Dispose();
         lifetime = new();
         screen = null;
+        confirmed=false;
         unavailable = interrupted = false;
         var token = lifetime.Token;
         await Update(Id, token);

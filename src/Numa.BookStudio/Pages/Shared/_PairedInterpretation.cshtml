@@ -1,0 +1,43 @@
+@model Numa.BookStudio.Pages.ReviewModel
+@{
+    var pairs=Model.ResponsePlans!.Comparisons;
+}
+<section id="contrast" class="theme-rehearsal">
+    <h3>Read two decisions together</h3>
+    <p>These are private editorial questions. Each side starts from its own opening and keeps its own knowledge.</p>
+    <form method="get" action="#contrast" class="actions">
+        <input type="hidden" name="tab" value="themes" />
+        <label>Comparison
+            <select name="contrast">
+                @foreach(var (i,item) in pairs.Index())
+                {
+                    <option value="@(i+1)" selected="@(Model.Contrast==i+1)">@item.Title</option>
+                }
+            </select>
+        </label>
+        <button type="submit">Revisit both decisions</button>
+    </form>
+    @if (Model.Interpretations.Length==2 && Model.Contrast is int number)
+    {
+        var pair=pairs[number-1];
+        <h4>@pair.Question</h4>
+        <div class="history-pair">
+            @foreach(var trace in Model.Interpretations)
+            {
+                <section class="branch-comparison">
+                    <p class="review-kind">Chapter @trace.Chapter · @trace.Viewpoint</p>
+                    <blockquote>@trace.Quote</blockquote>
+                    <h4>@trace.Decision</h4>
+                    @if (trace.Played!=null)
+                    {
+                        <p>@trace.Played</p>
+                        <p class="hint">Played and reloaded · @(trace.Suggested ? "suggested" : "available by request")</p>
+                    }
+                    else { <p>@trace.Unverified</p> }
+                </section>
+            }
+        </div>
+        <p><strong>Proposed interpretation</strong> @pair.Interpretation</p>
+        <p><strong>Alternative reading</strong> @pair.Alternative</p>
+    }
+</section>

@@ -1,0 +1,40 @@
+@model ResponseModel
+<details open="@(Model.Development.Audience.Conditions.Any(row=>!row.Empty))">
+    <summary>Who can change @Model.Profile.Actor’s decision?</summary>
+    <p class="hint">Choose people cited at the later encounter. The actor has to recognise them. A concealed watcher may see an action without the actor noticing. Earshot means ordinary speech could carry. Familiarity needs evidence from an earlier exchange on this subject.</p>
+    <label class="inline"><input asp-for="Development.Audience.HoldByDefault" /> Hold back unless a condition matches</label>
+    @for (int i=0;i<Math.Min(Numa.Core.AudienceCondition.Limit,Model.Development.Audience.Conditions.Count);i++)
+    {
+        <fieldset>
+            <legend>Condition @(i+1)</legend>
+            <label>Person at the encounter
+                <select asp-for="Development.Audience.Conditions[i].ObserverId" asp-items="Model.AudienceMembers">
+                    <option value="">Unused</option>
+                </select>
+            </label>
+            <div class="pair">
+                <label>What can the actor tell?
+                    <select asp-for="Development.Audience.Conditions[i].Condition">
+                        <option value="">Choose a condition</option>
+                        <option value="present">The person is present and visible</option>
+                        <option value="watching">The person is visibly watching</option>
+                        <option value="earshot">The person is within earshot</option>
+                        <option value="aware">The person has shown familiarity with the subject</option>
+                    </select>
+                </label>
+                <label>How should the actor respond?
+                    <select asp-for="Development.Audience.Conditions[i].Tactic">
+                        <option value="">Choose a response</option>
+                        <option value="hold">Hold back</option>
+                        <option value="divert">Divert attention</option>
+                        <option value="reveal">Reveal something</option>
+                    </select>
+                </label>
+            </div>
+            <label>Exact passage naming this person
+                <input asp-for="Development.Audience.Conditions[i].Cue" minlength="6" maxlength="240"/>
+            </label>
+        </fieldset>
+    }
+    <p class="hint">Holding back takes priority. A guarded response comes next, then diversion, then disclosure. Write each selected action and later choice below. Existing limits, costs and refusals still apply.</p>
+</details>

@@ -82,7 +82,8 @@ internal static class LiteraryAudit
         MaxResponseContentBufferSize=256*1024
     };
 
-    internal sealed class LocalAnalysis(HttpClient http,string model,bool quiet=false) : IStoryProvider
+    internal sealed class LocalAnalysis(HttpClient http,string model,bool quiet=false,bool editorial=false,
+        int context=16384) : IStoryProvider
     {
         public bool Enabled => true;
         public Task<JsonElement?> AskAsync(StoryTask task,string instruction,object input,int maxTokens,
@@ -104,18 +105,29 @@ internal static class LiteraryAudit
                 if (instruction.Contains("Correct this validation failure",StringComparison.Ordinal))
                     Console.WriteLine(instruction.Split('\n')[^1]);
             }
+            // Some local models penalize every repeated token by default.
+            // A structured editorial reply must repeat keys and source IDs.
+            object options = editorial
+                ? new {temperature=0,seed=13,num_ctx=context,num_predict=maxTokens,presence_penalty=0,frequency_penalty=0,repeat_penalty=1}
+                : new {temperature=0,seed=13,num_ctx=16384,num_predict=maxTokens};
             using var response = await http.PostAsJsonAsync("/api/chat",new
             {
                 model,stream=false,think=false,format,
                 messages=new[]{new {role="system",content=instruction},new {role="user",content=json}},
-                options=new {temperature=0,seed=13,num_ctx=16384,num_predict=maxTokens}
+                options
             },cancellationToken);
             response.EnsureSuccessStatusCode();
             var value = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
             var reply = value.GetProperty("message").GetProperty("content").GetString();
             if (string.IsNullOrEmpty(reply)) return null;
             try { return JsonSerializer.Deserialize<JsonElement>(reply); }
-            catch (JsonException) { return null; }
+            catch (JsonException ex)
+            {
+                if (editorial && !quiet)
+                    Console.WriteLine($"Invalid JSON near byte {ex.BytePositionInLine}, line {ex.LineNumber}. " +
+                        $"Output length {reply.Length}, stop reason {value.GetProperty("done_reason")}.");
+                return null;
+            }
         }
     }
 }

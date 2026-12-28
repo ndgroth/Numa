@@ -136,12 +136,18 @@ public sealed class ProjectModel(StudioWorkspace workspace, PostgresReadingStore
         bytes.Position = 0;
         return File(bytes, "application/zip", $"{p.BookId}-{p.Edition}.zip");
     }
-    public Task<IActionResult> OnPostCompleteAsync(Guid id, string title, string author, string bookId, string edition, string? period, string? viewpoints, string? sections, bool keyScenesOnly) =>
-        Change(id, () => workspace.GenerateAsync(id, title ?? "", author ?? "", bookId ?? "", edition ?? "", period ?? "", viewpoints ?? "", sections ?? "", keyScenesOnly, completeBook: true));
-    public Task<IActionResult> OnPostGenerateAsync(Guid id, string title, string author, string bookId, string edition, string? period, string? viewpoints, string? sections, bool keyScenesOnly) =>
-        Change(id, () => workspace.GenerateAsync(id, title ?? "", author ?? "", bookId ?? "", edition ?? "", period ?? "", viewpoints ?? "", sections ?? "", keyScenesOnly));
-    public Task<IActionResult> OnPostSaveAsync(Guid id, string title, string author, string bookId, string edition, string? period, string? viewpoints, string? sections, bool keyScenesOnly) =>
-        Change(id, () => workspace.SaveSetupAsync(id, title ?? "", author ?? "", bookId ?? "", edition ?? "", period ?? "", viewpoints ?? "", sections ?? "", keyScenesOnly));
+    public Task<IActionResult> OnPostCompleteAsync(Guid id, string title, string author, string bookId, string edition, string? period,
+        string? viewpoints, string? sections, bool keyScenesOnly,string[]? themeDisciplines=null) =>
+        Change(id, () => workspace.GenerateAsync(id, title ?? "", author ?? "", bookId ?? "", edition ?? "", period ?? "",
+            viewpoints ?? "", sections ?? "", keyScenesOnly, completeBook: true,themeDisciplines:themeDisciplines ?? []));
+    public Task<IActionResult> OnPostGenerateAsync(Guid id, string title, string author, string bookId, string edition, string? period,
+        string? viewpoints, string? sections, bool keyScenesOnly,string[]? themeDisciplines=null) =>
+        Change(id, () => workspace.GenerateAsync(id, title ?? "", author ?? "", bookId ?? "", edition ?? "", period ?? "",
+            viewpoints ?? "", sections ?? "", keyScenesOnly,themeDisciplines:themeDisciplines ?? []));
+    public Task<IActionResult> OnPostSaveAsync(Guid id, string title, string author, string bookId, string edition, string? period,
+        string? viewpoints, string? sections, bool keyScenesOnly,string[]? themeDisciplines=null) =>
+        Change(id, () => workspace.SaveSetupAsync(id, title ?? "", author ?? "", bookId ?? "", edition ?? "", period ?? "",
+            viewpoints ?? "", sections ?? "", keyScenesOnly,themeDisciplines ?? []));
     public Task<IActionResult> OnPostPauseAsync(Guid id) => Change(id, () => workspace.CancelAsync(id));
     public Task<IActionResult> OnPostResumeAsync(Guid id, string expected, string? expectedDraft) =>
         Change(id, () => workspace.ResumeGenerationAsync(id, expected, expectedDraft));

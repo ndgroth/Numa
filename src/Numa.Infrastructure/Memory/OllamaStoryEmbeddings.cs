@@ -8,14 +8,21 @@ public sealed record LocalEmbeddingModel(string Name, string Digest);
 public static class OllamaStoryEmbeddings
 {
     public static async Task<LocalEmbeddingModel> InstalledAsync(HttpClient http, string model,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, string? distinctFrom = null)
     {
-        var tag = model.Contains(':') ? model : $"{model}:latest";
         var installed = await http.GetFromJsonAsync<InstalledModels>("/api/tags", cancellationToken);
-        var local = installed?.Models.SingleOrDefault(entry => entry.Name == tag);
-        if (local is not { Size: > 0, Digest.Length: > 0, RemoteHost: null or "", RemoteModel: null or "" })
-            throw new InvalidDataException($"Install a local model for {tag} before requesting story embeddings.");
-        return new(local.Name, local.Digest);
+        LocalEmbeddingModel RequireLocal(string name)
+        {
+            var tag = name.Contains(':') ? name : $"{name}:latest";
+            var local = installed?.Models?.SingleOrDefault(entry => entry?.Name == tag);
+            if (local is not { Size: > 0, Digest.Length: > 0, RemoteHost: null or "", RemoteModel: null or "" })
+                throw new InvalidDataException($"Install a local model for {tag} before requesting local inference.");
+            return new(local.Name, local.Digest);
+        }
+        var result = RequireLocal(model);
+        if (distinctFrom != null && string.Equals(RequireLocal(distinctFrom).Digest, result.Digest, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Independent review requires two distinct installed models.");
+        return result;
     }
 
     public static async Task<float[][]> EmbedAsync(HttpClient http, string model, string[] texts,

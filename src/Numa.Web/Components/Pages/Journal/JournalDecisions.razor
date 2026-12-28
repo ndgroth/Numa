@@ -75,7 +75,7 @@
     <ol class="journal-list">
         @foreach (var entry in matches.Skip(page * PageSize).Take(PageSize))
         {
-            var open = expanded == entry.Turn;
+            var open = trace?.SelectedTurn == entry.Turn;
             <li class="journal-entry" @key="entry.Turn">
                 <h3>
                     <button class="journal-summary" type="button" aria-expanded="@(open ? "true" : "false")"
@@ -106,46 +106,11 @@
                     </button>
                 </h3>
                 <div id="@($"decision-{entry.Turn}")" class="decision-detail" hidden="@(!open)">
-                    @if (open)
+                    @if (open && trace != null)
                     {
-                        <button class="text-link" type="button" disabled="@Busy" @onclick="() => Revisit.InvokeAsync(entry.Turn)">
-                            Reread decision in timeline
-                        </button>
-                        @if (entry.EarlierChoice is { } earlier)
-                        {
-                            <h4>Earlier choice</h4>
-                            <button class="text-link" type="button" disabled="@Busy" @onclick="() => Revisit.InvokeAsync(earlier.Turn)">
-                                <ReaderIcon Name="@ReaderIconName.Previous" /> Turn @earlier.Turn · @earlier.Title
-                            </button>
-                        }
-                        @if (entry.OtherSuggestions.Count > 0)
-                        {
-                            <h4>Other suggestions saved at the time</h4>
-                            <ul>
-                                @foreach (var label in entry.OtherSuggestions) { <li>@label</li> }
-                            </ul>
-                        }
-                        @if (entry.Consequences.Count > 0)
-                        {
-                            <h4>Later consequences</h4>
-                            @foreach (var effect in entry.Consequences.Take(linkLimit))
-                            {
-                                <button class="text-link" type="button" disabled="@Busy" @onclick="() => Revisit.InvokeAsync(effect.Turn)">
-                                    Turn @effect.Turn · @effect.Title
-                                </button>
-                            }
-                            @if (entry.Consequences.Count > linkLimit)
-                            {
-                                <button type="button" class="text-link" @onclick="() => linkLimit += 6">More consequences</button>
-                            }
-                        }
-                        <div class="journal-branch">
-                            <button class="button button-secondary" type="button" disabled="@Busy" aria-describedby="before-choice"
-                                    @onclick="() => Fork.InvokeAsync(entry.RestartTurn)">
-                                <ReaderIcon Name="@ReaderIconName.Fork" /> Choose differently
-                            </button>
-                            <span id="before-choice">Start a separate path just before turn @entry.Turn. This reading stays saved.</span>
-                        </div>
+                        @if (entry.Interior is {} thought){<InteriorNotePanel Note="thought" />}
+                        <ConsequencePanel @key="entry.Turn" Entry="entry" Trace="trace" ChapterLabel="View.ChapterLabel"
+                                          Compare="journal.CompareAsync" Revisit="Revisit" Fork="Fork" Busy="Busy" />
                     }
                 </div>
             </li>
@@ -161,8 +126,8 @@
     private const int PageSize = 10;
     private DecisionJournal journal = null!;
     private PastDecision[] matches = [];
-    private int page, linkLimit;
-    private int? expanded;
+    private int page;
+    private DecisionTrace? trace;
     private enum Order { Newest, Consequences }
     private enum Input { All, Chosen, Typed }
     private Order order;
@@ -210,11 +175,7 @@
     private void Page(int number)
     {
         page = Math.Clamp(number, 0, Math.Max(0, PageCount-1));
-        expanded = null;
+        trace = null;
     }
-    private void Toggle(int turn)
-    {
-        expanded = expanded == turn ? null : turn;
-        linkLimit = 6;
-    }
+    private void Toggle(int turn) => trace = trace?.SelectedTurn == turn ? null : journal.Trace(turn);
 }

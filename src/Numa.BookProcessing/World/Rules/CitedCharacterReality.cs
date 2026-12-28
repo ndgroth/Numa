@@ -33,6 +33,10 @@ public sealed partial record CitedSceneWorld
           Never initiate a report for the viewpoint. Use the same key for each link. Omit unsupported timings.
         - reasoning: {"actorId":"...","approach":"private approach","speech":"audible style","emotionalVocabulary":["..."]}.
         - subtext: {"conversation":"existing social conversation key","intention":"hidden purpose","cue":"observable gesture"}.
+          A when condition belongs to the first speaker. To let the viewpoint notice or misread a gesture,
+          set observation to a viewpoint clue key with the exact cue as text and matching sense. Omit its
+          actionId. This clue requires the actual exchange. Give a mistaken interpretation independent
+          evidence for a correction. Never equate a gesture or a listener's guess with the hidden purpose.
         - encounters: {"key":"...","actorId":"...","kind":"interrupt","description":"visible result","actionId":"..."}.
           Use enter, exit, background or interrupt. The first enter implies absence until that event. A supported
           afterMinutes can replace actionId. Do not speak or act for the reader, or add new people.
@@ -86,7 +90,9 @@ public sealed partial record CitedSceneWorld
         foreach (var l in r.Reports) yield return ($"{Name(l.FromId)} → {Name(l.ToId)} · {l.Delay} min",l.Report);
         foreach (var m in r.Reasoning) yield return (Name(m.ActorId),
             string.Join(" · ",new[]{m.Approach,m.Speech,m.FavouredHypothesis}.OfType<string>().Concat(m.EmotionalVocabulary)));
-        foreach (var s in r.Subtext) yield return (s.Conversation,$"{s.Intention} → {s.Cue}");
+        foreach (var s in r.Subtext)
+            yield return (s.Conversation,$"Private purpose · {s.Intention} · {s.Sense} cue · {s.Cue}"+
+                (s.Observation==null ? "" : $" · On delivery · {s.Observation}"));
         foreach (var e in r.Encounters) yield return ($"{Name(e.ActorId)} · {e.Kind} · {e.ActionId ?? $"{e.AfterMinutes} min"}",e.Description);
         foreach (var g in r.Gates) yield return (g.ActionId,$"{g.Requires.Key} · {g.Requires.State}");
     }

@@ -230,9 +230,8 @@ public sealed class PreviewModel(StudioWorkspace workspace, IMemoryCache package
                         throw new InvalidOperationException("The environment cannot change at this point in the reading.");
                     var writer = new Lazy<StoryWriter?>(() =>
                     {
-                        var config = HttpContext.RequestServices.GetRequiredService<IConfiguration>();
-                        if (string.IsNullOrWhiteSpace(config["Numa:Ai:ApiKey"]) && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("OPENROUTER_API_KEY"))) return null;
-                        return HttpContext.RequestServices.GetRequiredService<StoryWriter>().WithProgress(Report);
+                        var service = HttpContext.RequestServices.GetService<StoryWriter>();
+                        return service is { Enabled: true } ? service.WithProgress(Report) : null;
                     });
                     Preview = await PreviewNavigation.AdvanceAsync(Published, Preview, action, request, () => writer.Value,
                         environment ? null : dialogueTarget, intervention, environment ? null : mode, environment:environment,sourcePart:Segment,

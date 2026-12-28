@@ -1,0 +1,28 @@
+@namespace Numa.Web.Components.Pages
+@using Numa.Core
+@using Numa.Web.Services
+
+@if (Data.Subjects.Count > 0)
+{
+    <details class="profile-subjects">
+        <summary>Conversation subjects (@Data.Subjects.Count)</summary>
+        @foreach (var item in Data.Subjects)
+        {
+            <div class="profile-subject">
+                <b>@item.Label · @Data.Names.GetValueOrDefault(item.TargetId, "Other participant")</b>
+                <span>@item.Status</span>
+                <small>Ch. @Range(item.FirstChapter, item.LastChapter) · Turn @Range(item.FirstRevision, item.LastRevision) · @item.Exchanges @(item.Exchanges == 1 ? "exchange" : "exchanges")</small>
+                <small>
+                    Questions @item.Questions · Commitments @item.Commitments · Contradictions @item.Contradictions
+                    @if (item.Significance > 0) { <span> · Peak impact @item.Significance/100</span> }
+                    @if (item.InCompany) { <span> · Discussed in company</span> }
+                </small>
+            </div>
+        }
+    </details>
+}
+
+@code {
+    private static string Range(int from, int to) => from == to ? $"{from}" : $"{from}–{to}";
+    [Parameter, EditorRequired] public ProfileDashboard Data { get; set; } = null!;
+}

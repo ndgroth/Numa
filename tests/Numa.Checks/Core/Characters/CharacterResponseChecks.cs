@@ -165,6 +165,12 @@ internal static class CharacterResponseChecks
         static Turn Ask(PublishedBook book, string cause) => StoryEngine.Apply(book.Book,
             Reload(StoryEngine.Apply(book.Book, book.StartReading(null), cause)), "inquire").Turns[^1];
         var hidden = Edition(missed: true);
+        var watched=Flag with {WitnessId="ren"};
+        var inCompany=Edition(version:BookEdition.EncounterFormat,rules:[watched]);
+        var unseen=Edition(missed:true,version:BookEdition.EncounterFormat,rules:[watched]);
+        Check.That(Ask(inCompany,"raise").Response?.ResponseId==Flag.Id && Ask(unseen,"raise").Response==null &&
+            Ask(inCompany,"pass").Response==null,"a reaction in company needs both observers at the original cue after reload");
+        Check.Throws<BookValidationException>(()=>Edition(rules:[watched]),"an older edition cannot silently ignore the witness");
         var oneAct = Edition(watching: false, rules: [Bell with { NoticesCue = true }, Flag with { ActorId = "ren" }]);
         Check.That(Ask(oneAct, "ring").Response?.ResponseId == Bell.Id && Ask(oneAct, "raise").Response == null,
             "an action-specific sightline cannot make the actor observe every choice");

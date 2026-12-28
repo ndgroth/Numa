@@ -53,6 +53,7 @@ internal static class BookDatabaseChecks
             var stored = new BookCatalog();
             stored.Replace(await database.LoadTitleAsync(id, edition));
             var first = stored.Edition(id, edition);
+            var estimates = await ProfileEstimateStoreChecks.WriteAsync(database, first);
             const string owner = "catalog-storage-check";
             var previous = PreviewNavigation.Open(first, first.StartReading(null));
             var oldId = previous.State.Id;
@@ -74,6 +75,7 @@ internal static class BookDatabaseChecks
                 "a retired reading loses image access while shared image bytes remain cached");
             stored.Replace(await database.LoadTitleAsync(id));
             var superseded = stored.Edition(id, "1.0.2");
+            await ProfileEstimateStoreChecks.RetiredAsync(database, first, superseded, estimates);
             var pending = PreviewNavigation.Open(superseded, superseded.StartReading(null));
             await database.WriteAsync(owner, superseded, pending, null);
             book["edition"] = current;
@@ -133,6 +135,8 @@ internal static class BookDatabaseChecks
             Check.That((long)(await payloads.ExecuteScalarAsync())! == 1, "the retained edition keeps one copy of the unchanged cover");
             await using var removed = new NpgsqlCommand("""
                 SELECT NOT EXISTS (SELECT 1 FROM numa_reader.personal_notes WHERE reading_id=$2)
+                    AND NOT EXISTS (SELECT 1 FROM numa_reader.profile_estimates WHERE book_id=$1)
+                    AND NOT EXISTS (SELECT 1 FROM numa_reader.profile_author_settings WHERE book_id=$1)
                     AND NOT EXISTS (SELECT 1 FROM numa_reader.book_file_payloads p WHERE p.book_id=$1 AND NOT EXISTS (
                         SELECT 1 FROM numa_reader.book_files f WHERE f.book_id=p.book_id
                             AND f.content_hash=p.content_hash AND f.content IS NULL))

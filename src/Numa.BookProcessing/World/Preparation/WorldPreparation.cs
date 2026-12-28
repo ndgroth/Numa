@@ -450,6 +450,10 @@ public static partial class WorldPreparation
         if (plans.Scenes.Any(s=>s.World?.Reality!=null)) reviewPrompt += CitedSceneWorld.RealityReview;
         if (plans.Scenes.Any(s=>s.World?.Body!=null)) reviewPrompt +=
             "\nCheck body dimensions, anatomy, clothing, posture and simultaneous demands against the excerpt. Reject unsupported restrictions.";
+        if (plans.Scenes.Any(s=>s.World?.Body?.Rule?.Wardrobe!=null)) reviewPrompt +=
+            "\nVerify the exact article, material, wearer, height and platform separately. Confirm any sensory cue is present now. " +
+            "Judge personal significance only from evidence about this observer. Reject invented preferences or permissions. " +
+            "Check movement evidence, causal material, active environment and any practice independently.";
         if (readings.Count > 0) reviewPrompt += "\n" + QuantityReview;
         var phraseCount=plans.Scenes.Sum(s=>s.Phrasings?.Count??0);
         if (phraseCount>0) reviewPrompt+=ReaderPhrase.Review;
@@ -472,6 +476,20 @@ public static partial class WorldPreparation
         A demand can require posture, clothing, freeGrips and clearance (same unit as body.width),
         or change endPosture, endClothing, endOccupancy and effort (negative for recovery).
         Body can state clothing, width and unit, initialFatigue and restMinutes per recovered point.
+        For a significant worn article include wardrobe:[{"key":"stable article key","name":"exact noun",
+          "evidence":"exact local phrase naming it","material":"exact material","traits":{"finish":"source words"}}].
+        Default wearer is the viewpoint. Use wearerId for another present person. Use itemId only for a
+        matching local object. Outfit must equal a clothing state of the viewpoint. Preserve distinct materials.
+        Include heelMm and platformMm only when established. Zero is explicit, never infer a measurement.
+        A demand may require wear:{"key":"article key","alternatives":["other article key"],"maximumRiseMm":20}
+        for a stated physical limit. At least one choice of footwear must fit. Omit unsupported alternatives.
+        Use sound:{"sense":"hearing","text":"exact audible sentence"} only for a sound happening now.
+        Use association:{"sense":"sight","text":"exact personal recollection"} only for this observer.
+        For an explicit physical consequence, wear.movement can include evidence (an exact sentence),
+        material (same as the worn article), environment (such as rain), extraEffort, freeGrips and skill
+        (a local practised ability that relieves the burden). Omit every unsupported restriction.
+        Leave encounters and conditional reminders for review in the editor.
+        Never infer interest, identity, desire, permission or attitudes from dress, sound or posture.
         Use a consistent actor-specific scale, mark estimates inferred, never assume human anatomy.
         Leave one feasible onward choice unrestricted. Omit unsupported profiles.
         """;

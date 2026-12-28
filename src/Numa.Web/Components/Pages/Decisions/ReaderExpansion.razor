@@ -1,0 +1,72 @@
+@namespace Numa.Web.Components.Pages
+@using System.Globalization
+
+<section class="passage-expansion" aria-label="Passage version">
+    @if (View.ExplicitPassage is { Length: >0 })
+    {
+        <span role="status">@(Showing ? "AI expansion" : "Author’s original")</span>
+        <button type="button" class="text-link" disabled="@Busy" @onclick="Toggle">
+            @(Showing ? "Read the author’s original" : "Read saved expansion")
+        </button>
+        @if (Showing)
+        {
+            <small>Audio, artwork and notes are available with the original. Your choices stay the same.</small>
+        }
+    }
+    else if (Expanding)
+    {
+        <span role="status">Writing and checking the expansion…</span>
+    }
+    else if (View.CanExpand && !View.Ended)
+    {
+        @if (confirming)
+        {
+            <p id="expansion-cost">OpenRouter can spend up to @Limit on this passage, including checks. If no expansion is available, the original stays here.</p>
+            <button type="button" class="button button-secondary" disabled="@Busy" @onclick="Cancel">Cancel</button>
+            <button type="button" class="button button-primary" disabled="@Busy" aria-describedby="expansion-cost"
+                    @onclick="Confirm">Expand · up to @Limit</button>
+        }
+        else
+        {
+            <span>Author’s original</span>
+            <button type="button" class="text-link" disabled="@Busy" @onclick="Request">Expand this passage</button>
+        }
+    }
+    else
+    {
+        <span role="status">Author’s original
+            @if (View.Plans?.Freedom==Numa.Core.NarrativeFreedom.Faithful)
+            {
+                <text> · Faithful mode keeps the prepared text.</text>
+            }
+            else if (View.GenerationNotice==null)
+            {
+                <text> · No expansion available for this passage.</text>
+            }
+        </span>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public ReadingView View { get; set; } = null!;
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public bool Expanding { get; set; }
+    [Parameter] public bool Showing { get; set; }
+    [Parameter] public EventCallback Toggle { get; set; }
+    [Parameter] public EventCallback Expand { get; set; }
+    private string Limit => "€"+(View.Generation.TurnLimitCents/100m).ToString("0.00",CultureInfo.InvariantCulture);
+    private bool confirming;
+
+    private void Request()
+    {
+        if (!Busy && !Expanding && View.CanExpand && View.ExplicitPassage==null) confirming=true;
+    }
+
+    private void Cancel() => confirming=false;
+    private Task Confirm()
+    {
+        if (!confirming || Busy || Expanding || !View.CanExpand || View.ExplicitPassage!=null) return Task.CompletedTask;
+        confirming=false;
+        return Expand.InvokeAsync();
+    }
+}

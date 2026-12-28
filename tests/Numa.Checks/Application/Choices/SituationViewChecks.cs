@@ -66,12 +66,21 @@ internal static class SituationViewChecks
                 fork.Choices.Any(c => c.Id == "pay"), "retry, reload and a fork restore exact situations and eligibility without generation");
             Check.That(calls.Requests.All(s => !s.Contains("fund-id") && !s.Contains("editorial origin") &&
                 !s.Contains("Unseen final stage")), "provider inputs omit internal identities, evidence and future levels");
+            // Exercise the underlying writer separately. The normal reader
+            // hides the departing viewpoint's outcome on a switch.
+            count = calls.Requests.Count;
+            var follow = StoryEngine.Available(published.Book,studio.State).Single(a=>a.Id=="follow");
+            var departure = await writer.NarrateAsync(published,studio.State,follow,"Follow Ellis",Receipt);
+            Check.That(departure!=null && calls.Requests.Count==count+2 && calls.Requests.Skip(count).All(input =>
+                input.Contains("approvedOutcome") && input.Contains(Private) && input.Contains(Shared) &&
+                !input.Contains(Other) && !input.Contains("Counter tally") && !input.Contains("Ellis waited.")),
+                "composition and review of the departure use only the departing viewpoint's situation and passage");
             count = calls.Requests.Count;
             var keeper = await Reader().CustomAsync(paid.Id,paid.Revision,"Follow Ellis");
             Check.That(keeper.Situations.Any(s => s.Contains(Other)) && keeper.Situations.Any(s => s.Contains("Counter tally")) &&
-                keeper.Situations.All(s => !s.Contains(Private)) && calls.Requests.Count >= count + 2 && calls.Requests.Skip(count).Take(2).All(input =>
-                    input.Contains("approvedOutcome") && !input.Contains(Other) && !input.Contains("Counter tally")),
-                "changing viewpoint shows only the new viewer's labels and keeps their private information out of the departing actor's prose");
+                keeper.Situations.All(s => !s.Contains(Private)) && calls.Requests.Count == count &&
+                keeper.Passage.Any(p=>p.Text.Contains("Ellis waited.")) && keeper.Passage.All(p=>!p.Text.Contains(follow.Passage)),
+                "changing viewpoint shows only the new viewer's passage and labels without sending either viewpoint to the provider");
             var completed = await Reader().ChooseAsync(keeper.Id,keeper.Revision,"certify");
             Check.That(completed.Situations.Any(s => s.Contains("Unseen final stage")), "the observer can see a private update");
             var back = await Reader().ChooseAsync(completed.Id,completed.Revision,"return");

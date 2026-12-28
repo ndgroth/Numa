@@ -253,6 +253,12 @@ internal static class BookChoiceChecks
             var alternative = await reader.ChooseAsync(resumed.Id, resumed.Revision, finish.Id);
             var replay = await Reader().GetAsync(alternative.Id);
             var closing = (await store.GetAsync("reader-a", alternative.Id)).Save.State;
+            var history = reader.ReviewDecisions(replay);
+            var sequence = history.Trace(closing.Revision);
+            Check.That(sequence.Steps.Select(s => s.Title).SequenceEqual([decision.Label,decision.CallbackLabel,ending.Label]) &&
+                sequence.Steps[1].FromTurn == sequence.Steps[0].Turn && sequence.Steps[2].FromTurn == sequence.Steps[1].Turn &&
+                history.Search("",true).Count() == 2 && !JsonSerializer.Serialize(sequence).Contains("Earlier response"),
+                "Both imported exchanges connect a decision to its earned reply and ending on the reloaded path.");
             Check.That(replay.Ended && replay.Choices.Count == 0 && replay.History[^1].Text.Contains(ending.Passage) &&
                 replay.History[^1].Text == alternative.History[^1].Text && endings.Add(closing.SceneId) &&
                 book.FindScene(closing.SceneId) is { Ending: true } scene && scene.ViewpointId == role,

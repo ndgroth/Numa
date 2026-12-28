@@ -99,6 +99,12 @@ internal static class SourcePhraseChecks
         var (_, repeated, _) = Read("Mira held a cobalt shuttle.", "Mira held a cobalt shuttle.");
         Check.That(PossessionAnalysis.Find(repeated).Count == 0,
             "repeated descriptions in separate paragraphs need a reviewed item identity");
+        var (_, contact, _) = Read("Mira clutched a flint gyre against her satchel.",
+            "Mira held a meeting against her will.", "Mira held a coil against her bag and handed it to Jules.",
+            "Mira imagined she held a spindle against her coat pocket.");
+        Check.That(PossessionAnalysis.Find(contact).Values.SelectMany(items=>items).ToArray() is
+            [{ Name:"flint gyre",Evidence.ParagraphId:"p1" }],
+            "a literal storage contact grants only the held object, excluding transfers, idioms and imagined custody");
         var (_, partial, _) = Read($"After {new string('x', 156)}, Mira carried a quartz threadsensor.",
             "Mira held the iron door open.", "Mira held the gate for someone else.");
         Check.That(partial.Scenes.Any(s => s.Evidence.Any(e => e.Quote.EndsWith("a quartz", StringComparison.Ordinal))) &&

@@ -40,6 +40,10 @@ internal static partial class SourcePhrases
     [GeneratedRegex(@"\b(?:if|unless|provided that|as though|as if)\b", Options, 100)]
     private static partial Regex Conditional();
 
+    [GeneratedRegex(@"[;—–]\s+(?:(?:\p{Lu}[\p{L}’'-]*\s+){1,3}|(?:he|she|they|we|you|I)\s+)(?:would|could|might|will|may|should)\b",
+        RegexOptions.CultureInvariant, 100)]
+    private static partial Regex SeparateIntention();
+
     private static bool Literal(string sentence) =>
         sentence.Length is > 0 and <= 900 && sentence.IndexOfAny(['“','”','"','«','»','‘','?']) < 0 &&
         !Conditional().IsMatch(sentence);
@@ -59,7 +63,16 @@ internal static partial class SourcePhrases
 
     internal static string? Location(string sentence)
     {
-        if (!Literal(sentence)) return null;
+        if (!Literal(sentence))
+        {
+            // A separate future intention can be conditional even though
+            // the arrival before it is definite. Never use the condition
+            // itself as a location, or extend this exception to custody.
+            if (sentence.Length>900 || sentence.IndexOfAny(['“','”','"','«','»','‘','?'])>=0 ||
+                SeparateIntention().Match(sentence) is not { Success:true } boundary ||
+                !Literal(sentence[..boundary.Index])) return null;
+            sentence=sentence[..boundary.Index].TrimEnd();
+        }
         foreach (Match match in Setting().Matches(sentence))
         {
             var name = match.Groups["noun"].Value;
@@ -94,9 +107,13 @@ internal static partial class SourcePhrases
             var match = DirectObject().Match(sentence);
             if (!match.Success || !Holding().IsMatch(match.Groups["verb"].Value)) continue;
             var item = match.Groups["noun"].Value;
-            // A qualifying clause may describe a favour, a position, or a
-            // subsequent transfer. Require an unqualified custody statement.
-            if (!SourceHandling.IsConcrete(item) || match.Index + match.Length != sentence.Length) continue;
+            // A physical contact with personal storage can qualify a held
+            // object without granting the container or placing it inside.
+            // Keep transfers, purposes and further clauses out of custody.
+            if (!SourceHandling.IsConcrete(item)) continue;
+            var tail=sentence[(match.Index+match.Length)..];
+            if (tail.Length!=0 && (StorageContact().Match(tail) is not { Success:true } contact ||
+                !IncidentalActions.IsPersonalStorageName(contact.Groups["support"].Value.ToLowerInvariant()))) continue;
             var prefix = sentence[..match.Index].TrimEnd();
             yield return (prefix[(prefix.LastIndexOf(',') + 1)..].Trim(), item.ToLowerInvariant());
         }
@@ -104,4 +121,7 @@ internal static partial class SourcePhrases
 
     [GeneratedRegex(@"^(?:" + Custody + ")$", Options)]
     private static partial Regex Holding();
+
+    [GeneratedRegex(@"\A +against +(?:his|her|their|my|our) +(?<support>" + Word + "(?: +" + Word + @"){0,2})\z",Options,100)]
+    private static partial Regex StorageContact();
 }

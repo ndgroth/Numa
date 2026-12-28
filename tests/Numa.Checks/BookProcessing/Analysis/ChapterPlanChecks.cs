@@ -44,7 +44,13 @@ internal static class ChapterPlanChecks
         Link(18,19);
         Link(3,20,withheld:true);
         Link(3,23);
+        Link(50,84);
+        Link(84,101);
         var reading = new LiteraryReading(1,manuscript.Sha256,length,length,numbers.Sum(i=>Line(i).Length),observations) { Reviews=links };
+        var panel=CausalReading.Panel(reading,numbers.Select(i=>new CausalPassage(i,i,i*10,Cite(i),name,false)).ToArray());
+        Check.That(panel.Length==18 && panel.First().Chapter==1 && panel.Last().Chapter==length &&
+            panel.Any(p=>p.Chapter==17) && panel.Any(p=>p.Chapter==104),
+            "a bounded causal comparison keeps both ends of a distant reviewed pair");
         var route=numbers.Select(n=>new AdaptedScene(n*10,n,role,$"Reading {n}","The basin",Line(n),[],[],[Cite(n)],[],
             [new(move,"She walked on.","",null,null,"","")]) { PlaceId="basin" }).ToList();
         var draft=new StudioDraft(new("A year","Basin",["Water"],[],[Cite(1)]),
@@ -78,6 +84,18 @@ internal static class ChapterPlanChecks
         var withdrawn=draft with { Literary=reading with { Reviews=links.Where(l=>l.Later!=Cite(11)).ToArray() } };
         Check.That(!AlternativeHistories.CausalDescendants(withdrawn,recorded).Contains(Cite(104)),
             "recorded treatments cannot replace missing evidence when resolving timers");
+        CausalFinding Conditional(int from,int to,int chapter,int result) =>
+            new(from,to,"An earlier influence.","A possible factor.","A shared condition.","The result might still occur.",
+                "conditional","A contributing factor alone cannot prove prevention.")
+                { Context=new("contributor","before",Line(chapter),Line(result),[]) };
+        var study=new CausalStudy(2,manuscript.Sha256,"",[new(role,
+            new[]{3,4,8,50}.Select((n,i)=>new CausalPassage(i+1,n,n*10,Cite(n),name,true)).ToArray(),
+            [Conditional(1,2,3,4),Conditional(2,4,4,50),Conditional(3,4,8,50)],0,0)]);
+        var partial=draft with { Causality=study with { Fingerprint=ManuscriptCast.Hash(study) } };
+        Check.That(CausalReading.Valid(partial,manuscript) &&
+            AlternativeHistories.PlanChapters(partial,manuscript,path).Where(p=>p.Chapter is 4 or 50 or 84 or 101 or 104).All(Unknown) &&
+            !AlternativeHistories.CausalDescendants(partial,recorded).Contains(Cite(104)),
+            "a qualified prior cause blocks erasure through a broad thread and multiple contributors keep remote descendants uncertain");
         var changed=draft with { Scenes=route.Select(s=>s.Chapter switch
         {
             25 => s with { Present=["guide"] },

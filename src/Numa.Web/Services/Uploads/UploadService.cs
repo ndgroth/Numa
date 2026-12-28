@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using Microsoft.AspNetCore.Components.Authorization;
 using Numa.BookStudio;
 
@@ -8,17 +7,17 @@ public sealed class UploadService(AuthenticationStateProvider identity, Postgres
     ReaderLibrary library, CatalogRefreshService catalog, StripeMarketplace payments)
 {
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "BL0013", Justification = "Resolve the current reader at the operation boundary.")]
-    private async Task<string?> AccountIdAsync()
+    private async Task<string?> AccountIdAsync(CancellationToken token = default)
     {
         var principal = (await identity.GetAuthenticationStateAsync()).User;
-        return principal.HasClaim("numa.account", "true") ? principal.FindFirstValue(ClaimTypes.NameIdentifier) : null;
+        return await ReaderSession.ActiveAccountIdAsync(principal, store, token);
     }
 
     private async Task<string> RequireAccountAsync() =>
         await AccountIdAsync() ?? throw new UnauthorizedAccessException("Sign in to manage your uploads.");
 
     public async Task<bool> IsAdministratorAsync(CancellationToken token = default) =>
-        await AccountIdAsync() is { } id && await store.IsAdministratorAsync(id, token);
+        await AccountIdAsync(token) is { } id && await store.IsAdministratorAsync(id, token);
 
     public async Task<IReadOnlyList<PersonalUpload>> MineAsync(CancellationToken token = default) =>
         await store.MyUploadsAsync(await RequireAccountAsync(), token);

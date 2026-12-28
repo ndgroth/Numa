@@ -101,12 +101,22 @@ internal sealed partial class BookReviewRecords
             var details = scene.World?.ReviewDetails(scene, castNames).ToArray() ?? [];
             yield return new(scene.Location, "Adapted scene setting", scene.PlaceId, scene.Title)
             {
-                Chapters = [scene.Chapter], Fields = [F("Ambience", scene.Ambience), F("Surfaces", Join(scene.Surfaces)),
+                Chapters = [scene.Chapter], Fields = [F("Viewpoint",castNames.GetValueOrDefault(scene.Viewpoint)),
+                    F("Present",Join(scene.Present.Select(id=>castNames.GetValueOrDefault(id,id)))),
+                    F("Can converse",Join(scene.Participants.Where(p=>p.CanConverse).Select(p=>castNames.GetValueOrDefault(p.PersonId,p.PersonId)))),
+                    F("Can hear",Join(scene.Participants.Where(p=>p.HearsSpeech).Select(p=>castNames.GetValueOrDefault(p.PersonId,p.PersonId)))),
+                    F("Carried by the viewpoint",Join(scene.Possessions.Where(p=>p.HolderId==scene.Viewpoint).Select(p=>p.Name))),
+                    F("Local details",Join(scene.Details.Select(d=>d.Name))),
+                    F("Current pressures",Join((scene.SituationEvidence??[]).Select(s=>s.Label))),
+                    F("Authored opportunities",Join(scene.Choices.Select(c=>c.Label))),
+                    F("Ambience", scene.Ambience), F("Surfaces", Join(scene.Surfaces)),
                     ..MediaFields(scene.Media),
                     F("Containers", Join(scene.Containers)), F("Storage limits", Limits(scene.StorageLimits)),
                     F("Abilities", Join(scene.Capabilities?.Profile.Abilities)), F("Limits", Join(scene.Capabilities?.Profile.Limits)),
                     ..details.Select(detail => F(detail.Label, detail.Description))],
-                Evidence = scene.StorageEvidence.SelectMany(entry => Cite([entry.Evidence], entry.Name))
+                Evidence = Cite(scene.Evidence.Take(3),"Scene source")
+                    .Concat(scene.Participants.SelectMany(p=>Cite(p.Evidence.Take(2),castNames.GetValueOrDefault(p.PersonId,p.PersonId))))
+                    .Concat(scene.StorageEvidence.SelectMany(entry => Cite([entry.Evidence], entry.Name)))
                     .Concat(scene.Capabilities is { } capability ? Cite([capability.Evidence], capability.Basis) : [])
                     .Concat(details.SelectMany(detail => Cite([detail.Evidence], $"{detail.Label} · {detail.Basis}")))
             };
@@ -119,6 +129,9 @@ internal sealed partial class BookReviewRecords
                     F("Environment categories", Join(scene.Environments)), F("Surfaces", Join(scene.Surfaces)),
                     F("Containers", Join(scene.Containers)), F("Storage limits", Limits(scene.StorageLimits)),
                     F("Fixtures", Join(scene.Fixtures)), F("Incidental objects", Join(scene.IncidentalItems)),
+                    ..(scene.World?.Body?.Wardrobe ?? []).Select(w => F($"Wearable · {w.Name}",
+                        WearableReview.Describe(w,scene.World!.Body!.Demands,
+                            id => scene.Actions.First(a => a.Id == id).Label))),
                     F("Allow incidental objects", Yes(scene.AllowIncidentalItems))]
             };
     }
@@ -131,7 +144,7 @@ internal sealed partial class BookReviewRecords
         if (media.Music is { } music)
             yield return F("Instrumental music",$"{music.Theme} · {music.Mood} · tension {music.Tension:0.##}");
         static string Conditions(MediaCondition? when) => when == null ? "" : Join(
-            when.Facts.Concat(when.Situations.Select(p=>$"{p.Key} = {p.Value}"))
+            when.Facts.Concat((when.Wearing ?? []).Select(key=>$"Wearing {key}")).Concat(when.Situations.Select(p=>$"{p.Key} = {p.Value}"))
                 .Concat(when.Items.Select(p=>$"{p.Key} = {p.Value}")).Append(when.Environment).OfType<string>());
         static string Position(SoundPosition p) => $"{p.Metres} m, {p.Material}, pan {p.Pan}";
         foreach (var voice in media.Voices)

@@ -1,0 +1,13 @@
+@using Numa.Core
+@model ValueTuple<string,AdaptationCondition?>
+@{ var (prefix,condition)=Model; }
+<label>Position on the routine<select name="@(prefix+"stance")">
+    <option value="">Any position</option>
+    @foreach(var stance in AdaptationEdit.Stances)
+    {<option value="@stance" selected="@(condition?.Stance==stance)">@SelfAssessment.Label(stance)</option>}
+</select></label>
+<label>Experience when they reflected<select name="@(prefix+"phase")">
+    <option value="">Any history</option>
+    @foreach(var phase in AdaptationEdit.Phases)
+    {<option value="@phase" selected="@(condition?.Phase==phase)">@phase</option>}
+</select></label>

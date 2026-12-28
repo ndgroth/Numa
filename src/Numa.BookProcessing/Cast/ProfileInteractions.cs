@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Numa.Core;
 
 namespace Numa.BookStudio;
 
@@ -10,7 +11,11 @@ internal sealed record InteractionSection(string Subject, string Section, string
 internal static class ProfileInteractions
 {
     private const string Heading = "Interaction with";
-    private static readonly Regex ChapterLink = new(@"\[Chapter\s+([0-9]{1,5})\]\([^)\r\n]+\)",
+    private static readonly Regex ChapterLink = new(@"\[([^\]\r\n]+)\]\(([^)\r\n]+)\)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+    private static readonly Regex ChapterLabel = new(@"^Chapter\s+([0-9]{1,5})(?:$|\s+[·:–—-])",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+    private static readonly Regex ChapterAnchor = new(@"#chapter-([0-9]{1,5})(?:-|>?$)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
     internal static IReadOnlyList<InteractionSection> Read(string profile, string actor, List<string> findings)
@@ -41,8 +46,18 @@ internal static class ProfileInteractions
                 evidence = Slug(title);
                 for (var row = start; row < i; row++)
                     foreach (Match link in ChapterLink.Matches(lines[row]))
-                        if (int.TryParse(link.Groups[1].Value, out var chapter) && chapter is > 0 and <= 5000)
-                            chapters.Add(chapter);
+                    {
+                        // Titles and translated captions can point to the same numbered anchor.
+                        // Never let a mismatched caption silently move evidence between periods.
+                        var titleNumber = ChapterLabel.Match(link.Groups[1].Value);
+                        var anchor = ChapterAnchor.Match(link.Groups[2].Value);
+                        if (!titleNumber.Success && !anchor.Success) continue;
+                        var chapter = int.Parse((anchor.Success ? anchor : titleNumber).Groups[1].Value);
+                        if (chapter is < 1 or > 5000 ||
+                            titleNumber.Success && int.Parse(titleNumber.Groups[1].Value) != chapter)
+                            findings.Add($"{actor} has an invalid or conflicting chapter link at line {row+1}.");
+                        else chapters.Add(chapter);
+                    }
             }
         }
         if (sections.Count > 32)
@@ -133,7 +148,8 @@ internal static class ProfileInteractions
             return "disregard";
         return name switch
         {
-            "femdom interest" => "femdom",
+            "femdom" or "femdom interest" => ProfileCharacteristic.LegacyDomination,
+            "domination" or "domination interest" or "dominance" => "domination",
             "personal desire to inflict physical pain" => "desireToInflictPain",
             "deliberate humiliation" => "humiliation",
             _ => Regex.Replace(name, @" (\p{L}|\d)", match => char.ToUpperInvariant(match.Value[1]).ToString())

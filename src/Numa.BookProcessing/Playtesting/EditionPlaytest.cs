@@ -22,6 +22,8 @@ public sealed record EditionPlaytestReport(
     public RouteReview? RouteReview { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public InitiativeRequestReview? Requests { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public AmbitionCoverage? Ambitions { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ThreadPlaytestReport? ThreadDecisions { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -32,6 +34,16 @@ public sealed record EditionPlaytestReport(
     public IntelligenceReport? Intelligence { get; init; }
     public int ReunionBehaviorsObserved { get; init; }
     public int SourceScenesWithReviewedChoices { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public AgencyCoverage? Agency { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public PlanCoverage? PlannedChoices { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DecisionRepairCoverage? DecisionReplay { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public EditionBenchmark? Benchmark { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ImportEffort? Effort { get; init; }
     public int WorldFallbackScenes { get; init; }
     public int PartialWorldScenes { get; init; }
     public IReadOnlyList<ChoiceComparison> ChoiceComparisons { get; init; } = [];
@@ -43,8 +55,12 @@ public sealed record EditionPlaytestReport(
     public VirtualReaderReport? VirtualReaders { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ImportQualityReport? Quality { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public EditorialQuality? Editorial { get; init; }
     public string? CheckedBookDigest { get; init; }
     public string? CheckedWorldDigest { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ResponseCoverage? Responses { get; init; }
 }
 
 // Exercise the compiled edition with the same state transitions used by the reader.
@@ -64,6 +80,11 @@ public static class EditionPlaytest
         {
             CheckedBookDigest = Convert.ToHexString(package.BookDigest.Span),
             CheckedWorldDigest = Convert.ToHexString(package.WorldDigest.Span),
+            Responses = AgencyPlaytest.CheckResponses(package,token),
+            PlannedChoices = ConsequencePlanning.Measure(package,draft,token),
+            DecisionReplay=DecisionRepairCoverage.Measure(package,draft,source,token),
+            Benchmark=draft.IncludesCompleteSource ? await EditionBenchmark.MeasureAsync(package,token) : null,
+            Ambitions=AmbitionReview.Measure(package,draft,token),
             Quality=source==null ? null : ImportQuality.Inspect(draft,source,token,register),
             Literary=draft.Literary is { } reading ? new(1,reading.Windows,reading.ReviewedWindows,reading.EmptyWindows,
                 reading.Observations.Count,reading.RejectedObservations,draft.Cast.Count(c=>c.Study is { Findings.Count: > 0 }),
@@ -72,9 +93,14 @@ public static class EditionPlaytest
             Histories=histories.Run(package.Book,token),
             VirtualReaders=await VirtualReaders.RunAsync(package,token)
         };
-        return draft.Literary == null ? report : report with
+        if (draft.Literary == null) return report;
+        report = report with
         {
             Intelligence = await IntelligenceReport.MeasureAsync(package,draft,report,token)
+        };
+        return source == null ? report : report with
+        {
+            Editorial = EditorialQuality.Measure(source,draft,report,token)
         };
     }
 
@@ -93,6 +119,7 @@ public static class EditionPlaytest
             s.ViewpointId != FullBookCompiler.BaselineId).ToArray();
         var actions = book.Scenes.SelectMany(s => s.Actions).Concat(book.Rules.Select(r => r.Action)).ToArray();
         var dependencies = actions.SelectMany(a => a.Requires).ToHashSet();
+        var agency = draft.Literary == null ? null : new AgencyPlaytest.Sample(book,dependencies,token);
         var origins = draft.Scenes.SelectMany(s => s.Details).GroupBy(d => d.Basis)
             .ToDictionary(g => g.Key, g => g.Count());
         var visited = new HashSet<string>();
@@ -123,6 +150,7 @@ public static class EditionPlaytest
                 visited.Add(scene.Id);
                 threads.Observe(state);
                 var available = StoryEngine.Available(book, state);
+                agency?.Observe(scene,state,available,token);
                 histories.Observe(state,available);
                 requests.Check(state, scene, available, token);
 
@@ -234,7 +262,7 @@ public static class EditionPlaytest
             draft.Scenes.SelectMany(s => s.SocialNotes ?? []).GroupBy(note => note.Kind).ToDictionary(g => g.Key, g => g.Count()))
             { Behavior = EditionBehavior.Inspect(book), RouteReview = RouteReview.Inspect(book), Requests = requests.Report(),
                 SourceHandoffsPlayed = sourceHandoffs, ReunionBehaviorsObserved = reunions,
-                ChoiceComparisons = comparisons, EarnedCallbacksPlayed = earnedCallbacks,
+                ChoiceComparisons = comparisons, EarnedCallbacksPlayed = earnedCallbacks, Agency=agency?.Report(),
                 WorldFallbackScenes = draft.Scenes.Count(s => s.WorldPreparationNote?.StartsWith(WorldPreparation.SourceFallback, StringComparison.Ordinal) == true),
                 PartialWorldScenes = draft.Scenes.Count(s => s.WorldPreparationNote?.StartsWith(WorldPreparation.PartialReview, StringComparison.Ordinal) == true),
                 SourceScenesWithReviewedChoices = draft.Scenes.Count(s => !s.RoleEnriched && s.Choices.Any(c=>c.RecoveredFromReview)) };
@@ -314,9 +342,7 @@ public static class EditionPlaytest
                     return (difference ?? Result("different actions")) with { EarnedCallbackPlayed = true };
                 }
             }
-            if (!Situations.Visible(book, scene, left).SequenceEqual(Situations.Visible(book, scene, right)) ||
-                !EmotionalContinuity.ObservableBehavior(book, scene, left).SequenceEqual(EmotionalContinuity.ObservableBehavior(book, scene, right)) ||
-                !SceneContinuity.VisibleConditions(book, scene, left).SequenceEqual(SceneContinuity.VisibleConditions(book, scene, right)))
+            if (AgencyPlaytest.VisibleChange(book,scene,left,right))
                 difference ??= Result("different observable conditions");
             if (step == horizon || difference != null && earned.Count == 0) break;
             var shared = actions.FirstOrDefault(a => a.To is { } next && next != scene.Id &&

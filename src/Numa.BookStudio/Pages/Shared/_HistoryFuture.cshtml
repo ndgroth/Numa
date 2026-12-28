@@ -1,0 +1,125 @@
+@model Numa.BookStudio.Pages.HistoriesModel
+@{
+    var path=Model.Selected;
+    var future=path.Future!;
+    var id=Model.Project.Id;
+    var current=Model.Comparison?.CurrentSection;
+}
+<section id="future" class="paper history-brief history-outline" aria-labelledby="future-heading">
+    <p class="kicker">Private editorial review · Contains spoilers</p>
+    <h2 id="future-heading">How does the future change?</h2>
+    <p>After “@path.Story.Commit.Label”, the event in
+        <a asp-page="/Source" asp-route-id="@id" asp-route-paragraph="@path.Later.ParagraphId"
+           asp-fragment="@path.Later.ParagraphId">section @path.LaterChapter</a> no longer happens.
+        Choose “@future.Continue.Label” there to follow these encounters.</p>
+    <p class="hint">Links open the manuscript. The alternative passages are proposed fiction.
+        Readers see only the actions and outcomes available on their own path.</p>
+    @if (Model.Coverage is {} coverage)
+    {
+        <partial name="_FutureCoverage" model="coverage" />
+    }
+    @if (future.Reaction is {} reaction)
+    {
+        <details id="future-reaction">
+            <summary>@Model.ReactionActor · Optional encounter after the intervention</summary>
+            <div class="history-pair">
+                <blockquote>
+                    <a asp-page="/Source" asp-route-id="@id" asp-route-paragraph="@reaction.Earlier.ParagraphId"
+                       asp-fragment="@reaction.Earlier.ParagraphId">Source evidence · Section @path.Chapter</a>
+                    <p>@reaction.Earlier.Quote</p>
+                    <p><strong>In the proposed scene</strong> · @reaction.Trigger</p>
+                    <p><strong>Optional contact</strong> · @reaction.Contact.Label</p>
+                    <p>@reaction.Contact.Passage</p>
+                </blockquote>
+                <blockquote>
+                    <strong>Private interpretation after contact</strong>
+                    <p>What @Model.ReactionActor learns · @reaction.Knowledge</p>
+                    <p>Feeling · @reaction.Emotion</p>
+                    <p>Revised goal · @reaction.Objective</p>
+                </blockquote>
+            </div>
+            <h3>What @Model.Viewpoint can observe</h3>
+            <p>After “@reaction.Wait.Label”, a minute passes. If still present and able to see, @Model.Viewpoint can witness the response.</p>
+            <p>@reaction.Behavior</p>
+            <p><strong>If they meet again</strong> · @reaction.Reunion</p>
+            <p class="hint">The character’s thoughts stay private. Either decision remains available if the reader skips contact or leaves.</p>
+        </details>
+    }
+    @foreach (var row in future.Encounters)
+    {
+        var original=Model.FutureScenes[row.Order];
+        var changed=row.Treatment=="replace";
+        <details id="future-@row.Chapter" open="@(current==row.Chapter)">
+            <summary>Section @row.Chapter · @(changed ? "Replaced" : "Preserved") · @row.Title</summary>
+            <div class="history-pair">
+                <blockquote>
+                    <a asp-page="/Source" asp-route-id="@id" asp-route-paragraph="@row.Evidence.ParagraphId"
+                       asp-fragment="@row.Evidence.ParagraphId">Source evidence · Section @row.Chapter</a>
+                    <p>@row.Evidence.Quote</p>
+                    @if (original.Passage!=row.Evidence.Quote)
+                    {
+                        <p><strong>Original encounter</strong></p>
+                        <p>@original.Passage</p>
+                    }
+                </blockquote>
+                <blockquote>
+                    @if (changed)
+                    {
+                        <strong>This encounter depended on the prevented event.</strong>
+                        <p>After “@path.Story.Pursue.Label”</p>
+                        <p>@row.PursuedPassage</p>
+                        <p>After “@path.Story.Relent.Label”</p>
+                        <p>@row.Passage</p>
+                    }
+                    else
+                    {
+                        <strong>This encounter can still happen independently.</strong>
+                        <p>Both decisions keep the original passage.</p>
+                    }
+                    @if (row.Forward is {} forward)
+                    {
+                        <p><strong>Continue</strong> · @forward.Label</p>
+                        <p>@forward.Passage</p>
+                    }
+                </blockquote>
+            </div>
+        </details>
+    }
+    <h3>Where can the reader go from section @future.Encounters[^1].Chapter?</h3>
+    <div class="history-pair">
+        <blockquote>
+            <strong>Separate ending · @future.Ending.Title</strong>
+            <p>@future.Ending.Label</p>
+            <p>@future.Ending.Outcome</p>
+            <p>@future.Ending.Passage</p>
+            @if (future.PursuitEnding is {} earned)
+            {
+                <strong>Ending earned by “@path.Story.Pursue.Label” · @earned.Title</strong>
+                <p>@earned.Label</p>
+                <p>@earned.Outcome</p>
+                <p>@earned.Passage</p>
+            }
+        </blockquote>
+        <blockquote>
+            @if (future.Return is {} back)
+            {
+                <a asp-page="/Source" asp-route-id="@id" asp-route-paragraph="@back.Evidence.ParagraphId"
+                   asp-fragment="@back.Evidence.ParagraphId">Return to the original path · Section @back.Chapter</a>
+                <p>@back.Evidence.Quote</p>
+                <p><strong>Reader choice</strong> · @back.Action.Label</p>
+                <p>@back.Action.Passage</p>
+                <p><strong>Editorial reason</strong> · @back.Reason</p>
+                <p class="hint">Returning keeps the intervention and grants no knowledge or possessions from skipped scenes.</p>
+            }
+            else
+            {
+                <strong>No return to the original path</strong>
+                <p>The intervention carries through to the end of this path.</p>
+            }
+        </blockquote>
+    </div>
+    @if (Model.Comparison!=null)
+    {
+        <div class="actions"><a href="#next-move">Back to the comparison</a></div>
+    }
+</section>

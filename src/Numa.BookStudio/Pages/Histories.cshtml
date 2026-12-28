@@ -40,6 +40,19 @@
     <p class="kicker">@Model.Viewpoint · Section @path.Chapter</p>
     <h2>@path.Story.Goal</h2>
     <p>@path.Story.Dependency</p>
+    @if (path.RetainedEvent is {} preserved)
+    {
+        <blockquote>
+            <a asp-page="/Source" asp-route-id="@project.Id" asp-route-paragraph="@preserved.ParagraphId"
+               asp-fragment="@preserved.ParagraphId">Independent event preserved · Section @path.LaterChapter</a>
+            <p>@preserved.Quote</p>
+        </blockquote>
+    }
+    @if (path.Future is {} future)
+    {
+        <p><a href="#future">Review the changed future</a> · @future.Encounters.Count later encounters ·
+            @(future.Return==null ? "Separate ending" : "Separate ending or return to the original path")</p>
+    }
     @if (trail?.Reconstruction is {} coverage)
     {
         <p><a href="#outline">Review @coverage.Chapters.Count planned sections</a> · @trail.Encounters.Count included ·
@@ -84,6 +97,7 @@
 @if (Model.Comparison is {} run)
 {
     var sameSection=trail?.Reconstruction?.Chapters.FirstOrDefault(c=>c.Chapter==run.CurrentSection);
+    var later=path.Future?.Encounters.FirstOrDefault(e=>e.Chapter==run.CurrentSection);
     <section class="history-workbench" aria-labelledby="compare">
         <h2 id="compare">Compare the two paths</h2>
         <p>Both start at the same decision. Try the alternative one move at a time. Your saved preview stays where you left it.</p>
@@ -91,7 +105,19 @@
             <section id="original" class="paper">
                 <p class="kicker">Original path</p>
                 <h3>Continue without intervening</h3>
-                @if (sameSection is { Passage:{} original, Evidence:{} source })
+                @if (later!=null)
+                {
+                    <a asp-page="/Source" asp-route-id="@project.Id" asp-route-paragraph="@later.Evidence.ParagraphId"
+                       asp-fragment="@later.Evidence.ParagraphId">Original encounter in section @later.Chapter</a>
+                    <p class="review-value">@Model.FutureScenes[later.Order].Passage</p>
+                }
+                else if (run.Rejoined && path.Future?.Return is {} destination)
+                {
+                    <a asp-page="/Source" asp-route-id="@project.Id" asp-route-paragraph="@destination.Evidence.ParagraphId"
+                       asp-fragment="@destination.Evidence.ParagraphId">Return point in section @destination.Chapter</a>
+                    <p class="review-value">@Model.FutureScenes[destination.Order].Passage</p>
+                }
+                else if (sameSection is { Passage:{} original, Evidence:{} source })
                 {
                     <a asp-page="/Source" asp-route-id="@project.Id" asp-route-paragraph="@source.ParagraphId"
                        asp-fragment="@source.ParagraphId">Original encounter in section @sameSection.Chapter</a>
@@ -148,9 +174,18 @@
                     {
                         <p><strong>@run.Alternative[^1].Label</strong> · @run.Alternative[^1].Result</p>
                     }
-                    <p class="kicker">Section @run.CurrentSection · @(run.Withdrawn ? "Original route restored" : run.Ended ? "Ending" : "Your move")</p>
+                    <p class="kicker">Section @run.CurrentSection · @(run.Withdrawn ? "Original route restored" :
+                        run.Rejoined ? "Rejoined the original path" : run.Ended ? "Ending" : "Your move")</p>
                     <h3>@run.CurrentTitle</h3>
                     <p class="review-value">@run.CurrentPassage</p>
+                    @if (run.Rejoined)
+                    {
+                        <p>The intervention still counts. Skipped events stay skipped. This comparison stops at the return point.</p>
+                    }
+                    else if (later!=null)
+                    {
+                        <p><a href="#future-@later.Chapter">Review what changes in section @later.Chapter</a></p>
+                    }
                     @if (sameSection!=null)
                     {
                         <p><a asp-page="/Histories" asp-all-route-data="Model.Link" asp-route-section="@run.CurrentSection"
@@ -174,7 +209,7 @@
                             <p class="hint">Follow up to @HistoryComparison.AdvanceLimit moves with a single path. Stop before a decision or ending.</p>
                         }
                     }
-                    else if (!run.Ended && !run.Withdrawn) { <p class="notice">No further move is available in this comparison.</p> }
+                    else if (!run.Ended && !run.Withdrawn && !run.Rejoined) { <p class="notice">No further move is available in this comparison.</p> }
                 </div>
                 @if (run.Advanced>0)
                 {
@@ -201,6 +236,10 @@ else if (Model.Notice!=null) { <p class="notice">@Model.Notice</p> }
         <li><strong>@path.Story.Close.Title</strong> · Reach the decision in section @path.LaterChapter.</li>
         <li><strong>@path.Story.Fulfil.Title</strong> · Choose “@path.Story.Pursue.Label”.</li>
         <li><strong>@path.Story.Combine.Title</strong> · First “@path.Story.Prepare.Label”, then “@path.Story.Pursue.Label”.</li>
+        @if (path.Future is {} changed)
+        {
+            <li><strong>@changed.Ending.Title</strong> · Choose “@changed.Continue.Label” in section @path.LaterChapter and follow the changed future.</li>
+        }
         @if (trail is { CarryOn:{} more, Settle:{} settle })
         {
             <li><strong>@settle.Title</strong> · Choose “@more.Label” and follow the remaining encounters.</li>
@@ -211,6 +250,10 @@ else if (Model.Notice!=null) { <p class="notice">@Model.Notice</p> }
         }
     </ul>
 </details>
+@if (path.Future!=null)
+{
+    <partial name="_HistoryFuture" model="Model" />
+}
 @if (trail?.Reconstruction!=null)
 {
     <partial name="_HistoryOutline" model="Model" />

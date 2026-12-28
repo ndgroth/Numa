@@ -79,6 +79,9 @@ public sealed record ReportLink(string Key,string FromId,string ToId,int Delay,s
 
 public sealed record ConversationSubtext(string Conversation,string Intention,string Cue)
 {
+    // The local observer's impression is earned only when this cue is delivered.
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public string? Observation { get; init; }
     public ExperienceRequirement? When { get; init; }
     public string Sense { get; init; } = "sight";
 }

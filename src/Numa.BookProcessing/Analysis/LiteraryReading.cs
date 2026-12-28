@@ -57,6 +57,14 @@ internal sealed class OptionalBehavior : JsonConverter<BehaviorReading>
 public sealed record LiteraryReading(int Version, string SourceHash, int Windows, int ReviewedWindows,
     long Characters, IReadOnlyList<LiteraryObservation> Observations)
 {
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public WholeBookReview? WholeBook { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public ConnectionStudy? Connections { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public InfluenceStudy? Influence { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public OutlookStudy? Outlook { get; init; }
     public IReadOnlyList<DevelopmentReview> Reviews { get; init; } = [];
     public int OmittedThreads { get; init; }
     public int RejectedObservations { get; init; }
@@ -75,15 +83,37 @@ public sealed record LiteraryReading(int Version, string SourceHash, int Windows
 // checkpoints record the rejection without storing an invalid interpretation.
 internal sealed class LiteraryRows<T> : JsonConverter<List<T?>> where T : class
 {
+    internal int? RejectAbove { get; init; }
+    internal Func<JsonElement,int?>? UniqueId { get; init; }
+
     public override List<T?> Read(ref Utf8JsonReader reader,Type type,JsonSerializerOptions options)
     {
         if (reader.TokenType != JsonTokenType.StartArray) throw new JsonException("Supply an array of records.");
         var result = new List<T?>();
+        Dictionary<int,int>? positions = UniqueId == null ? null : [];
         while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
         {
+            if (result.Count == RejectAbove)
+            {
+                // Consume an oversized list without saving its contents or
+                // turning a completed review into a retryable parse error.
+                do { reader.Skip(); } while (reader.Read() && reader.TokenType != JsonTokenType.EndArray);
+                return [];
+            }
             if (result.Count >= 32) throw new JsonException("Too many literary records.");
             var row = JsonElement.ParseValue(ref reader);
-            try { result.Add(row.Deserialize<T>(options)); }
+            try
+            {
+                // Reserve the id before parsing the rest of the verdict.
+                // A malformed duplicate still invalidates its counterpart.
+                if (UniqueId?.Invoke(row) is int id && positions != null && !positions.TryAdd(id,result.Count))
+                {
+                    result[positions[id]]=null;
+                    result.Add(null);
+                    continue;
+                }
+                result.Add(row.Deserialize<T>(options));
+            }
             catch (JsonException) { result.Add(null); }
         }
         return result;
@@ -98,6 +128,7 @@ internal static partial class LiteraryAnalysis
     internal const int Version = 1;
     internal const int WindowLimit = 12;
     internal const int ReviewLimit = 512;
+    internal static readonly string[] Bases = ["source","inference","hypothesis","proposal"];
 
     internal sealed record Note(int Paragraph, string Quote, string Kind, string Basis, string Summary,
         IReadOnlyList<string> People, string? Observer, int Importance);
@@ -131,7 +162,7 @@ internal static partial class LiteraryAnalysis
         when no such moment is evidenced. Always include both arrays, even if nobody is named.
         """;
 
-    internal const string Instructions = ReadingTask + "\n" + """
+    internal const string ObserverInstructions = ReadingTask + "\n" + """
         these paragraphs or use []. Set observer to the exact name from people whose experience
         the quote depicts. For a discovery, suspicion, belief, plan, deliberate pretense, concealment,
         or retraction, name the person doing or thinking it. For a guess about another person's
@@ -144,13 +175,64 @@ internal static partial class LiteraryAnalysis
         and separate from public introductions. Always include both arrays, even if empty.
         """;
 
+    internal const string Instructions = """
+        NUMA_LITERARY_READING_V1. Return BOTH people and observations in one JSON object.
+        Read every numbered paragraph. Keep the cast roles and introductions public and neutral.
+        Each cast quote must include that person's exact name. Record hidden motives only in
+        observations. Keep up to 12 significant moments across the passage, including brief
+        answers, changes of mind, withheld information, quiet routines, loyalties, evidence,
+        access, costs, physical custody, places and deadlines. Separate triggers from responses.
+
+        For EACH observation first identify WHO is acting, speaking, thinking or perceiving.
+        Put that exact name in observer. Include that name AND the other participants in people.
+        For speech, pretense and concealment the speaker is the observer. For hearing a report
+        the listener is the observer. For suspicions and guesses about what someone else knows,
+        name the person guessing. A stated doubt is source evidence of doubt. Use null only for
+        an impersonal event or genuinely uncertain attribution. Presence alone implies no belief.
+        Never invent an experience. Use at most four distinct names copied from these paragraphs.
+
+        For a short exchange quote the WHOLE sentence (up to 240 characters). Keep the names,
+        the subject and words showing intent together. For longer passages copy a distinctive,
+        continuous, verbatim phrase from one paragraph. Write the summary in the source language
+        in at most 240 characters. Use basis source for what is shown, including a claim as a
+        claim, inference for a supported reading, hypothesis for ambiguity, proposal for a
+        possible interaction. Importance 3 is pivotal, 2 recurring, 1 local.
+        Allowed kinds are event, choice, promise, clue, revelation, belief, motive, relationship,
+        routine, constraint, place, object, institution. Use choice for deliberate deception,
+        event for hearing a report, belief for accepting or doubting it, relationship for trust.
+
+        Shape of an observation for a statement to another person, using placeholders:
+        {"paragraph":1,"quote":"exact sentence","kind":"event","basis":"source",
+        "summary":"what was said","people":["speaker name","listener name"],
+        "observer":"speaker name","importance":2}
+        Return an empty observations array if no significant moments are supported.
+        """;
+
     // A shifted paragraph ordinal is recoverable only when one exact quote
     // in the supplied window determines the correction without guessing.
-    internal static int Locate(ReadingWindow window, int number, string? quote)
+    internal static int Locate(ReadingWindow window,int number,string? quote,out string exact)
     {
+        exact = quote ?? "";
         if (!StudioSource.Short(quote,240)) return -1;
-        if (number >= 1 && number <= window.Paragraphs.Count &&
-            window.Paragraphs[number-1].Text.Contains(quote!,StringComparison.Ordinal)) return number-1;
+        if (number >= 1 && number <= window.Paragraphs.Count)
+        {
+            var text = window.Paragraphs[number-1].Text;
+            if (text.Contains(exact,StringComparison.Ordinal)) return number-1;
+            // Some readers straighten quotation marks. Compare only within
+            // the numbered paragraph and return its original source slice.
+            if (exact.IndexOfAny(['"','\'','“','”','’','‘']) >= 0)
+            {
+                static string Straight(string s) => s.Replace('“','"').Replace('”','"').Replace('’','\'').Replace('‘','\'');
+                var paragraph = Straight(text);
+                var words = Straight(exact);
+                int start = paragraph.IndexOf(words,StringComparison.Ordinal);
+                if (start >= 0 && start == paragraph.LastIndexOf(words,StringComparison.Ordinal))
+                {
+                    exact = text.Substring(start,words.Length);
+                    return number-1;
+                }
+            }
+        }
         var index = -1;
         for (var i = 0; i < window.Paragraphs.Count; i++)
         {
@@ -161,16 +243,43 @@ internal static partial class LiteraryAnalysis
         return index;
     }
 
-    internal static IReadOnlyList<LiteraryObservation> Bind(ReadingWindow window, IReadOnlyList<Note?>? notes)
+    // A model can insert spaces inside a name. Only a single matching
+    // cast spelling present verbatim in the already located quote can
+    // resolve this. Never change a quote, invent an observer or merge names.
+    private static Note RebindNames(ReadingWindow window,Note note,IReadOnlyList<CastSighting> people)
+    {
+        if (note.People is not { Count: > 0 and <= 4 }) return note;
+        var result = note;
+        foreach (var name in note.People)
+        {
+            if (name is not { Length: >= 3 and <= 120 } || !name.Contains(' ') ||
+                window.Paragraphs.Any(p => p.Text.Contains(name,StringComparison.Ordinal))) continue;
+            var spelling = name.Replace(" ","",StringComparison.Ordinal);
+            var matches = people.Where(p => p?.Name is { Length: > 0 and <= 120 } &&
+                    p.Name.Replace(" ","",StringComparison.Ordinal) == spelling &&
+                    note.Quote.Contains(p.Name,StringComparison.Ordinal) &&
+                    BookProjectImporter.ContainsPhrase(note.Quote,p.Name))
+                .Select(p => p.Name).Distinct().ToArray();
+            if (matches is not [var exact]) continue;
+            result = result with { Observer=result.Observer == name ? exact : result.Observer,
+                People=result.People.Select(n => n == name ? exact : n).ToArray() };
+        }
+        return result;
+    }
+
+    internal static IReadOnlyList<LiteraryObservation> Bind(ReadingWindow window,IReadOnlyList<Note?>? notes,
+        IReadOnlyList<CastSighting>? people=null)
     {
         if (notes is null || notes.Count > WindowLimit * 2)
             throw new InvalidDataException("Return up to twelve observations per passage.");
         var result = new List<LiteraryObservation>(notes.Count);
-        foreach (var note in notes)
+        foreach (var raw in notes)
         {
-            if (note == null) continue;
-            var index = Locate(window,note.Paragraph,note.Quote);
+            if (raw == null) continue;
+            var index = Locate(window,raw.Paragraph,raw.Quote,out var exact);
             if (index < 0) continue;
+            var note = raw.Quote == exact ? raw : raw with { Quote=exact };
+            if (people != null) note = RebindNames(window,note,people);
             var observation = new LiteraryObservation(window.Chapter, new(window.Paragraphs[index].Id, note.Quote),
                 note.Kind, note.Basis, note.Summary, note.People, note.Observer, note.Importance);
             if (!Valid(observation) || note.People.Any(name => !window.Paragraphs.Any(p => p.Text.Contains(name, StringComparison.Ordinal))))
@@ -178,16 +287,30 @@ internal static partial class LiteraryAnalysis
             result.Add(observation);
         }
         if (result.Count == 0 && notes.Count > 0)
+        {
+            if (notes.Any(n => n != null && !LiteraryCue.SupportedKind(n.Kind)))
+                throw new InvalidDataException($"Every observation needs one of these kinds only: {string.Join(", ",LiteraryCue.Kinds)}.");
+            if (notes.Any(UnknownObserver))
+                throw new InvalidDataException("In each observation observer must be an exact name in that observation's people array. " +
+                    "Use the person doing or thinking the action, even in third-person narration. For a belief, name the believer. " +
+                    "For uncertain attribution use null.");
+            if (notes.Any(n => n?.People?.Any(name => name != null &&
+                !window.Paragraphs.Any(p => p.Text.Contains(name,StringComparison.Ordinal))) == true))
+                throw new InvalidDataException("Copy names exactly from the paragraph, including spaces within each name. " +
+                    "Never split or join words. Check every name in people and observer against the original text.");
             throw new InvalidDataException("Cite a short exact phrase in its numbered paragraph and only names present in the passage.");
+        }
         // A modest overrun needs no second full-text request. The importer
         // counts every dropped observation against the original response.
         return result.Count <= WindowLimit ? result :
             result.OrderByDescending(o=>o.Importance).Take(WindowLimit).ToArray();
     }
 
+    internal static bool UnknownObserver(Note? note) =>
+        note is { Observer:{ } observer, People:{ } people } && !people.Contains(observer,StringComparer.Ordinal);
+
     private static bool Valid(LiteraryObservation observation) =>
-        observation is { Importance: >= 1 and <= 3, People.Count: <= 4,
-            Basis: "source" or "inference" or "hypothesis" or "proposal" } &&
+        observation is { Importance: >= 1 and <= 3, People.Count: <= 4 } && Bases.Contains(observation.Basis) &&
         LiteraryCue.SupportedKind(observation.Kind) &&
         StudioSource.Short(observation.Summary, 240) && observation.People.All(name => StudioSource.Short(name, 120)) &&
         observation.People.Distinct(StringComparer.Ordinal).Count() == observation.People.Count &&
@@ -196,6 +319,10 @@ internal static partial class LiteraryAnalysis
     internal static List<string> Problems(LiteraryReading? reading, ImportedBook source)
     {
         if (reading is null) return [];
+        if (reading.Connections is {} study && !NarrativeConnections.Valid(study,source))
+            return ["Recheck narrative connections against the original passages."];
+        if (reading.WholeBook is { } wholeBook && !WholeBookAnalysis.Valid(wholeBook,source))
+            return ["Check the whole-book review against the imported paragraphs and rebuild the analysis."];
         if (reading.Version != Version || reading.SourceHash != source.Sha256 ||
             reading.Windows < 1 || reading.ReviewedWindows != reading.Windows || reading.Observations is null ||
             reading.RejectedObservations < 0 || reading.UnverifiedGroups < 0 || reading.EmptyWindows < 0 || reading.EmptyWindows > reading.Windows ||
@@ -217,6 +344,8 @@ internal static partial class LiteraryAnalysis
                 return ["Check the source, attribution and quotation for each literary observation."];
             citations[item.Evidence] = (p.index, p.Text.IndexOf(item.Evidence.Quote, StringComparison.Ordinal));
         }
+        if (reading.WholeBook?.Hierarchy?.Matches(reading.Observations)==false)
+            return ["The chapter map no longer matches the original literary observations."];
         var observed = reading.Observations.ToLookup(o=>o.Evidence);
         if (reading.Assessment is {} assessment)
         {

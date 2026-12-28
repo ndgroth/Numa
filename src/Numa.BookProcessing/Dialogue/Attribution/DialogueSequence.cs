@@ -19,8 +19,30 @@ internal sealed partial class DialogueAttribution
         if (parts.Count < 2 || parts[^1] is not { FocusStart: 0 } focus || Blocked(focus.Narrative) ||
             !scene.Passage.Contains(scene.Evidence[0].Quote, StringComparison.Ordinal)) yield break;
         var reaction = Reaction().Match(focus.Text.Trim());
+        // A visible reaction can share a sentence with an action by one
+        // of the two speakers. A mentioned stranger cannot extend the exchange.
+        if (!reaction.Success && Simultaneous().Match(focus.Narrative.Trim()) is { Success:true } joined &&
+            names.Identify(joined.Groups["name"].Value) is { } participant && participant != scene.Viewpoint &&
+            parts.SkipLast(1).TakeLast(2).Any(p => ExplicitTurn(p)?.Actor == participant))
+            reaction = Reaction().Match(joined.Groups["reaction"].Value+".");
         if (!(reaction.Success && names.Identify(reaction.Groups["name"].Value) == scene.Viewpoint) &&
-            ExplicitTurn(focus)?.Actor != scene.Viewpoint) yield break;
+            ExplicitTurn(focus)?.Actor != scene.Viewpoint)
+        {
+            // A third person can witness both participants. Only attribute
+            // the two uninterrupted, explicitly tagged turns immediately
+            // preceding an observation that names those same two people.
+            if (parts.Count<3 || VisualObserver().Match(focus.Narrative.Trim()) is not { Success:true } observer ||
+                names.Identify(observer.Groups["name"].Value)!=scene.Viewpoint ||
+                ExplicitTurn(parts[^2]) is not { Actor:{} second } reply ||
+                ExplicitTurn(parts[^3]) is not { Actor:{} first } opening ||
+                first==second || first==scene.Viewpoint || second==scene.Viewpoint) yield break;
+            var seen=Participants().Matches(focus.Narrative).Select(m=>names.Identify(m.Value))
+                .OfType<string>().Where(id=>id!=scene.Viewpoint).ToHashSet(StringComparer.Ordinal);
+            if (!seen.SetEquals([first,second])) yield break;
+            yield return reply;
+            yield return opening;
+            yield break;
+        }
         var others = new HashSet<string>();
         for (var i = parts.Count - 2; i >= 0; i--)
         {
@@ -30,6 +52,11 @@ internal sealed partial class DialogueAttribution
             yield return turn;
         }
     }
+
+    [GeneratedRegex(@"^" + Person + @" (?:saw|sees|watched|watches|noticed|notices)\b[^.!?]{1,230}[.!]$",RegexOptions.CultureInvariant,100)]
+    private static partial Regex VisualObserver();
+    [GeneratedRegex(@"\b"+Person+@"\b",RegexOptions.CultureInvariant,100)]
+    private static partial Regex Participants();
 
     private DialogueTurn? ExplicitTurn(ParticipationPassage part)
     {
@@ -45,6 +72,8 @@ internal sealed partial class DialogueAttribution
 
     [GeneratedRegex(@"^" + Person + @" (?:nodded|shook (?:his|her|their) head|looked up|listened|said nothing|fell silent|held up (?:his|her|their) hand|waited for (?:the|an) answer|laughed|smiled|frowned|shrugged)(?: in (?:reply|response))?[.!]$", RegexOptions.CultureInvariant, 100)]
     private static partial Regex Reaction();
+    [GeneratedRegex(@"^(?<reaction>[^.!?]{2,130}) (?:as|while) " + Person + @" [^.!?]+[.!]$",RegexOptions.CultureInvariant,100)]
+    private static partial Regex Simultaneous();
     [GeneratedRegex(@"^(?:" + Person + @"\s+" + Verb + "|" + Verb + @"\s+" + Person + @")[.,:!?]?$", RegexOptions.CultureInvariant, 100)]
     private static partial Regex ShortTag();
 

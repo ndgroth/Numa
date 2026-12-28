@@ -74,13 +74,16 @@ internal static class OpeningDiscoveryChecks
 
         await using var services = new ServiceCollection().AddLogging().BuildServiceProvider();
         await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
-        async Task<string> Render(ReadingView opening) => await renderer.Dispatcher.InvokeAsync(async () =>
+        async Task<string> Render(ReadingView opening,bool hideArt=false) => await renderer.Dispatcher.InvokeAsync(async () =>
         {
             var picker = await renderer.RenderComponentAsync<ReaderOpening>(ParameterView.FromDictionary(
-                new Dictionary<string, object?> { [nameof(ReaderOpening.View)] = opening }));
+                new Dictionary<string, object?> { [nameof(ReaderOpening.View)] = opening,[nameof(ReaderOpening.HideArt)]=hideArt }));
             return picker.ToHtmlString();
         });
         var html = await Render(view);
+        var pictured=view with {Personas=[navigator with { PortraitUrl="/portraits/test.jpg" },engineer,captain]};
+        Check.That((await Render(pictured)).Contains("/portraits/test.jpg") &&
+            !(await Render(pictured,true)).Contains("/portraits/test.jpg"),"an explicit media preference suppresses the opening portrait");
         Check.That(html.Contains("Name, alias or role") && html.Contains("Appears in chapter") &&
             html.Contains("value=\"F\"") && html.Contains("Earliest start") && html.Contains("Most chapters") &&
             html.Contains("Compare routes") && !html.Contains(navigator.ActionId),

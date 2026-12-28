@@ -5,13 +5,29 @@ using Numa.Web.Services;
 
 namespace Numa.BookStudio;
 
+// Independently selected server-side providers. Do not let a manuscript
+// or a model response select the reviewer.
+internal sealed class EditorialModels(IStoryProvider writer,IStoryProvider reviewer) : IStoryProvider
+{
+    internal IStoryProvider Reviewer { get; } = reviewer;
+    internal EditorialSpecialist? Specialist { get; init; }
+    public bool Enabled => writer.Enabled;
+    public Task<JsonElement?> AskAsync(StoryTask task,string instruction,object input,int maxTokens,
+        CancellationToken cancellationToken=default) =>
+        writer.AskAsync(task,instruction,input,maxTokens,cancellationToken);
+    public Task<JsonElement?> AskStructuredAsync(StoryTask task,string instruction,object input,JsonElement schema,
+        int maxTokens,CancellationToken cancellationToken=default) =>
+        writer.AskStructuredAsync(task,instruction,input,schema,maxTokens,cancellationToken);
+}
+
 internal static partial class LiteraryAnalysis
 {
     internal static IStoryProvider Extractor(IStoryProvider provider) =>
         provider is OpenRouterClient router ? router.ForLiteraryAnalysis(critique: false) : provider;
 
     internal static IStoryProvider Critic(IStoryProvider provider) =>
-        provider is OpenRouterClient router ? router.ForLiteraryAnalysis(critique: true) : provider;
+        provider is EditorialModels pair ? pair.Reviewer :
+            provider is OpenRouterClient router ? router.ForLiteraryAnalysis(critique: true) : provider;
 
     internal sealed record Result(LiteraryReading Reading, List<ManuscriptThread> Threads);
     private sealed record Link(int From, int To, string Relation, string Interpretation,

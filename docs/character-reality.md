@@ -50,6 +50,49 @@ Use a `dispositions` entry for each actor's emotion, preference, fear, attachmen
 
 Reader gates check the viewpoint's own state. For an independent character, `subtext` can name a prepared social `conversation` and a `when` condition on its first speaker. Put the concealed purpose in `intention` and the perceptible gesture in `cue`. Only the cue can accompany the spoken line. Use a `sense` other than sight for an audible or otherwise perceptible cue.
 
+### When a gesture changes a decision
+
+Format 53 adds an optional `observation` key to a conversation’s subtext. In the cited world rules, first prepare a social conversation, for example a courier asking about the time when Mira asks about the ferry. Use its key in the character rules. Keep the courier’s purpose in the private field. Write the visible gesture and Mira’s possible reading separately.
+
+```json
+{
+  "subtext": [
+    {
+      "conversation": "deflect",
+      "intention": "The courier hopes to conceal a missed appointment.",
+      "sense": "sight",
+      "cue": "The courier smooths a cuff.",
+      "observation": "gesture"
+    }
+  ],
+  "impressions": [
+    {
+      "key": "gesture", "observerId": "mira", "kind": "clue",
+      "text": "The courier smooths a cuff.",
+      "interpretation": "Mira thinks the courier is asking her to hurry.",
+      "correctionKey": "thread"
+    },
+    {
+      "key": "thread", "observerId": "mira", "kind": "clue",
+      "actionId": "Inspect the loose thread",
+      "text": "The thread is frayed."
+    }
+  ],
+  "gates": [
+    { "actionId": "Hurry to the gangway", "requires": { "key": "gesture", "state": "interpreted" } },
+    { "actionId": "Wait for the bell", "requires": { "key": "gesture", "state": "observed" } }
+  ]
+}
+```
+
+Give the linked clue exactly the same wording as the cue. Leave its `actionId` empty. The exchange must occur and the viewpoint must perceive the detail before the clue enters their history. Keep both the gesture and the guess out of the opening passage. A failed exchange leaves neither behind.
+
+The first decision becomes available while Mira interprets the gesture as impatience. Once she inspects the thread, the gesture remains an observation and the earlier inference no longer governs her choices. The second decision becomes available. The thread gives Mira no knowledge of the courier’s appointment. Use `retentionMinutes` to limit how long either reading can influence the current encounter. A fork before the conversation starts without this impression.
+
+Check sight and sound separately. Glass can leave the gesture visible while blocking the question. Through a door a listener may receive an authored fragment without seeing the cuff. A loud voice can carry farther than a separate click of a clasp. A bystander can see a gesture while the intended recipient alone understands the words. An unheard question creates no obligation to answer it.
+
+Run `dotnet run --project tests/Numa.Checks -- --character-continuity` to exercise the editor, compiled choices, offline reader, saves, forks and provider requests using an in-memory provider. The provider context distinguishes observed wording from a current viewpoint interpretation and excludes the concealed purpose.
+
 ## Groups and reports
 
 A `groups` entry specifies a shared `interest`, a list of `members`, a `supportKey` for each person's own disposition and a `quorum`. A meeting needs at least two present members, enough participants for the quorum and a common language. Each strong stance contributes one vote. Present members learn the `agreed` or `divided` outcome. Another member's vote does not reveal their private reasons.

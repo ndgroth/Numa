@@ -27,6 +27,7 @@ public sealed record SoundFrame(string Location, string Scene, string Passage, s
     public int Chapter { get; init; }
     public bool KeepExpositionQuiet { get; init; }
     public bool AnchoredFoley { get; init; }
+    internal bool ArticleContact { get; init; }
     public PassageSound[] PassageSounds { get; init; } = [];
     public IReadOnlyList<SoundAnchor> Anchors { get; init; } = [];
     [System.Text.Json.Serialization.JsonIgnore]
@@ -114,7 +115,7 @@ public sealed record SoundFrame(string Location, string Scene, string Passage, s
         PriorSound? earlier = null;
         var recent = samePlace && scene.Interventions.Count == 0
             ? RecentOutcomes(edition.Book,reading,scene,moment,changed,clipped,out earlier) : [];
-        var (sounds, anchors, score) = SoundsOnPage(edition.Book,parts,moment,text,from,through,passage,outcome,changed);
+        var (sounds, anchors, score) = SoundsOnPage(edition.Book,state,parts,moment,text,from,through,passage,outcome,changed,out var contact);
         if (baseline!=null && parts.Scene.OmittedSounds?.Contains((baseline,0))==true)
             baseline=null;
         var stageStart = Math.Max(window.Start,Math.Max(parts.VisibleStart,departing ? 0 : parts.ArrivalStart ?? 0));
@@ -161,7 +162,7 @@ public sealed record SoundFrame(string Location, string Scene, string Passage, s
             with { Arrival = moved && !departing, EnvironmentChange = changed, Chapter = scene.Chapter, AnchoredFoley=true,
                 Daypart = (state.Minute % 1440) switch { <360 or >=1320 => "night", <720 => "morning",
                     <1080 => "afternoon", _ => "evening" },
-                PassageSounds = sounds, Anchors = anchors, Positions = positions,
+                PassageSounds = sounds, Anchors = anchors, Positions = positions, ArticleContact=contact,
                 SourceWindow = score is null ? null : new(parts,text,from,through),
                 FocusScene = moment.Narration is null || moment.SceneId==scene.Id ? null : edition.Scene(moment.SceneId),
                 ContinuingKeys = continuing.Where(c=>stage.Beds.Contains(c.Sound.Cue))
@@ -220,9 +221,10 @@ public sealed record SoundFrame(string Location, string Scene, string Passage, s
     }
 
     private static (PassageSound[] Sounds, IReadOnlyList<SoundAnchor> Anchors, SourceAudio? Score) SoundsOnPage(BookEdition book,
-        PassageLayout.PassageParts parts,Moment moment,string text,int from,int through,string passage,string? outcome,
-        bool environmentChange)
+        Reading state,PassageLayout.PassageParts parts,Moment moment,string text,int from,int through,string passage,string? outcome,
+        bool environmentChange,out bool contactOnPage)
     {
+        contactOnPage=false;
         var sounds = new List<PassageSound>();
         var resolved = new List<(string Key, string Cue, int End, string Evidence, DescribedSound? Design)>();
         var names = FeminineNames.GetValue(book,SoundDirector.FeminineSoundNames);
@@ -262,6 +264,28 @@ public sealed record SoundFrame(string Location, string Scene, string Passage, s
             // A same-place receipt may carry an older setting as context.
             // Only sounds with evidence in this turn can fire again.
             if (outcome is null || index >= parts.OutcomeEnd) ScanVisible(passage,index,"visible-");
+        }
+        // Use the current page's own words. An inventory label, a prior
+        // chapter or another speaker's private recognition cannot start a cue.
+        if (!environmentChange && moment.Detour==null && parts.Scene.World?.Body?.Wardrobe is not null)
+        {
+            var minimum=Math.Max(parts.VisibleStart,Math.Max(0,from-StorySound.MaximumSoundEvidenceLength));
+            if (parts.ArrivalStart is { } arrived) minimum=Math.Max(arrived,minimum);
+            if (minimum<through)
+            foreach (var contact in Wardrobe.Contacts(book,parts.Scene,state))
+            {
+                var start=text.IndexOf(contact.Text,minimum,through-minimum,StringComparison.Ordinal);
+                var end=start+contact.Text.Length;
+                if (start<0 || end<=from) continue;
+                contactOnPage=true;
+                resolved.RemoveAll(a=>a.End>start && a.End<=end && !StorySound.Ambiences.Contains(a.Cue));
+                if (parts.ArrivalStart is { } onset)
+                    sounds.RemoveAll(c=>onset+parts.Opening.Position(c.Start)-parts.OpeningOffset>=start &&
+                        onset+parts.Opening.Position(c.Start+c.Length)-parts.OpeningOffset<=end &&
+                        !StorySound.Ambiences.Contains(c.Cue));
+                if (contact.Effect is { } effect)
+                    Add($"{effect}:contact-{start}",effect,start,end);
+            }
         }
         if (resolved.Count == 0) return ([..sounds],[],score);
         var anchors = new List<SoundAnchor>(resolved.Count);

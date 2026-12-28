@@ -2,7 +2,25 @@ namespace Numa.Core;
 
 public static partial class CharacterReality
 {
-    internal static bool ExposesPrivate(Scene scene,Reading state,Func<string?,bool> mentions)
+    // Retain the origin, route and speaker's audience when a later scene
+    // refers back to a gesture. A corrected guess no longer counts as support.
+    internal static bool RecallsSubtext(BookEdition book,Scene scene,Reading state,Func<string,bool> matches)
+    {
+        var seen=new HashSet<string>(StringComparer.Ordinal);
+        foreach (var e in state.ExperienceHistory.TakeLast(4096).Reverse())
+        {
+            if (e.ActorId!=scene.ViewpointId || e.Revision>state.Revision || e.Minute>state.Minute ||
+                e.Kind!="impression" || !seen.Add(e.Key) || !Current(state,e) ||
+                e.State is not ("observed" or "interpreted") || book.FindScene(e.SceneId) is not {} source ||
+                source.ViewpointId!=scene.ViewpointId || source.HistoryScope!=scene.HistoryScope ||
+                source.World?.Reality?.Subtext.FirstOrDefault(c=>c.Observation==e.Key) is not {} cue) continue;
+            if (matches(cue.Cue) || e.State=="interpreted" && e.Detail!=null && matches(e.Detail)) return true;
+        }
+        return false;
+    }
+
+    internal static bool ExposesPrivate(Scene scene,Reading state,Func<string?,bool> mentions,
+        ConversationSubtext? delivering=null)
     {
         foreach(var rule in scene.World?.Narrative ?? [])
             foreach(var text in new[]{rule.Text,rule.OnExpiry}.OfType<string>())
@@ -10,6 +28,19 @@ public static partial class CharacterReality
                     e.Narrative is { } known && (known.Line==text || known.Title==text)))return true;
         if (scene.World?.Reality is not { } rules) return false;
         var viewer = scene.ViewpointId;
+        bool Observed(ConversationSubtext cue)
+        {
+            if (ReferenceEquals(cue,delivering)) return true;
+            if (cue.Observation is {} key)
+            {
+                var impression=Latest(state,viewer,key);
+                return impression is { Kind:"impression",State:"observed" or "interpreted" } &&
+                    impression.SceneId==scene.Id && Current(state,impression);
+            }
+            return state.SocialHistory.TakeLast(4096).Any(e=>e.Kind=="exchange" && e.SubjectId==viewer &&
+                e.SceneId==scene.Id && e.Key==cue.Conversation && e.Revision<=state.Revision && e.Minute<=state.Minute &&
+                (e.Detail==cue.Cue || e.Detail?.StartsWith(cue.Cue+"\n\n",StringComparison.Ordinal)==true));
+        }
         bool Unknown(string actor,string key,string? words)
         {
             if (!mentions(words)) return false;
@@ -34,7 +65,9 @@ public static partial class CharacterReality
             if ((question.ActorId!=viewer || SourceReceipt(scene,state,viewer,question.Trigger)==null) &&
                 question.Alternatives.Any(a=>mentions(a.Text) || mentions(a.Counterexample))) return true;
         foreach (var i in rules.Impressions)
-            if (Unknown(i.ObserverId,i.Key,i.Text) || Unknown(i.ObserverId,i.Key,i.Interpretation)) return true;
+            if (Unknown(i.ObserverId,i.Key,i.Interpretation) ||
+                Unknown(i.ObserverId,i.Key,i.Text) && (i.ObserverId!=viewer ||
+                    !rules.Subtext.Any(s=>s.Observation==i.Key && Observed(s)))) return true;
         foreach (var d in rules.Deductions)
             if (Unknown(d.ActorId,d.Key,d.Hypothesis) || Unknown(d.ActorId,d.Key,d.Conclusion) ||
                 Unknown(d.ActorId,d.Key,d.Refutation)) return true;
@@ -50,6 +83,7 @@ public static partial class CharacterReality
         }
         foreach (var link in rules.Reports)
             if (Unknown(link.ToId,link.Key,link.Report)) return true;
-        return rules.Subtext.Any(s=>mentions(s.Intention));
+        return rules.Subtext.Any(s=>mentions(s.Intention) ||
+            mentions(s.Cue) && !rules.Subtext.Any(other=>other.Cue==s.Cue && Observed(other)));
     }
 }

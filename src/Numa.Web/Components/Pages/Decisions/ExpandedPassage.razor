@@ -1,0 +1,18 @@
+@namespace Numa.Web.Components.Pages
+@* Never interpret model text as markup or as authored speaker and media offsets. *@
+@foreach (var paragraph in paragraphs)
+{
+    <p>@paragraph</p>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Text { get; set; } = "";
+    private string? previous;
+    private string[] paragraphs=[];
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(previous,Text)) return;
+        previous=Text;
+        paragraphs=Text.ReplaceLineEndings("\n").Split("\n\n",StringSplitOptions.RemoveEmptyEntries);
+    }
+}

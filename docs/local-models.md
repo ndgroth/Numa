@@ -1,4 +1,32 @@
-# Local action scoring and speaker review
+# Local models in the reader and Book Studio
+
+The Development settings in [the reader](../src/Numa.Web/appsettings.Development.json) and [Book Studio](../src/Numa.BookStudio/appsettings.Development.json) select installed Ollama models by task. The two hosts use the same local server at `127.0.0.1:11434`. Restart each host after changing its settings.
+
+| Task | Default model | Setting under `Numa:Ai` |
+| --- | --- | --- |
+| Live writing, dialogue and review in the reader, review in Studio | Qwen 3.5 9B | `LocalModels:Reader` |
+| Character and relationship evidence | Qwen 3.5 9B | `LocalProfiles:Model` |
+| Typed action suggestions | Qwen 3.5 9B | `LocalInterpretation:Model` |
+| Studio preview prose | Astrea R8 Chat 9B Q4_K_M | `LocalModels:Draft` |
+| Studio second opinion on two speakers | Astrea R8 Chat 9B Q4_K_M | `LocalModels:SpeakerReview` |
+| Studio alternative wording with a word limit | Gemma 4 12B IQ4_XS | `LocalModels:ConstrainedDraft` |
+| Semantic recall when enabled | BGE-M3 | `SemanticRecall:Model` |
+
+The live reader keeps one writing model for the turn to avoid reloading weights between writing and checking. Ordinary Live AI still needs a signed-in reader and permission for that reading or prompt. Authored mode stays the default. Local writing uses no credits. The writing adapter checks that the installed tag is local before sending a passage. Missing models, oversized prompts, partial answers and invalid output leave the existing fallback in control. No failed local writing request is retried on a hosted provider.
+
+Narration can use public forms of address, observed speech, time and physical constraints visible to the viewpoint. In a private exchange the other speaker can receive up to four additional facts visible to both participants. The author’s private character register stays outside these prompts.
+
+Studio requests a separate model for review of a word-limited alternative. It checks both installed model digests, the word count and continuity. A suggestion needs the editor’s approval before it changes the book. A speaker opinion uses numbered clues and cannot overwrite a confirmed attribution.
+
+Manuscript processing, media, reader treatment requests and explicit expansion retain their own hosted routes, permissions and costs. Setting `Numa__Ai__LocalModels__Enabled=false` restores the previous provider for writing and Studio opinions. Profile analysis, action matching and semantic recall have independent settings. Production and Home do not opt into these Development writing defaults.
+
+After a Debug build, run the following from the solution root. Omit `--live` for offline checks. The live check sends an independent ferry scene and numbered speaker clues to Ollama. It never uses an external account.
+
+```powershell
+dotnet tests/Numa.Checks/bin/Debug/net11.0/Numa.Checks.dll --local-model-routing --live
+```
+
+## Local action scoring
 
 The reader can use a small linear model to score typed requests against eligible actions after the existing parser. The reader asks for confirmation before committing a suggested action. The scorer uses the request and supplied choice labels. Low scores and close results pass through to the usual local or configured provider fallback. Book Studio uses the same reader path in its preview.
 

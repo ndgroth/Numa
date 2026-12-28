@@ -46,6 +46,37 @@ function lightingPreferences(saved, fallback = lightingDefaults) {
     };
 }
 const stored = read(key);
+// Independent of presets, profiles, reading history and provider requests.
+const noticeKey = "numa.content-notices.v1";
+const noticeAxes = ["intensity","language","detail","violence","sexual"];
+const noticeOptions = ["all","brief","hideArt","muteVoice","muteEffects"];
+function noticeSettings() {
+    const stored = read(noticeKey);
+    const limits = Object.fromEntries(noticeOptions.map(k=>[k,stored?.[k]===true]));
+    for (const axis of noticeAxes)
+        limits[axis] = [1,2,3,4].includes(stored?.[axis]) ? stored[axis] : 4;
+    return limits;
+}
+let notices = noticeSettings();
+// Only explicit choices in the preferences form are saved. A one-off
+// reading, story action, passage, book identifier or AI reply never is.
+const treatmentKey="numa.narrative-levels.v1";
+function validLevels(value) {
+    if (!value || Array.isArray(value) || typeof value!=="object") return {};
+    return Object.fromEntries(Object.entries(value).filter(([k,v])=>
+        /^[a-z]{2,24}$/.test(k) && Number.isInteger(v) && v>=0 && v<=3).slice(0,32));
+}
+window.numaTreatmentLevels={
+    read:()=>validLevels(read(treatmentKey)),
+    save:value=>localStorage.setItem(treatmentKey,JSON.stringify(validLevels(value)))
+};
+window.numaPauseForNotice = levels => notices.all || levels.some(row =>
+    noticeAxes.some((name,i) => row[i] >= notices[name]));
+window.numaPassageSettings = levels => ({
+    pause:levels.length>0 && window.numaPauseForNotice(levels),
+    brief:levels.length>0 && notices.brief,
+    hideArt:notices.hideArt, muteVoice:notices.muteVoice, muteEffects:notices.muteEffects
+});
 let presets = read(presetKey);
 if (!Array.isArray(presets)) presets = [];
 presets = presets.filter(p => p && typeof p.name === "string" && p.name.length <= 40 && p.settings).slice(0,20);
@@ -70,6 +101,11 @@ function showIntensity(slider) {
 }
 function syncControls(panel) {
     if (!panel) return;
+    for (const control of panel.querySelectorAll("[data-notice]")) {
+        const name = control.dataset.notice;
+        if (noticeOptions.includes(name)) control.checked = notices[name];
+        else control.value = String(notices[name]);
+    }
     const audio = panel.querySelector("[data-audio-mode]");
     if (audio) audio.value = document.querySelector("numa-sound")?.audioMode ?? read("numa.reading-audio.v1")?.mode ?? "effects";
     for (const control of panel.querySelectorAll("[data-appearance]")) {
@@ -133,6 +169,13 @@ document.addEventListener("change", event => {
     const control = event.target;
     const panel = control.closest("#reading-text-size");
     if (!panel) return;
+    if (control.matches("[data-notice]")) {
+        const name = control.dataset.notice;
+        if (noticeOptions.includes(name)) notices[name] = control.checked;
+        else if (noticeAxes.includes(name)) notices[name] = Number(control.value);
+        try { localStorage.setItem(noticeKey,JSON.stringify(notices)); } catch {}
+        return;
+    }
     if (control.matches("[data-audio-mode]")) {
         const sound = document.querySelector("numa-sound");
         if (sound?.setAudioMode) sound.setAudioMode(control.value);

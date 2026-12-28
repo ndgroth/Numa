@@ -8,12 +8,41 @@ internal static partial class CharacterStudies
 {
     private const int ActorLimit = 6;
     private const int PassageLimit = 8;
-    private sealed record Focus(Timeline Timeline,int[] Sources,int Priority);
+    private sealed record Focus(Timeline Timeline,int[] Sources,int Priority,int[] Eligible);
     private sealed record Question(int Line,string Text,string[] Topics,string[] People);
     private sealed record Answer(int Line,string Kind,string Topic,string Cue,string? Other = null);
     private sealed record Response([property:JsonConverter(typeof(LiteraryRows<Answer>))] List<Answer?> Rows);
     private sealed record Assessment(List<int> Accepted);
     private sealed record Candidate(int Line,Claim Claim,CharacterFinding Finding,int? DependsOn);
+
+    // When the broad call cannot produce an object at all, prefer the
+    // existing, separately checked viewpoint questions for a two-way
+    // exchange. A one-way report alone still gets the normal retry.
+    private static bool ReciprocalExchange(IReadOnlyDictionary<string,Timeline> active,
+        IReadOnlySet<StudioEvidence> citations)
+    {
+        var available = active.Values.Select(t => Missing(t,[],new([],[]),citations))
+            .OfType<Focus>().ToArray();
+        if (available.Length != 2) return false;
+        bool Across(Focus speaker,Focus listener)
+        {
+            Moment[] Shared(Focus side,Focus peer) => side.Sources.Select(i => side.Timeline.Moments[i-1])
+                .Where(m => m.Others.Any(p => p.Id == peer.Timeline.Actor.Id)).ToArray();
+            var own = Shared(speaker,listener);
+            var replies = Shared(listener,speaker);
+            if (own.Length < 2 || replies.Length == 0) return false;
+            var subjects = Topics(speaker.Timeline,own);
+            for (int i=0;i<own.Length-1;i++)
+            foreach (var topic in subjects[i])
+            {
+                var last = own.Last(m => m.Observation.Evidence.Quote.Contains(topic,StringComparison.Ordinal));
+                if (replies.Any(m => Follows(m,own[i]) && Follows(last,m) &&
+                    BookProjectImporter.ContainsPhrase(m.Observation.Evidence.Quote,topic))) return true;
+            }
+            return false;
+        }
+        return Across(available[0],available[1]) || Across(available[1],available[0]);
+    }
 
     // Revisit omissions, never a veto. In particular a critic accepting a
     // private study but declining its reader projection is a decision.
@@ -34,12 +63,29 @@ internal static partial class CharacterStudies
         var blocked = proposed.Index().Where(p => p.Item.Actor == timeline.Actor.Id &&
             (p.Item.Perspective != null || p.Item.Basis != "source" || !accepted.Contains(p.Index+1)))
             .Select(p => p.Item.Source).ToHashSet();
-        var missed = eligible.Where(p => !blocked.Contains(p.Index+1))
+        var candidates = eligible.Where(p => !blocked.Contains(p.Index+1))
             .OrderByDescending(p => p.Item.Observation.Importance)
             .ThenByDescending(p => p.Item.Observation.Kind is "belief" or "revelation" or "motive" or "relationship")
-            .Take(PassageLimit).ToArray();
+            .ToArray();
+        var missed=candidates.Take(PassageLimit).ToArray();
         return missed.Length == 0 ? null : new(timeline,missed.Select(p => p.Index+1).Order().ToArray(),
-            missed.Sum(p => p.Item.Observation.Importance));
+            missed.Sum(p => p.Item.Observation.Importance),candidates.Select(p=>p.Index+1).ToArray());
+    }
+
+    private static Focus Prioritize(Focus focus,ILookup<string,NetworkPriority> gaps)
+    {
+        var needs=gaps[focus.Timeline.Actor.Id].ToArray();
+        if (needs.Length==0) return focus;
+        int Weight(int index)
+        {
+            var moment=focus.Timeline.Moments[index-1].Observation;
+            if (needs.Any(n=>n.Evidence.ParagraphId==moment.Evidence.ParagraphId)) return 2;
+            return needs.Any(n=>n.Chapter==moment.Chapter) ? 1 : 0;
+        }
+        // Do not reopen a veto to fill a gap. Only rank those passages
+        // already cleared for an independent second reading.
+        var selected=focus.Eligible.OrderByDescending(Weight).Take(PassageLimit).Order().ToArray();
+        return focus with { Sources=selected,Priority=focus.Priority+PassageLimit*3+selected.Sum(Weight) };
     }
 
     private static async Task RevisitAsync(Dictionary<string,CharacterStudy> studies,List<Focus> gaps,

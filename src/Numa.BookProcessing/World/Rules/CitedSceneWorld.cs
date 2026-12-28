@@ -84,6 +84,8 @@ public sealed partial record CitedSceneWorld
         string Id(string key) => ids.GetValueOrDefault(key,key);
         return this with
         {
+            Body = Body?.Rule.Wardrobe is { } rows ? Body with { Rule=Body.Rule with
+                { Wardrobe=rows.Select(w => w.ItemId is { } id ? w with { ItemId=Id(id) } : w).ToArray() } } : Body,
             Laws = Laws?.Select(c=>c with { Rule=c.Rule with
             {
                 RequiresTool=c.Rule.RequiresTool is { } tool ? Id(tool) : null,
@@ -185,7 +187,16 @@ public sealed partial record CitedSceneWorld
         foreach (var (context, basis, evidence) in Contexts ?? [])
             yield return (context.ActionId, context.Evidence, basis, evidence);
         foreach (var detail in ReviewDevelopment(scene,Item,names)) yield return detail;
-        if (Body is { } body) yield return ("Physical limits",body.Rule.Posture+" · "+body.Rule.Grips+" grips",body.Basis,body.Evidence);
+        if (Body is { } body)
+        {
+            yield return ("Physical limits",body.Rule.Posture+" · "+body.Rule.Grips+" grips",body.Basis,body.Evidence);
+            foreach (var article in body.Rule.Wardrobe ?? [])
+            {
+                var actor = article.WearerId ?? scene.Viewpoint;
+                yield return ($"Worn by {names?.GetValueOrDefault(actor) ?? actor} · {article.Name}",
+                    WearableReview.Describe(article,body.Rule.Demands),body.Basis,body.Evidence);
+            }
+        }
         foreach (var detail in ReviewSocial(names)) yield return detail;
         if (Reality!=null)
             foreach (var (label,description) in ReviewReality(names))

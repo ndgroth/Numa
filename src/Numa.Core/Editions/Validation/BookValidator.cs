@@ -13,7 +13,7 @@ internal static partial class BookValidator
                 p.Value is not { Length: > 0 and <= 36 } || !char.IsLetter(p.Value[0]) ||
                 !char.IsLetter(p.Value[^1]) || p.Value.Any(c => !char.IsLetter(c) && c != '-'))))
             throw new BookValidationException("Pronunciations require format 5 and up to 512 single words with short, hyphenated respellings.");
-        if (book.FormatVersion is < 1 or > BookEdition.PerspectiveFormat) throw new BookValidationException("Unsupported book format version.");
+        if (book.FormatVersion is < 1 or > BookEdition.DeliberationFormat) throw new BookValidationException("Unsupported book format version.");
         if (book.SoundFiles is { } files)
         {
             if (book.FormatVersion < StoryRecording.FormatVersion || files.Count is 0 or > StoryRecording.MaximumFiles)
@@ -202,6 +202,13 @@ internal static partial class BookValidator
                     throw new BookValidationException($"{scene.Id}.people reaction descriptions are too long.");
                 if (!people.Add(person.Id)) throw new BookValidationException($"{scene.Id}.people repeats a character.");
             }
+            if (scene.Direction is {} direction && (book.FormatVersion<BookEdition.ThematicDevelopmentFormat ||
+                !direction.Valid(scene.Passage) || direction.RequiresMotiveFormat && book.FormatVersion<BookEdition.MotiveFormat ||
+                direction.Return is {} change && !change.Valid(scenes,scene)))
+                throw new BookValidationException($"{scene.Id} needs a verified local style cue and a valid earlier decision for a return.");
+            if (scene.ContentNotice is {} notice && (book.FormatVersion<BookEdition.EncounterFormat || !notice.Valid ||
+                notice.RequiresThematicFormat && book.FormatVersion<BookEdition.ThematicDevelopmentFormat))
+                throw new BookValidationException($"{scene.Id} needs a short public content notice and levels from 0 to 3 in format 46.");
             if (scene.Communication is { } modes && (book.FormatVersion < 6 || modes.Count > 21 ||
                 modes.Any(p => p.Value is not { IsValid: true } || p.Key != scene.ViewpointId && !people.Contains(p.Key))))
                 throw new BookValidationException($"{scene.Id}.communication needs profiles for participants in book format 6.");
@@ -233,7 +240,7 @@ internal static partial class BookValidator
             foreach (var action in actions.Values)
             {
                 ValidateAction(action, factIds, sceneIds, $"{scene.Id}.{action.Id}");
-                CheckSpeech(scene,action.Passage,action.Speech);
+                CheckSpeech(scene,action.Passage,action.Speech,action.Hearing!=null);
                 if (action.EmotionalEffect is { } effect)
                     CheckSpeech(scene,effect.FollowupPassage,effect.FollowupSpeech);
                 CheckEffect(scene,action);
@@ -247,6 +254,8 @@ internal static partial class BookValidator
         {
             if (rule?.Action is null)
                 throw new BookValidationException("Every edition-wide rule needs an action.");
+            if (rule.Action.Hearing!=null)
+                throw new BookValidationException("A hearing rule requires an identified local audience.");
             var id = rule.Action.Id;
             Identifier(id, "book.rules.action.id");
             if (localActionIds.Contains(id) || !globalIds.Add(id))
@@ -287,6 +296,7 @@ internal static partial class BookValidator
                 throw new BookValidationException($"{scene.Id} needs a valid viewpoint capability profile in book format 7.");
             PhysicalItems.ValidateUses(book,scene);
             Attention.Validate(book, scene);
+            foreach (var action in scene.Actions) ActionHearing.Validate(book,scene,action);
             ReasoningQuestions.Index(scene);
             if (scene.Interventions is null || scene.Interventions.Count > 64)
                 throw new BookValidationException($"Invalid source intervention list in {scene.Id}.");
@@ -313,6 +323,7 @@ internal static partial class BookValidator
         ValidateLiteraryLinks(book,scenes);
         ValidatePerspectives(book,scenes);
         Cooperation.Validate(book, scenes);
+        ParticipationRules.Validate(book);
         KnowledgeHistory.Validate(book);
         ObservableChanges.Validate(book, facts);
         EpisodeMemory.Validate(book);
@@ -322,6 +333,9 @@ internal static partial class BookValidator
         ValidateProgress(book, arcs);
         StoryReachability.Validate(book, scenes);
         book.ScenesById = scenes;
+        InteriorLife.Validate(book);
+        ExchangeRule.Validate(book);
+        ConversationVoice.Index(book);
         CharacterReality.ValidateEvidence(book);
         book.FactsById = facts;
         book.RulesByAction = book.Rules.ToDictionary(rule => rule.Action.Id, StringComparer.Ordinal);
@@ -329,6 +343,10 @@ internal static partial class BookValidator
         book.Chapters = book.Scenes.ToLookup(s=>s.Chapter);
         book.CastById = characters;
         foreach (var scene in book.Scenes) ActionDiscovery.Index(book, scene);
+        ExpansionRules.Validate(book);
+        LiteraryTreatment.Validate(book);
+        book.AdultReading=book.HasExpansions || book.Scenes.Any(s=>s.ContentNotice is {AdultsOnly:true} or {SexualContent:3} ||
+            s.Actions.Any(a=>a.Participation?.Roles?.Intimate==true));
         book.ResponseIndex = ResponseIndex.Bind(book);
         book.Encounters = EncounterIndex.Bind(book);
         book.DisclosureIndex = PassageSafety.Index(book.Facts);
@@ -338,14 +356,14 @@ internal static partial class BookValidator
         StoryTime.Validate(book);
     }
 
-    private static void CheckSpeech(Scene scene, string passage, List<SpokenSpan> speech)
+    private static void CheckSpeech(Scene scene, string passage, List<SpokenSpan> speech,bool hearing=false)
     {
         if (speech is null) throw new BookValidationException($"{scene.Id} needs a valid speech list.");
         int end = 0;
         foreach (var line in speech)
         {
             if (line is null || line.Start < end || line.Length <= 0 || line.Start > passage.Length - line.Length ||
-                line.Delivery is not null && (scene.Media is null || !ReadingVoice.ValidDelivery(line.Delivery)) ||
+                line.Delivery is not null && (!hearing && scene.Media is null || !ReadingVoice.ValidDelivery(line.Delivery)) ||
                 !ReadingVoice.ValidTake(line.Take) || line.Take.HasValue && scene.Media is null ||
                 char.IsLowSurrogate(passage[line.Start]) || char.IsHighSurrogate(passage[line.Start+line.Length-1]) ||
                 passage.AsSpan(line.Start,line.Length).IsWhiteSpace())

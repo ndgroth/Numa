@@ -6,14 +6,27 @@ internal sealed partial class BookReviewRecords
 {
     private IEnumerable<ReviewEntry> Events()
     {
+        if (draft!=null && reviewedAmbitions!=null)
+            foreach (var entry in AmbitionEntries(reviewedAmbitions,draft.Cast,ambitionCoverage)) yield return entry;
+        if (draft?.Initiatives is { Version:1 or 2 } study)
+            foreach (var entry in IndependentGoals(study,draft.Cast)) yield return entry;
+        if (draft!=null && reviewedGoals!=null)
+        {
+            foreach (var entry in RevisitedGoals(reviewedGoals,draft.Cast,goalCoverage)) yield return entry;
+            foreach (var entry in IndependentGoals(reviewedGoals,draft.Cast)) yield return entry;
+        }
         foreach (var rule in book?.EventRules ?? draft?.EventRules ?? [])
         {
+            if (rule.Initiative?.Resumption!=null && draft!=null && reviewedGoals==null) continue;
+            if (rule.Initiative?.Ambition!=null && draft!=null && reviewedAmbitions==null) continue;
+            if (rule.Initiative?.Relay?.Circle!=null && draft!=null &&
+                (reviewedAmbitions==null || !AmbitionReview.Segments(reviewedAmbitions).Any(s=>s.Circle!=null))) continue;
             var triggers = rule.AlsoTriggeredBy.Concat(rule.Trigger is { } trigger ? [trigger] : []);
             yield return new(rule.Id, rule.Initiative == null ? "Scheduled story event" : "Character initiative", rule.Id, rule.Intention)
             {
                 Chapters = SceneChapters(triggers.Select(t => t.SceneId).Concat(rule.OnEntry).Append(rule.SiteSceneId)
                     .Concat(rule.Discoveries.Select(d => d.SceneId))),
-                Fields = [F("Actor", rule.ActorId), F("Site", rule.SiteSceneId), F("Topic", rule.Topic),
+                Fields = [F("Actor", rule.Initiative == null ? rule.ActorId : null), F("Site", rule.SiteSceneId), F("Topic", rule.Topic),
                     .. InitiativeFields(rule),
                     F("Plan",rule.PlanId), F("Required development",rule.AfterDevelopment),
                     F("Required relationship",rule.RelationshipRequires is { } social
@@ -48,13 +61,98 @@ internal sealed partial class BookReviewRecords
             };
     }
 
+    private static IEnumerable<ReviewEntry> IndependentGoals(InitiativeStudy study,IEnumerable<CastProfile> cast)
+    {
+        var coverage = IntelligenceReport.InitiativeCoverage(study);
+        yield return new(coverage.Dimension,"Private review",Summary:coverage.Evidence)
+        {
+            Fields=[F("Completed checks",$"{coverage.Passed} of {coverage.Total}"),F("What to check",coverage.NextCheck)]
+        };
+        var people = cast.DistinctBy(c => c.Id).ToDictionary(c => c.Id,c => c.Name);
+        string Name(string id) => people.GetValueOrDefault(id,"Unnamed character");
+        foreach (var goal in study.Goals.OrderBy(g => g.Chapter).ThenBy(g => g.Order))
+        {
+            var actor = Name(goal.ActorId);
+            var contact = Name(goal.SourceId);
+            var sharing = study.Version >= 2 ? goal.Sharing : null;
+            yield return new($"{actor} → {contact} · {goal.Topic}","Independent goals · Private review",
+                Summary:$"Proposed question · {goal.Question}")
+            {
+                Chapters=[goal.Chapter],
+                Fields=[
+                    F("Viewpoint",Name(goal.Viewpoint)), F("Private objective",goal.Objective),
+                    F("Proposed timing",$"{actor} may ask {contact} {StoryMinutes(goal.Delay)} after entry."),
+                    F("If unanswered",$"Reconsider after {StoryMinutes(goal.RetryAfter)} if the question is still open."),
+                    F("Alternative inspection",goal.Observation.Quote),
+                    F("Other contact",goal.AlternateId is { } other ? Name(other) : null),
+                    F("Proposed alternative question",goal.AlternateQuestion),
+                    .. SharingFields(actor,sharing,Name)
+                ],
+                Evidence=GoalCitations(goal,sharing)
+            };
+        }
+    }
+
+    private static string StoryMinutes(int count) => count == 1 ? "1 story minute" : $"{count} story minutes";
+
+    private static IEnumerable<ReviewField> SharingFields(string actor,SharingPlan? plan,Func<string,string> name)
+    {
+        if (plan == null) yield break;
+        var recipient = name(plan.RecipientId);
+        if (plan.RivalId is { } rival)
+            yield return F("Competing loyalties",
+                $"{actor} may share the report with {recipient} or {name(rival)}. Their relationships can affect who receives support.");
+        else
+            yield return F("Proposed report",$"{actor} may share the report with {recipient}.");
+        yield return F("Sharing condition",
+            $"After {StoryMinutes(plan.Delay)}, {actor} still needs a current account they can share. A plan alone gives nobody knowledge.");
+        if (plan.NextId is { } next && plan.NextDelay is int delay)
+            yield return F("Possible onward report",
+                $"Only if {recipient} receives the report can they consider passing it to {name(next)} after {StoryMinutes(delay)}.");
+    }
+
+    private static IEnumerable<ReviewCitation> GoalCitations(IndependentGoal goal,SharingPlan? plan)
+    {
+        yield return new("Goal evidence",goal.Evidence.Quote,goal.Evidence.ParagraphId);
+        yield return new("Inspection evidence",goal.Observation.Quote,goal.Observation.ParagraphId);
+        if (plan == null) yield break;
+        yield return new("Sharing evidence",plan.Evidence.Quote,plan.Evidence.ParagraphId);
+        if (plan.RivalEvidence is { } rival)
+            yield return new("Rival claim",rival.Quote,rival.ParagraphId);
+        if (plan.NextEvidence is { } next)
+            yield return new("Onward report evidence",next.Quote,next.ParagraphId);
+    }
+
     private IEnumerable<ReviewField> InitiativeFields(StoryEventRule rule)
     {
         if (rule.Initiative is not { } initiative) yield break;
         var site = At(rule.SiteSceneId);
-        var actor = site?.ViewpointId == rule.ActorId ? site.ViewpointName :
-            site?.People.Find(p => p.Id == rule.ActorId)?.Name;
-        yield return F("Decision maker", actor ?? draft?.Cast.Find(c => c.Id == rule.ActorId)?.Name ?? rule.ActorId);
+        string Name(string id) => (site?.ViewpointId == id ? site.ViewpointName :
+            site?.People.Find(p => p.Id == id)?.Name) ?? draft?.Cast.Find(c => c.Id == id)?.Name ?? id;
+        yield return F("Decision maker",Name(rule.ActorId));
+        if (initiative.Resumption is {} resumed)
+        {
+            yield return F("Earlier conversation required",resumed.EarlierRuleId);
+            yield return F("Time since that conversation",$"At most {StoryMinutes(resumed.MaxAgeMinutes)} when deciding.");
+            if (initiative.Inquiry==null && initiative.Relay==null)
+                yield return F("Possible response","Keep the information private.");
+        }
+        if (rule.AfterEvent is { } parent) yield return F("After event",parent);
+        if (initiative.AfterResult is { } outcome) yield return F("Required outcome",outcome);
+        if (initiative.Relay is { } relay)
+        {
+            yield return F("Intended recipient",Name(relay.ToId));
+            yield return F("Expected account",relay.Expected);
+            yield return F("Possible misunderstanding",relay.MisunderstoodAs);
+            if (relay.Support) yield return F("Offer of support",$"{Name(rule.ActorId)} may back {Name(relay.ToId)}.");
+            if (initiative.AfterResult == "received")
+                yield return F("Receipt required",$"{Name(rule.ActorId)} must have received the earlier report.");
+        }
+        if (initiative.Alignment is { } alignment)
+        {
+            yield return F("Potential beneficiary",Name(alignment.BackId));
+            yield return F("Competing beneficiary",Name(alignment.RivalId));
+        }
         yield return F("Goal value", Number(initiative.Value));
         yield return F("Action cost", Number(initiative.Cost));
         yield return F("Disclosure cost", Number(initiative.DisclosureCost));
@@ -73,7 +171,7 @@ internal sealed partial class BookReviewRecords
         if (initiative.Inquiry is { } inquiry)
         {
             yield return F("Question", inquiry.Question);
-            yield return F("Source", inquiry.SourceId);
+            yield return F("Source",inquiry.SourceId is { } source ? Name(source) : null);
             yield return F("Observation", inquiry.Observation);
             yield return F("Required sense", inquiry.Sense);
         }

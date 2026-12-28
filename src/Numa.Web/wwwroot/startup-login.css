@@ -51,6 +51,9 @@ html[data-tv] .login-dialog { font-size: clamp(16px, 1.04vw, 34px); }
     font-size: 1em;
 }
 .login-dialog .account-form .button-primary:hover:not(:disabled) { background: #e3f1ff; }
+.login-dialog .forgot-password { color: #d3e2ef; min-height: 44px; margin-block: -.8em .15em; }
+.login-dialog .forgot-password:hover { color: white; }
+.login-dialog .account-success { color: #a9efda; }
 .login-links {
     display: flex;
     justify-content: space-between;

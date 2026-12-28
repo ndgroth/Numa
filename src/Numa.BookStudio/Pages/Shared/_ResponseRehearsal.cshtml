@@ -1,0 +1,55 @@
+@model Numa.BookStudio.Pages.ReviewModel
+@{
+    var plans=Model.ResponsePlans!.Proposals;
+}
+<section id="rehearsal" class="theme-rehearsal">
+    <h3>Rehearse a later choice</h3>
+    <p>These proposals stay private. Play two paths from the same opening, then check whether the earlier response changes what the reader can do later. Your saved reading stays untouched.</p>
+    <form method="get" action="#rehearsal" class="actions">
+        <input type="hidden" name="tab" value="themes" />
+        <label>Proposed interaction
+            <select name="rehearse">
+                @foreach(var (i,item) in plans.Index())
+                {
+                    <option value="@(i+1)" selected="@(Model.Rehearse==i+1)">Ch. @item.Chapter → @item.LaterChapter · @item.Title</option>
+                }
+            </select>
+        </label>
+        <button type="submit">Compare both paths</button>
+    </form>
+    @if (Model.Rehearsed is {} result && Model.Rehearse is int number)
+    {
+        var proposal=plans[number-1];
+        var proof=result.Proof;
+        <h4>@proposal.Title · @result.Actor → @result.Subject</h4>
+        <p>Author’s assessment · @RelationshipsModel.TraitName(proposal.Trait) · @result.Rating</p>
+        <div class="history-pair">
+            <section class="branch-comparison">
+                <p class="review-kind">Chapter @proposal.Chapter · Selected</p>
+                <h4>@proposal.Choice</h4>
+                <blockquote>@proposal.WitnessEvidence</blockquote>
+                <p class="review-kind">Proposed response</p>
+                <p>@proposal.Reaction</p>
+            </section>
+            <section class="branch-comparison">
+                <p class="review-kind">Chapter @proposal.Chapter · Comparison</p>
+                <h4>@(result.Control ?? "No comparison reached")</h4>
+                <p>@(proof.ControlExcluded ? "The later choice was unavailable on this path." : "A difference could not be verified.")</p>
+                <p class="review-kind">Another possible explanation</p>
+                <p>@proposal.Alternative</p>
+            </section>
+        </div>
+        <p class="review-kind">Chapter @proposal.LaterChapter · Later cue</p>
+        <blockquote>@proposal.LaterCue</blockquote>
+        <h4>@proposal.Label</h4>
+        <p>@proposal.Reflection</p>
+        <p role="status" class="notice">
+            @if (proof.Status=="verified")
+            {
+                <strong>Verified after reload.</strong>
+                <span>@(proof.Suggested ? "Offered among the suggestions." : "Available in the full choice list.") The typed choice matched and the reader could use it once.</span>
+            }
+            else { <strong>Rehearsal incomplete · @proof.Status</strong> }
+        </p>
+    }
+</section>

@@ -6,6 +6,7 @@
     <UserSecretsId>e81a15b4-a511-4f33-bb47-618b31311dbe</UserSecretsId>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Numa.Checks" />
     <Content Include="../Numa.Web/wwwroot/dialogue.css" Link="wwwroot/dialogue.css" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../Numa.Web/wwwroot/cinematic.css" Link="wwwroot/cinematic.css" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../Numa.Web/wwwroot/coverage.css" Link="wwwroot/coverage.css" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

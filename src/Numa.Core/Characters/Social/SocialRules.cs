@@ -97,8 +97,20 @@ public sealed record ReputationEffect(string Topic, string Statement, int Direct
 
 public sealed record SocialChange(int Revision, string SceneId, string Key, string ActorId, string SubjectId, string Kind)
 {
+    // Private audit data belongs to this exchange. Never use it to
+    // authorize subsequent actions or supply information to a writer.
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public ProfileReaction? ProfileReaction { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public ExchangeReceipt? Exchange { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public int? SummonsFor { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public int? ReminderFor { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool DeliberateReply { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool GeneratedWording { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? QuestionEstimateUntil { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -149,6 +161,9 @@ public sealed partial class Scene
     public Scene At(Reading state)
     {
         if (basis != null) return basis.At(state);
+        if (originalRoster != null && (state.SceneId != Id || state.Branch != null || ReadingWorld.Position(state) >= 0 ||
+            SceneContinuity.Passage(originalRoster, state) != Passage))
+            return originalRoster.At(state);
         Scene? copy = null;
         foreach (var shift in World?.Social?.Profiles ?? [])
         {
@@ -159,7 +174,8 @@ public sealed partial class Scene
             if (shift.ActorId == ViewpointId && shift.Capabilities is { } ability)
                 copy.currentCapabilities = ability;
         }
-        return ProjectCast(state,copy);
+        var here=ProjectCast(state,copy);
+        return here.Voices==null ? here : here.ProjectNames();
     }
 
     private void OverrideSpeech(string actor,CommunicationProfile speech)

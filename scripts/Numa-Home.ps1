@@ -188,6 +188,20 @@ function Start-NumaHomeReader([string]$Address, [string]$Password, $Previous) {
         'Numa__Ai__Enabled' = 'false'
         'Logging__LogLevel__Default' = 'Warning'
     }
+    # Share only the local book-to-profile mapping. The Home server opens
+    # these linked sources read-only and never enables the Studio tools.
+    $settingsPath = Join-Path $numaWebProject 'appsettings.Development.json'
+    if (Test-Path -LiteralPath $settingsPath -PathType Leaf) {
+        $settings = Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json
+        $links = $settings.Numa.Studio.ProfileSources
+        if ($links) {
+            foreach ($link in $links.PSObject.Properties) {
+                if ($link.Name -match '^[A-Za-z0-9._-]+$' -and $link.Value -is [string]) {
+                    $vars["Numa__Studio__ProfileSources__$($link.Name)"] = $link.Value
+                }
+            }
+        }
+    }
     # HTTP is used only for the loopback readiness check. The LAN endpoint is TLS only.
     # The DNS name selects a certificate, never a listen address. Non-SNI TV
     # clients retain the IP certificate and the same protected guest profile.

@@ -144,6 +144,16 @@ internal static partial class ContinuationChecks
             Check.That(report.Histories is { Verified:1,Continued:1,Preserved:101,Replaced:2,PlannedSections:103,
                 TestedLinks:1,UnresolvedSections:0,DistinctEndings:5 },"the long import is verified both with and without its decision");
             await LongHistoryComparisonChecks.RunAsync(prepared,source,directory,report);
+            var origin=book.Scenes.Single(s=>s.Actions.Any(a=>a.Label==path.Story.Prepare.Label));
+            var unrelated=origin.Actions.Single(a=>a.Label==path.Story.Prepare.Label).Add.Single();
+            var response=book.Scenes.Single(s=>s.HistoryScope==scope && s.Chapter==94).Actions
+                .Single(a=>a.Label==CompareTime.Label);
+            response.Requires.Add(unrelated);
+            var test=new HistoryPlaytest(prepared);
+            var visit=new AgencyPlaytest(package).HistoryVisits(origin,default).First();
+            test.Observe(visit,StoryEngine.Available(book,visit));
+            Check.That(test.Run(book,default) is { Reached:1,Verified:0,TestedLinks:0 },
+                "a payoff tied to unrelated preparation fails when the reader takes the long decision alone");
             Console.WriteLine("Passed 105 sections, 90-section payoff, withdrawal and resume across the original and changed histories.");
         }
         finally { temp.Delete(true); }

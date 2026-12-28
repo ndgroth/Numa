@@ -5,9 +5,11 @@
     @for (int i = 0; i < slides.Length; i++)
     {
         var (book, teaser) = slides[i];
+        var deferred = Books.Count > 1 && i > 1;
         <div class="feature-frame" data-teaser="@(book.PreviewOnly || book.HasEditionTeaser ? "" : null)" inert="@(i > 0)" data-frame>
             <div class="feature-picture" data-video="@teaser.VideoUrl" data-edition-teaser="@(book.HasEditionTeaser ? "" : null)">
-                <img src="@teaser.ImageUrl" alt="" fetchpriority="@(i == 0 ? "high" : "low")" decoding="async" />
+                <img src="@(deferred ? null : teaser.ImageUrl)" data-src="@(deferred ? teaser.ImageUrl : null)"
+                     alt="" fetchpriority="@(i == 0 ? "high" : "low")" decoding="async" />
             </div>
             <div class="feature-copy">
                 <div class="feature-context">
@@ -63,32 +65,25 @@
         displayedSelection = SelectionNumber;
         displayedBooks = Books.ToArray();
         displayedReading = Reading.ToArray();
-        slides = Slides().Take(Books.Count == 1 && Books[0].HasEditionTeaser ? 12 : 8).ToArray();
+        slides = Slides().ToArray();
     }
 
     private IEnumerable<(BookCard Book, BookTeaser Teaser)> Slides()
     {
         foreach (var book in Books)
         {
-            var intro = string.IsNullOrWhiteSpace(book.Tagline) ? book.Description : book.Tagline;
-            var cover = new BookTeaser(intro, book.BannerUrl ?? book.CoverUrl);
-            if (Books.Count > 1)
-            {
-                yield return (book, book.Teasers.FirstOrDefault() ?? cover);
-                continue;
-            }
-            if (book.HasEditionTeaser)
-            {
-                foreach (var frame in book.Teasers.Concat(Reading.Take(4))) yield return (book, frame);
-                continue;
-            }
-            if (book.PreviewOnly)
+            // Each book contributes its complete published sequence. Saved
+            // passages, cast and covers are fallbacks for books without one.
+            if (book.Teasers.Count > 0)
             {
                 foreach (var frame in book.Teasers) yield return (book, frame);
-                if (book.Teasers.Count < 3) yield return (book, cover);
                 continue;
             }
-            foreach (var slide in book.Teasers.Append(cover).Concat(Reading).Distinct())
+            var intro = string.IsNullOrWhiteSpace(book.Tagline) ? book.Description : book.Tagline;
+            var cover = new BookTeaser(intro, book.BannerUrl ?? book.CoverUrl);
+            yield return (book, cover);
+            if (Books.Count > 1) continue;
+            foreach (var slide in Reading.Where(slide => slide != cover).Distinct().Take(4))
                 yield return (book, slide);
             if (!string.IsNullOrWhiteSpace(book.SampleText))
             {

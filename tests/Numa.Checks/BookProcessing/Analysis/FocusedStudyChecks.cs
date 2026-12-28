@@ -85,6 +85,7 @@ internal static class FocusedStudyChecks
 
             await CheckBoundsAsync(root.FullName);
             await CheckExchangeAsync(root.FullName);
+            await CheckReciprocalAsync(root.FullName);
             Console.WriteLine("Passed focused rereading, privacy, independent review, withdrawals, bounded requests and resume.");
         }
         finally { root.Delete(true); }
@@ -130,7 +131,7 @@ internal static class FocusedStudyChecks
         [
             new("Ora heard Bren describe the cobalt ticket.","the cobalt ticket","heard","heard","Bren"),
             new("Ora suspected the cobalt ticket was forged.","the cobalt ticket","suspects","suspected"),
-            new("Bren believed the window was open.","window","believes","believed",Actor:"Bren")
+            new("Bren opened the window and saw the river.","river","knows","saw",Actor:"Bren")
         ];
         var (draft,source) = Book(exchange);
         var cache = Path.Combine(root,"two-passages");
@@ -143,6 +144,14 @@ internal static class FocusedStudyChecks
             CharacterStudies.Problems(studied,source).Count == 0,
             "a short exchange supports a reviewed report and a separate suspicion after a malformed general reply");
         var resumed = await CharacterStudies.EnrichAsync(draft,source,StudioModelCalls.CacheOnly,cache,null,default);
+        var empty = new Exchange(empty:true);
+        var missing = Path.Combine(root,"missing-general-reply");
+        var recovered = await CharacterStudies.EnrichAsync(draft,source,empty,missing,null,default);
+        var repeated = await CharacterStudies.EnrichAsync(draft,source,empty,missing,null,default);
+        Check.That(empty is { Attempts:2, Reads:1, Reviews:1 } &&
+            recovered.Cast.Single(c => c.Name == "Ora").Study!.Findings.SequenceEqual(findings) &&
+            repeated.Cast.Single(c => c.Name == "Ora").Study!.Findings.SequenceEqual(findings),
+            "an exhausted general reply still allows the focused, independently reviewed reading exactly once");
         Check.That(resumed.Cast.Single(c => c.Name == "Ora").Study!.Findings.SequenceEqual(findings),
             "a rejected general proposal does not prevent offline reuse of the independently checked exchange");
 
@@ -152,7 +161,48 @@ internal static class FocusedStudyChecks
         Check.That(separate.Reads == 0,"a name or a single shared article cannot trigger a two-passage reread");
     }
 
-    private sealed class Exchange : IStoryProvider
+    private static async Task CheckReciprocalAsync(string root)
+    {
+        Line[] exchange =
+        [
+            new("Ora told Bren the copper writ was valid.","copper writ","tells","told","Bren"),
+            new("Bren heard Ora describe the copper writ.","copper writ","heard","heard","Ora","Bren"),
+            new("Ora showed Bren the copper writ.","copper writ","tells","showed","Bren"),
+            new("Bren asked Ora about the copper writ.","copper writ","heard","asked","Ora","Bren")
+        ];
+        async Task<MissingStudy> RunAsync(string key,Line[] rows)
+        {
+            var (draft,source) = Book(rows);
+            var provider = new MissingStudy();
+            var directory = Path.Combine(root,key);
+            await CharacterStudies.EnrichAsync(draft,source,provider,directory,null,default);
+            await CharacterStudies.EnrichAsync(draft,source,provider,directory,null,default);
+            return provider;
+        }
+        Check.That(await RunAsync("back-and-forth",exchange) is { Attempts:1,Rereads:2 },
+            "a missing general response switches to focused views after a reciprocal exchange");
+        Check.That(await RunAsync("one-way",[exchange[0],exchange[2],exchange[1],exchange[3]]) is { Attempts:2,Rereads:2 },
+            "a one-way report retains its normal general retry");
+    }
+
+    private sealed class MissingStudy : IStoryProvider
+    {
+        public bool Enabled => true;
+        internal int Attempts,Rereads;
+        public Task<JsonElement?> AskAsync(StoryTask task,string prompt,object input,int maxTokens,CancellationToken token=default)
+        {
+            if (prompt.Contains("NUMA_CHARACTER_STUDIES"))
+            {
+                Attempts++;
+                return Task.FromResult<JsonElement?>(null);
+            }
+            Check.That(prompt.Contains("NUMA_PERSPECTIVE_REREAD"),"reread only the missed observations");
+            Rereads++;
+            return Reply(new { rows=Array.Empty<object>() });
+        }
+    }
+
+    private sealed class Exchange(bool empty=false) : IStoryProvider
     {
         public bool Enabled => true;
         internal int Attempts, Reads, Reviews;
@@ -161,6 +211,7 @@ internal static class FocusedStudyChecks
             if (prompt.Contains("NUMA_CHARACTER_STUDIES"))
             {
                 Attempts++;
+                if (empty) return Task.FromResult<JsonElement?>(null);
                 return Reply(new { findings=new[] { new { unknown=1 } } });
             }
             var data = JsonSerializer.SerializeToElement(input,JsonSerializerOptions.Web);
@@ -175,6 +226,7 @@ internal static class FocusedStudyChecks
                     new { line=1,kind="heard",other="Bren",topic="the cobalt ticket",cue="heard" },
                     new { line=2,kind="suspects",topic=passages[1].GetProperty("text").GetString(),cue="" } } });
             }
+            if (prompt.Contains("NUMA_CHARACTER_CHALLENGE")) return Reply(new { challenges=Array.Empty<object>() });
             Reviews++;
             Check.That(prompt.Contains("NUMA_PERSPECTIVE_CHECK") &&
                 data.GetProperty("findings").EnumerateArray().All(r => r.GetProperty("topic").GetString() == "the cobalt ticket"),
@@ -189,6 +241,7 @@ internal static class FocusedStudyChecks
         public bool Enabled => true;
         public Task<JsonElement?> AskAsync(StoryTask task,string prompt,object input,int maxTokens,CancellationToken token=default)
         {
+            if (prompt.Contains("NUMA_CHARACTER_OUTLOOK")) return Reply(new { rows=Array.Empty<object>() });
             if (prompt.Contains("NUMA_CHARACTER_STUDIES")) return Reply(new { findings=Array.Empty<object>() });
             var request = JsonSerializer.SerializeToElement(input,JsonSerializerOptions.Web);
             var actor = request.GetProperty("viewpoint").GetString()!;
@@ -197,6 +250,9 @@ internal static class FocusedStudyChecks
                 passages.Length is >= 1 and <= 8 && passages.All(p =>
                     p.GetProperty("text").GetString()!.StartsWith(actor+" ",StringComparison.Ordinal)),
                 "rereads use a bounded selection from one character at a time");
+            Check.That(passages.First().GetProperty("text").GetString()==actor+" recognized stamp number 1." &&
+                passages.Last().GetProperty("text").GetString()==actor+" recognized stamp number 10.",
+                "when ten appearances compete for eight slots both unreviewed ends of the timeline receive attention");
             return Reply(new { rows=Array.Empty<object>() });
         }
     }
@@ -219,6 +275,9 @@ internal static class FocusedStudyChecks
                 }) });
             if (prompt.Contains("NUMA_CHARACTER_EVIDENCE_REVIEW"))
                 return Reply(new { accepted=new[] { 1 },uncertain=new[] { 2 },perspectives=new[] { 1 } });
+            if (prompt.Contains("NUMA_CHARACTER_OUTLOOK")) return Reply(new { rows=Array.Empty<object>() });
+            if (prompt.Contains("NUMA_INFLUENCE_STUDY"))
+                return Reply(new { intendedBelief=(string?)null,steps=Array.Empty<object>() });
 
             var request = JsonSerializer.SerializeToElement(input,JsonSerializerOptions.Web);
             Check.That(task == StoryTask.Reasoning && request.GetProperty("viewpoint").GetString() == "Ora" &&
@@ -247,6 +306,7 @@ internal static class FocusedStudyChecks
                 rows.Reverse();
                 return Reply(new { rows });
             }
+            if (prompt.Contains("NUMA_CHARACTER_CHALLENGE")) return Reply(new { challenges=Array.Empty<object>() });
             Check.That(prompt.Contains("NUMA_PERSPECTIVE_CHECK"),"unexpected study request");
             Checks++;
             if (decision == Decision.Pause)

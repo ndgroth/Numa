@@ -153,6 +153,21 @@ def run(origin):
             expect(summaries).to_have_count(0)
             fits(page)
             check_shared_pages(page)
+            trace = page.locator(".decision-trace")
+            expect(trace.get_by_role("button")).to_have_count(2)
+            expect(trace.locator('[aria-current="step"]')).to_contain_text("Turn 1")
+            expect(trace).to_contain_text("Chapter 30")
+            suggestion = page.locator(".preview-options button").first
+            expect(page.locator(".preview-result")).to_have_count(0)
+            suggestion.tap()
+            expect(suggestion).to_have_attribute("aria-pressed", "true")
+            expect(page.locator(".preview-result")).to_contain_text("turn 4")
+            fits(page)
+            page.set_viewport_size(LAPTOP)
+            suggestion.press("Enter")
+            expect(page.locator(".preview-result")).to_have_count(0)
+            expect(suggestion).to_have_attribute("aria-pressed", "false")
+            fits(page)
             assert not errors, errors
         finally:
             browser.close()

@@ -1,0 +1,254 @@
+@namespace Numa.Web.Components.Pages
+@using Numa.Core
+@using Numa.Web.Services
+
+<section class="profile-overview profile-plot" aria-label="Score comparison" data-view="@mode" data-metric="@metric" data-address="@trait.Address">
+    <header class="timeline-heading-row">
+        <label>Characteristic
+            <select id="profile-chart-trait" @bind:get="trait.Address" @bind:set="Choose">
+                @foreach (var category in Data.Tracks.GroupBy(t => t.Layer).OrderBy(g => g.Key))
+                {
+                    <optgroup label="@(category.Key == ProfileLayer.Relationship ? $"Toward {Data.Target}" : category.Key.ToString())">
+                        @foreach (var entry in category.OrderByDescending(HasEvidence).ThenBy(t => t.Label))
+                        {
+                            <option value="@entry.Address">@entry.Label@(HasEvidence(entry) ? "" : " · No data")</option>
+                        }
+                    </optgroup>
+                }
+            </select>
+        </label>
+        <div>
+            <h3>@Data.Actor @(mode == Pair ? $"↔ {Data.Target}" : rows.Any(r => r.Track.Directed) ? $"→ {Data.Target}" : "· Personal")</h3>
+            <p class="profile-meta">@(mode == Pair ? "Perceived scores reflect the other character’s observations" :
+                Data.Target == null ? "No second observer" : $"Observer · {Data.Target}")</p>
+        </div>
+        <div class="profile-plot-controls">
+            @if (First != Last)
+            {
+                <button type="button" class="text-link" @onclick="ToggleZoom">@(Zoomed ? "All chapters" : $"Zoom into chapter {Chapter}")</button>
+            }
+            @if (Zoomed)
+            {
+                <button type="button" class="text-link" aria-pressed="@(FocusHour ? "true" : "false")"
+                    @onclick="() => { hour = !hour; Refresh(); }">@(FocusHour ? "Whole chapter" : "Focus this hour")</button>
+            }
+            <button type="button" class="text-link" @onclick="Reset">Current moment</button>
+        </div>
+    </header>
+    <div class="plot-mode" role="group" aria-label="Compare by">
+        <button type="button" aria-pressed="@(mode == Sources ? "true" : "false")" @onclick="() => View(Sources)">Sources</button>
+        <button type="button" aria-pressed="@(mode == Traits ? "true" : "false")" @onclick="() => View(Traits)">Several traits</button>
+        @if (Data.Counterpart != null)
+        {
+            <button type="button" aria-pressed="@(mode == Pair ? "true" : "false")" @onclick="() => View(Pair)">
+                @(trait.Directed ? "Both directions" : "Both characters")
+            </button>
+        }
+    </div>
+    @if (mode != Sources)
+    {
+        <div class="plot-custom">
+            <label>Show
+                <select id="profile-chart-source" @bind="metric" @bind:after="Refresh">
+                    @foreach (var measure in Metrics)
+                    {
+                        <option value="@measure.Key">@measure.Label</option>
+                    }
+                </select>
+            </label>
+            @if (extra.Count + 1 < Capacity && Options.Any())
+            {
+                <label>Add characteristic
+                    <select id="profile-chart-add" @onchange="Add" @key="(mode, extra.Count)">
+                        <option value="">Choose another…</option>
+                        @foreach (var category in Options.GroupBy(t => t.Layer))
+                        {
+                            <optgroup label="@category.Key">
+                                @foreach (var item in category)
+                                {
+                                    <option value="@item.Address">@item.Label@(HasEvidence(item) ? "" : " · No data")</option>
+                                }
+                            </optgroup>
+                        }
+                    </select>
+                </label>
+            }
+            @if (metric == "reading")
+            {
+                <label class="timeline-step"><input type="checkbox" @bind="overlay" @bind:after="Refresh" /> Overlay baselines</label>
+            }
+        </div>
+        <div class="plot-extras" aria-label="Additional characteristics" role="group">
+            @foreach (var address in extra.Take(Capacity - 1))
+            {
+                var item = Data.Tracks.First(t => t.Address == address);
+                <button type="button" aria-label="Remove @item.Label" @onclick="() => Remove(address)">@item.Label <span aria-hidden="true">×</span></button>
+            }
+        </div>
+        @if (Overlay)
+        {
+            <p class="profile-meta">Each color follows one series. Thin dashes show the manuscript and dots show the author baseline.</p>
+        }
+    }
+    <figure class="trait-curve">
+        <figcaption class="profile-legend" style="--series-count:@lines.Length">
+            @foreach (var line in lines)
+            {
+                <button type="button" class="@line.Key" data-series="@line.Key" aria-pressed="@(!hidden.Contains(line.Key) ? "true" : "false")"
+                        @onclick="() => Toggle(line.Key)" title="@line.Description">
+                    <span><svg width="26" height="10" aria-hidden="true"><path d="M1 5 H25" /></svg>@line.Label</span>
+                    <b>@line.Level</b>
+                </button>
+            }
+        </figcaption>
+        <p class="profile-meta" aria-live="polite">Ch. @Chapter · +@Minute min · Select a series to hide or show it. Identical scores overlap.</p>
+        <div class="curve-plot">
+            @foreach (var level in new[] { 100, 75, 50, 25, 0 })
+            {
+                <span class="curve-grid" style="top:@(100-level)%"><span>@level%</span></span>
+            }
+            @foreach (var tick in Ticks())
+            {
+                <span class="curve-tick" style="left:@X(tick)%">@(Zoomed ? $"+{tick%Span}" : (tick/Span).ToString())</span>
+            }
+            <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                @foreach (var line in lines.Where(l => !hidden.Contains(l.Key)))
+                {
+                    @if (Overlay)
+                    {
+                        <path class="@line.Key plot-reference" data-overlay="manuscript" d="@line.Manuscript" />
+                        <path class="@line.Key plot-reference" data-overlay="author" d="@line.Author" />
+                    }
+                    <path class="@line.Key" data-path="@line.Key" d="@line.Path" />
+                }
+                <path class="curve-time" d="M @X(selected) 0 V 100" />
+            </svg>
+            @foreach (var line in lines.Where(l => !hidden.Contains(l.Key)))
+            {
+                @foreach (var p in line.Dots)
+                {
+                    <i class="curve-dot @line.Key" style="left:@X(Time(p))%;bottom:@p.Value%" aria-hidden="true"></i>
+                }
+            }
+            @if (lines.All(l => hidden.Contains(l.Key) || l.Path.Length == 0 && l.Dots.Length == 0 &&
+                string.IsNullOrEmpty(l.Manuscript) && string.IsNullOrEmpty(l.Author)))
+            {
+                <span class="curve-empty">@(hidden.Count == lines.Length ? "Select a series to show it" : "No recorded scores in this interval")</span>
+            }
+            <input type="range" min="@(Zoomed ? start % Span : First)" max="@(Zoomed ? end % Span : Last)"
+                   value="@(Zoomed ? Minute : Chapter)" step="1" @onchange="Move"
+                   aria-valuetext="Chapter @Chapter, @Minute minutes in"
+                   aria-label="@(Zoomed ? "Select minute in chapter" : "Select chapter")" />
+            @foreach (var marker in Markers())
+            {
+                <button type="button" class="profile-marker" aria-label="@marker.Name" title="@marker.Name"
+                        aria-pressed="@(marker.Time == selected ? "true" : "false")"
+                        style="left:@X(marker.Time)%" @onclick="() => Jump(marker.Time)">
+                    <span>@(marker.Count == 1 ? marker.Label : marker.Count.ToString())</span>
+                </button>
+            }
+        </div>
+        <div class="curve-axis">@(Zoomed ? $"Minutes into chapter {Chapter}" : "Chapter")</div>
+    </figure>
+    <p class="profile-meta">The author baseline includes shared edits. This reading adds private edits and events.
+        ≈ marks an estimate. Cue scores appear only at observed times.</p>
+    @if (mode == Pair)
+    {
+        <section class="plot-pair" aria-label="Both characters at this moment">
+            @foreach (var pair in rows.Chunk(2))
+            {
+                <table data-comparison="@pair[0].Track.Address">
+                    <caption>@pair[0].Track.Label · Ch. @Chapter · +@Minute min</caption>
+                    <thead>
+                        <tr>
+                            <th scope="col">Measure</th>
+                            @foreach (var row in pair) { <th scope="col">@row.Who</th> }
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var measure in Metrics)
+                        {
+                            <tr data-measure="@measure.Key" class="@(measure.Key == metric ? "plot-selected" : null)">
+                                <th scope="row">@measure.Label</th>
+                                @foreach (var row in pair) { <td>@row.Levels[measure.Key]</td> }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </section>
+    }
+    @if (mode == Sources && Data.Behavior.Typical(trait.Key) is int typical)
+    {
+        <p class="profile-typical-score">
+            Typical @trait.Label.ToLowerInvariant()@(trait.Directed ? $" toward {Data.Target}" : "") at the saved turn
+            <b>≈@typical%</b> · @Data.Behavior.Count(trait.Key) @(Data.Behavior.Count(trait.Key) == 1 ? "sample" : "samples")
+            @if (rows[0].Cues.FirstOrDefault(c => c.Chapter == Chapter && c.Minute == Minute) is { } cue &&
+                Data.Behavior.Deviation(trait.Key, cue.Expressed) is int difference)
+            {
+                <span> · Observed difference @Signed(difference) points</span>
+            }
+        </p>
+    }
+    @if (allEvents.Length != 0)
+    {
+        var here = events.Where(e => e.Time == selected).ToArray();
+        <div class="profile-chart-events">
+            <div class="timeline-heading-row">
+                <h4>Events @(mode == Sources ? $"for {trait.Label}" : "") (@events.Length)</h4>
+                <select id="profile-chart-events" aria-label="Filter events" @bind="filter" @bind:after="FilterEvents">
+                    <option value="all">All events</option>
+                    <option value="story">Story changes</option>
+                    <option value="observation">Observed cues</option>
+                    <option value="edit">Edits</option>
+                    <option value="baseline">Manuscript</option>
+                </select>
+                <div class="profile-plot-controls">
+                    <button type="button" class="text-link" disabled="@(Previous == null)" @onclick="() => Jump(Previous)">Previous event</button>
+                    <button type="button" class="text-link" disabled="@(Next == null)" @onclick="() => Jump(Next)">Next event</button>
+                </div>
+            </div>
+            <div aria-live="polite">
+                @if (events.Length == 0)
+                {
+                    <p class="profile-meta">No matching events for this selection.</p>
+                }
+                else if (here.Length == 0)
+                {
+                    <p class="profile-meta">Choose a marker or move between events. Numbers group nearby events.</p>
+                }
+                else
+                {
+                    @foreach (var entry in here.Skip(eventOffset).Take(EventPage))
+                    {
+                        @Evidence(entry)
+                    }
+                    @if (here.Length > EventPage)
+                    {
+                        <div class="timeline-heading-row">
+                            <button type="button" class="text-link" disabled="@(eventOffset == 0)"
+                                    @onclick="() => eventOffset -= EventPage">Earlier at this minute</button>
+                            <span class="profile-meta">@(eventOffset + 1)–@Math.Min(eventOffset + EventPage, here.Length) of @here.Length</span>
+                            <button type="button" class="text-link" disabled="@(eventOffset + EventPage >= here.Length)"
+                                    @onclick="() => eventOffset += EventPage">Later at this minute</button>
+                        </div>
+                    }
+                }
+            </div>
+        </div>
+    }
+</section>
+
+@code {
+    private RenderFragment Evidence(Event entry) => @<article class="profile-chart-event" data-kind="@entry.Kind">
+        <p class="profile-meta">@entry.Label · Ch. @Chapter · +@Minute min
+            @if (entry.Revision is int revision)
+            {
+                <span> · Turn @revision</span>
+                @if (Data.StoryMinute(revision) is int elapsed) { <span> · Story minute @elapsed</span> }
+            }
+        </p>
+        <b>@entry.Title</b>
+        @if (!string.IsNullOrWhiteSpace(entry.Reason)) { <p>@entry.Reason</p> }
+    </article>;
+}

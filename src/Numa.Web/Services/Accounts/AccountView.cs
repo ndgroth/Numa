@@ -11,6 +11,13 @@ public sealed class AccountView(AuthenticationStateProvider identity, PostgresRe
 {
     public event Action<string>? CountryChanged;
 
+    private async Task<ReaderAccount?> CurrentAccountAsync(ClaimsPrincipal user)
+    {
+        var id = user.FindFirstValue(ClaimTypes.NameIdentifier);
+        var account = id is null ? null : await store.AccountAsync(id);
+        return account?.PasswordVersion == ReaderSession.PasswordVersion(user) ? account : null;
+    }
+
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "BL0013", Justification = "Read the current principal at each operation boundary; no authentication state is cached.")]
     public async Task<string?> CountryAsync()
     {
@@ -20,8 +27,7 @@ public sealed class AccountView(AuthenticationStateProvider identity, PostgresRe
             try { return await js.InvokeAsync<string?>("localStorage.getItem", "numa.country"); }
             catch (JSDisconnectedException) { return null; }
         }
-        var id = user.FindFirstValue(ClaimTypes.NameIdentifier);
-        return id is null ? null : (await store.AccountAsync(id))?.Country;
+        return (await CurrentAccountAsync(user))?.Country;
     }
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "BL0013", Justification = "Read the current principal at each operation boundary; no authentication state is cached.")]
@@ -34,7 +40,7 @@ public sealed class AccountView(AuthenticationStateProvider identity, PostgresRe
         if (signedIn)
         {
             var id = user.FindFirstValue(ClaimTypes.NameIdentifier) ?? throw new InvalidOperationException("Account is unavailable.");
-            await store.UpdateAccountCountryAsync(id, country);
+            await store.UpdateAccountCountryAsync(id, country, ReaderSession.PasswordVersion(user));
         }
         else
         {
@@ -50,8 +56,7 @@ public sealed class AccountView(AuthenticationStateProvider identity, PostgresRe
     {
         var user = (await identity.GetAuthenticationStateAsync()).User;
         if (!user.HasClaim("numa.account", "true")) return null;
-        var id = user.FindFirstValue(ClaimTypes.NameIdentifier);
-        var account = id is null ? null : await store.AccountAsync(id);
+        var account = await CurrentAccountAsync(user);
         return account is null ? null : new(account.Name, account.Email, account.Country, account.Created,
             await library.BooksForReaderAsync(), await store.PurchasesAsync(account.Id), store.SupportsTestPayments);
     }

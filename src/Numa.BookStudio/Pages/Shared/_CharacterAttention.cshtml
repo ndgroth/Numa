@@ -1,0 +1,60 @@
+@model ResponseModel
+<details open="@Model.Development.Attention.Enabled">
+    <summary>What draws @Model.Profile.Actor’s attention?</summary>
+    <label class="inline"><input asp-for="Development.Attention.Enabled" /> Let perceived details change the later initiative</label>
+    <p class="hint">Write what matters to this person and what makes them hesitate. These notes stay private. A detail carries only the significance you assign here.</p>
+    <div class="pair">
+        <label>What draws the actor?<textarea asp-for="Development.Attention.Meaning" maxlength="400"></textarea></label>
+        <label>What makes them look away?<textarea asp-for="Development.Attention.Concern" maxlength="400"></textarea></label>
+        <label>Minimum combined pull and avoidance<input asp-for="Development.Attention.Threshold" type="number" min="1" max="6"/></label>
+        <label>Minutes the detail stays with them<input asp-for="Development.Attention.RetentionMinutes" type="number" min="1" max="525600"/></label>
+    </div>
+    <label>Redirect if this person is visibly watching at decision time
+        <select asp-for="Development.Attention.HideFrom" asp-items="Model.LaterObservers"><option value="">No particular observer</option></select>
+    </label>
+    <label>Exact passage naming that observer<input asp-for="Development.Attention.WitnessCue" minlength="6" maxlength="240"/></label>
+    <details>
+        <summary>Read the available outcomes</summary>
+        @foreach(var example in Model.AttentionOutcomes)
+        {
+            <p>@example.Title</p>
+            <blockquote>@example.Outcome</blockquote>
+        }
+    </details>
+    <p class="hint">Use actions after the initial reply and before the independent decision. Quote a visible detail or ordinary sound outside dialogue. For words use the viewpoint’s full spoken line without quotation marks, with the actor listed as a listener.</p>
+    <p class="hint">At each action the strongest perceived detail wins. Ties favour avoidance. A later scene can build on a selected detail through anticipation or familiarity. Leave unused rows empty.</p>
+    @for(int i=0;i<Math.Min(Model.Development.Attention.Details.Count,Numa.Core.ObserverAttention.Limit);i++)
+    {
+        <details open="@(i==0 || Model.Development.Attention.Details[i].Site!=null)">
+            <summary>Detail @(i+1)</summary>
+            <label>Action
+                <select asp-for="Development.Attention.Details[i].Site" asp-items="Model.AttentionSites">
+                    <option value="">Unused</option>
+                </select>
+            </label>
+            <label>Channel<select asp-for="Development.Attention.Details[i].Sense">
+                <option value="">Choose a channel</option>
+                <option value="sight">Sight</option>
+                <option value="sound">Ordinary sound</option>
+                <option value="words">Complete spoken words</option>
+            </select></label>
+            <label>Exact detail<input asp-for="Development.Attention.Details[i].Cue" minlength="3" maxlength="240" /></label>
+            <div class="pair">
+                <label>Pull<input asp-for="Development.Attention.Details[i].Pull" type="number" min="0" max="3"/></label>
+                <label>Avoidance<input asp-for="Development.Attention.Details[i].Avoidance" type="number" min="0" max="3"/></label>
+                @if(i>0)
+                {
+                    <label>Earlier row<input asp-for="Development.Attention.Details[i].EarlierRow" type="number" min="1" max="@i"/></label>
+                    <label>Change after noticing that detail
+                        <select asp-for="Development.Attention.Details[i].Adaptation">
+                            <option value="">Independent</option>
+                            <option value="anticipate">Anticipation increases the stronger impulse</option>
+                            <option value="habituate">Familiarity reduces both impulses</option>
+                        </select>
+                    </label>
+                }
+            </div>
+        </details>
+    }
+    <p class="hint">Complete the actions for following and redirecting attention below. When avoidance is stronger, the existing restraint path applies. Attention cannot grant permission.</p>
+</details>

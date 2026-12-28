@@ -38,7 +38,8 @@ public sealed class StudioSceneReviewer(IStoryProvider provider)
             viewpoint = new { role.Id, role.Name, role.PublicDescription },
             otherPeoplePresent = draft.Cast.Where(c => c is not null && c.Id != role.Id && scene.Present.Contains(c.Id)).Select(c => new { c.Id, c.Name, c.PublicDescription }),
             earlierViewpointEpisodes = previous,
-            editedScene = scene,
+            editedScene = scene with {Direction=null,ContentNotice=null},
+            techniques = scene.Direction?.Style.Techniques,
             citedSource = sources,
             nextViewpointEpisode = next is null ? null : new { next.Chapter, next.Title, next.Location, passage = Clip(next.Passage, 650), next.Present }
         };

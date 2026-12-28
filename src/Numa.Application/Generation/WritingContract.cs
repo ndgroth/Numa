@@ -14,6 +14,13 @@ public static class WritingContract
     private static readonly JsonElement WithSpeech = Draft(true);
     private static readonly JsonElement Verdict = Review();
     private static readonly JsonElement Connection = ConnectionSelection();
+    private static readonly JsonElement ReplyApproval = JsonSerializer.SerializeToElement(Shape(new()
+        { ["approved"]=new { type="boolean" } }));
+    private static readonly JsonElement ReplyWording = JsonSerializer.SerializeToElement(Shape(new()
+        { ["reply"]=new { type="string" } }));
+    private static readonly JsonElement[] ReplySelections = Enumerable.Range(2,3).Select(count=>
+        JsonSerializer.SerializeToElement(Shape(new()
+            { ["choice"]=new { type="integer",@enum=Enumerable.Range(1,count) } }))).ToArray();
     private static readonly JsonElement Interpretation = JsonSerializer.SerializeToElement(Shape(new()
     {
         ["evidence"] = new { type = "string" }, ["approved"] = new { type = "boolean" },
@@ -25,6 +32,10 @@ public static class WritingContract
     public static JsonElement? Schema(StoryTask task,JsonElement input)
     {
         if (input.ValueKind != JsonValueKind.Object) return null;
+        if (ReplySelection(task,input))
+            return task==StoryTask.Reasoning ? ReplyApproval :
+                input.TryGetProperty("referenceReply",out _) ? ReplyWording :
+                ReplySelections[input.GetProperty("replyChoices").GetArrayLength()-2];
         if (task == StoryTask.Prose && input.TryGetProperty("approvedOutcome",out var outcome) &&
             outcome.ValueKind == JsonValueKind.String && input.TryGetProperty("result",out _))
             return HasSpeech(outcome.GetString()!) ? WithSpeech : Narrative;
@@ -40,6 +51,19 @@ public static class WritingContract
         }
         return null;
     }
+
+    // Both halves of a selection or composition have a local fallback. Recognise
+    // their envelope even for models that only support ordinary JSON.
+    public static bool ReplySelection(StoryTask task,object input) =>
+        input is JsonElement { ValueKind:JsonValueKind.Object } data &&
+        data.TryGetProperty("context",out var context) && context.ValueKind==JsonValueKind.Object &&
+        context.TryGetProperty("heardRequest",out var heard) && heard.ValueKind==JsonValueKind.String &&
+        context.TryGetProperty("reportedSpeech",out var reported) && reported.ValueKind is JsonValueKind.True or JsonValueKind.False &&
+        (task==StoryTask.Prose && data.TryGetProperty("referenceReply",out var reference) &&
+            reference.ValueKind==JsonValueKind.String ||
+         task==StoryTask.Prose && data.TryGetProperty("replyChoices",out var choices) &&
+            choices.ValueKind==JsonValueKind.Array && choices.GetArrayLength() is >=2 and <=4 ||
+         task==StoryTask.Reasoning && data.TryGetProperty("referenceReply",out _) && data.TryGetProperty("selectedReply",out _));
 
     private static JsonElement ConnectionSelection()
     {

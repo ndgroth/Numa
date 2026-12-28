@@ -108,23 +108,33 @@ public sealed class ManuscriptCast
                 // the checkpoint so a moved or renumbered chapter can be rebound locally.
                 const string stage = "literary reading";
                 const string instruction = Prompt + "\n" + LiteraryAnalysis.Instructions;
-                const string previousInstruction = Prompt + "\n" + LiteraryAnalysis.PreviousInstructions;
                 var input = new { paragraphs };
                 var reused = calls.HasCheckpoint(stage, StoryTask.Reasoning, instruction, input);
                 IReadOnlyList<LiteraryObservation> bound = [];
+                LiteraryAnalysis.WindowReport? rejectedWindow = null;
+                int invalidWindows = 0;
                 void Validate(LiteraryAnalysis.WindowReport value)
                 {
+                    rejectedWindow = null;
                     if (value.People is not { Count: <= 24 })
                         throw new InvalidDataException("List up to 24 participants in this passage.");
-                    bound = LiteraryAnalysis.Bind(passage, value.Observations);
+                    try { bound = LiteraryAnalysis.Bind(passage,value.Observations,value.People); }
+                    catch (InvalidDataException) when (value.Observations is { Count: > 0 and <= LiteraryAnalysis.WindowLimit * 2 })
+                    {
+                        rejectedWindow = value;
+                        invalidWindows++;
+                        throw;
+                    }
                 }
 
                 // Rebind existing work without guessing an observer. New or
                 // damaged windows always use the current reading instructions.
                 LiteraryAnalysis.WindowReport? reply = null;
-                if (!reused && await calls.ReadCheckpointAsync<LiteraryAnalysis.WindowReport>(
-                    stage,StoryTask.Reasoning,previousInstruction,input,token) is { } old)
+                foreach (var earlier in new[] { LiteraryAnalysis.ObserverInstructions,LiteraryAnalysis.PreviousInstructions })
                 {
+                    if (reused) break;
+                    if (await calls.ReadCheckpointAsync<LiteraryAnalysis.WindowReport>(
+                        stage,StoryTask.Reasoning,Prompt + "\n" + earlier,input,token) is not { } old) continue;
                     try
                     {
                         Validate(old);
@@ -136,15 +146,27 @@ public sealed class ManuscriptCast
                         // The earlier citation no longer validates against this passage.
                     }
                 }
-                reply ??= await calls.ReadAsync<LiteraryAnalysis.WindowReport>(stage, StoryTask.Reasoning,
-                    instruction,input,Validate,token);
+                rejectedWindow = null;
+                invalidWindows = 0;
+                try
+                {
+                    reply ??= await calls.ReadAsync<LiteraryAnalysis.WindowReport>(stage, StoryTask.Reasoning,
+                        instruction,input,Validate,token,structured:true);
+                }
+                catch (InvalidDataException ex) when (StudioModelCalls.IsInvalidReply(ex) && rejectedWindow != null)
+                {
+                    reply = await IndexedReading.RecoverAsync(passage,rejectedWindow,invalidWindows >= 2,calls,token);
+                    if (reply == null) throw;
+                    Validate(reply);
+                    await calls.SaveCheckpointAsync(stage,StoryTask.Reasoning,instruction,input,reply,token);
+                }
                 rejected += reply.Observations.Count - bound.Count;
                 if (bound.Count == 0) empty++;
                 observations.AddRange(bound);
                 characters += passage.Paragraphs.Sum(p => (long)p.Text.Length);
                 if (reused) result.reused++;
                 people = reply.People.Where(p => p != null)
-                    .Select(p => p with { Paragraph=LiteraryAnalysis.Locate(passage,p.Paragraph,p.Quote)+1 })
+                    .Select(p => p with { Paragraph=LiteraryAnalysis.Locate(passage,p.Paragraph,p.Quote,out var exact)+1, Quote=exact })
                     .Where(p => Valid([p],passage)).DistinctBy(p => StudioSource.Key(p.Name)).ToList();
                 if (people.Count != reply.People.Count) result.localOnly++;
             }
@@ -175,6 +197,11 @@ public sealed class ManuscriptCast
                     continue;
                 }
             }
+            // A possession can be excellent evidence about an object. A bare
+            // possessive phrase gives its owner no viewpoint in this scene.
+            var participating=people.Where(p=>!PossessionOnly(p)).ToList();
+            if (participating.Count!=people.Count) result.localOnly++;
+            people=participating;
             result.windows.Add(new(digest, people));
             foreach (var person in people.OrderBy(p => p.Paragraph))
                 result.Anchors.Add(new(passage.Chapter, new(passage.Paragraphs[person.Paragraph-1].Id, person.Quote), person, digest));
@@ -186,6 +213,19 @@ public sealed class ManuscriptCast
         progress?.Report(new("Cast passages checked", passages.Length, passages.Length,
             $"{result.Anchors.Count} attributed observations · {result.localOnly} passages using local attribution."));
         return result;
+    }
+
+    internal static bool PossessionOnly(CastSighting sighting)
+    {
+        var quote=sighting.Quote.Trim().TrimEnd('.','!','?');
+        var name=sighting.Name.Trim();
+        int at=quote.IndexOf(name,StringComparison.OrdinalIgnoreCase);
+        if (at<0 || quote[..at].Trim().ToLowerInvariant() is not ("" or "my" or "his" or "her" or "their" or
+            "our" or "your" or "the" or "a" or "an")) return false;
+        var suffix=quote.AsSpan(at+name.Length);
+        if (!suffix.StartsWith("'s ",StringComparison.Ordinal) && !suffix.StartsWith("’s ",StringComparison.Ordinal)) return false;
+        var words=suffix[3..].ToString().Split(' ',StringSplitOptions.RemoveEmptyEntries);
+        return words.Length is 1 or 2 && words.All(w=>w.Any(char.IsLetter) && w.All(c=>char.IsLetter(c) || c=='-'));
     }
 
     private static bool Valid(List<CastSighting> people, ReadingWindow window) =>

@@ -10,6 +10,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Numa.Core;
 using Numa.Web.Services;
+using System.Net.Http.Json;
 using System.Text.Json;
 
 namespace Numa.Checks;
@@ -303,8 +304,11 @@ internal static class StudioConversationChecks
                 html.Contains("Confirm speakers") && html.Contains("#p1") && html.Contains("#p3") &&
                 html.Contains("__RequestVerificationToken") && context.Response.GetTypedHeaders().CacheControl?.NoStore == true,
                 "render protected speaker assignment form, source context, blank selector and both citations");
+            var route = workspace.LocalSpeakerReview
+                ? html.Contains("Ask Ollama") && html.Contains("name=\"localOnly\" value=\"true\"") && !html.Contains("provider may charge")
+                : html.Contains("provider may charge");
             Check.That(html.Contains("Eligible for a second opinion") && (decision == null
-                ? html.Contains("handler=Opinion") && html.Contains("provider may charge") && !html.Contains("handler=UseOpinion")
+                ? html.Contains("handler=Opinion") && route && !html.Contains("handler=UseOpinion")
                 : html.Contains("handler=UseOpinion") && html.Contains(decision) && html.Contains("agrees with the local suggestion") &&
                   html.Contains("Confirm Morgan then Kit") && !html.Contains("checked=\"checked\"")),
                 "render optional anonymous request or two cited names with a separate confirmation");
@@ -474,6 +478,13 @@ internal static class StudioConversationChecks
         Console.WriteLine("Passed batch screen, page bounds, explicit selection, stale replay and atomic conflict rollback.");
     }
 
+    private static SpeakerDecision Opinion(SpeakerInput evidence)
+    {
+        var first = evidence.Clues.First(c => c.Side == "opening" && c.Kind == "Named");
+        var second = evidence.Clues.First(c => c.Side == "reply" && c.Kind == "PriorAction");
+        return new(first.Person, second.Person, first.Number, second.Number);
+    }
+
     private sealed class OpinionProvider : IStoryProvider
     {
         internal int Calls;
@@ -483,12 +494,71 @@ internal static class StudioConversationChecks
         {
             Interlocked.Increment(ref Calls);
             await Task.Delay(20, cancellationToken);
-            var evidence = (SpeakerInput)input;
-            var first = evidence.Clues.First(c => c.Side == "opening" && c.Kind == "Named");
-            var second = evidence.Clues.First(c => c.Side == "reply" && c.Kind == "PriorAction");
-            return JsonSerializer.SerializeToElement(new SpeakerDecision(first.Person, second.Person, first.Number, second.Number),
-                JsonSerializerOptions.Web);
+            return JsonSerializer.SerializeToElement(Opinion((SpeakerInput)input), JsonSerializerOptions.Web);
         }
+    }
+
+    private sealed class LocalOpinionServer : HttpMessageHandler, IHttpClientFactory
+    {
+        internal const string Tag = "speaker-test:latest";
+        internal int Calls;
+        internal int Generations;
+        internal JsonElement Body;
+        internal SpeakerDecision Answer = new(1, 2, 1, 99);
+
+        public HttpClient CreateClient(string name) => new(this, disposeHandler: false)
+            { BaseAddress = new("http://127.0.0.1:11434/") };
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            Calls++;
+            if (request.Method == HttpMethod.Get && request.RequestUri?.AbsolutePath == "/api/tags")
+                return new() { Content = JsonContent.Create(new { models = new[] { new { name = Tag, size = 1000, digest = "abc" } } }) };
+            Check.That(request.Method == HttpMethod.Post && request.RequestUri?.AbsolutePath == "/api/generate",
+                "speaker opinions only use local inference");
+            Generations++;
+            Body = await request.Content!.ReadFromJsonAsync<JsonElement>(token);
+            var response = JsonSerializer.Serialize(Answer, JsonSerializerOptions.Web);
+            return new() { Content = JsonContent.Create(new { done = true, done_reason = "stop", response }) };
+        }
+    }
+
+    private static async Task LocalOpinionsAsync(string root, StudioProject project, SpeakerQuestion row, string hostedKey)
+    {
+        using var server = new LocalOpinionServer();
+        var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Production });
+        builder.Configuration["Numa:Studio:Path"] = root;
+        builder.Configuration["Numa:Ai:LocalModels:Enabled"] = "true";
+        builder.Configuration["Numa:Ai:LocalModels:SpeakerReview"] = LocalOpinionServer.Tag;
+        builder.Services.AddSingleton<IHttpClientFactory>(server);
+        builder.Services.AddSingleton<OllamaTextClient>();
+        builder.Services.AddSingleton<StudioWorkspace>();
+        using var host = builder.Build();
+        var workspace = host.Services.GetRequiredService<StudioWorkspace>();
+        var id = project.Id;
+        var page = new SpeakerAssignmentsModel(workspace) { Kind = "second", Chapter = 1, Exchange = row.Position.Id };
+        Task<IActionResult> Ask() => page.OnPostOpinionAsync(id, project.Draft!, row.Key, default, localOnly: true);
+        await RenderAsync(workspace, id, row.Key, speakers: true);
+        Check.That(server.Calls == 0 && await Ask() is PageResult && page.Error != null &&
+            page.Opinions.Count == 0 && server.Generations == 1, "reject a fabricated local clue without a paid retry");
+        var body = server.Body;
+        var input = row.Advice.Review!.Input;
+        var prompt = JsonSerializer.Deserialize<SpeakerInput>(body.GetProperty("prompt").GetString()!, StudioModelCalls.Options);
+        Check.That(body.GetProperty("model").GetString() == LocalOpinionServer.Tag &&
+            body.GetProperty("format").GetProperty("required").GetArrayLength() == 4 &&
+            body.GetProperty("options").GetProperty("num_predict").GetInt32() is > 0 and <= 160 &&
+            JsonSerializer.Serialize(prompt) == JsonSerializer.Serialize(input),
+            "local speaker review receives only the anonymous clues and a bounded decision schema");
+        server.Answer = Opinion(input);
+        Check.That(await Ask() is PageResult && page.Opinions[row.Key].Suggestion?.Evidence.Count == 2 &&
+            server.Generations == 2 && workspace.Project(id).Draft == project.Draft,
+            "retry an invalid local answer without saving a speaker or requiring a hosted provider");
+        var localKey = page.Opinions[row.Key].Key;
+        var calls = server.Calls;
+        await RenderAsync(workspace, id, row.Key, speakers: true, decision: localKey);
+        Check.That(localKey != hostedKey && server.Calls == calls &&
+            await page.OnPostUseOpinionAsync(id, project.Draft!, row.Key, hostedKey, true, default)
+                is ObjectResult { StatusCode: 409 }, "preserve manual confirmation and isolate local and hosted decisions");
     }
 
     private static async Task OpinionWorkflowAsync(string root)
@@ -513,6 +583,8 @@ internal static class StudioConversationChecks
         var tab = Tab();
         var revision = project.Draft!;
         await RenderAsync(workspace, id, row.Key, speakers: true);
+        Check.That(await Tab().OnPostOpinionAsync(id, revision, row.Key, default, localOnly: true) is PageResult &&
+            provider.Calls == 0, "a stale local form cannot start a paid speaker request");
         Check.That(await tab.OnGetAsync(id, default) is PageResult && tab.Eligible == 1 && tab.Total == 1 &&
             await tab.OnPostOpinionAsync(id, "old", row.Key, default) is ObjectResult { StatusCode: 409 } &&
             await tab.OnPostOpinionAsync(id, revision, "wrong", default) is ObjectResult { StatusCode: 409 } &&
@@ -524,6 +596,7 @@ internal static class StudioConversationChecks
             saved?.Suggestion?.Evidence.Count == 2, "two tabs share a single cited answer without editing the draft. " + tab.Error);
         var decision = saved!.Key;
         await RenderAsync(workspace, id, row.Key, speakers: true, decision: decision);
+        await LocalOpinionsAsync(root, project, row, decision);
         Task<IActionResult> Apply(string key, bool check = true) =>
             Tab().OnPostUseOpinionAsync(id, revision, row.Key, key, check, default);
         Check.That(await Apply(decision, false) is BadRequestResult && await Apply("changed") is ObjectResult { StatusCode: 409 } &&

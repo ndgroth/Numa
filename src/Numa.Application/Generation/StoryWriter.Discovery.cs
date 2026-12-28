@@ -21,7 +21,7 @@ public sealed partial class StoryWriter
     {
         var state = reading.State;
         var scene = book.Scene(state.SceneId).At(state);
-        return reading.Moments[^1] is { Detour: null, Menu: { } menu } &&
+        return !KeepAuthored(scene) && reading.Moments[^1] is { Detour: null, Menu: { } menu } &&
             (menu.Count < StoryEngine.MaximumSuggestions || SocialChoice(book,reading) != null) &&
             ReaderIntentions.Freedom(state) == NarrativeFreedom.Free && ReaderIntentions.Available(scene, state) &&
             scene.ReplyReturn == null && state.Concepts.Count(c => c.Rule != null) < 64 &&
@@ -35,6 +35,7 @@ public sealed partial class StoryWriter
     {
         var state = reading.State;
         var scene = book.Scene(state.SceneId).At(state);
+        if (KeepAuthored(scene)) return reading;
         var moment = reading.Moments[^1];
         var passage = SceneContinuity.Passage(scene, state);
         if (passage.Length is < 12 or > 1800 || !PassageLayout.VisibleText(book, reading).Contains(passage, StringComparison.Ordinal))

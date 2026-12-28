@@ -1,0 +1,62 @@
+@model ResponseModel
+<details open="@(Model.Development.Expectations.Hope!=null)">
+    <summary>What might @Model.Profile.Actor come to expect?</summary>
+    <p class="hint">Keep the two predictions private. Only the chosen actions and their visible consequences appear in play. An expectation gives no one permission to act.</p>
+    <div class="pair">
+        <label>What does this person hope will happen?
+            <textarea asp-for="Development.Expectations.Hope" maxlength="400"></textarea>
+        </label>
+        <label>What does this person fear will happen?
+            <textarea asp-for="Development.Expectations.Concern" maxlength="400"></textarea>
+        </label>
+    </div>
+    <label>Story minutes for each observation to lose one point
+        <input asp-for="Development.Expectations.FadeMinutes" type="number" min="1" max="525600"/>
+    </label>
+    <p class="hint">Choose at least two independent observations from different later scenes in story order. Use only visible actions. A skipped or unseen gesture has no effect. A correction reverses one earlier interpretation. A repair settles one without adding a new one.</p>
+    <details>
+        <summary>Read the available outcomes</summary>
+        @foreach (var entry in Model.SignalOutcomes)
+        {
+            <p>@entry.Title</p>
+            <blockquote>@entry.Outcome</blockquote>
+        }
+    </details>
+    @for (int i=0;i<Math.Min(8,Model.Development.Expectations.Evidence.Count);i++)
+    {
+        <fieldset>
+            <legend>Observation @(i+1)</legend>
+            <label>Action watched by @Model.Profile.Actor
+                <select asp-for="Development.Expectations.Evidence[i].Site" asp-items="Model.ExpectationSites">
+                    <option value="">Unused</option>
+                </select>
+            </label>
+            <label>Exact visible phrase from the outcome
+                <input asp-for="Development.Expectations.Evidence[i].Cue" minlength="6" maxlength="240" />
+            </label>
+            <div class="pair">
+                <label>Effect
+                    <select asp-for="Development.Expectations.Evidence[i].Effect">
+                        <option value="">Choose an interpretation</option>
+                        <option value="supports">Supports the hope</option>
+                        <option value="challenges">Supports the concern</option>
+                        @if (i>0)
+                        {
+                            <option value="reconsiders">Counterevidence reverses a reading</option>
+                            <option value="resolves">Repair settles a reading</option>
+                        }
+                    </select>
+                </label>
+                <label>Weight from 1 to 3, leave at 1 for a repair
+                    <input asp-for="Development.Expectations.Evidence[i].Weight" type="number" min="1" max="3"/>
+                </label>
+                @if (i>0)
+                {
+                    <label>Earlier row for a correction or repair
+                        <input asp-for="Development.Expectations.Evidence[i].EarlierRow" type="number" min="1" max="@i" />
+                    </label>
+                }
+            </div>
+        </fieldset>
+    }
+</details>

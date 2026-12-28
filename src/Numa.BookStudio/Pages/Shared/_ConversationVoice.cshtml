@@ -1,0 +1,71 @@
+@model EditModel
+@{
+    var draft=Model.Draft;
+    var scene=draft.Scenes[Model.Index];
+    var partners=ExchangeEdit.Partners(draft,scene).Take(16).ToArray();
+    var posted=Model.Error!=null && Context.Request.HasFormContentType ?
+        await Context.Request.ReadFormAsync(Context.RequestAborted) : null;
+}
+@if (partners.Length!=0)
+{
+    <details open="@(VoiceEdit.Affects(draft,scene) || posted!=null && VoiceEdit.Editing(posted))">
+        <summary>How listeners respond across encounters</summary>
+        <p>Start a period here. Review words that will still fit an unexpected demand in another scene.
+            A specific approved reply takes priority. A reminder needs an actual unresolved exchange and a later conversation.</p>
+        @foreach (var person in partners)
+        {
+            var entry=draft.ConversationVoices?.FirstOrDefault(v=>v.Voice.ViewpointId==scene.Viewpoint &&
+                v.Voice.ActorId==person.Id && v.Voice.FirstChapter<=scene.Chapter && v.Voice.LastChapter>=scene.Chapter);
+            var prior=entry?.Voice;
+            string Name(string key)=>"voicePeriod."+person.Id+"."+key;
+            string? Value(string key,string? original=null)=>posted!=null && posted.ContainsKey(Name(key)) ?
+                posted[Name(key)].ToString() : original;
+            if (entry!=null && entry.Order!=scene.Order)
+            {
+                var origin=draft.Scenes.FindIndex(s=>s.Order==entry.Order && s.Viewpoint==scene.Viewpoint);
+                <p>@person.Name · <a asp-page="/Edit" asp-route-id="@Model.Book.Id" asp-route-kind="scene"
+                    asp-route-index="@origin">Review the period starting in chapter @prior!.FirstChapter</a></p>
+                continue;
+            }
+            <details open="@(prior!=null || !string.IsNullOrEmpty(Value("mode")))">
+                <summary>@person.Name · @(prior==null ? "New period" : $"Through chapter {prior.LastChapter}")</summary>
+                <label>Exact passage evidence<input name="@Name("cue")" maxlength="240" value="@Value("cue",prior?.Cue)" /></label>
+                <div class="pair">
+                    <label>Through chapter, inclusive<input type="number" min="@scene.Chapter" name="@Name("last")"
+                        value="@Value("last",(prior?.LastChapter ?? scene.Chapter).ToString())" /></label>
+                    <label>Listener’s immediate aim<select name="@Name("aim")">
+                        @foreach(var aim in new[]{"protect","probe","support","distance","verify"})
+                        {<option value="@aim" selected="@(Value("aim",prior?.Aim)==aim)">@aim</option>}
+                    </select></label>
+                </div>
+                <p>Keep all six lines safe in company. Include the public form of address in the firm or deflecting reply.
+                    Leave out private names, motives, stage directions in dialogue and assumptions about what the other person did.</p>
+                @foreach(var (key,title,text) in new[]{
+                    ("address","Public form of address for the viewpoint character",prior?.PublicName),
+                    ("listener","Optional name the viewpoint knows this listener by",prior?.ListenerName),
+                    ("rebuke","Firm refusal",prior?.Rebuke),("deflect","Deflecting refusal",prior?.Deflect),
+                    ("warning","Warning after pressure",prior?.Warning),("gesture","Visible gesture without speech",prior?.Gesture),
+                    ("recall","Later reminder without quoting the earlier demand",prior?.Recall),
+                    ("repair","Answer to an apology",prior?.Repair)})
+                {<label>@title<input name="@Name(key)" maxlength="180" value="@Value(key,text)" /></label>}
+                <div class="pair">
+                    <label>Withheld words about the viewpoint, one per line
+                        <textarea name="@Name("withheld")" rows="2">@Value("withheld",string.Join("\n",prior?.Withheld ?? []))</textarea></label>
+                    <label>Withheld names for the listener, one per line
+                        <textarea name="@Name("listenerWithheld")" rows="2">@Value("listenerWithheld",string.Join("\n",prior?.ListenerWithheld ?? []))</textarea></label>
+                </div>
+                <label>Optional time limit in story minutes<input type="number" name="@Name("minutes")" min="1"
+                    max="5256000" value="@Value("minutes",prior?.RetentionMinutes?.ToString())" /></label>
+                <label class="inline"><input name="@Name("private")" type="checkbox" value="yes"
+                    checked="@(posted==null ? prior?.PrivateReminder==true : Value("private")=="yes")" />Wait for privacy before a reminder</label>
+                <p class="hint">A protective listener waits for privacy. A listener seeking distance leaves the matter alone.</p>
+                <label class="inline"><input name="@Name("reviewed")" type="checkbox" value="yes" />I reviewed the evidence, speaker, audience, gesture, and every encounter in the period.</label>
+                <label>On save<select name="@Name("mode")">
+                    <option value="">Keep unchanged</option>
+                    <option value="approve">Approve these lines for this period</option>
+                    @if (prior!=null){<option value="withdraw">Withdraw this approval</option>}
+                </select></label>
+            </details>
+        }
+    </details>
+}

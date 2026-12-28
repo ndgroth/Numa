@@ -325,10 +325,6 @@ public sealed partial class PostgresReadingStore : IUploadAccess
 
     private static async Task DeletePrivateUploadsAsync(NpgsqlConnection connection, NpgsqlTransaction tx, string owner)
     {
-        // Lock the account first, so an upload cannot be registered while its owner is deleted.
-        await using var account = new NpgsqlCommand("SELECT id FROM numa_reader.accounts WHERE id=$1 FOR UPDATE",connection,tx);
-        account.Parameters.AddWithValue(owner);
-        await account.ExecuteScalarAsync();
         await using var remove = new NpgsqlCommand("""
             WITH archived_inputs AS (
                 DELETE FROM numa_reader.upload_inputs i USING numa_reader.personal_uploads u
