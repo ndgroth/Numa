@@ -39,7 +39,7 @@ class TeaserVideos {
         if (silentBanner) this.#muted = true;
         control.addEventListener("click", () => {
             this.#muted = this.#audible();
-            if (this.#players) {
+            if (this.#players && !silentBanner) {
                 // Mute the current TV picture through the end of its dissolve,
                 // even if the banner is replaced while it is still visible.
                 for (const video of this.#active.values()) {
@@ -111,7 +111,8 @@ class TeaserVideos {
             if (!this.#playing) audio.pause();
         }
         this.#control.setAttribute("aria-pressed", String(audible));
-        this.#control.title = audible ? (this.#players && !this.#soundtrack.length ? "Mute this teaser" : "Mute teaser") : "Unmute teaser";
+        const perClip = this.#players && !this.#soundtrack.length && !this.#silentBanner;
+        this.#control.title = audible ? (perClip ? "Mute this teaser" : "Mute teaser") : "Unmute teaser";
         if (this.#playing && this.#blocked && !this.#muted)
             this.#control.dataset.audioPrompt = "Select for sound";
         else delete this.#control.dataset.audioPrompt;

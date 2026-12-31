@@ -124,6 +124,7 @@ static async Task RunReaderAsync(string[] args, WebApplicationBuilder builder, R
     }
 
     app.UseReaderHost();
+    app.Use(BrowsingMusic.ServeAsync);
     if (!app.Environment.IsDevelopment())
     {
         app.Use(async (context, next) =>

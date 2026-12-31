@@ -24,7 +24,7 @@ public static partial class AccountEndpoints
             """;
         var error = ctx.Request.Query["status"] == "expired" ? "Sign in again to add this profile." : null;
         var shortcut = HomeReader.TrustedTvAddress(ctx.RequestServices.GetRequiredService<IConfiguration>(), ctx.Request.Host.Host);
-        return ProfilePicker.Show(state.Profiles.Select(p => p.Name).ToArray(), fields, DeviceProfiles.Target(ctx.Request),
+        return ProfilePicker.Show(ctx, state.Profiles.Select(p => p.Name).ToArray(), fields, DeviceProfiles.Target(ctx.Request),
             ctx.Request.Query["manage"] == "1", error, shortcut);
     }
 
@@ -73,19 +73,21 @@ public static partial class AccountEndpoints
         return Results.LocalRedirect("/bookshelf");
     }
 
-    private static IResult ProfileFormPage(string title, string intro, string body, string links)
+    private static IResult ProfileFormPage(HttpContext ctx, string title, string intro, string body, string links)
     {
         return Results.Content($"""
             <!doctype html>
             <html lang="en"><head>
               <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
               <meta name="theme-color" content="#000000"><title>{E(title)} · Numa</title>
+              {ProfilePicker.MusicScript(ctx)}
               <script src="/reader-text-size.js"></script>
               <link rel="stylesheet" href="/startup.css">
               <link rel="stylesheet" href="/numa.css"><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/navigation.css">
               <link rel="stylesheet" href="/startup-login.css"><script type="module" src="/navigation.js"></script><script type="module" src="/button-progress.js"></script>
             </head><body class="startup-login">
               {ProfilePicker.Fullscreen}
+              <button type="button" data-startup-music hidden>Play music</button>
               <main>
                 <dialog class="login-dialog" open closedby="none" aria-labelledby="account-title">
                   <header class="startup-brand">

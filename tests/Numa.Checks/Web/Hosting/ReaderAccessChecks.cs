@@ -245,25 +245,32 @@ internal static class ReaderAccessChecks
 
     private static async Task CheckBrowsingMusicAsync(WebApplication app, DirectoryInfo root)
     {
+        Check.That(new[] { "/", "/Bookshelf/", "/catalogue", "/settings", "/uploads" }.All(BrowsingMusic.IsBrowsing) &&
+            !new[] { "/read/test", "/together/test", "/together/test/screen", "/administration" }.Any(BrowsingMusic.IsBrowsing),
+            "only browsing pages can start the reader theme");
         var music = app.Services.GetRequiredService<BrowsingMusic>();
-        var play = ((IEndpointRouteBuilder)app).DataSources.SelectMany(s => s.Endpoints).OfType<RouteEndpoint>()
-            .Single(e => e.RoutePattern.RawText == BrowsingMusic.Route).RequestDelegate!;
+        // Simulate a cold reader where every request after the music gate is unavailable.
+        var pipeline = new ApplicationBuilder(app.Services);
+        pipeline.Use(BrowsingMusic.ServeAsync);
+        pipeline.Run(context => Results.StatusCode(503).ExecuteAsync(context));
+        var play = pipeline.Build();
         var file = Path.Combine(root.CreateSubdirectory("brand").FullName, "browsing-music.mp3");
         Check.That(music.Source is null, "an absent recording leaves browsing silent");
         await File.WriteAllBytesAsync(file, [1, 2, 3, 4]);
         var source = music.Source ?? throw new InvalidOperationException("Missing browsing recording");
-        async Task<int> Request(string destination)
+        async Task<int> Request(string destination, string site = "same-origin", string method = "GET",
+            string path = BrowsingMusic.Route, string? origin = null)
         {
             using var body = new MemoryStream();
-            var context = new DefaultHttpContext
-            {
-                RequestServices = app.Services,
-                User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "guest")], "test"))
-            };
-            context.Request.Method = "GET";
-            context.Request.QueryString = new QueryString(new Uri("http://localhost" + source).Query);
-            context.Request.Headers["Sec-Fetch-Site"] = "same-origin";
+            var context = new DefaultHttpContext { RequestServices = app.Services };
+            context.Request.Method = method;
+            context.Request.Path = path;
+            context.Request.Scheme = "https";
+            context.Request.Host = new HostString("localhost");
+            context.Request.QueryString = new QueryString(new Uri("https://localhost" + source).Query);
+            context.Request.Headers["Sec-Fetch-Site"] = site;
             context.Request.Headers["Sec-Fetch-Dest"] = destination;
+            if (origin != null) context.Request.Headers.Origin = origin;
             context.Request.Headers.Range = "bytes=1-2";
             context.Response.Body = body;
             await play(context);
@@ -273,8 +280,15 @@ internal static class ReaderAccessChecks
             return context.Response.StatusCode;
         }
 
-        Check.That(await Request("audio") == 206 && await Request("document") == 404,
-            "a guest can play the theme in the reader but cannot open it as a document");
+        Check.That(await Request("audio", origin: "https://localhost") == 206 && await Request("audio") == 206,
+            "the splash and profile picker can play a recording before the session is established");
+        Check.That(await Request("document") == 404 && await Request("empty") == 404 &&
+            await Request("audio", site: "cross-site") == 404 && await Request("audio", method: "POST") == 404 &&
+            await Request("audio", origin: "https://elsewhere.invalid") == 404,
+            "only same-origin native playback can access the browsing theme");
+        Check.That(await Request("audio", path: "/brand/private.mp3") == 503 &&
+            await Request("audio", path: "/readings/private/audio/chapter.mp3") == 503,
+            "unrelated requests still pass through the startup and session gates");
         await File.WriteAllBytesAsync(file, [5, 6, 7]);
         Check.That(music.Source is not null && music.Source != source && await Request("audio") == 404,
             "replacing the browsing theme invalidates its old URL");

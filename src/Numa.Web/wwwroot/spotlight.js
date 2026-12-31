@@ -17,7 +17,10 @@ customElements.define("numa-spotlight", class extends HTMLElement {
             // Keep the TV playback elements when the selected book replaces
             // this banner. Released players have no source or media handlers.
             const players = document.documentElement?.hasAttribute("data-tv") ? (slot.teaserPlayers ??= []) : null;
-            const videos = new TeaserVideos(signal, this.querySelector(".feature-sound"), players);
+            // A browsing score owns the background. The reader can still opt
+            // into this banner's sound without changing book intro preferences.
+            const silentBanner = document.querySelectorAll("numa-browsing-music[data-src]:not([hidden])").length > 0;
+            const videos = new TeaserVideos(signal, this.querySelector(".feature-sound"), players, [], silentBanner);
             const automaticFade = 1800;
             const motion = matchMedia("(prefers-reduced-motion: reduce)");
             const images = frames.map(frame => frame.querySelector("img"));

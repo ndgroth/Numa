@@ -15,6 +15,7 @@ internal sealed class ReaderStartup(IServiceProvider services, IConfiguration co
     IWebHostEnvironment environment, ILogger<ReaderStartup> logger, DeviceProfiles? profiles = null) : BackgroundService
 {
     private readonly TaskCompletionSource accounts = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource firstPoll = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource requested = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private volatile StartupProgress current = new(Guid.NewGuid().ToString("N"), 1, "Starting Numa");
@@ -25,6 +26,7 @@ internal sealed class ReaderStartup(IServiceProvider services, IConfiguration co
     internal bool CanServe => current.Ready && services.GetRequiredService<CatalogRefreshService>().Heartbeat.Fresh;
 
     internal void RequestReader() => requested.TrySetResult();
+    internal void BrowserStarted() => firstPoll.TrySetResult();
 
     internal async Task<bool> EnsureReaderAsync(CancellationToken token)
     {
@@ -59,6 +61,16 @@ internal sealed class ReaderStartup(IServiceProvider services, IConfiguration co
 
         try
         {
+            // F5 opens its own window once Kestrel is listening. Give that
+            // document the first chance to play the theme. A missing window
+            // or broken script must never prevent the database from starting.
+            if (environment.IsDevelopment() && OperatingSystem.IsWindows() &&
+                configuration.GetValue<bool>("Numa:OpenBookshelf") &&
+                services.GetService<BrowsingMusic>()?.Source is not null)
+            {
+                try { await firstPoll.Task.WaitAsync(TimeSpan.FromSeconds(4), stoppingToken); }
+                catch (TimeoutException) { }
+            }
             if (environment.IsProduction())
             {
                 Stage(1, "Checking reader sessions");
@@ -128,6 +140,7 @@ internal static class ReaderStartupExtensions
         {
             "--user-data-dir=" + Path.Combine(local, "Numa", "Reader"),
             "--no-first-run", "--no-default-browser-check", "--disable-background-mode",
+            "--autoplay-policy=no-user-gesture-required",
             "--new-window", "--start-fullscreen", bookshelf.AbsoluteUri
         }
     };
@@ -209,6 +222,8 @@ internal static class ReaderStartupExtensions
         app.Use(async (HttpContext context, RequestDelegate next) =>
         {
             local?.ObserveBrowser(context);
+            if (context.Request.Path == "/_numa/startup" && HttpMethods.IsGet(context.Request.Method))
+                startup.BrowserStarted();
             if (context.Request.Path=="/health/ready" && startup.Current.AccountsReady &&
                 context.Connection.RemoteIpAddress is {} peer && System.Net.IPAddress.IsLoopback(peer) &&
                 !app.Environment.IsProduction() && app.Services.GetService<ReadingPredictions>() is {} learning)

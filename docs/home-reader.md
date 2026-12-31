@@ -16,7 +16,9 @@ Use the latest TV Bro and Android System WebView for native menus. In Direct nav
 
 The TV layout scales the bookshelf, menus and text together. Use **Aa** to fine-tune the story text. TV mode remembers the setting on this device.
 
-In TV mode, each new Home or Shop teaser starts with sound when the browser permits it. The speaker mutes just the current teaser. Animated backgrounds stay silent. If **Select for sound** appears, select the speaker once. The two players used for the crossfade keep that permission through the rotation. A reload can require a new press. To permit playback before the first press, TV Bro offers [Autoplay media](https://github.com/truefedex/tv-bro/blob/v3.2.0/app/src/main/res/values/strings.xml#L601-L602) (in French, **Lecture automatique des médias**). This setting also affects other sites.
+When the reader has a [browsing soundtrack](../README.md#browsing-music), **Music** switches it on or off. Home and Shop teasers start silent. Select the speaker to hear a banner instead. The music pauses for its sound and stays off during book intros and reading.
+
+Without a browsing track, each new TV teaser starts with sound when the browser permits it. The speaker mutes just the current teaser. If **Select for sound** appears, select the speaker once. The two players used for the crossfade keep that permission through the rotation. A reload can require a new press. To permit playback before the first press, TV Bro offers [Autoplay media](https://github.com/truefedex/tv-bro/blob/v3.2.0/app/src/main/res/values/strings.xml#L601-L602) (in French, **Lecture automatique des médias**). This setting also affects other sites.
 
 Reading starts with ambience and sound effects at 65% on a new TV profile. Where the story permits it, quiet room tone continues between effects. Authored silence stays silent. The speaker controls reading sound separately from the banner. Existing mute choices and levels are preserved. Use **Reset levels** in the speaker panel to restore the TV levels. Select **Aa → Background audio → Sound effects only** to keep music off.
 

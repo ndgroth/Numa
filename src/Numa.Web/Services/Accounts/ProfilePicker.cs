@@ -7,6 +7,10 @@ namespace Numa.Web.Services;
 
 internal static class ProfilePicker
 {
+    internal static string MusicScript(HttpContext context) => BrowsingMusic.ForPage(context) is { } source
+        ? $"""<script src="/browsing-music.js" data-src="{HtmlEncoder.Default.Encode(source)}" fetchpriority="high"></script>"""
+        : "";
+
     // Profile and account pages are served without the interactive reader.
     internal static readonly string Fullscreen = $"""
         <script type="module" src="/fullscreen.js"></script>
@@ -24,7 +28,7 @@ internal static class ProfilePicker
         return $"""<svg aria-hidden="true" viewBox="{asset.ViewBox}" width="1em" height="1em">{asset.Markup}</svg>""";
     }
 
-    internal static IResult Show(IReadOnlyList<string> names, string tokenField, string next,
+    internal static IResult Show(HttpContext context, IReadOnlyList<string> names, string tokenField, string next,
         bool manage = false, string? error = null, string? trusted = null)
     {
         var destination = HtmlEncoder.Default.Encode(next);
@@ -75,6 +79,7 @@ internal static class ProfilePicker
               <meta name="viewport" content="width=device-width, initial-scale=1">
               <meta name="theme-color" content="#000000">
               <title>{title} · Numa</title>
+              {MusicScript(context)}
               <script src="/reader-text-size.js"></script>
               <link rel="stylesheet" href="/startup.css">
               <link rel="stylesheet" href="/numa.css"><link rel="stylesheet" href="/app.css">
@@ -85,6 +90,7 @@ internal static class ProfilePicker
               <script type="module" src="/reading-status.js"></script>
             </head><body class="startup-login">
               {Fullscreen}
+              <button type="button" data-startup-music hidden>Play music</button>
               <main class="profile-picker" aria-labelledby="profiles-heading">
                 <header class="startup-brand">
                   <img class="brand-symbol" src="/images/corporate/numa-symbol.svg#on-dark" alt="" width="240" height="272">

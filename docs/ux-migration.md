@@ -10,6 +10,19 @@
 
 ## Evidence
 
+### Music at startup · 31 December 2026
+
+- [x] **Desktop launch → splash, profile picker, sign-in, reader.** The player starts in the document head, with a Music action beside the startup controls. The navigation bar takes over the same player. A full document change restores the position in this tab. Opening a reading directly keeps the theme off.
+- [x] **Live and fixture checks.** Edge played a bundled local track before the first startup poll, resumed after the profile reload and sign-in navigation, and retained mute. Chromium checked Home, Library, Shop, details, teaser priority and repeat. The independent `browsing_music.py` fixture checks startup handoff and autoplay restrictions. `--launch-checks` checks the cold HTML and pre-session audio range requests, including rejection of other origins. The startup, profile layout and dependency checks passed.
+- [ ] **Device follow-up.** Verify playback on physical TV browsers that require a gesture for each new document.
+
+### Browsing music · 31 December 2026
+
+- [x] **Reader → Home, Library, Shop, Together shelf, My uploads and Settings.** The optional Music button uses the navigation rail and shared reader icon. Its silent example is in Development → `/_design` → Navigation and selection. The layout retains one player across browsing routes and excludes readings and shared sessions. The rail adapts to text zoom and the cover rows stay within the phone viewport.
+- [x] **Live desktop Chromium.** The installed track looped across Home, Library and Shop, softened on Nika details and yielded to teaser sound. Checked the Nika confirmation screen, Treasure Island intro, viewpoint picker, novel, interactive passage, return to Library and a direct reading URL. A guest session verified remembered mute, keyboard and touch, 320–1920 px widths, 200% root text, reduced motion and forced colours. The local home reader passed its readiness check after the update.
+- [x] **Independent checks.** `browsing_music.py` covers the silent fixture, gesture recovery, preview priority, intro and reading silence, looping, visibility, mute, retry and disconnect. `teaser_video.mjs`, `teaser_rotation.py`, `reading_intro.py`, `spotlight_order.py`, `design_system.py`, the warnings-as-errors build and `--launch-checks` passed. The host checks include optional file availability, range playback and invalidation on replacement.
+- [ ] **Device follow-up.** Verify perceived loudness and the repeat point on a physical TV and a phone with hardware-controlled volume.
+
 ### Layered ambience · 31 December 2026
 
 - [x] **Reader → ordinary and Cinematic playback, Studio → Preview.** Updated the shared sound player and mixer without introducing controls. The Chromium `living_soundscape.py` check covers two real long ambient recordings and a synthetic 180-second buffer, signature continuity, approved variants, fallback, timed rests and cancellations. The ordinary pace, direction, page audio, transport, reading sound and dependency fixtures passed. The signal checks and the three-book plan audit are independent of device loudness.

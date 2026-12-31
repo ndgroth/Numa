@@ -88,10 +88,13 @@ public static class ReaderSetup
         services.AddSingleton<PasswordResetDelivery>();
         services.AddReaderWorker<PasswordResetWorker>(forSignIn: true);
         services.AddSingleton<SoundDirector>();
-        services.AddSingleton(_ => new BrowsingMusic(NumaDataPaths.Root(env.ContentRootPath, config)));
+        services.AddSingleton(_ => new BrowsingMusic(NumaDataPaths.Root(env.ContentRootPath, config), typeof(BrowsingMusic).Assembly));
         services.AddSingleton<ReaderMediaScope>();
         services.AddReaderWorker<ReaderImages>();
-        services.AddSoundLibrary();
+        // Standalone Studio configures its database before the host starts.
+        // The reader prepares both the connection and the books during startup.
+        services.AddSoundLibrary(addRefinementWorker: false);
+        services.AddReaderWorker<FoleyRefinement>();
         services.AddSingleton<ModelSettingsCatalog>();
         services.AddSingleton<IModelTaskSettings>(sp => sp.GetRequiredService<ModelSettingsCatalog>());
         services.AddHttpClient<IStoryProvider, OpenRouterClient>(client => client.Timeout = TimeSpan.FromSeconds(130))
@@ -199,7 +202,6 @@ public static class ReaderSetup
     {
         var media = app.MapGroup("").AddEndpointFilter(ServeMediaAsync);
         media.MapReaderImages();
-        media.MapGet(BrowsingMusic.Route, ([FromServices] BrowsingMusic music, HttpContext ctx) => music.Play(ctx));
         media.MapPost("/readings/{id:guid}/sound/{revision:int}", async (Guid id, int revision, int? start, int? end, string? source,
             ReaderMediaScope scope, HttpContext ctx,
             BookCatalog catalog, IReadingStore store, [FromServices] SoundEnrichment sound, CancellationToken token) =>

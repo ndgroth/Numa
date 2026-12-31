@@ -1,8 +1,11 @@
 @inject ReaderStartup Startup
+@{
+    var music = HttpContext is { } requestContext ? BrowsingMusic.ForPage(requestContext) : null;
+}
 @if (Startup.SignInFirst && InitialProgress is { AccountsReady: false } progress)
 {
-    // The profile picker is a separate document. Keep the reader, media and
-    // interactive circuit out of the critical path until someone signs in.
+    // The profile picker is a separate document. Only the browsing theme
+    // is available before the library and interactive circuit are ready.
     <!DOCTYPE html>
     <html lang="en">
     <head>
@@ -10,6 +13,10 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="theme-color" content="#000000" />
         <base href="/" />
+        @if (music is not null)
+        {
+            <script src="@Assets["browsing-music.js"]" data-src="@music" fetchpriority="high"></script>
+        }
         <title>Starting Numa</title>
         <link rel="stylesheet" href="@Assets["startup.css"]" />
         <link rel="icon" type="image/svg+xml" href="@Assets["images/corporate/numa-symbol.svg"]" />
@@ -30,6 +37,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta id="reader-theme-color" name="theme-color" content="#000000" data-ready-color="#F7F6F2" />
     <base href="/" />
+    <script src="@Assets["browsing-music.js"]" data-src="@music" fetchpriority="high"></script>
     <link rel="stylesheet" href="@Assets["startup.css"]" />
     @if (HttpContext is { } context && ReadingDiagnostics.IsLocal(context) &&
         context.RequestServices.GetService<ReadingJournalLog>() is not null)
@@ -101,7 +109,6 @@
     <script type="module" src="@Assets["navigation.js"]"></script>
     <script type="module" src="@Assets["button-progress.js"]"></script>
     <script src="@Assets["teaser-video.js"]"></script>
-    <script type="module" src="@Assets["browsing-music.js"]"></script>
     <script type="module" src="@Assets["reading-intro.js"]"></script>
     <script type="module" src="@Assets["spotlight.js"]"></script>
     <script type="module" src="@Assets["backdrop.js"]"></script>

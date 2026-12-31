@@ -6,7 +6,7 @@ import { runInNewContext } from "node:vm";
 const script = readFileSync(new URL("../../src/Numa.Web/wwwroot/teaser-video.js", import.meta.url), "utf8");
 const spotlight = readFileSync(new URL("../../src/Numa.Web/wwwroot/spotlight.js", import.meta.url), "utf8");
 
-function player({banner = false, storage = new Map(), blockAudio = false, blockPlayback = false, players = null} = {}) {
+function player({banner = false, storage = new Map(), blockAudio = false, blockPlayback = false, players = null, silentBanner = false} = {}) {
     const created = [];
     const timers = new Map();
     const gestures = new Map(), frames = new Set(), attempts = [];
@@ -61,7 +61,7 @@ function player({banner = false, storage = new Map(), blockAudio = false, blockP
             callback();
         }
     };
-    return {videos: new Videos(controller.signal, button, players), created, controller, tick, timers,
+    return {videos: new Videos(controller.signal, button, players, [], silentBanner), created, controller, tick, timers,
         attempts, button, gestures, paint, frames, allowPlayback() { blockPlayback = blockAudio = false; }};
 }
 
@@ -69,6 +69,24 @@ function layer(video) {
     return {dataset: {video}, append(el) { this.clip = el; }, querySelector() { return this.clip; },
         remove() { this.removed = true; }};
 }
+
+test("a browsing score keeps banners silent until requested without changing the intro preference", () => {
+    for (const players of [null, []]) {
+        const storage = new Map([["numa.teaser.sound", "on"]]);
+        const {videos, button, controller} = player({banner:true, players, storage, silentBanner:true});
+        const a = layer("a.mp4"), b = layer("b.mp4");
+        videos.update(a, null, true, false);
+        assert.ok(a.clip.muted);
+        button.dispatchEvent(new Event("click"));
+        assert.ok(!a.clip.muted);
+        videos.update(b, null, true, false);
+        assert.ok(!b.clip.muted);
+        button.dispatchEvent(new Event("click"));
+        assert.ok(a.clip.muted && b.clip.muted);
+        assert.equal(storage.get("numa.teaser.sound"), "on");
+        controller.abort();
+    }
+});
 
 test("hold the outgoing clip through a banner replacement until playback starts", async () => {
     const first = player(), second = player();

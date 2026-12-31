@@ -1,6 +1,7 @@
 /* This stylesheet loads before the reader theme. Keep the first paint and
    the full-screen loading panels black until the reveal starts. */
 :root { --splash-background: #000; }
+:root[data-music-opening] #startup-splash > * { visibility: hidden; }
 html:root:has(#startup-splash:not([inert])),
 html:root:has(#startup-splash:not([inert])) body {
     background-color: var(--splash-background);
@@ -18,6 +19,15 @@ html:root:has(#startup-splash:not([inert])) body {
     background: transparent; color: inherit; font-size: 20px; cursor: pointer;
 }
 :is(.splash, .startup-login) .fullscreen-toggle:is(:hover, :focus-visible) { background: rgb(255 255 255 / 14%); }
+:is(.splash, .startup-login) > [data-startup-music]:not([hidden]) {
+    position: absolute; top: 16px; left: 16px; z-index: 1;
+    min-height: 44px; padding: 0 14px; border: 1px solid currentColor; border-radius: 8px;
+    color: #fff; background: var(--splash-background);
+    font: 600 14px/1.3 var(--sans, "Segoe UI", sans-serif); cursor: pointer;
+}
+:is(.splash, .startup-login) > [data-startup-music]:is(:hover, :focus-visible) {
+    background: #fff; color: var(--splash-background);
+}
 .splash button:focus-visible { outline: 3px solid #fff; outline-offset: 4px; }
 .splash [data-fullscreen-status] { position: absolute; top: 64px; right: 20px; max-width: min(320px, 85%); font-size: 14px; }
 .splash-card {

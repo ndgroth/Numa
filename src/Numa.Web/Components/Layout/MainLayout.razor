@@ -325,8 +325,7 @@
     }
     private bool settingsOpen;
     private string? musicSource;
-    private bool IsBrowsing => new Uri(Navigation.Uri).AbsolutePath.TrimEnd('/').ToLowerInvariant()
-        is "" or "/bookshelf" or "/catalogue" or "/settings" or "/uploads";
+    private bool IsBrowsing => BrowsingMusic.IsBrowsing(new Uri(Navigation.Uri).AbsolutePath);
     private bool SettingsRoute => new Uri(Navigation.Uri).AbsolutePath.TrimEnd('/').Equals("/settings", StringComparison.OrdinalIgnoreCase);
     private void OpenSettings() => settingsOpen = true;
     private void CloseSettings()

@@ -14,7 +14,7 @@ namespace Numa.Web.Services;
 
 public static class SoundAssetEndpoints
 {
-    public static void AddSoundLibrary(this IServiceCollection services)
+    public static void AddSoundLibrary(this IServiceCollection services, bool addRefinementWorker = true)
     {
         services.AddSingleton(sp => new LocalSpeechRecognition(VoiceFolder(sp)));
         services.AddSingleton<OpenRouterSpeech>();
@@ -51,8 +51,11 @@ public static class SoundAssetEndpoints
             sp.GetRequiredService<ISoundCatalogueStore>(),sp.GetService<IStoryMemoryRanker>()));
         services.AddSingleton<ElevenLabsBalance>();
         services.AddSingleton<IReadingSoundPlanCache>(sp => sp.GetRequiredService<PostgresReadingStore>());
-        services.AddSingleton<FoleyRefinement>();
-        services.AddHostedService(sp=>sp.GetRequiredService<FoleyRefinement>());
+        if (addRefinementWorker)
+        {
+            services.AddSingleton<FoleyRefinement>();
+            services.AddHostedService(sp => sp.GetRequiredService<FoleyRefinement>());
+        }
         services.AddSingleton<SoundEnrichment>();
         services.AddSingleton<IOpenRouterSoundEffects,OpenRouterSoundEffects>();
         services.AddSingleton<ContextSoundEffects>();
@@ -209,9 +212,9 @@ public static class SoundAssetEndpoints
     private static readonly JsonSerializerOptions SpeechJson = new(JsonSerializerDefaults.Web)
         { AllowDuplicateProperties = false, MaxDepth = 2, RespectNullableAnnotations = true, PropertyNameCaseInsensitive = false };
 
-    // Keep reader playback behind the signed reading profile. Only the browsing
-    // theme and Studio's loopback auditions accept a native audio element.
-    internal static bool IsEmbeddedPlayback(HttpContext ctx, bool studio, bool allowAudio = false)
+    // Keep reader playback behind the signed reading profile. Studio alone
+    // provides a loopback audio control for auditioning unpublished clips.
+    internal static bool IsEmbeddedPlayback(HttpContext ctx, bool studio)
     {
         var headers = ctx.Request.Headers;
         if (studio ? !IsLocalSpeechRequest(ctx) : ctx.User.Identity?.IsAuthenticated != true) return false;
@@ -219,7 +222,7 @@ public static class SoundAssetEndpoints
         if (headers.ContainsKey("Origin") && headers.Origin != $"{ctx.Request.Scheme}://{ctx.Request.Host}") return false;
         return headers["X-Numa-Sound"] == "1" ||
             headers["Sec-Fetch-Site"] == "same-origin" && (headers["Sec-Fetch-Dest"] == "empty" ||
-                (studio || allowAudio) && headers["Sec-Fetch-Dest"] == "audio");
+                studio && headers["Sec-Fetch-Dest"] == "audio");
     }
 
     private static bool SameSiteSpeech(HttpRequest request)

@@ -33,6 +33,12 @@ a[href], .masthead [data-route] { -webkit-touch-callout: none; }
 .destination.profile { margin-left:auto; }
 numa-browsing-music:not([hidden]) { display:contents; }
 numa-browsing-music .destination { min-width:44px; min-height:44px; }
+/* Music is a switch. Keep the red location marker on the current page. */
+numa-browsing-music .destination[aria-pressed=true] {
+    box-shadow:none;
+    border-radius:var(--radius);
+}
+numa-browsing-music .destination[aria-pressed=false] svg { opacity:.65; }
 .present-reading { display:inline-flex; gap:.5em; align-items:center; min-height:44px; }
 .book-tools .destination:is(:hover,:focus-visible,[aria-expanded=true]),.book-links :is(button,a):hover,
 .device-toggle:hover { background:var(--tint); color:var(--navy); }
@@ -247,6 +253,29 @@ body:has(.shared-screen) .masthead { display:none; }
     .masthead .destinations .destination { flex-direction: column; gap: .22rem; }
 }
 
+/* Text zoom can leave much less room for the eight browsing controls
+   than the viewport breakpoint suggests. Measure the actual rail in rem. */
+.masthead-inner:has(numa-browsing-music:not([hidden])) { container: browsing / inline-size; }
+@container browsing (width < 57rem) {
+    .masthead .brand { display:none; }
+    .masthead .destinations { justify-content:space-between; gap:.1rem; }
+    .masthead .destinations .destination {
+        flex-direction:column;
+        margin-inline:0;
+        padding-inline:1px;
+        gap:.22rem;
+        font-size:.74rem;
+    }
+}
+@container browsing (width < 36rem) {
+    .masthead .destinations { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); padding-block:.25rem; }
+    .masthead .destinations .uploads-link { white-space:normal; }
+}
+@container browsing (width < 17rem) {
+    .masthead .destinations { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .masthead .destinations .destination { font-size:.65rem; }
+    .masthead .destinations .destination svg { display:none; }
+}
 
 dialog.settings-dialog { width: min(29rem, calc(100dvw - 2rem)); }
 @media (prefers-reduced-transparency: reduce) {

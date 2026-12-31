@@ -302,12 +302,42 @@ internal static class ReaderStartupChecks
             "a password reset invalidates the old Studio publishing session");
     }
 
+    private static async Task ColdReaderWorkersAsync(WebApplication app)
+    {
+        // The host constructs every IHostedService before ReaderStartup gets
+        // to run the local database launcher. Exercise the real registrations
+        // with no connection string, without starting a database in this test.
+        var config = new ConfigurationBuilder().AddInMemoryCollection().Build();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(app.Services.GetRequiredService<ReaderStartup>());
+        services.AddNumaReader(config, app.Environment);
+        await using var provider = services.BuildServiceProvider();
+        var workers = provider.GetServices<IHostedService>().ToArray();
+        Check.That(workers.Length > 0 && !workers.OfType<FoleyRefinement>().Any() &&
+            provider.GetRequiredService<IServiceProviderIsService>().IsService(typeof(FoleyRefinement)),
+            "reader workers can be constructed before PostgreSQL configuration while sound refinement stays registered");
+    }
+
     private static async Task ProfileLaunchAsync()
+    {
+        var root = Directory.CreateTempSubdirectory("numa-startup-music-");
+        try
+        {
+            var file = Path.Combine(root.CreateSubdirectory("brand").FullName, "browsing-music.mp3");
+            await File.WriteAllBytesAsync(file, [1, 2, 3, 4]);
+            await ProfileLaunchAsync(new BrowsingMusic(root.FullName));
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    private static async Task ProfileLaunchAsync(BrowsingMusic music)
     {
         var local = Path.Combine(Path.GetTempPath(), "Profile check");
         var home = new Uri("https://localhost:54179/");
         var window = ReaderStartupExtensions.FullscreenWindow("msedge.exe", local, home);
         Check.That(!window.UseShellExecute && window.ArgumentList.Contains("--start-fullscreen") &&
+            window.ArgumentList.Contains("--autoplay-policy=no-user-gesture-required") &&
             window.ArgumentList.Contains("--new-window") && window.ArgumentList[^1] == home.AbsoluteUri &&
             window.ArgumentList.Contains("--user-data-dir=" + Path.Combine(local, "Numa", "Reader")),
             "the desktop launch keeps one dedicated browser profile and full screen through sign-in");
@@ -320,8 +350,10 @@ internal static class ReaderStartupChecks
         builder.Services.AddAuthorization();
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<DeviceProfiles>();
+        builder.Services.AddSingleton(music);
         builder.Services.AddSingleton<ReaderStartup>();
         await using var app = builder.Build();
+        await ColdReaderWorkersAsync(app);
         app.UseReaderStartup();
         app.UseNumaReader();
         app.Run(context =>
@@ -355,7 +387,9 @@ internal static class ReaderStartupChecks
         foreach (var path in new[] { "/", "/profiles", "/account/sign-in" })
         {
             var cold = await Request(path);
+            var source = cold.Body.IndexOf($"data-src=\"{music.Source}\"", StringComparison.Ordinal);
             Check.That(cold.Code == 200 && cold.Body.Contains("data-starting=\"profiles\"") &&
+                source >= 0 && source < cold.Body.IndexOf("startup-splash", StringComparison.Ordinal) &&
                 !cold.Body.Contains("data-blazor=") && !cold.Body.Contains("<!--Blazor:") && !cold.Body.Contains("MudBlazor"),
                 $"cold {path} immediately shows progress without waiting for a database");
         }
@@ -369,6 +403,7 @@ internal static class ReaderStartupChecks
             "password recovery can run before books load while health and circuits still wait for the full reader");
         var picker = await Request("/", signedIn: true);
         Check.That(picker.Body.Contains("profile-picker") && picker.Body.Contains("/fullscreen.js") &&
+            picker.Body.Contains($"data-src=\"{music.Source}\"") && picker.Body.Contains("data-startup-music") &&
             picker.Body.Contains("data-fullscreen-toggle") &&
             (await Request("/bookshelf")).Body.Contains("profile-picker") &&
             (await Request("/account/sign-in")).Code == 204 && (await Request("/account/pick", method: "POST")).Code == 204 &&

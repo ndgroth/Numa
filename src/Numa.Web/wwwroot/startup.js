@@ -220,7 +220,7 @@
         update(splash, 9, "Unable to open the reader", "Reload this page to try again.", true);
     }
 
-    document.addEventListener("DOMContentLoaded", () => {
+    document.addEventListener("DOMContentLoaded", async () => {
         if (script.dataset.starting) {
             const loading = new AbortController();
             window.addEventListener("pagehide", () => {
@@ -228,6 +228,9 @@
                 clearTimeout(timeout);
                 clearInterval(clock);
             }, { once: true });
+            // The first local poll releases database startup. Never wait for
+            // a gesture, a slow decoder or a stalled media request.
+            if (window.numaMusicOpening) await window.numaMusicOpening;
             void watch(splash, loading.signal);
         } else {
             openReader();

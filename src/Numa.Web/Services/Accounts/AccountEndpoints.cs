@@ -203,7 +203,7 @@ public static partial class AccountEndpoints
         if (!profile) return AccountPage(title, body, links);
         var intro = create ? "Choose a username and a password of at least 12 characters." :
             "Use your Numa username or email. This device will remember your profile.";
-        return ProfileFormPage(title, intro, body, $"<a href=\"/profiles{next}\" data-remote-back>Profiles</a>{links}");
+        return ProfileFormPage(ctx, title, intro, body, $"<a href=\"/profiles{next}\" data-remote-back>Profiles</a>{links}");
     }
 
     private static IResult AccountPage(string title, string body, string links)
