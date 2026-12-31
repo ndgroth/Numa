@@ -65,6 +65,33 @@ def check_entry(browser, serve):
     page.close()
 
 
+def check_desktop(browser, serve):
+    """The startup reload and native profile navigation share one decoder."""
+    page = browser.new_page()
+    page.route("**/*", serve)
+    page.set_default_timeout(6000)
+    page.goto(ORIGIN + "/desktop")
+    page.evaluate("""() => {
+        window.track = document.querySelector("audio");
+        window.interruptions = [];
+        for (const event of ["pause", "emptied", "seeking", "error"])
+            track.addEventListener(event, () => interruptions.push(event));
+    }""")
+    page.wait_for_function("!track.paused && track.volume === .22")
+    child = page.frames[1]
+    for suffix in ("?profiles", "?login", "?home"):
+        previous = page.evaluate("track.currentTime")
+        child.goto(ORIGIN + "/entry" + suffix)
+        expect(child.locator("[data-startup-music]")).to_have_text("Mute music")
+        page.wait_for_function("time => track.currentTime > time + .1", arg=previous)
+        assert page.evaluate("!interruptions.length && track.volume === .22 && !track.paused")
+    child.locator("[data-startup-music]").click()
+    child.goto(ORIGIN + "/entry")
+    expect(child.locator("[data-startup-music]")).to_have_text("Play music")
+    assert page.evaluate("track.paused")
+    page.close()
+
+
 def main():
     signal = io.BytesIO()
     with wave.open(signal, "wb") as silence:
@@ -78,7 +105,12 @@ def main():
             return route.fulfill(content_type="text/html", body=PAGE)
         if path == "/entry":
             return route.fulfill(content_type="text/html", body=ENTRY)
-        if path == "/browsing-music.js":
+        if path == "/desktop":
+            return route.fulfill(content_type="text/html", body="""
+                <audio data-browsing-track preload="none"></audio>
+                <iframe data-numa-reader src="/entry"></iframe>
+                <script src="/reader-window.js"></script>""")
+        if path in ("/browsing-music.js", "/reader-window.js"):
             return route.fulfill(content_type="text/javascript", path=WEB / path[1:])
         if path == "/theme.wav":
             requests.append(path)
@@ -88,6 +120,7 @@ def main():
     with sync_playwright() as pw:
         browser = pw.chromium.launch(args=["--autoplay-policy=no-user-gesture-required"])
         check_entry(browser, serve)
+        check_desktop(browser, serve)
         requests.clear()
         page = browser.new_page(has_touch=True, viewport={"width": 320, "height": 640})
         page.set_default_timeout(6000)
@@ -108,15 +141,30 @@ def main():
             main.innerHTML = '<section class="book-extras-page"><audio controls src="/theme.wav"></audio><button>Play preview</button></section>';
             main.querySelector("button").onclick = () => main.querySelector("audio").play();
         }""")
-        page.wait_for_function("theme.volume < .1 && theme.volume > .08")
+        page.wait_for_function("theme.volume < .19 && theme.volume > .17")
+        page.evaluate("""() => {
+            window.breaks = [];
+            for (const event of ["pause", "emptied", "seeking", "waiting"])
+                theme.addEventListener(event, () => breaks.push(event));
+        }""")
         page.get_by_text("Play preview").click()
-        page.wait_for_function("theme.paused && !theme.volume")
+        page.wait_for_function("!theme.paused && !theme.volume")
+        page.evaluate("main.querySelector('audio').muted = true")
+        page.wait_for_function("theme.volume > .17 && !theme.paused")
         page.evaluate("main.replaceChildren()")
-        page.wait_for_function("theme.volume > .2 && !theme.paused && theme === original")
-        page.evaluate("""main.innerHTML = '<numa-spotlight><button class="feature-sound" aria-pressed="true"></button></numa-spotlight>'""")
-        page.wait_for_function("theme.paused")
-        page.evaluate("main.querySelector('button').setAttribute('aria-pressed', 'false')")
-        page.wait_for_function("!theme.paused && theme.volume > .01")
+        page.wait_for_function("theme.volume === .22 && !theme.paused && theme === original")
+        page.evaluate("""() => {
+            window.before = theme.currentTime;
+            main.innerHTML = '<numa-spotlight><button class="feature-sound" aria-pressed="true"></button></numa-spotlight>';
+            player.replaceWith(player.cloneNode(true));
+        }""")
+        page.wait_for_function("theme.currentTime > before + .45")
+        assert page.evaluate("theme === original && !theme.paused && theme.volume === .22 && !breaks.length")
+        page.evaluate("""() => {
+            main.querySelector("button").setAttribute("aria-pressed", "false");
+            document.querySelector("numa-browsing-music").replaceWith(player);
+        }""")
+        assert page.evaluate("theme === original && !theme.paused && !breaks.length")
         page.evaluate("intro.showModal()")
         assert page.evaluate("theme.paused && !theme.volume")
         page.evaluate("player.hidden = true; intro.close()")
@@ -142,7 +190,8 @@ def main():
         page.evaluate("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))")
         page.wait_for_function("!theme.paused && theme.volume > .01")
         page.evaluate("player.remove()")
-        assert page.evaluate("theme.paused && !theme.src")
+        page.wait_for_function("theme.paused")
+        assert page.evaluate("!theme.volume")
 
         page.route("**/theme.wav", lambda route: route.fulfill(status=404), times=1)
         page.reload()
@@ -154,7 +203,7 @@ def main():
         page.wait_for_function("theme.currentTime > .1 && !theme.paused")
         assert not errors, errors
         browser.close()
-    print("Browsing music, preview priority, intro and reading silence, looping and mute passed.")
+    print("Browsing continuity, independent teaser audio, trailer fades, reading silence, looping and mute passed.")
 
 
 if __name__ == "__main__":

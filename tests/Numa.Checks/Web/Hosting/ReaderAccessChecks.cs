@@ -245,7 +245,7 @@ internal static class ReaderAccessChecks
 
     private static async Task CheckBrowsingMusicAsync(WebApplication app, DirectoryInfo root)
     {
-        Check.That(new[] { "/", "/Bookshelf/", "/catalogue", "/settings", "/uploads" }.All(BrowsingMusic.IsBrowsing) &&
+        Check.That(new[] { "/", "/Bookshelf/", "/catalogue", "/settings", "/uploads", "/credits", "/together/start/example" }.All(BrowsingMusic.IsBrowsing) &&
             !new[] { "/read/test", "/together/test", "/together/test/screen", "/administration" }.Any(BrowsingMusic.IsBrowsing),
             "only browsing pages can start the reader theme");
         var music = app.Services.GetRequiredService<BrowsingMusic>();

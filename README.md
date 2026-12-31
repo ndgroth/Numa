@@ -27,7 +27,9 @@ On opening a book, select **Live the story** to make choices or **Read the novel
 
 The reader requests the optional browsing soundtrack at the start of the first page. The dedicated full-screen desktop launch gives it a chance to play before database checks. Other browsers may require a click or keypress. Use **Play music** or **Mute music** on the startup and profile screens and **Music** on the navigation bar. Mute is remembered on this device.
 
-Profile selection and sign-in resume from the last position in this tab. The same player continues across Home, Library, Shop, the Together shelf and My uploads. It softens for book details, pauses for previews with sound and stops for a book intro or reading. Returning to the shelves fades it back in.
+The dedicated full-screen desktop reader keeps one audio player through startup, profile selection and sign-in. In a regular browser, reloading the document resumes the track from its last position in this tab. Home, Library, Shop, Together and My uploads share a player. Switching screens or turning on teaser sound leaves the music running. Use the speaker on the banner for teaser sound and **Music** for the soundtrack.
+
+The music softens slightly on book details. An audible trailer or atmosphere opened from Details fades the theme out while its clock continues. A book intro or reading stops the browsing theme. Returning to the shelves fades it back in.
 
 To supply the track, place a loop-ready MP3 of up to 32 MiB at `brand/browsing-music.mp3` in the external Numa data folder before building. The local reader embeds the file in its assembly. Rebuild to change the embedded track. A reader built without it can use the same path at runtime. Without either source the Music button is absent. Keep the recording and any builds containing it out of public repositories and distributions unless cleared for that use.
 

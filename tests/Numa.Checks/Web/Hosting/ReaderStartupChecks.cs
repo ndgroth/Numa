@@ -364,7 +364,8 @@ internal static class ReaderStartupChecks
         var pipeline = ((IApplicationBuilder)app).Build();
         var startup = app.Services.GetRequiredService<ReaderStartup>();
 
-        async Task<(int Code, string Body)> Request(string path, bool signedIn = false, string method = "GET")
+        async Task<(int Code, string Body)> Request(string path, bool signedIn = false, string method = "GET",
+            IPAddress? peer = null)
         {
             await using var scope = app.Services.CreateAsyncScope();
             using var body = new MemoryStream();
@@ -374,6 +375,7 @@ internal static class ReaderStartupChecks
             ctx.Request.Method = method;
             ctx.Request.Path = path;
             ctx.Request.Headers.Accept = "text/html";
+            ctx.Connection.RemoteIpAddress = peer;
             ctx.Response.Body = body;
             if (path is "/" or "/bookshelf")
                 ctx.SetEndpoint(new Endpoint(null, new EndpointMetadataCollection(new ComponentTypeMetadata(typeof(App))), "reader"));
@@ -384,6 +386,11 @@ internal static class ReaderStartupChecks
             return (ctx.Response.StatusCode, Encoding.UTF8.GetString(body.ToArray()));
         }
 
+        var desktop = await Request("/_numa/desktop", peer: IPAddress.Loopback);
+        Check.That(desktop.Code == 200 && desktop.Body.Contains("audio data-browsing-track") &&
+            desktop.Body.Contains("iframe data-numa-reader") && !desktop.Body.Contains("data-blazor") &&
+            (await Request("/_numa/desktop", peer: IPAddress.Parse("192.0.2.1"))).Code == 503,
+            "only a local desktop can start the persistent player before database setup");
         foreach (var path in new[] { "/", "/profiles", "/account/sign-in" })
         {
             var cold = await Request(path);

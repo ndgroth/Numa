@@ -16,7 +16,7 @@ Use the latest TV Bro and Android System WebView for native menus. In Direct nav
 
 The TV layout scales the bookshelf, menus and text together. Use **Aa** to fine-tune the story text. TV mode remembers the setting on this device.
 
-When the reader has a [browsing soundtrack](../README.md#browsing-music), **Music** switches it on or off. Home and Shop teasers start silent. Select the speaker to hear a banner instead. The music pauses for its sound and stays off during book intros and reading.
+When the reader has a [browsing soundtrack](../README.md#browsing-music), **Music** switches it on or off. Home and Shop teasers start silent. Select the speaker to hear a banner alongside the music. Muting either leaves the other playing. The browsing theme stays off during book intros and reading.
 
 Without a browsing track, each new TV teaser starts with sound when the browser permits it. The speaker mutes just the current teaser. If **Select for sound** appears, select the speaker once. The two players used for the crossfade keep that permission through the rotation. A reload can require a new press. To permit playback before the first press, TV Bro offers [Autoplay media](https://github.com/truefedex/tv-bro/blob/v3.2.0/app/src/main/res/values/strings.xml#L601-L602) (in French, **Lecture automatique des médias**). This setting also affects other sites.
 

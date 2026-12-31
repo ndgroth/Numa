@@ -131,6 +131,22 @@ internal sealed class ReaderStartup(IServiceProvider services, IConfiguration co
 
 internal static class ReaderStartupExtensions
 {
+    // Keep the audio element outside the documents replaced by native sign-in
+    // and profile changes. Only the dedicated local window uses this host.
+    private const string DesktopPath = "/_numa/desktop";
+    private const string Desktop = """
+        <!doctype html>
+        <html lang="en"><head>
+        <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>Numa</title><link rel="icon" href="/images/corporate/numa-symbol.svg">
+        <style>body{margin:0;background:#000}iframe{display:block;width:100%;height:100dvh;border:0}</style>
+        </head><body>
+        <audio data-browsing-track preload="none"></audio>
+        <iframe data-numa-reader title="Numa reader" src="/" allow="autoplay; fullscreen"></iframe>
+        <script src="/reader-window.js"></script>
+        </body></html>
+        """;
+
     // Browser full screen survives the document changes at sign-in. The
     // dedicated profile keeps these switches independent of other Edge windows.
     internal static ProcessStartInfo FullscreenWindow(string edge, string local, Uri bookshelf) => new(edge)
@@ -164,7 +180,9 @@ internal static class ReaderStartupExtensions
             {
                 try
                 {
-                    using var window = Process.Start(FullscreenWindow(edge, local, bookshelf));
+                    var destination = app.Services.GetService<BrowsingMusic>()?.Source is null
+                        ? bookshelf : new Uri(address, DesktopPath);
+                    using var window = Process.Start(FullscreenWindow(edge, local, destination));
                     if (window is not null) return;
                 }
                 catch (Exception error) when (error is Win32Exception or InvalidOperationException)
@@ -222,6 +240,14 @@ internal static class ReaderStartupExtensions
         app.Use(async (HttpContext context, RequestDelegate next) =>
         {
             local?.ObserveBrowser(context);
+            if (context.Request.Path == DesktopPath && HttpMethods.IsGet(context.Request.Method) &&
+                app.Environment.IsDevelopment() && ReadingDiagnostics.IsLocal(context))
+            {
+                context.Response.Headers.CacheControl = "no-store";
+                context.Response.Headers.XFrameOptions = "DENY";
+                await Results.Content(Desktop, "text/html; charset=utf-8").ExecuteAsync(context);
+                return;
+            }
             if (context.Request.Path == "/_numa/startup" && HttpMethods.IsGet(context.Request.Method))
                 startup.BrowserStarted();
             if (context.Request.Path=="/health/ready" && startup.Current.AccountsReady &&

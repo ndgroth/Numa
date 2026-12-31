@@ -10,6 +10,12 @@
 
 ## Evidence
 
+### Continuous browsing music · 31 December 2026
+
+- [x] **Dedicated desktop window → profiles, sign-in, Home, Library, Together and Shop.** A persistent audio element continues through native account navigation. The shared Music button and teaser speaker work independently. Edge recorded one playback start across the splash and profile transitions. A disposable reader exercised registration, switching profiles, the bookshelf and audible teaser playback. The account was removed after testing.
+- [x] **Reader → previews and reading.** Chromium recorded no pauses, seeks or buffering events as the active banner changed between Nika, Treasure Island and Dracula. The Nika content notice left the track running. The Treasure Island opening and reading silenced it and returning to Library resumed it. The independent browser fixture covers control replacement, native document changes, trailer fades, teaser sound, mute and retry.
+- [ ] **Device follow-up.** Verify physical TV audio mixing. Opening a new document outside the dedicated desktop window still uses saved position.
+
 ### Music at startup · 31 December 2026
 
 - [x] **Desktop launch → splash, profile picker, sign-in, reader.** The player starts in the document head, with a Music action beside the startup controls. The navigation bar takes over the same player. A full document change restores the position in this tab. Opening a reading directly keeps the theme off.

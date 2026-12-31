@@ -1,7 +1,10 @@
-// Start from the document head, before the splash, database polling or Blazor.
-// The rail adopts this player. Only full document changes need a time handoff.
+// The browsing soundtrack belongs to the window. Navigation buttons and
+// teaser players may come and go without taking its audio element with them.
 (() => {
     const source = document.currentScript?.dataset.src;
+    const desktop = window.frameElement?.hasAttribute("data-numa-reader")
+        ? window.parent.document.querySelector("audio[data-browsing-track]") : null;
+    if (desktop && !source) desktop.pause();
     let player;
     if (source) {
         player = createPlayer(source);
@@ -35,8 +38,8 @@
                     return;
                 }
                 player ??= createPlayer(this.dataset.src);
-                player.attach(this);
-                player.connectButton(button);
+                player.attach(this, signal);
+                player.connectButton(button, signal);
             });
         }
 
@@ -44,10 +47,7 @@
 
         disconnectedCallback() {
             this.events.abort();
-            if (player?.owns(this)) {
-                player.dispose();
-                player = null;
-            }
+            player?.detach(this);
         }
     });
 
@@ -67,17 +67,19 @@
         const events = new AbortController();
         const {signal} = events;
         const buttons = new Set();
-        const audio = new Audio();
+        const audio = desktop ?? new Audio();
         audio.loop = true;
-        audio.volume = 0;
+        audio.preload = "auto";
+        const continuing = audio.src === new URL(url, location.href).href && !audio.paused;
+        if (!continuing) audio.volume = 0;
         // On devices that don't support changing the volume, wait for opt-in.
-        let enabled = audio.volume === 0, blocked = false, failed = false;
+        let enabled = continuing || audio.volume === 0, blocked = false, failed = false;
         try {
             const preference = localStorage.getItem(key);
             if (preference) enabled = preference === "on";
         } catch {}
 
-        let rail, main, intro, frame, target = 0;
+        let rail, main, intro, frame, target = continuing ? audio.volume : 0;
         const update = () => {
             for (const button of buttons) display(button, enabled && !blocked && !failed, failed);
         };
@@ -101,7 +103,6 @@
                 const t = Math.min(1, Math.max(0, (now - start) / duration));
                 audio.volume = from + (level - from) * (.5 - .5 * Math.cos(Math.PI * t));
                 if (t < 1) frame = requestAnimationFrame(step);
-                else if (!level) stop();
             };
             frame = requestAnimationFrame(step);
         };
@@ -118,21 +119,27 @@
             } catch {}
         };
         window.addEventListener("pagehide", () => {
-            stop();
+            // In the dedicated desktop window the outer document stays alive
+            // through the profile picker, native account POSTs and redirects.
+            if (desktop) {
+                cancelAnimationFrame(frame);
+                observe.disconnect();
+                events.abort();
+            } else stop();
             if (!audio.src || failed) return;
             try { sessionStorage.setItem(positionKey, JSON.stringify({url, time:audio.currentTime})); } catch {}
         }, {signal});
 
-        const preview = "audio[controls], video[controls]";
+        const preview = ".book-extras-page audio[controls], .book-extras-page video[controls]";
         function sync() {
-            if (rail?.hidden || !enabled || blocked || failed || document.hidden || intro?.open ||
-                main?.querySelector(".reading-confirmation[open]"))
+            if (rail?.hidden || !enabled || blocked || failed || document.hidden || intro?.open)
                 return stop();
-            if (main && (main.querySelector('numa-spotlight .feature-sound[aria-pressed="true"]:not([hidden])') ||
-                [...main.querySelectorAll(preview)].some(media => !media.paused && !media.ended && !media.error)))
-                return fade(0, 250);
+            // Banners mix independently. Only a deliberately played trailer
+            // or atmosphere lowers the score, without stopping its clock.
+            const listening = main && [...main.querySelectorAll(preview)].some(media =>
+                !media.paused && !media.ended && !media.error && !media.muted && media.volume > 0);
             const detail = main?.querySelector(".book-extras-page, .library-about[open]");
-            if (!audio.src) load();
+            if (!audio.src || audio.getAttribute("src") !== url) load();
             let starting;
             if (audio.paused) {
                 // Start audibly so a browser that requires a gesture reports
@@ -146,7 +153,7 @@
                     update();
                 });
             }
-            fade(detail ? .09 : .22, target ? 550 : 800);
+            fade(listening ? 0 : detail ? .18 : .22, listening ? 300 : 800);
             return starting;
         }
         const observe = new MutationObserver(sync);
@@ -154,26 +161,35 @@
             if (rail !== element) return;
             observe.disconnect();
             if (!rail.hidden) {
-                observe.observe(main, {childList:true, subtree:true, attributeFilter:["aria-pressed", "open"]});
+                observe.observe(main, {childList:true, subtree:true, attributeFilter:["open"]});
                 if (intro) observe.observe(intro, {attributeFilter:["open"]});
             }
             sync();
         }
-        function attach(element) {
+        function attach(element, lifetime) {
             rail = element;
             main = document.querySelector("#main-content");
             intro = document.querySelector("dialog.reading-intro");
-            for (const event of ["play", "pause", "ended", "error"])
+            for (const event of ["play", "pause", "ended", "error", "volumechange"])
                 main.addEventListener(event, e => {
                     if (e.target.matches(preview)) sync();
-                }, {signal, capture:true});
+                }, {signal:lifetime, capture:true});
             route(rail);
+        }
+        function detach(element) {
+            if (rail !== element) return;
+            observe.disconnect();
+            rail = main = intro = null;
+            // Blazor can move the rail in a render batch. Give its replacement
+            // time to attach, then silence a page that has no browsing UI.
+            requestAnimationFrame(() => { if (!rail && !signal.aborted) stop(); });
         }
         document.addEventListener("visibilitychange", sync, {signal});
         window.addEventListener("pageshow", sync, {signal});
         audio.addEventListener("error", fail, {signal});
-        function connectButton(button) {
+        function connectButton(button, lifetime = signal) {
             buttons.add(button);
+            lifetime.addEventListener("abort", () => buttons.delete(button), {once:true});
             button.addEventListener("click", () => {
                 enabled = blocked || failed || !enabled;
                 if (failed) audio.load();
@@ -181,7 +197,7 @@
                 try { localStorage.setItem(key, enabled ? "on" : "off"); } catch {}
                 update();
                 sync();
-            }, {signal});
+            }, {signal:lifetime});
             update();
         }
         for (const event of ["click", "keydown"])
@@ -193,13 +209,6 @@
                 update();
                 sync();
             }, {signal, capture:true});
-        function dispose() {
-            events.abort();
-            observe.disconnect();
-            stop();
-            audio.removeAttribute("src");
-            audio.load();
-        }
-        return {sync, route, attach, connectButton, dispose, owns:element => rail === element};
+        return {sync, route, attach, detach, connectButton};
     }
 })();

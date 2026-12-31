@@ -200,20 +200,23 @@ public static partial class AccountEndpoints
                 body = """<p class="account-success" role="status">Password updated. Sign in with your new password.</p>""" + body;
             body += $"<a class=\"forgot-password\" href=\"/account/forgot-password{next}\">Forgot password?</a>";
         }
-        if (!profile) return AccountPage(title, body, links);
+        if (!profile) return AccountPage(ctx, title, body, links);
         var intro = create ? "Choose a username and a password of at least 12 characters." :
             "Use your Numa username or email. This device will remember your profile.";
         return ProfileFormPage(ctx, title, intro, body, $"<a href=\"/profiles{next}\" data-remote-back>Profiles</a>{links}");
     }
 
-    private static IResult AccountPage(string title, string body, string links)
+    private static IResult AccountPage(HttpContext ctx, string title, string body, string links)
     {
         return Results.Content($"""
             <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#F7F6F2"><title>{E(title)} · Numa</title>
+            {ProfilePicker.MusicScript(ctx)}
             <script src="/reader-text-size.js"></script><link rel="stylesheet" href="/numa.css"><link rel="stylesheet" href="/app.css">
             <link rel="stylesheet" href="/navigation.css"><script type="module" src="/navigation.js"></script><script type="module" src="/button-progress.js"></script>
             <link rel="stylesheet" href="/backdrop.css"><script type="module" src="/backdrop.js"></script></head>
-            <body><main class="account-page"><a href="/bookshelf" data-remote-back>← Back to Numa</a><h1>{E(title)}</h1>
+            <body><main class="account-page"><a href="/bookshelf" data-remote-back>← Back to Numa</a>
+            <button type="button" class="button button-secondary" data-startup-music hidden>Play music</button>
+            <h1>{E(title)}</h1>
             {body}{links}</main>{ProfilePicker.Fullscreen}<numa-backdrop></numa-backdrop></body></html>
             """, "text/html; charset=utf-8");
     }

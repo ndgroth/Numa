@@ -13,7 +13,8 @@ internal sealed class BrowsingMusic(string dataRoot, System.Reflection.Assembly?
     internal string? Source => Version is { } version ? $"{Route}?v={version}" : null;
 
     internal static bool IsBrowsing(string path) => path.TrimEnd('/').ToLowerInvariant()
-        is "" or "/bookshelf" or "/catalogue" or "/settings" or "/uploads";
+        is "" or "/bookshelf" or "/catalogue" or "/settings" or "/uploads" or "/credits" ||
+        path.StartsWith("/together/start/", StringComparison.OrdinalIgnoreCase);
 
     internal static string? ForPage(HttpContext context)
     {

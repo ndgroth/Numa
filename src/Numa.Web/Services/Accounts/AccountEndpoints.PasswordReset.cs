@@ -82,6 +82,6 @@ public static partial class AccountEndpoints
             links += $"<a href=\"/account/forgot-password{next}\">Request a new code</a>";
         }
         return profile ? ProfileFormPage(ctx, title, intro, body, links) :
-            AccountPage(title, $"<p class=\"reset-intro\">{E(intro)}</p>{body}", $"<div class=\"reset-links\">{links}</div>");
+            AccountPage(ctx, title, $"<p class=\"reset-intro\">{E(intro)}</p>{body}", $"<div class=\"reset-links\">{links}</div>");
     }
 }
