@@ -357,11 +357,11 @@ Unchanged passages reuse checkpoints keyed by their text, prompt and task. Citat
 
 Run `dotnet tests/Numa.Checks/bin/Debug/net11.0/Numa.Checks.dll --literary-import` after building. Independent fixtures exercise distant clues, uncertainty, missed links, edited evidence, private character knowledge, long paragraphs, alternate choices and reload.
 
-Use `--perspective-local <installed-model>` to check the character study and its independent review with a local Ollama model. This small benchmark supplies ten attributed passages from a test story and reports the expected categories and directions recovered in the resulting edition. It tests interpretation given the speaker and passage. It does not measure cast discovery, whole-book coverage or the accuracy of other models.
+Use `--perspective-local <installed-model>` to check the character study and its independent review with a [registered local model](model-manager.md). This small benchmark supplies ten attributed passages from a test story and reports the expected categories and directions recovered in the resulting edition. It tests interpretation given the speaker and passage. It does not measure cast discovery, whole-book coverage or the accuracy of other models.
 
 Use [the local social influence checks](perspective-evaluation.md#test-social-influence-separately) to compare a speaker’s intended impression with later events in two short stories.
 
-Use `--literary-coverage <manuscript-or-source.json>` to verify exact reconstruction of every paragraph without requesting a model. Use `--literary-local <manuscript-or-source.json> <sections> <installed-model>` for a local model check with section numbers such as `2,19`. This reads only the selected source text, withholds existing cast and world references, and prints private findings in the terminal. It uses a locally installed Ollama model on loopback. It never publishes or calls OpenRouter. A selected-section check tests discovery on those passages only.
+Use `--literary-coverage <manuscript-or-source.json>` to verify exact reconstruction of every paragraph without requesting a model. Use `--literary-local <manuscript-or-source.json> <sections> <installed-model>` for a local model check with section numbers such as `2,19`. This reads only the selected source text, withholds existing cast and world references, and prints private findings in the terminal. It sends the excerpts to the selected llama.cpp model over loopback. It never publishes or calls OpenRouter. A selected-section check tests discovery on those passages only.
 
 Append `--comparisons-only` to the local check to isolate recurring wording and its independent review. This diagnostic skips the initial model read and the generation of playable connections.
 

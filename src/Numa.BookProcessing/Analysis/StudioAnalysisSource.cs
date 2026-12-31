@@ -8,6 +8,8 @@ namespace Numa.BookStudio;
 
 public sealed record StudioRequest(string Title, string Author, string PeriodGuidance, IReadOnlyList<string> Viewpoints, bool KeyScenesOnly = false)
 {
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public Numa.Core.AuthorPolicy? AuthorPolicy { get; init; }
     public Numa.Core.ManuscriptVoice? Voice { get; init; }
     public List<ManuscriptThread>? Threads { get; init; }
     // The Studio pipeline first reconciles the verified cast and authored roles.
@@ -81,6 +83,10 @@ internal static class StudioSource
     }
 
     public static bool Short(string? value, int max = 500) => !string.IsNullOrWhiteSpace(value) && value.Length <= max;
+
+    // Escaped control characters can survive JSON parsing in place of punctuation.
+    public static bool Prose(string? value, int max) => Short(value, max) &&
+        !value!.Any(c => c == '\uFFFD' || char.IsControl(c) && c is not ('\r' or '\n' or '\t'));
 
     public static void Require(bool condition, string message)
     {

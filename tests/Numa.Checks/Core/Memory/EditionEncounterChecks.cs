@@ -55,6 +55,7 @@ internal static class EditionEncounterChecks
 
     internal static void Run()
     {
+        CheckSoleExit();
         var package = Load();
         var book = package.Book;
         var start = package.StartReading();
@@ -91,6 +92,62 @@ internal static class EditionEncounterChecks
         Check.That(StoryEngine.Suggest(different.Book, different.StartReading()).Single(EncounterMemory.IsReflection)
             .Passage != Detail, "identical IDs in independent editions never share evidence");
         Console.WriteLine("Passed arbitrary action IDs, cited decisions, blocked choices, later recall and isolated replays.");
+    }
+
+    private static void CheckSoleExit()
+    {
+        // A legacy memory link is sometimes the only authored route for this character.
+        const string words = "A bell rings across the bay.";
+        const string link = "role.ferry";
+        BookEdition Crossing(bool visible = true, string passage = words) => new()
+        {
+            Id = "ferry", Edition = "1.0", Title = "The Crossing", Author = "Writer", Cover = "cover.png",
+            Description = "A night crossing.", StartScene = "pier",
+            Scenarios = [
+                new() { Id = "waiting", Title = "Without a ticket", Scene = "pier" },
+                new() { Id = "paid", Title = "With a ticket", Scene = "pier", InitialFacts = ["ticket"] }
+            ],
+            Facts = [
+                new() { Id = "bell", Kind = "knowledge", Label = words, KnownTo = ["pilot"], ReaderVisible = visible },
+                new() { Id = "ticket", Kind = "event", Label = "Ticket" },
+                new() { Id = "cue", Kind = "event", Label = "Earlier choice" }
+            ],
+            Scenes = [
+                new() { Id = "pier", Chapter = 1, ViewpointId = "pilot", ViewpointName = "Jo", Title = "Pier", Location = "Bay",
+                    Passage = passage, Actions = [
+                        new() { Id = link, Label = "Commit this moment to memory", Passage = "The pilot remembers.",
+                            To = "boat", Requires = ["ticket"], Remove = ["ticket"], Add = ["bell", "cue"], Minutes = 3 },
+                        new() { Id = "rejoin-role.ferry", Label = "Rejoin the book", Passage = "The boat sails.", To = "shore" }
+                    ] },
+                new() { Id = "boat", Chapter = 2, ViewpointId = "pilot", ViewpointName = "Jo", Title = "Boat", Location = "Bay",
+                    Passage = words, Actions = [
+                        new() { Id = "role.recall", Label = "Recall the earlier encounter", Passage = words,
+                            Requires = ["cue"], Remove = ["cue"] },
+                        new() { Id = "role.arrive", Label = "Remember the words", Passage = "The boat docks.",
+                            To = "dock", Add = ["bell"] }
+                    ] },
+                new() { Id = "dock", Chapter = 3, ViewpointId = "pilot", ViewpointName = "Jo", Title = "Dock", Location = "Bay",
+                    Passage = "The crossing ends.", Ending = true },
+                new() { Id = "shore", Chapter = 3, ViewpointId = "witness", ViewpointName = "Ali", Title = "Shore", Location = "Bay",
+                    Passage = "A distant light fades.", Ending = true }
+            ]
+        };
+        var book = Crossing();
+        var blocked = StoryEngine.Start(book);
+        Check.That(StoryEngine.Available(book, blocked).All(a => a.Id != link), "a missing ticket blocks the only crossing");
+        var start = StoryEngine.Start(book, "paid");
+        var onward = StoryEngine.Suggest(book, start).Single(EncounterMemory.IsReflection);
+        var aboard = Reload(StoryEngine.Apply(book, start, onward.Id));
+        Check.That(onward.Id == link && aboard.SceneId == "boat" && aboard.Minute == start.Minute + 3 &&
+            aboard.Facts.ToHashSet().SetEquals(["bell", "cue"]) && ReadingControls.Memory(book.Scenes[0].Actions[0]),
+            "rejoining another viewpoint cannot hide the sole crossing or bypass its cost and effects");
+        var menu = StoryEngine.Suggest(book, aboard);
+        Check.That(menu.Any(a => a.Id == "role.recall") && menu.Any(a => a.Id == "role.arrive") &&
+            StoryEngine.Apply(book, aboard, "role.arrive").SceneId == "dock",
+            "the earned recall and the only exit to the ending remain distinct on reload");
+        foreach (var other in new[] { Crossing(visible: false), Crossing(passage: "The bay is silent.") })
+            Check.That(StoryEngine.Suggest(other, StoryEngine.Start(other, "paid")).All(a => a.Id != link),
+                "a hidden or uncited observation is never promoted to a decision");
     }
 
     internal static void QuietRoutes(PublishedBook edition)

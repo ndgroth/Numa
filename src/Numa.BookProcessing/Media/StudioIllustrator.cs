@@ -267,7 +267,8 @@ public sealed partial class StudioIllustrator(OpenRouterImages images, IModelTas
             cacheOnly: cacheOnly);
 
     internal Task IllustrateUploadAsync(string editionDirectory, string mediaDirectory, IProgress<StudioProgress>? progress,
-        CancellationToken token) => RenderPackageAsync(editionDirectory,mediaDirectory,progress,null,null,token,paidUpload:true);
+        CancellationToken token, bool cacheOnly = false) => RenderPackageAsync(editionDirectory,mediaDirectory,progress,null,null,token,
+            paidUpload:true, cacheOnly:cacheOnly);
 
     public Task WarmCastAsync(string editionDirectory, string mediaDirectory, int portraitSheets, IProgress<StudioProgress>? progress,
         CancellationToken token = default) => RenderPackageAsync(editionDirectory, mediaDirectory, progress, Math.Max(0, portraitSheets),null, token);

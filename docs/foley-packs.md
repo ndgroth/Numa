@@ -35,12 +35,12 @@ Sonniss, the CC BY horse recordings and privately registered packs stay out of s
 
 ## Search by meaning
 
-With semantic recall enabled, Studio uses the installed local Ollama embedding model and PostgreSQL with pgvector. Sync indexes only the keywords and titles of verified shared CC0 recordings. No MP3s enter the embedding model. Identical descriptions share one vector. The seven-day cache is keyed by model, dimensions and description hash. A repeat sync fills missing or expired entries in batches.
+With semantic recall enabled, Studio uses a [registered local embedding model](model-manager.md) and PostgreSQL with pgvector. Sync indexes only the keywords and titles of verified shared CC0 recordings. No MP3s enter the embedding model. Identical descriptions share one vector. The seven-day cache is keyed by model, dimensions and description hash. A repeat sync fills missing or expired entries in batches.
 
 Choose **By meaning (CC0)** under **Show** in Local packs and enter a description such as "turning the pages of a novel". The search returns the nearest descriptions within the selected library and UCS category, up to 30. Exclusions such as "without thunder" still filter candidates. **All clips** searches titles, tags, filenames and UCS fields across every local pack. **Rank by meaning** in Shared recordings reranks a shortlist of keyword matches.
 
 ### Automatic placement
 
-In the local development library, set `Numa:Ai:SemanticRecall:Enabled` to `true` to let editorial preparation use local embeddings for unfilled cues. Each pass checks the current inventory, groups identical requests and looks up at most 256 distinct non-vocal descriptions. The query contains the sound description. The embedding model does not need the manuscript, character biographies or audio files for this step. Published performances play without Ollama or the pack index.
+In the local development library, set `Numa:Ai:SemanticRecall:Enabled` to `true` to let editorial preparation use local embeddings for unfilled cues. Each pass checks the current inventory, groups identical requests and looks up at most 256 distinct non-vocal descriptions. The query contains the sound description. The embedding model does not need the manuscript, character biographies or audio files for this step. Published performances play without the model server or the pack index.
 
 Candidates must pass the approval, source, action, material, setting, duration and loop checks. A cosine similarity of at least 0.5 can decide between compatible recordings close to the best metadata score. Similar takes can rotate. Missing or stale vectors and an unavailable model leave the ordinary metadata matcher in control. Run preparation again after syncing a library to find new matches for open cues. Previously assigned and pending performances are preserved.

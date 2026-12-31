@@ -23,6 +23,13 @@ public sealed class EditModel(StudioWorkspace workspace) : PageModel
     {
         var get = OnGet(id, kind, index);
         if (get is not PageResult) return get;
+        bool enhanced = Request.Headers.Accept == "application/json";
+        IActionResult Report(string message)
+        {
+            if (enhanced) return new JsonResult(new { error = message }) { StatusCode = 422 };
+            Error = message;
+            return Page();
+        }
         var form = await Request.ReadFormAsync(token);
         string Field(string name, int max = 4000)
         {
@@ -134,9 +141,16 @@ public sealed class EditModel(StudioWorkspace workspace) : PageModel
                 return expansion ? ExpansionEdit.Apply(draft,StudioSections.Select(workspace.Source(id),Book.Sections),index,form) : draft;
             }, token, kind == "scene" && Field("review") == "ai" && !expansion && !exchange ? index : null,
                 requireBuild:localBuild, localBuild:localBuild);
-            return RedirectToPage("/Project", new { id, scenePage = index / 10 + 1 });
+            var route = new { id, scenePage = kind == "scene" ? index / 10 + 1 : 1 };
+            var fragment = $"edit-{kind}-{index}";
+            if (enhanced) return new JsonResult(new { location = Url.Page("/Project", null, route, null, null, fragment) });
+            return RedirectToPage("/Project", null, route, fragment);
+        }
+        catch (HttpRequestException)
+        {
+            return Report("The review service is unreachable. Check the saved draft before trying again.");
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or FormatException or InvalidDataException)
-        { Error = ex.Message; return Page(); }
+        { return Report(ex.Message); }
     }
 }

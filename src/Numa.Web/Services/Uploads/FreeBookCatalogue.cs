@@ -14,7 +14,8 @@ internal sealed record BookSearch(string Words = "", string Topic = "", string S
     internal bool IsValid => Words.Length <= MaximumWordsLength && Topic.Length <= MaximumTopicLength;
 }
 internal sealed record BookPage(bool HasNext, IReadOnlyList<FreeBook> Books);
-internal sealed record BookResults(BookSources Next, BookSources Unavailable, IReadOnlyList<FreeBook> Books);
+internal sealed record BookResults(BookSources Next, BookSources Unavailable, IReadOnlyList<FreeBook> Books,
+    BookSources Unresolved = BookSources.None);
 
 internal sealed partial record FreeBook(string Provider, string Id, string Title, string Author, string[] Subjects, string Summary)
 {
@@ -77,7 +78,8 @@ internal sealed class FreeBookCatalogue(GutenbergCatalogue gutenberg, InternetAr
         var first = await primary;
         var second = await supplement;
         return new(first.Next | second.Next, first.Unavailable | second.Unavailable,
-            first.Books.Concat(second.Books).DistinctBy(book => book.WorkKey).ToArray());
+            first.Books.Concat(second.Books).DistinctBy(book => book.WorkKey).ToArray(),
+            first.Unresolved | second.Unresolved);
 
         async Task<BookResults> Query(BookSources source, Func<BookSearch, int, CancellationToken, Task<BookPage>> find)
         {
@@ -93,7 +95,8 @@ internal sealed class FreeBookCatalogue(GutenbergCatalogue gutenberg, InternetAr
                 // Leaving the free-book tab can race a transport failure. A cancelled
                 // search must still reach the component as cancellation in that case.
                 token.ThrowIfCancellationRequested();
-                return new(BookSources.None, source, []);
+                var unresolved = ex is HttpRequestException { HttpRequestError: HttpRequestError.NameResolutionError };
+                return new(BookSources.None, source, [], unresolved ? source : BookSources.None);
             }
         }
     }

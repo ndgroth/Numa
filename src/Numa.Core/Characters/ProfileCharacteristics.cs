@@ -18,6 +18,11 @@ public sealed record ProfileCharacteristic(string Key, string Label, string Grou
         _ => ProfileLayer.Personality
     };
 
+    public static bool IsMomentary(string trait) => trait is
+        "pain" or "energy" or "anger" or "fear" or "happiness" or
+        "grief" or "excitement" or "shame" or "anxiety" or "relief" or "amusement" or "embarrassment" or "attention" or
+        "hope" or "remorse";
+
     // A listener can hear a direct statement about these traits. A tone,
     // appearance or another participant's conduct cannot establish them.
     public bool DynamicRelationship => Group == "Relationship dynamics";

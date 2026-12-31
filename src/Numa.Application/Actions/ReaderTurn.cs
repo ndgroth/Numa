@@ -12,6 +12,10 @@ public sealed class ReaderTurn(
     ILocalActionInterpreter? localInterpreter = null,
     Action<string>? stage = null, IExchangeReader? exchangeReader = null, IConductReader? conductReader = null)
 {
+    internal bool PrepareNarrationOnly { get; init; }
+    internal Action<Reading>? PreviewNext { get; init; }
+    internal Action<ArrivalWork>? DeferReview { get; init; }
+
     internal static SavedRun Open(PublishedBook published, Reading state, List<ChoiceCard> menu)
     {
         var scene = published.Scene(state.SceneId);
@@ -51,7 +55,8 @@ public sealed class ReaderTurn(
             custom: request != null || related, requiresEnd: dialogueTarget != null || environment || related);
         // Intermediate source decisions stay local even when the reading
         // has automatic writing enabled.
-        StoryWriter? RequestWriter() => automatic != null && SourceReading.CurrentCut(save) != null ? null : writerForRequest();
+        bool writable=book.Book.AuthorPolicy==null || AuthorialIntegrity.CanRewrite(book.Book,origin);
+        StoryWriter? RequestWriter() => !writable || automatic != null && SourceReading.CurrentCut(save) != null ? null : writerForRequest();
         var current = save.Moments[^1];
         SavedRun Audit(SavedRun candidate) => ReaderActions.Audit(book, before, candidate);
         Task<List<ChoiceCard>> LocalMenu(PublishedBook edition, Reading state) => menuForScene(edition, state, null);
@@ -62,8 +67,9 @@ public sealed class ReaderTurn(
         var fullPool = available;
         if (page != null && !choosingPersona && !environment && dialogueTarget == null && intervention == null)
             available = page.Available(book, save, available, actionId, request);
+        await CreativePermission.CheckAsync(book.Book,origin,before,submission,request,available,token);
         if (SourceReading.CurrentCut(save) == null && !environment && intervention == null && !choosingPersona && actionId == null &&
-            await ReaderDetours.TryWorldSpeechAsync(book, before, dialogueTarget, request, submission.DialogueMode, writerForRequest) is { } spoken)
+            await ReaderDetours.TryWorldSpeechAsync(book, before, dialogueTarget, request, submission.DialogueMode, RequestWriter) is { } spoken)
             return Audit(await ReaderDetours.WorldMomentAsync(book, save, spoken, request, LocalMenu));
 
         ReaderActions.CheckDetour(save, environment || dialogueTarget != null || intervention != null);
@@ -103,18 +109,25 @@ public sealed class ReaderTurn(
             current = current with { Menu = decisions };
         }
 
+        string? returnAction = null;
         if (!environment && dialogueTarget is null && (current.Detour is not null || actionId == ReaderDetours.FollowDetour))
-            return Audit(await ReaderDetours.ContinueAsync(writerForDetour(save, actionId, request), save, book, request, actionId, LocalMenu));
+        {
+            returnAction = ReaderDetours.SelectReturn(book,save,actionId,request);
+            if (returnAction == null)
+                return Audit(await ReaderDetours.ContinueAsync(writerForDetour(save, actionId, request), save, book, request, actionId, LocalMenu));
+            // Only the selected first move enters the ordinary transition path.
+            actionId = returnAction;
+        }
 
         stage?.Invoke("start");
         StoryAction action;
         ActionSequence? plan = null;
         Reading next;
         if (environment)
-            (action, next) = await ReaderActions.ChangeEnvironmentAsync(book, save, request!, writerForRequest);
+            (action, next) = await ReaderActions.ChangeEnvironmentAsync(book, save, request!, RequestWriter);
         else if (dialogueTarget is not null)
-            (action, next) = await ReaderActions.SpeakAsync(book, save, dialogueTarget, request ?? "", writerForRequest, submission.DialogueMode);
-        else if (request is not null)
+            (action, next) = await ReaderActions.SpeakAsync(book, save, dialogueTarget, request ?? "", RequestWriter, submission.DialogueMode);
+        else if (request is not null && returnAction == null)
         {
             var resolved = await ReaderActions.CustomTurnAsync(book, save,
                 available.Where(a => !ReadingControls.Utility(a)).ToList(), request, RequestWriter, search, localInterpreter);
@@ -189,8 +202,15 @@ public sealed class ReaderTurn(
             observed ? PerspectiveHistory.Observed(book.Book,origin,before) : (ushort)0);
         stage?.Invoke("resolve");
         var (text, source, speech) = await ReaderActions.RenderAsync(book, save, action, next, plan?.Next ?? request,
-            () => intervention is null && automatic != GenerationMode.Hybrid ? writerForRequest() : null,
+            () => intervention is null && automatic != GenerationMode.Hybrid ? RequestWriter() : null,
             fullyDynamic: automatic == GenerationMode.FullyDynamic);
+        // A preview ends before character observations and arrival analysis.
+        // A caller can plan the next local decision, never commit this projection.
+        if (PrepareNarrationOnly)
+        {
+            PreviewNext?.Invoke(next);
+            return save;
+        }
         var sourceOffset = next.SceneId == before.SceneId ? intervention : null;
         var changes = SceneContinuity.ChangedClaims(destination, next);
         int? readThrough = null;
@@ -215,14 +235,29 @@ public sealed class ReaderTurn(
         }
         stage?.Invoke("render");
         if (submission.Id != Guid.Empty && !choosingPersona && current.Detour == null && intervention == null &&
-            !environment && plan == null && origin.ViewpointId == destination.ViewpointId)
+            !environment && plan == null && origin.ViewpointId == destination.ViewpointId &&
+            CreativePermission.Profiles(book.Book,origin) && CreativePermission.Profiles(book.Book,destination))
         {
-            if (exchangeReader != null && !related && origin.Id == destination.Id &&
-                next.CharacterMemories.Count > 0 && next.CharacterMemories[^1].Revision == next.Revision)
-                next = await ExchangeAnalysis.ObserveAsync(book.Book, next, exchangeReader, token);
-            if (conductReader != null && source is "authored" or "reader" && !ReadingControls.Utility(action))
-                next = await ExchangeAnalysis.ConductAsync(book.Book, next, text, conductReader, token);
-            next = ProfileTimeline.RecordImpressions(book.Book, before, next);
+            var exchange = !related && origin.Id == destination.Id &&
+                next.CharacterMemories.Count > 0 && next.CharacterMemories[^1].Revision == next.Revision;
+            var conduct = source is "authored" or "reader" && !ReadingControls.Utility(action);
+            if (DeferReview != null && save.Generation?.ReviewProfiles == true)
+            {
+                // Only the confirmed, delivered event may go to the selected model.
+                // Do not also run the ordinary inline analyzer on this event.
+                if (exchange && ProfileTimeline.Delivered(book.Book,next) != null)
+                    DeferReview(ArrivalWork.Exchange);
+                else if (conduct && ExchangeAnalysis.CanObserveConduct(book.Book,next,text))
+                    DeferReview(ArrivalWork.Conduct);
+            }
+            else
+            {
+                if (exchangeReader != null && exchange)
+                    next = await ExchangeAnalysis.ObserveAsync(book.Book, next, exchangeReader, token);
+                if (conductReader != null && conduct)
+                    next = await ExchangeAnalysis.ConductAsync(book.Book, next, text, conductReader, token);
+                next = ProfileTimeline.RecordImpressions(book.Book, before, next);
+            }
         }
         // A prompt belongs to the character who acted. It cannot authorize
         // sending the next viewpoint's private context to a menu provider.
@@ -252,11 +287,12 @@ public sealed class ReaderTurn(
             origin.Id != destination.Id && origin.Interventions.Count == 0 &&
             page?.Remainder(book,save) == null &&
             !before.Turns.Any(t => t.FromSceneId == destination.Id || t.SceneId == destination.Id))
-            updated = await ReaderConnections.DiscoverAsync(book,updated,RequestWriter);
+            updated = await ReaderConnections.DiscoverAsync(book,updated,RequestWriter,
+                DeferReview == null ? null : () => DeferReview(ArrivalWork.Memory));
         if (readThrough != null) updated.Moments[^2] = current with { ReadThrough = readThrough };
         if (personalize && plan is null && !environment && action.Id != "speak-to-character" &&
             !destination.Ending && origin.ViewpointId == destination.ViewpointId && updated.Moments.Count >= 3 &&
-            writerForRequest() is { } proposer)
+            RequestWriter() is { } proposer)
         {
             updated = await ReaderDetours.OfferConsequenceAsync(proposer, book, updated);
             stage?.Invoke("consider-detour");
@@ -266,5 +302,5 @@ public sealed class ReaderTurn(
 
     private static bool OffersMapJourney(PublishedBook book, SavedRun save, IReadOnlyList<StoryAction> available, string? actionId) =>
         actionId is not null && save.Moments[^1].Detour is null && SourceReading.CurrentCut(save) is null &&
-        book.Guide.Geography?.Destination(save.State.SceneId, actionId) is not null && available.Any(action => action.Id == actionId);
+        book.Geography?.Destination(save.State.SceneId, actionId) is not null && available.Any(action => action.Id == actionId);
 }

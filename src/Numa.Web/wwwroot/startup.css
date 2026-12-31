@@ -69,20 +69,18 @@ dialog.reconnect-layer {
     width: 100%; height: 100%; max-width: none; max-height: none;
     padding: 0; border: 0; box-shadow: none;
 }
-/* MudBlazor forces this ID's background to its palette colour with !important.
-   Scope that colour to the overlay so the page beneath keeps its own theme. */
 #components-reconnect-modal {
-    --mud-palette-background: rgb(0 0 0 / 76%);
+    --reconnect-shade: rgb(0 0 0 / 76%);
     display: none;
     z-index: 2000;
-    background: var(--mud-palette-background);
+    background: var(--reconnect-shade);
     -webkit-backdrop-filter: blur(8px);
     backdrop-filter: blur(8px);
 }
 #components-reconnect-modal [data-message] { color: #fff; font-weight: 600; }
 #components-reconnect-modal [data-detail] { color: #e6e6e6; }
 @media (prefers-reduced-transparency: reduce) {
-    #components-reconnect-modal { --mud-palette-background: #000; backdrop-filter: none; -webkit-backdrop-filter: none; }
+    #components-reconnect-modal { --reconnect-shade: #000; backdrop-filter: none; -webkit-backdrop-filter: none; }
 }
 #components-reconnect-modal:is(.components-reconnect-show, .components-reconnect-retrying, .components-reconnect-failed, .components-reconnect-rejected) {
     display: grid;

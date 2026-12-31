@@ -14,8 +14,8 @@ public interface IConductReader
 
 internal static class ExchangeAnalysis
 {
-    // Do this once, after delivery and before menu ranking. Replaying a
-    // reading consumes the saved observations and never calls the reader.
+    // Analyze a delivered event once. Replaying a reading consumes the saved
+    // observations and never asks a model to score the same event again.
     internal static async Task<Reading> ObserveAsync(BookEdition book, Reading state,
         IExchangeReader reader, CancellationToken token)
     {
@@ -32,13 +32,23 @@ internal static class ExchangeAnalysis
         return updated;
     }
 
-    internal static async Task<Reading> ConductAsync(BookEdition book, Reading state, string rendered,
-        IConductReader reader, CancellationToken token)
+    private static ProfileTimeline.ConductInput? Sample(BookEdition book, Reading state, string rendered)
     {
         if (state.Turns.LastOrDefault() is not { ObservedExchange: null, ObservedConduct: null } turn ||
             ReaderIntentions.Freedom(state) == NarrativeFreedom.Faithful || state.Environment != null ||
             state.Branch != null || ProfileTimeline.ConductFor(book, state) is not { } input ||
-            !rendered.Contains(turn.Passage, StringComparison.Ordinal)) return state;
+            !rendered.Contains(turn.Passage, StringComparison.Ordinal)) return null;
+        return input;
+    }
+
+    internal static bool CanObserveConduct(BookEdition book, Reading state, string rendered) =>
+        Sample(book,state,rendered) != null;
+
+    internal static async Task<Reading> ConductAsync(BookEdition book, Reading state, string rendered,
+        IConductReader reader, CancellationToken token)
+    {
+        if (Sample(book,state,rendered) is not { } input) return state;
+        var turn = state.Turns[^1];
         var scores = await reader.ReadAsync(input.Sample, token);
         if (!ProfileTimeline.ValidConduct(input.Sample, scores)) scores = null;
         var updated = state with { Turns = [.. state.Turns] };

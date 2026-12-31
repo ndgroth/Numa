@@ -72,7 +72,7 @@ internal static class CharacterChallengeAudit
         var reading = new LiteraryReading(1,source.Sha256,windows,windows,
             observations.Sum(o => (long)o.Evidence.Quote.Length),observations);
         using var http = LiteraryAudit.LocalClient();
-        var installed = await OllamaStoryEmbeddings.InstalledAsync(http,model);
+        var installed = await LlamaServer.InstalledAsync(http,model,default);
         var provider = new FixedClaims(new LiteraryAudit.LocalAnalysis(http,installed.Name),cases);
         var root = Directory.CreateTempSubdirectory("numa-challenge-audit-");
         try

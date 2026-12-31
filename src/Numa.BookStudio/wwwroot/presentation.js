@@ -1,8 +1,19 @@
+import { trackEdits } from "./track-edits.js";
+
 const byId = id => document.getElementById(id);
 const editor = byId("presentation-editor");
 const list = byId("preview-list");
 const status = byId("presentation-status");
 const add = byId("add-preview");
+const edits = trackEdits(editor);
+const replace = byId("replace-catalog");
+function confirmReplacement() {
+    return new Promise(resolve => {
+        replace.returnValue = "";
+        replace.addEventListener("close", () => resolve(replace.returnValue === "replace"), { once: true });
+        replace.showModal();
+    });
+}
 let catalog;
 function renumber() {
     add.disabled = list.children.length >= 6;
@@ -35,14 +46,13 @@ function append(slide = {}) {
         preview.src = URL.createObjectURL(image);
         preview.hidden = false;
     };
-    row.querySelector("button").onclick = () => { release(); row.remove(); renumber(); };
+    row.querySelector("button").onclick = () => { release(); row.remove(); renumber(); edits.changed(); };
     list.append(row);
     renumber();
 }
-add.onclick = () => { append(); list.lastElementChild.querySelector("textarea").focus(); };
+add.onclick = () => { append(); edits.changed(); list.lastElementChild.querySelector("textarea").focus(); };
 byId("catalog-file").onchange = async e => {
     const file = e.target.files[0];
-    editor.hidden = true;
     if (!file) return;
     try {
         if (file.size > 4194304) throw Error();
@@ -51,6 +61,14 @@ byId("catalog-file").onchange = async e => {
         const show = data.presentation;
         if (typeof data !== "object" || Array.isArray(data) || data.scenes ||
             (show != null && (show.version !== 1 || !Array.isArray(show.slides) || show.slides.length > 6))) throw Error();
+        if (show?.slides.some(slide => !slide || typeof slide !== "object")) throw Error();
+        const approved = !edits.dirty || await confirmReplacement();
+        if (file !== e.target.files[0]) return;
+        if (!approved) {
+            e.target.value = "";
+            status.textContent = "Kept your current draft and its changes.";
+            return;
+        }
         catalog = data;
         byId("banner").checked = show?.banner === true;
         byId("trailer").checked = show?.trailer === true;
@@ -62,8 +80,13 @@ byId("catalog-file").onchange = async e => {
         for (const slide of show?.slides ?? []) append(slide);
         renumber();
         status.textContent = "Draft loaded. The original file is unchanged.";
+        edits.saved();
         editor.hidden = false;
-    } catch { status.textContent = "Choose a valid catalog.json with no presentation or a version 1 presentation."; }
+    } catch {
+        if (file !== e.target.files[0]) return;
+        e.target.value = "";
+        status.textContent = "Choose a valid catalog.json with no presentation or a version 1 presentation.";
+    }
 };
 editor.onsubmit = e => {
     e.preventDefault();
@@ -93,6 +116,7 @@ editor.onsubmit = e => {
     link.download = "catalog.json";
     link.href = URL.createObjectURL(new Blob([JSON.stringify(draft, null, 2)], {type:"application/json"}));
     link.click();
+    edits.saved();
     setTimeout(() => URL.revokeObjectURL(link.href), 5000);
     status.textContent = "Draft exported. The edition validator checks image references before publication.";
 };

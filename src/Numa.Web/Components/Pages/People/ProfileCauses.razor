@@ -104,7 +104,7 @@
                 <div class="cause-tree">
                     @foreach (var e in view.Causes.Skip(offset).Take(5))
                     {
-                        <button type="button" class="cause-node" data-event-turn="@e.Revision"
+                        <button type="button" class="cause-node numa-row" data-event-turn="@e.Revision"
                                 aria-pressed="@(focus == e ? "true" : "false")" @onclick="() => focus = e">
                             <small>Turn @e.Revision · Ch. @e.Chapter · +@e.Minute min</small>
                             <b>@Percent(e.Before) → @Percent(e.After)</b>

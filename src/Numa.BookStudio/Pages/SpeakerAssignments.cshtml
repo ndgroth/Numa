@@ -94,10 +94,10 @@
             <p class="hint">Withdraw the approved reply before changing its speakers.</p>
             continue;
         }
-        @if (row.Saved == null && row.Advice.Review is { } review)
+        @if (HttpContext.Features.Get<PersonalStudio>() is null && row.Saved == null && row.Advice.Review is { } review)
         {
             <section aria-label="AI second opinion">
-                <h3>@(Model.LocalReview ? "Local second opinion with Ollama" : "AI second opinion")</h3>
+                <h3>@(Model.LocalReview ? "Local AI second opinion" : "AI second opinion")</h3>
                 @if (!Model.Opinions.TryGetValue(row.Key, out var opinion))
                 {
                     <p class="hint">Send the two turn types and @review.Input.Clues.Length numbered clues for this exchange.
@@ -109,7 +109,7 @@
                         <input type="hidden" name="expected" value="@Model.Book.Draft" />
                         <input type="hidden" name="key" value="@row.Key" />
                         <input type="hidden" name="localOnly" value="@(Model.LocalReview ? "true" : "false")" />
-                        <button>@(Model.LocalReview ? "Ask Ollama for a second opinion" : "Ask AI for a second opinion")</button>
+                        <button>@(Model.LocalReview ? "Ask the local model" : "Ask AI for a second opinion")</button>
                     </form>
                 }
                 else if (opinion.Suggestion is { First: { } actor, Second: { } respondent } suggestion)

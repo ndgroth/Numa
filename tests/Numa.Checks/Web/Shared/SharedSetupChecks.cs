@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Numa.Core;
 using Numa.Web.Components;
 using Numa.Web.Components.Pages;
 using Numa.Web.Services;
@@ -83,8 +84,9 @@ internal static class SharedSetupChecks
 
     internal static async Task GoldRushAsync(BookCatalog catalog)
     {
+        CheckLongChapters();
         const string owner = "shared-setup";
-        const string id = "gold-rush";
+        var id = Program.NikaId;
         var store = new MemoryStore();
         await store.GrantBookAsync(owner, id, default);
         using var provider = new ProviderStub();
@@ -97,6 +99,7 @@ internal static class SharedSetupChecks
         var invitation = picker.Review!;
         var components=new InvitationComponents();
         await using var services = new ServiceCollection().AddLogging().AddSingleton(shared)
+            .AddSingleton<Microsoft.JSInterop.IJSRuntime>(new StaticRenderJs())
             .AddSingleton<IComponentActivator>(components)
             .AddSingleton<NavigationManager>(new TestNavigation()).BuildServiceProvider();
         await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
@@ -123,5 +126,42 @@ internal static class SharedSetupChecks
             !html.Contains("Most joint decisions") && provider.Calls == 0,
             "render the actual chapter invitation with its reviewed role and unclaimed seats, without provider calls");
         Console.WriteLine("Passed Nika shared setup and invitation rendering.");
+    }
+
+    private static void CheckLongChapters()
+    {
+        static PairedStory? Share(string text)
+        {
+            var book = StudioPickerChecks.Edition();
+            const string narrator = "source-narrator";
+            book.Characters.Add(new() { Id = narrator, Name = "Narrator" });
+            book.Scenarios.Add(new() { Id = "as-" + narrator, Scene = "platform" });
+            book.Scenes[0].Actions.Add(new() { Id = "follow-" + narrator, To = "platform" });
+            book.Scenes.AddRange([
+                new() { Id = "platform", Title = "Station", Chapter = 1, ViewpointId = narrator,
+                    Passage = "Ada called. Ben answered. The train whistles.",
+                    Speech = [new(0, 3, "ada"), new(12, 3, "ben")],
+                    Actions = [new() { Id = "enter-ada", To = "ada" }, new() { Id = "enter-ben", To = "ben" },
+                        new() { Id = "depart", To = "ride" }] },
+                new() { Id = "ride", Title = "The journey", Chapter = 2, ViewpointId = narrator, Passage = text,
+                    Speech = [new(text.Length - 3, 3, "ben")], Actions = [new() { Id = "arrive", To = "home" }] },
+                new() { Id = "home", Title = "Home", Chapter = 2, ViewpointId = narrator, Passage = "Home.", Ending = true }
+            ]);
+            return PairedStory.FromChapters(book, "train");
+        }
+
+        static string Journey(int count) => string.Join("\n\n", Enumerable.Range(1, count)
+            .Select(i => $"Station {i}".PadRight(1850, '.') + "Ben"));
+        var previous = Share(Journey(32))!;
+        Check.That(previous.Sections[1].Views.All(v => v.Pages.Length == 32 && v.Pages[0].Length == 1853),
+            "existing shared readings retain their page boundaries");
+        var longChapter = Journey(45);
+        var story = Share(longChapter)!;
+        var views = story.Sections[1].Views;
+        var ben = views[Array.IndexOf(story.Roles, "ben")];
+        var cue = ben.PageSpeech![^1].Single();
+        Check.That(views.All(v => v.Pages.Length <= 32 && v.Pages.All(p => p.Length <= 8000) &&
+                string.Join("\n\n", v.Pages) == longChapter) && ben.Pages[^1].Substring(cue.Start, cue.Length) == "Ben" &&
+            Share(new string('x', 8001)) == null, "long chapters preserve paragraphs and speech within the shared page limits");
     }
 }

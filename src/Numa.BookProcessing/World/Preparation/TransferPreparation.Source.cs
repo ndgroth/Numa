@@ -7,7 +7,7 @@ public static partial class TransferPreparation
 {
     public const int SourceReviewVersion = 2;
     private sealed record SourceWindow(string Paragraph, int Start, string Text);
-    private sealed record SourceProposal(string Paragraph, string Quote, string Item, string? Name, string From, string To);
+    private sealed record SourceProposal(string Paragraph, string Quote, string Item, string From, string To, string? Name = null);
     private sealed record StorageTarget(int Scene, string Person, string Place, string Location, StudioEvidence Focus);
     private sealed record StorageProposal(string Paragraph, string Quote, string Person, string Place, string Container, List<int> Scenes);
     private sealed record SourceReport(List<SourceProposal> Transfers, List<StorageProposal>? Storage = null);
@@ -95,7 +95,10 @@ public static partial class TransferPreparation
                     .ThenByDescending(i=>ids.Contains(i.Holder)).ThenBy(i=>Math.Abs(i.Chapter-chapter.Number)).Take(40).ToArray();
                 var input = new {chapter=chapter.Number, people=present.Select(p=>new{p.Id,p.Name,aliases=aliases[p.Id].Take(8)}),
                     items=known, storageTargets=targets, precedingContext=context, source=window};
-                var report = await calls.ReadAsync<SourceReport>("source custody",StoryTask.Reasoning,SourcePrompt,input,
+                const string stage = "source custody";
+                var prompt = calls.HasCheckpoint(stage, StoryTask.Reasoning, SourcePrompt, input)
+                    ? SourcePrompt : SourcePrompt + CustodyRequirements;
+                var report = await calls.ReadAsync<SourceReport>(stage,StoryTask.Reasoning,prompt,input,
                     value =>
                     {
                         if (value.Transfers is not {Count: <= 24}) throw new InvalidDataException("Return up to 24 actual transfers.");
@@ -127,7 +130,7 @@ public static partial class TransferPreparation
                             else if (!known.Any(i=>i.Id==change.Item))
                                 throw new InvalidDataException("Use an existing item ID or new.");
                         }
-                    },token,maxTokens:1600);
+                    },token,maxTokens:1600,structured:true);
                 var proposedStorage=report.Storage ?? [];
                 if (report.Transfers.Count==0 && proposedStorage.Count==0) continue;
                 var verdict = await calls.ReadAsync<Approval>("source custody review",StoryTask.Reasoning,SourceReview,
@@ -141,7 +144,7 @@ public static partial class TransferPreparation
                         if(proposedStorage.Count>0 && result.AcceptedStorage==null || result.AcceptedStorage is {} grants &&
                             (grants.Any(i=>i<0 || i>=proposedStorage.Count) || grants.Distinct().Count()!=grants.Count))
                             throw new InvalidDataException("Return distinct approved storage indices.");
-                    },token,maxTokens:650);
+                    },token,maxTokens:650,structured:true);
                 foreach(var index in verdict.AcceptedStorage ?? [])
                 {
                     var worn=proposedStorage[index];
@@ -235,6 +238,14 @@ public static partial class TransferPreparation
         Include only targets at the same place in one continuous encounter while that actor already wears or carries it.
         Do not carry storage across a change of time, room, dress, custody, or viewpoint. A character can know their own
         mundane pocket. The container name may describe the garment but never its contents, a secret, or a future event.
+        """;
+    private const string CustodyRequirements = """
+
+        For an existing item copy its exact ID and leave name null. For item "new" copy a literal noun
+        phrase of at most 60 characters from this window into name. Do not paraphrase or combine words.
+        For each quote copy a unique continuous span of at most 350 characters from the given paragraph.
+        When storageTargets is empty return storage: []. Otherwise copy person, place and scene number
+        exactly from the same storage target. Omit an entry if any required field lacks evidence.
         """;
     private const string SourceReview="""
         NUMA_SOURCE_HANDOFF_REVIEW. Check each candidate against the cited words in the original passage. Approve only

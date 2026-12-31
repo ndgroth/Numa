@@ -38,6 +38,10 @@ internal static class TurningPointChecks
             "A trusted betrayal is different from the same words from a stranger. No utterance enters the explanation.");
         var withdrew = Say(threat, "I take that back.");
         var repaired = StoryEngine.Apply(book, withdrew, "l9");
+        Check.That(ProfileTimeline.Journey(trusted,later,"len","ida") is {Course:"unsettled",OpenIncidents:1} &&
+            ProfileTimeline.Journey(trusted,repaired,"len","ida") is {Course:"pressure withdrawn",OpenIncidents:0,
+                Delivery:not null,TurningPoints:[2,3]} && ProfileTimeline.Journey(trusted,later,"ida","len")==null,
+            "The same respect rating after a withdrawal must preserve the direction and history of the breach.");
         Check.That(ProfileTimeline.TurningPoints(trusted, repaired, "len") is
                 [{ Kind: "relief", Change: > 0 }, { Kind: "betrayal" }] && Respect(trusted, repaired) == 60 &&
             ProfileTimeline.TurningPoints(trusted, Say(threat, "I am sorry."), "len").Count == 1,

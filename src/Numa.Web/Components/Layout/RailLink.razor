@@ -1,0 +1,18 @@
+@inject NavigationManager Navigation
+
+<button type="button" role="link" class="@Class" data-route="@Href" aria-current="@Current"
+        aria-label="@Label" title="@Title" @onclick="Follow">@ChildContent</button>
+
+@code {
+    [Parameter, EditorRequired] public string Href { get; set; } = "";
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
+    [Parameter] public string Class { get; set; } = "destination";
+    [Parameter] public string? Current { get; set; }
+    [Parameter] public string? Label { get; set; }
+    [Parameter] public string? Title { get; set; }
+
+    private void Follow(MouseEventArgs e)
+    {
+        if (e.Button == 0 && !e.CtrlKey && !e.MetaKey && !e.ShiftKey) Navigation.OpenInPlace(Href);
+    }
+}

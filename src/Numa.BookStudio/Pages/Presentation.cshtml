@@ -1,18 +1,21 @@
 @page
 @{ ViewData["Title"] = "Presentation"; }
-<div class="intro">
+<div class="intro presentation-heading">
     <p class="kicker">Edition artwork and copy</p>
     <h1>Presentation</h1>
     <a class="button" asp-page="/TeaserVideos">Prepare teaser videos</a>
     <p>Prepare the previews readers see on Home and in the Shop. The sample, trailer and atmosphere are public. Restrict a caption to a chapter or viewpoint to keep it out of the Shop.</p>
 </div>
-<section class="paper">
+<section class="paper presentation-workspace">
+    <div class="presentation-source">
     <label>Open the draft edition’s catalog.json
         <input type="file" id="catalog-file" accept=".json" />
     </label>
     <p class="hint">Files stay in this browser. Download a copy for review and include it in the draft before publishing.</p>
     <p role="status" id="presentation-status"></p>
+    </div>
     <form id="presentation-editor" hidden>
+        <h2>Reader preview</h2>
         <label>Short introduction<input id="short-copy" maxlength="240" /></label>
         <label>Book description<textarea id="long-copy" rows="4"></textarea></label>
         <label>Sample for the book page<textarea id="excerpt" rows="6" maxlength="4000"></textarea></label>
@@ -30,6 +33,16 @@
         </div>
     </form>
 </section>
+<dialog id="replace-catalog" aria-labelledby="replace-title" closedby="any">
+    <form method="dialog">
+        <h2 id="replace-title">Replace the current draft?</h2>
+        <p>Opening another file will discard the changes you haven’t downloaded.</p>
+        <div class="numa-actions">
+            <button value="keep" class="secondary" autofocus>Keep editing</button>
+            <button value="replace">Open new file</button>
+        </div>
+    </form>
+</dialog>
 <template id="preview-template">
     <fieldset>
         <legend></legend>

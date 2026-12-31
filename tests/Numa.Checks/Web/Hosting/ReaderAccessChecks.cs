@@ -173,7 +173,7 @@ internal static class ReaderAccessChecks
             settings[key] = "";
             Check.That(!buyer.AcceptsPromotion(id) && (await buyer.GetAsync(reading.Id)).Id == reading.Id,
                 "removing a promotion leaves the original entitlement intact");
-            await CheckExportsAsync(catalog, store, buyer, reading);
+            await CheckAssetsAsync(catalog, store, buyer, reading, root);
             catalog.Replace([priced with { Metadata = """{"priceCents":725,"includedWithAccount":true}"""u8.ToArray() }]);
             Check.That(!catalog.Current(id).Metadata.RequiresPurchase && guest.Books().Single().Id == id,
                 "explicit inclusion still works for a title with a list price");
@@ -203,7 +203,8 @@ internal static class ReaderAccessChecks
             "recovery requires one account mailbox and does not depend on the feedback recipient");
     }
 
-    private static async Task CheckExportsAsync(BookCatalog catalog, MemoryStore store, ReaderLibrary reader, ReadingView reading)
+    private static async Task CheckAssetsAsync(BookCatalog catalog, MemoryStore store, ReaderLibrary reader,
+        ReadingView reading, DirectoryInfo root)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Production });
         builder.Logging.ClearProviders();
@@ -211,6 +212,7 @@ internal static class ReaderAccessChecks
         builder.Services.AddSingleton<IReadingStore>(store);
         builder.Services.AddSingleton(reader);
         builder.Services.AddSingleton(catalog);
+        builder.Services.AddSingleton(new BrowsingMusic(root.FullName));
         builder.Services.AddSingleton<ReaderMediaScope>();
         builder.Services.AddSingleton(_ => new PostgresReadingStore("Host=127.0.0.1;Port=1;Database=numa_reader_test;Username=numa_reader_app"));
         await using var app = builder.Build();
@@ -218,6 +220,7 @@ internal static class ReaderAccessChecks
             AccountEndpoints.AllowsAccount("buyer", app.Environment),
             "production sign-in and cookie revalidation reject demonstration accounts");
         app.MapNumaAssets();
+        await CheckBrowsingMusicAsync(app, root);
         var export = ((IEndpointRouteBuilder)app).DataSources.SelectMany(s => s.Endpoints).OfType<RouteEndpoint>()
             .Single(e => e.RoutePattern.RawText == "/readings/{id:guid}/export").RequestDelegate!;
         async Task<(int Status, string Body)> Request(string owner)
@@ -238,5 +241,44 @@ internal static class ReaderAccessChecks
         }
         Check.That(await Request("stranger") == (404, "") &&
             await Request("buyer") is (200, { Length: > 0 }), "only the reading owner receives its journal");
+    }
+
+    private static async Task CheckBrowsingMusicAsync(WebApplication app, DirectoryInfo root)
+    {
+        var music = app.Services.GetRequiredService<BrowsingMusic>();
+        var play = ((IEndpointRouteBuilder)app).DataSources.SelectMany(s => s.Endpoints).OfType<RouteEndpoint>()
+            .Single(e => e.RoutePattern.RawText == BrowsingMusic.Route).RequestDelegate!;
+        var file = Path.Combine(root.CreateSubdirectory("brand").FullName, "browsing-music.mp3");
+        Check.That(music.Source is null, "an absent recording leaves browsing silent");
+        await File.WriteAllBytesAsync(file, [1, 2, 3, 4]);
+        var source = music.Source ?? throw new InvalidOperationException("Missing browsing recording");
+        async Task<int> Request(string destination)
+        {
+            using var body = new MemoryStream();
+            var context = new DefaultHttpContext
+            {
+                RequestServices = app.Services,
+                User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "guest")], "test"))
+            };
+            context.Request.Method = "GET";
+            context.Request.QueryString = new QueryString(new Uri("http://localhost" + source).Query);
+            context.Request.Headers["Sec-Fetch-Site"] = "same-origin";
+            context.Request.Headers["Sec-Fetch-Dest"] = destination;
+            context.Request.Headers.Range = "bytes=1-2";
+            context.Response.Body = body;
+            await play(context);
+            if (context.Response.StatusCode == 206)
+                Check.That(body.ToArray() is [2, 3] && context.Response.ContentType == "audio/mpeg" &&
+                    context.Response.Headers.CacheControl == "private, no-store", "private browsing audio supports byte ranges");
+            return context.Response.StatusCode;
+        }
+
+        Check.That(await Request("audio") == 206 && await Request("document") == 404,
+            "a guest can play the theme in the reader but cannot open it as a document");
+        await File.WriteAllBytesAsync(file, [5, 6, 7]);
+        Check.That(music.Source is not null && music.Source != source && await Request("audio") == 404,
+            "replacing the browsing theme invalidates its old URL");
+        File.Delete(file);
+        Check.That(music.Source is null && await Request("audio") == 404, "uninstalling the theme disables playback");
     }
 }

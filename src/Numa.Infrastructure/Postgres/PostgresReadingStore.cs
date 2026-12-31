@@ -26,6 +26,7 @@ public sealed partial class PostgresReadingStore : IReadingStore, IModelTaskSett
     public PostgresReadingStore(string connectionString, IConfiguration? modelConfig = null)
     {
         this.modelConfig = modelConfig;
+        ReviewMode=ReviewWorkers.ForReader(modelConfig);
         var settings = new NpgsqlConnectionStringBuilder(connectionString);
         if (settings.Database is not ("numa_reader_dev" or "numa_reader_test" or ProductionDatabase) ||
             settings.Username != AppRole)
@@ -277,38 +278,37 @@ public sealed partial class PostgresReadingStore : IReadingStore, IModelTaskSett
         await using var tx = await connection.BeginTransactionAsync();
         await using var samples = new NpgsqlCommand("""
             INSERT INTO numa_reader.book_feedback(owner, book_id, favorite, rating) VALUES
-              ('numa-demo-reader-01','gold-rush',true,5), ('numa-demo-reader-01','the-red-glove',true,4),
-              ('numa-demo-reader-02','gold-rush',true,4), ('numa-demo-reader-02','the-last-beacon',false,3),
-              ('numa-demo-reader-03','gold-rush',false,4), ('numa-demo-reader-03','the-red-glove',true,5),
-              ('numa-demo-reader-04','gold-rush',true,NULL), ('numa-demo-reader-04','war-and-peace',false,4),
-              ('numa-demo-reader-05','gold-rush',false,3), ('numa-demo-reader-05','the-bookshop-by-the-sea',true,5),
-              ('numa-demo-reader-06','gold-rush',true,5), ('numa-demo-reader-06','the-last-beacon',true,4),
-              ('numa-demo-reader-07','gold-rush',false,NULL), ('numa-demo-reader-07','tom-sawyer',true,3),
-              ('numa-demo-reader-08','gold-rush',false,4), ('numa-demo-reader-08','war-and-peace',true,5),
-              ('numa-demo-reader-09','gold-rush',true,NULL), ('numa-demo-reader-09','the-bookshop-by-the-sea',false,4)
+              ('numa-demo-reader-01','nika',true,5), ('numa-demo-reader-01','the-red-glove',true,4),
+              ('numa-demo-reader-02','nika',true,4),
+              ('numa-demo-reader-03','nika',false,4), ('numa-demo-reader-03','the-red-glove',true,5),
+              ('numa-demo-reader-04','nika',true,NULL),
+              ('numa-demo-reader-05','nika',false,3), ('numa-demo-reader-05','the-bookshop-by-the-sea',true,5),
+              ('numa-demo-reader-06','nika',true,5),
+              ('numa-demo-reader-07','nika',false,NULL), ('numa-demo-reader-07','tom-sawyer',true,3),
+              ('numa-demo-reader-08','nika',false,4),
+              ('numa-demo-reader-09','nika',true,NULL), ('numa-demo-reader-09','the-bookshop-by-the-sea',false,4)
             ON CONFLICT (book_id, owner) DO NOTHING
             """, connection, tx);
         await samples.ExecuteNonQueryAsync();
         await using var reviewSamples = new NpgsqlCommand("""
             INSERT INTO numa_reader.book_reviews(owner, book_id, reviewer, review_text, updated) VALUES
-              ('numa-demo-reader-01','gold-rush','Camille Laurent','The atmosphere drew me in, and the choices made the house feel unsettling.', now() - interval '1 day'),
-              ('numa-demo-reader-02','gold-rush','Alex Morgan','I liked discovering details at my own pace. The setting stayed with me.', now() - interval '2 days'),
-              ('numa-demo-reader-03','gold-rush','Marie Dubois','A tense beginning with interesting choices and vivid descriptions.', now() - interval '3 days'),
-              ('numa-demo-reader-04','gold-rush','Sam Taylor','The gradual build of suspense works well. I am curious to explore another path.', now() - interval '4 days'),
-              ('numa-demo-reader-05','gold-rush','Léa Martin','The house is memorable, though I wanted a little more time with the opening.', now() - interval '5 days'),
-              ('numa-demo-reader-06','gold-rush','Jordan Reed','Engaging and atmospheric. I enjoyed reading through different decisions.', now() - interval '6 days'),
-              ('numa-demo-reader-07','gold-rush','Thomas Petit','The sense of unease builds quietly from the first scene.', now() - interval '7 days'),
-              ('numa-demo-reader-08','gold-rush','Sarah Bennett','I appreciated the attention to detail and the different ways to begin.', now() - interval '8 days'),
-              ('numa-demo-reader-09','gold-rush','Chloé Bernard','A compelling setting with choices I wanted to revisit.', now() - interval '9 days'),
-              ('numa-demo-reader-01','the-red-glove','Camille Laurent','A promising mystery with an intriguing setting.', now() - interval '3 days'),
-              ('numa-demo-reader-02','the-last-beacon','Alex Morgan','The lighthouse premise is atmospheric and mysterious.', now() - interval '4 days')
+              ('numa-demo-reader-01','nika','Camille Laurent','The atmosphere drew me in, and the choices made the house feel unsettling.', now() - interval '1 day'),
+              ('numa-demo-reader-02','nika','Alex Morgan','I liked discovering details at my own pace. The setting stayed with me.', now() - interval '2 days'),
+              ('numa-demo-reader-03','nika','Marie Dubois','A tense beginning with interesting choices and vivid descriptions.', now() - interval '3 days'),
+              ('numa-demo-reader-04','nika','Sam Taylor','The gradual build of suspense works well. I am curious to explore another path.', now() - interval '4 days'),
+              ('numa-demo-reader-05','nika','Léa Martin','The house is memorable, though I wanted a little more time with the opening.', now() - interval '5 days'),
+              ('numa-demo-reader-06','nika','Jordan Reed','Engaging and atmospheric. I enjoyed reading through different decisions.', now() - interval '6 days'),
+              ('numa-demo-reader-07','nika','Thomas Petit','The sense of unease builds quietly from the first scene.', now() - interval '7 days'),
+              ('numa-demo-reader-08','nika','Sarah Bennett','I appreciated the attention to detail and the different ways to begin.', now() - interval '8 days'),
+              ('numa-demo-reader-09','nika','Chloé Bernard','A compelling setting with choices I wanted to revisit.', now() - interval '9 days'),
+              ('numa-demo-reader-01','the-red-glove','Camille Laurent','A promising mystery with an intriguing setting.', now() - interval '3 days')
             ON CONFLICT (book_id, owner) DO NOTHING
             """, connection, tx);
         await reviewSamples.ExecuteNonQueryAsync();
         if (currentOwner is not null)
         {
             await using var mine = new NpgsqlCommand("""
-                INSERT INTO numa_reader.book_feedback(owner, book_id, rating) VALUES ($1, 'gold-rush', 5)
+                INSERT INTO numa_reader.book_feedback(owner, book_id, rating) VALUES ($1, 'nika', 5)
                 ON CONFLICT (book_id, owner) DO UPDATE SET rating = EXCLUDED.rating
                 WHERE numa_reader.book_feedback.rating IS NULL
                 """, connection, tx);
@@ -553,14 +553,22 @@ public sealed partial class PostgresReadingStore : IReadingStore, IModelTaskSett
                          AND pg_catalog.has_schema_privilege(r.oid, other.oid, 'CREATE')),
                    (t.oid IS NULL OR (t.relowner = r.oid AND t.relkind = 'r' AND t.relpersistence = 'p'))
                    AND (idx.oid IS NULL OR (idx.relowner = r.oid AND idx.relkind = 'i' AND i.indrelid = t.oid))
-                   AND (j.oid IS NULL OR (j.relowner = r.oid AND j.relkind = 'r' AND j.relpersistence = 'p')),
-                   t.oid IS NOT NULL AND idx.oid IS NOT NULL AND j.oid IS NOT NULL
+                   AND (j.oid IS NULL OR (j.relowner = r.oid AND j.relkind = 'r' AND j.relpersistence = 'p'))
+                   AND (p.oid IS NULL OR (p.relowner = r.oid AND p.relkind = 'r' AND p.relpersistence = 'p'))
+                   AND (w.oid IS NULL OR (w.relowner = r.oid AND w.relkind = 'r' AND w.relpersistence = 'p'))
+                   AND (wx.oid IS NULL OR (wx.relowner = r.oid AND wx.relkind = 'i' AND wi.indrelid = w.oid)),
+                   t.oid IS NOT NULL AND idx.oid IS NOT NULL AND j.oid IS NOT NULL AND p.oid IS NOT NULL
+                   AND w.oid IS NOT NULL AND wx.oid IS NOT NULL
             FROM pg_catalog.pg_roles r
             LEFT JOIN pg_catalog.pg_namespace n ON n.nspname = 'numa_reader'
             LEFT JOIN pg_catalog.pg_class t ON t.relnamespace = n.oid AND t.relname = 'readings'
             LEFT JOIN pg_catalog.pg_class idx ON idx.relnamespace = n.oid AND idx.relname = 'readings_shelf'
             LEFT JOIN pg_catalog.pg_index i ON i.indexrelid = idx.oid
             LEFT JOIN pg_catalog.pg_class j ON j.relnamespace = n.oid AND j.relname = 'reading_journal'
+            LEFT JOIN pg_catalog.pg_class p ON p.relnamespace = n.oid AND p.relname = 'reading_chapter_plans'
+            LEFT JOIN pg_catalog.pg_class w ON w.relnamespace = n.oid AND w.relname = 'reading_chapter_work'
+            LEFT JOIN pg_catalog.pg_class wx ON wx.relnamespace = n.oid AND wx.relname = 'reading_chapter_work_due'
+            LEFT JOIN pg_catalog.pg_index wi ON wi.indexrelid = wx.oid
             WHERE r.rolname = session_user
             """;
         await using var command = new NpgsqlCommand(sql, connection, transaction);
@@ -584,7 +592,7 @@ public sealed partial class PostgresReadingStore : IReadingStore, IModelTaskSett
         await serialize.ExecuteNonQueryAsync(token);
         if (!await CheckAccessAndLayoutAsync(connection, token, tx))
         {
-            const string sql = """
+            var sql = $"""
                 CREATE TABLE IF NOT EXISTS numa_reader.readings (
                     id uuid PRIMARY KEY, owner text NOT NULL, revision integer NOT NULL,
                     updated timestamptz NOT NULL, book_id text NOT NULL, title text NOT NULL,
@@ -597,6 +605,19 @@ public sealed partial class PostgresReadingStore : IReadingStore, IModelTaskSett
                     entry bytea NOT NULL,
                     PRIMARY KEY (reading_id, turn_no)
                 );
+                CREATE TABLE IF NOT EXISTS numa_reader.reading_chapter_plans (
+                    reading_id uuid PRIMARY KEY REFERENCES numa_reader.readings(id) ON DELETE CASCADE,
+                    edition_digest text NOT NULL,
+                    reading_revision integer NOT NULL CHECK (reading_revision >= 0),
+                    version uuid NOT NULL,
+                    payload bytea NOT NULL CHECK (octet_length(payload) BETWEEN 1 AND {StoredChapterPlan.MaximumBytes})
+                );
+                CREATE TABLE IF NOT EXISTS numa_reader.reading_chapter_work (
+                    reading_id uuid PRIMARY KEY REFERENCES numa_reader.readings(id) ON DELETE CASCADE,
+                    reading_revision integer NOT NULL CHECK (reading_revision >= 0),
+                    due timestamptz NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS reading_chapter_work_due ON numa_reader.reading_chapter_work(due,reading_id);
                 """;
             await using var create = new NpgsqlCommand(sql, connection, tx);
             await create.ExecuteNonQueryAsync(token);

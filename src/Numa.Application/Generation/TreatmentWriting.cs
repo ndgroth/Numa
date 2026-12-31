@@ -10,6 +10,9 @@ public sealed record TreatmentVoice(PassageStyle Local,PassageStyle? Previous,in
 
 public static class TreatmentWriting
 {
+    // A Studio editor can wait for a cold local model to load. Reader turns keep their own limit.
+    public static readonly TimeSpan LocalDraftTimeout = TimeSpan.FromMinutes(4);
+
     internal static TreatmentVoice Voice(string visible,IEnumerable<string> history)
     {
         var local=LiteraryReview.Measure(visible);
@@ -80,19 +83,21 @@ public static class TreatmentWriting
     // The returned string has no authority to alter the edition.
     public static Task<string?> ProposeAsync(IStoryProvider writer,IStoryProvider critic,string passage,
         LiteraryTreatment basis,CancellationToken token) =>
-        RewriteAsync(writer,critic,passage,basis,[],null,null,null,token);
+        RewriteAsync(writer,critic,passage,basis,[],null,null,null,token,editorProposal:true);
 
     internal static async Task<string?> RewriteAsync(IStoryProvider writer,IStoryProvider critic,string passage,
         LiteraryTreatment basis,IEnumerable<string> history,IReadOnlyDictionary<string,string>? techniques,
         ManuscriptVoice? voice,Action<ReadingStage>? progress,CancellationToken token,
-        ProfileCadence phrasing = ProfileCadence.Original, ProfileWritingView viewpoint = default)
+        ProfileCadence phrasing = ProfileCadence.Original, ProfileWritingView viewpoint = default,
+        bool editorProposal = false)
     {
         token.ThrowIfCancellationRequested();
         if (!basis.AllowRephrasing || !basis.Valid(passage) || !writer.Enabled || !critic.Enabled ||
             LiteraryTreatment.Insertion(passage,basis.Cue) is not int at) return null;
         using var limit=CancellationTokenSource.CreateLinkedTokenSource(token);
         // Two different local models may need to load in sequence on one GPU.
-        limit.CancelAfter(TimeSpan.FromSeconds(writer.UsesLocalWriting && critic.UsesLocalWriting ? 130 : 75));
+        var local = writer.UsesLocalWriting && critic.UsesLocalWriting;
+        limit.CancelAfter(local && editorProposal ? LocalDraftTimeout * 2 : TimeSpan.FromSeconds(local ? 130 : 75));
         try
         {
             int pos=passage.IndexOf(basis.Cue,StringComparison.Ordinal);
@@ -108,7 +113,9 @@ public static class TreatmentWriting
                 voice=voice==null ? null : new {voice.Language,voice.NarrativeStance,voice.Rhythm,voice.Diction,voice.Imagery}
             };
             Task<JsonElement?> Send(IStoryProvider model,StoryTask task,string prompt,object data,JsonElement schema,int tokens)=>
-                model.AskTreatmentAsync(task,prompt,data,schema,tokens,limit.Token);
+                ReadingWork.InferAsync("Passage wording",task==StoryTask.Prose?"Draft wording":"Review wording",
+                    false,"Hosted · specialist",ReadingPriority.Foreground,
+                    ct=>model.AskTreatmentAsync(task,prompt,data,schema,tokens,ct),limit.Token);
             progress?.Invoke(ReadingStage.WritingProse);
             var proposed=await Send(writer,StoryTask.Prose,Approach(basis.Kind)+"\n"+Compose+StoryWriter.Phrasing(phrasing)+StoryWriter.ViewpointPhrasing(viewpoint),
                 request,StoryWriter.ParagraphSchema,

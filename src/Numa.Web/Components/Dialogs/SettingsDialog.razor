@@ -1,26 +1,32 @@
 @namespace Numa.Web.Components
+@using Microsoft.AspNetCore.Components.Sections
 @inject IJSRuntime JS
 @inject AccountView Accounts
 
 <dialog @ref="dialog" class="purchase-dialog settings-dialog navigation-panel" aria-labelledby="settings-heading" closedby="any" @onclose="OnClose">
     <div class="purchase-content">
         <form method="dialog" class="purchase-heading">
-            <h2 id="settings-heading">Settings</h2>
+            <h2 id="settings-heading"><ReaderIcon Name="ReaderIconName.Settings" /> Settings</h2>
             <button type="submit" class="icon-button" aria-label="Close settings">&times;</button>
         </form>
         <section class="settings-section device-settings" aria-labelledby="device-heading">
-            <h3 id="device-heading">This screen</h3>
+            <h3 id="device-heading">Display</h3>
             <div class="device-tools">
                 <TvToggle />
                 <button class="button button-secondary" type="button" popovertarget="reading-text-size" popovertargetaction="show">Reading appearance</button>
                 <FullscreenToggle />
             </div>
-            <p>TV mode enlarges the text and controls on this device. Use the arrows to move, OK to select and Back or Escape to return.</p>
-            <p>While reading, press left or right to turn pages, up for the menu and down for choices.</p>
+            <p>TV mode enlarges text and controls. Use the arrows to move, OK to select and Back or Escape to return.</p>
+            <details class="settings-keys">
+                <summary>Reading shortcuts</summary>
+                <p><kbd>←</kbd> <kbd>→</kbd> Turn pages · <kbd>↑</kbd> Menu · <kbd>↓</kbd> Choices</p>
+            </details>
         </section>
+        <SectionOutlet SectionName="reading-ai-settings" />
+        <SectionOutlet SectionName="reading-preferences" />
         <section class="settings-section" aria-labelledby="region-heading">
             <h3 id="region-heading">Region</h3>
-            <p class="desk-note">Your country determines how age guidance is displayed.</p>
+            <p class="desk-note">Age guidance follows the rating system for your country.</p>
             <div class="country-setting">
                 <label for="reader-country">Country</label>
                 <select id="reader-country" @bind:get="country" @bind:set="SetCountry" disabled="@(!ready)">

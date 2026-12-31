@@ -33,11 +33,13 @@ internal static class EditionReplacementChecks
             await db.PublishEditionAsync(previous);
             const string owner = "edition-check";
             var save = PreviewNavigation.Open(old,old.StartReading(PovChoices.PickerScenario(old.Book)));
-            await db.WriteAsync(owner,old,save,null);
+            var previousReading=await db.WriteAsync(owner,old,save,null);
+            await ChapterPlanStorageChecks.RunAsync(db,connection,owner,previousReading);
             if (old.SharedStories.FirstOrDefault() is { } story)
                 await db.StartSharedAsync(owner,old,story,0,false,default);
             await db.ImportCatalogAsync(current);
             await Check.ThrowsAsync<KeyNotFoundException>(() => db.GetAsync(owner,save.State.Id),"retire the previous reading");
+            await ChapterPlanStorageChecks.CheckDeletedAsync(connection,save.State.Id);
             Check.That((await db.SharedShelfAsync(owner,default)).Count==0 && await db.CatalogCountAsync()==1 &&
                 (await db.LoadTitleAsync(id)).Single().Digest==book.Digest,"retire shared sessions and the old package");
             var active = Directory.GetDirectories(Path.Combine(root.FullName,"books",id)).Single();

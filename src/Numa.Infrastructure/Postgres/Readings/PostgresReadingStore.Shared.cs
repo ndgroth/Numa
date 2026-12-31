@@ -10,6 +10,7 @@ public sealed record SharedRoom(Guid Id, string BookId, string Edition, string F
     bool Waiting, bool Synchronized, long Revision, SharedReading? State, int[] OpenSeats, bool Host, bool Finished)
 {
     public IReadOnlyDictionary<int, string> ReaderNames { get; init; } = new Dictionary<int, string>();
+    public int[] AwaySeats { get; init; }=[];
 }
 public sealed record RoomStatus(long Revision, int[] OnlineSeats);
 
@@ -118,7 +119,10 @@ public sealed partial class PostgresReadingStore
                    CASE WHEN me.seat IS NOT NULL AND r.started THEN ARRAY(
                        SELECT COALESCE(a.name,'') FROM numa_reader.shared_reading_seats s
                        LEFT JOIN numa_reader.accounts a ON a.id=s.owner
-                       WHERE s.reading_id=r.id ORDER BY s.seat) END
+                       WHERE s.reading_id=r.id ORDER BY s.seat) END,
+                   CASE WHEN me.seat IS NOT NULL AND r.started THEN ARRAY(
+                       SELECT seat FROM numa_reader.shared_reading_seats
+                       WHERE reading_id=r.id AND seen<=now()-interval '35 seconds') END
             FROM numa_reader.shared_readings r LEFT JOIN numa_reader.shared_reading_seats me ON me.reading_id=r.id AND me.owner=$2
             WHERE r.id=$1 AND (me.seat IS NOT NULL OR NOT r.finished AND
                 (SELECT count(*) FROM numa_reader.shared_reading_seats WHERE reading_id=r.id) < r.seat_count)
@@ -134,6 +138,7 @@ public sealed partial class PostgresReadingStore
         return new(id, row.GetString(0), row.GetString(1), row.GetString(2), row.GetInt32(3), row.GetBoolean(10),
             row.GetBoolean(5), row.GetInt64(6), state, openSeats, row.GetBoolean(9), row.GetBoolean(11))
         {
+            AwaySeats=row.IsDBNull(13) ? [] : row.GetFieldValue<int[]>(13),
             ReaderNames = claimed.Zip(names).Where(person => !string.IsNullOrWhiteSpace(person.Second))
                 .ToDictionary(person => person.First, person => person.Second)
         };
@@ -248,13 +253,17 @@ public sealed partial class PostgresReadingStore
         await tx.CommitAsync(token);
     }
 
-    public async Task<bool> TrySaveSharedAsync(SharedRoom room, string owner, SharedReading next, bool finished, CancellationToken token)
+    public async Task<bool> TrySaveSharedAsync(SharedRoom room, string owner, SharedReading next, bool finished, CancellationToken token,
+        int? requireAway=null)
     {
         await using var connection = await OpenAsync(token);
         await using var sql = new NpgsqlCommand("""
             UPDATE numa_reader.shared_readings r SET state=$4, finished=$5, revision=revision+1, updated=now()
             WHERE r.id=$1 AND r.revision=$2 AND r.started AND
                 EXISTS (SELECT 1 FROM numa_reader.shared_reading_seats WHERE reading_id=r.id AND owner=$3 AND seat=$6)
+                AND ($7::int IS NULL OR EXISTS (SELECT 1 FROM numa_reader.shared_reading_seats
+                    WHERE reading_id=r.id AND seat=$7 AND owner<>$3 AND seen<=statement_timestamp()-interval '35 seconds'
+                    FOR UPDATE))
             """, connection);
         sql.Parameters.AddWithValue(room.Id);
         sql.Parameters.AddWithValue(room.Revision);
@@ -262,6 +271,7 @@ public sealed partial class PostgresReadingStore
         sql.Parameters.AddWithValue(JsonSerializer.SerializeToUtf8Bytes(next, Json));
         sql.Parameters.AddWithValue(finished);
         sql.Parameters.AddWithValue(room.Seat);
+        sql.Parameters.AddWithValue(NpgsqlTypes.NpgsqlDbType.Integer,(object?)requireAway ?? DBNull.Value);
         return await sql.ExecuteNonQueryAsync(token) == 1;
     }
 }

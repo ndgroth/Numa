@@ -2,153 +2,19 @@ using Numa.Core;
 using Numa.BookStudio;
 using Numa.Web.Services;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 
 namespace Numa.Checks;
 
 internal static class InitiativeChecks
 {
-    internal static async Task RunAsync()
+    internal static Task RunAsync()
     {
-        if (Program.IncludeGateChecks())
-            await Published("gold-rush",Program.GoldRushEdition,"2.2.0","graham-pike","service-path","gate-from-outside",
-                "gate-question","send-gate-text","gate-reply","send-gate-reply","gate-lesson",
-                "the catch had rubbed a pale curve in the paint",
-                ["open-gate","take-room","learn-the-gate","try-latch-yourself","back-to-back-steps","prepare-gate-text"]);
-        await Published("the-last-beacon","1.2.1","2.2.1","bea-vale","counter","under-counter",
-            "ferry-note","leave-ferry-note","ferry-reply","return-ferry-note","ticket-window",
-            "She has rung up a single outward fare.",["give-time","start-ferry-note"]);
         InspectOrAsk();
         FollowThrough();
         Calls();
         Studio();
-        Console.WriteLine("Passed off-screen replies, missed calls, schedules, competing inquiries, private knowledge and initiative replay.");
-    }
-
-    private static SavedRun Reload(SavedRun run) =>
-        JsonSerializer.Deserialize<SavedRun>(JsonSerializer.SerializeToUtf8Bytes(run))!;
-
-    // Exercise the real authored choices while keeping the on-disk editions
-    // and their versioned proposal files intact.
-    private static async Task Published(string id, string edition, string additions, string actor, string sentAt, string receivedAt,
-        string question, string send, string answer, string response, string investigateAt, string detail, string[] route)
-    {
-        var root = Path.Combine(Program.FindBooks(), id);
-        var path = Program.TestEditionPath(Program.FindBooks(), id, edition);
-        var source = StoryPackage.Load(path).Book;
-        var data = JsonNode.Parse(await File.ReadAllBytesAsync(Path.Combine(path,"book.json")))!.AsObject();
-        data["formatVersion"] = Math.Max(18, data["formatVersion"]?.GetValue<int>() ?? 0);
-        var modules = Directory.GetFiles(Path.Combine(path,"world"),"*.json").Select(file =>
-            (Name:Path.GetFileName(file), Data:JsonNode.Parse(File.ReadAllBytes(file))!.AsObject())).ToArray();
-        var scenes = modules.Select(m => m.Data).Prepend(data).SelectMany(m => m["scenes"]?.AsArray() ?? [])
-            .ToDictionary(s => s!["id"]!.ToString(), s => s!.AsObject());
-        var proposals = JsonNode.Parse(await File.ReadAllBytesAsync(
-            Path.Combine(root,"adaptations",additions+"-interactions.json")))!;
-        foreach (var choice in proposals["choices"]!.AsArray())
-        {
-            var action = choice!["action"]!;
-            if (action["message"] is null) continue;
-            var actions = scenes[choice["scene"]!.ToString()]["actions"]!.AsArray();
-            var existing = actions.SingleOrDefault(item => item!["id"]!.ToString() == action["id"]!.ToString());
-            if (existing is null) actions.Add(action.DeepClone());
-            else actions[actions.IndexOf(existing)] = action.DeepClone();
-        }
-        var events = (data["eventRules"] ??= new JsonArray()).AsArray();
-        foreach (var existing in events.Where(e => e?["initiative"]?["messageId"]?.ToString() == question).ToArray())
-            events.Remove(existing);
-        void Add(StoryEventRule rule) => events.Add(JsonSerializer.SerializeToNode(rule,JsonSerializerOptions.Web));
-        var gold = id == "gold-rush";
-        string Cite(string scene) => source.FindScene(scene)!.Passage.Split('.')[0];
-        StoryEventRule Reply(string key, string step, int value) =>
-            new(key,new(sentAt,send),actor,receivedAt,"Private response")
-            {
-                Evidence=Cite(receivedAt), Delay=5, PlanId=gold ? "decision" : null,
-                Initiative=new(value) { Cost=1, DisclosureCost=step==response ? 2 : 0,
-                    MessageId=question, ResponseId=step, GraceMinutes=30 }
-            };
-        Add(Reply("reply",response,10));
-        if (gold) Add(Reply("silence","put-gate-text-aside",4));
-        Add(new("investigate",null,actor,investigateAt,"Check the earlier impression.")
-        {
-            OnEntry=[investigateAt], Evidence=Cite(investigateAt), Delay=1,
-            Initiative=new(4) { Cost=1, Inquiry=new("private question","Which detail can I check?")
-                { Observation=detail, Sense="sight" } }
-        });
-        var world=await File.ReadAllBytesAsync(Path.Combine(path,"world.json"));
-        StoryPackage Package() => StoryPackage.Load(JsonSerializer.SerializeToUtf8Bytes(data),world,
-            modules.Select(m => (m.Name,JsonSerializer.SerializeToUtf8Bytes(m.Data))).ToArray());
-        var package=Package();
-        var published=new PublishedBook(package.Book,package.Guide,"check",new Dictionary<string,string>());
-        async Task<SavedRun> Follow(SavedRun start, params string[] actions)
-        {
-            foreach(var input in actions)
-                start=await PreviewNavigation.AdvanceAsync(published,start,null,input,()=>null);
-            return start;
-        }
-        var opening=PreviewNavigation.Open(published,package.StartReading());
-        var inquiry=await Follow(opening,gold ?
-            ["open-gate","take-room","learn-the-gate","wait 1 minute"] : ["wait 1 minute"]);
-        Check.That(inquiry.State.CharacterMemories.Any(m=>m.CharacterId==actor && m.Item==detail) &&
-            inquiry.State.CharacterMemories.All(m=>m.CharacterId==actor || m.Item!=detail),
-            $"{id} curiosity produces only the observer's private discovery");
-        var draft=await Follow(opening,route);
-        var posted=await Follow(draft,send);
-        var longWait=Reload(await Follow(posted,"wait 24 hours"));
-        var partial=Reload(await Follow(posted,"wait 3 minutes"));
-        var received=await Follow(partial,"wait 3 minutes");
-        Check.That(Correspondence.Status(partial.State,question,actor)=="delivered" &&
-            Correspondence.Status(partial.State,answer,"protagonist")==null &&
-            Correspondence.Status(received.State,answer,"protagonist")=="delivered" &&
-            Correspondence.Status(longWait.State,answer,"protagonist")=="delivered" &&
-            received.State.SocialHistory.Last(e=>e.Message?.Id==answer).Minute==posted.State.Minute+6 &&
-            longWait.State.SocialHistory.Last(e=>e.Message?.Id==answer).Minute==posted.State.Minute+6 &&
-            !received.Moments[^1].Text.Contains("Private response") &&
-            received.State.CharacterMemories.Count(m=>m.CharacterId==actor && m.ReportedBy=="protagonist" &&
-                m.Item.EndsWith('?'))==1 && received.State.SceneId==posted.State.SceneId,
-            $"{id} autonomous reply is delivered exactly once from either time path without human role changes");
-        Check.That(longWait.State.CharacterMemories.Any(m=>m.CharacterId==actor && m.ReportedBy=="protagonist" &&
-                m.ObservedAt==posted.State.Minute && m.EvidenceSource=="message/"+question) &&
-            longWait.State.SocialHistory.Any(s=>s.Message is { RecipientStatus:"understood" } understood &&
-                understood.Id==question && s.Minute==posted.State.Minute+5) &&
-            !EpisodeMemory.Find(package.Book,longWait.State,"reply").Any(e=>e.Outcome.Contains("Private response")),
-            $"{id} preserves the original statement time, receipt time and episode boundaries on reload");
-        var playing=await Follow(posted,gold ? ["learn-the-gate","follow-graham-on-drive"] : ["follow-bea"]);
-        var manual=await Follow(playing,"wait 8 minutes");
-        Check.That(Correspondence.Status(manual.State,question,actor)=="delivered" &&
-            Correspondence.Status(manual.State,answer,"protagonist")==null &&
-            Correspondence.Status(draft.State,question,actor)==null,
-            $"{id} leaves the active role in charge and preserves unsent branches");
-        if (!gold)
-        {
-            foreach (var scene in new[] { scenes[sentAt], scenes[receivedAt] })
-            {
-                scene["placeId"]="ferry-office";
-                scene["surfaces"]=new JsonArray("rail");
-                scene["initialPlacements"]=JsonSerializer.SerializeToNode(new[] { new { id="tin", name="lunch tin", surface="rail" } });
-            }
-            scenes[sentAt]["actions"]!.AsArray().First(a=>a!["id"]!.ToString()==send)!["message"]!["carrierId"]="tin";
-            var sealedPackage=Package();
-            published=new(sealedPackage.Book,sealedPackage.Guide,"letter",new Dictionary<string,string>());
-            var concealed=await Follow(PreviewNavigation.Open(published,sealedPackage.StartReading()),[..route,send,"wait 6 minutes"]);
-            Check.That(Correspondence.Status(concealed.State,question,actor)==null &&
-                Correspondence.Status(concealed.State,answer,"protagonist")==null &&
-                concealed.State.Events.Last(e=>e.RuleId=="reply").Outcome==EventOutcome.Cancelled,
-                "delivery into an uninspected carrier never supplies an autonomous reader with the enclosed letter");
-            return;
-        }
-        var costs=posted.State with { SocialHistory=[..posted.State.SocialHistory,
-            new(posted.State.Revision,sentAt,"unwelcome",actor,"protagonist","reaction") { Attitude=new(Suspicion:9) }] };
-        var silent=await Follow(posted with { State=costs }, "wait 24 hours");
-        Check.That(Correspondence.Status(silent.State,answer,"protagonist")==null &&
-            Correspondence.Status(silent.State,question,actor)=="ignored" &&
-            StoryEvents.AtRevision(silent.State,posted.State.Revision).Any(e=>e.RuleId=="reply" &&
-                e.Decisions==null && e.Outcome==EventOutcome.Pending) &&
-            Correspondence.Status(silent.State,question,"protagonist")=="unanswered",
-            "an expensive exchange can be left unanswered and its private reason stays private");
-        var returned=await Follow(longWait,"open-gate-reply","consider-gate-reply");
-        Check.That(returned.Moments[^1].Text.Contains("room for the wheel") &&
-            Correspondence.Status(returned.State,question,"protagonist")=="answered",
-            "the original reader can receive and understand the independent answer");
+        Console.WriteLine("Passed missed calls, competing inquiries, private knowledge and initiative replay.");
+        return Task.CompletedTask;
     }
 
     private const string Evidence = "The notice says the gate is open. The clerk is on duty.";

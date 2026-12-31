@@ -256,7 +256,8 @@ public static partial class FullBookCompiler
         var referenced = scenes.SelectMany(s => (s.SituationChanges ?? []).Select(change => change.SituationId)
             .Concat(s.Choices.SelectMany(c => (c.SituationRequires ?? []).Select(r => r.SituationId)
                 .Concat((c.SituationChanges ?? []).Select(change => change.SituationId))))).ToHashSet(StringComparer.Ordinal);
-        var result = new StudioDraft(setting, cast, scenes) { IncludesCompleteSource = true, Voice=request.Voice ?? localVoice!.Voice, VoiceAnalysis=localVoice?.Analysis,
+        var result = new StudioDraft(setting, cast, scenes) { AuthorPolicy=request.AuthorPolicy ?? reference?.AuthorPolicy,
+            IncludesCompleteSource = true, Voice=request.Voice ?? localVoice!.Voice, VoiceAnalysis=localVoice?.Analysis,
             Situations=reference?.Situations.Where(d => referenced.Contains(d.Id)).ToList() ?? [], Threads=request.Threads ?? [] };
         BindSourcePlacements(result, sections, reviewedScenes, reference, token);
         return request.DeferParticipation ? result : ParticipationImport.Prepare(result, source, token, reviewedScenes);

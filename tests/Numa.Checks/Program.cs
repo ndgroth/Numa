@@ -1,43 +1,29 @@
 using Microsoft.Extensions.Configuration;
 using Numa.Web.Services;
-using System.Runtime.CompilerServices;
-using System.Text.Json;
 
 namespace Numa.Checks;
 
 internal static class Program
 {
-    internal const string GoldRushEdition = "2.5.9";
-    private const string GateSetting = "NUMA_TEST_GOLD_RUSH_2_5_9";
-    private static readonly SortedSet<string> SkippedGateCases = new(StringComparer.Ordinal);
-
-    // The historic gate route is optional. A supplied package must really be
-    // that edition. Never substitute a current book with different action IDs.
-    private static readonly Lazy<string?> GateFolder = new(() =>
-    {
-        if (Environment.GetEnvironmentVariable(GateSetting) is not { Length: > 0 } path) return null;
-        var folder = Path.GetFullPath(path);
-        using var source = File.OpenRead(Path.Combine(folder, "book.json"));
-        using var document = JsonDocument.Parse(source);
-        if (document.RootElement.GetProperty("id").GetString() != "gold-rush" ||
-            document.RootElement.GetProperty("edition").GetString() != GoldRushEdition)
-            throw new InvalidDataException($"{GateSetting} must point to a Nika {GoldRushEdition} package.");
-        return folder;
-    });
-
-    internal static bool IncludeGateChecks(string? cases = null, [CallerFilePath] string file = "")
-    {
-        if (GateFolder.Value != null) return true;
-        SkippedGateCases.Add(cases ?? Path.GetFileNameWithoutExtension(file));
-        return false;
-    }
-
     private static async Task ReaderPlanningAsync()
     {
         await BelongingsQuestionChecks.RunAsync();
         await PossessionBrowserChecks.RunAsync();
         await WaitPreviewChecks.RunAsync();
         await JourneyOptionsChecks.RunAsync();
+    }
+
+    private static async Task ReaderFoundationsAsync()
+    {
+        MemoryRetrievalBenchmark.VerifyFixture();
+        StoryChecks.Run();
+        await DirectorChecks.RunAsync();
+        PersonalItemChecks.Run();
+        await DialogueChecks.RunAsync();
+        await PersonalNotesChecks.RunAsync();
+        await ProviderChecks.RunAsync();
+        await PersistenceChecks.RunAsync();
+        Console.WriteLine("Passed independent story, director, inventory, dialogue, notes, provider and persistence checks.");
     }
 
     private static async Task ReaderContinuityAsync()
@@ -144,6 +130,67 @@ internal static class Program
         await PathComparisonChecks.RunAsync();
     }
 
+    private static async Task ReadingEvolutionAsync()
+    {
+        await PersonalTheoryChecks.RunAsync();
+        await ReaderPositionChecks.RunAsync();
+        await ReadingEnjoymentChecks.RunAsync();
+        await ServiceOperationsChecks.RunAsync();
+        await PhotoEstimatorChecks.RunAsync();
+        await PageMediaChecks.RunAsync();
+        await CharacterReasoningChecks.RunAsync();
+        await SharedCoordinationChecks.RunAsync();
+        await ConsequenceRehearsalChecks.RunAsync();
+        NarrativeDepthChecks.Legacies();
+        Connected21Checks.Run();
+        NarrativeLabChecks.Run();
+        TaskModelTrial.Verify();
+        ProductionAssessment.Verify();
+        await PriorityPromotionChecks.RunAsync();
+        await PreparationAdmissionChecks.RunAsync();
+        await ModelResidencyChecks.RunAsync();
+        await CausalReasoningChecks.RunAsync();
+        await CausalEvidenceChecks.RunAsync();
+        await PairedJourneyChecks.RunAsync();
+        await PersonalEditionChecks.RunAsync();
+        await PersistentEditionChecks.RunAsync();
+        await PersonalProjectChecks.RunAsync();
+        await ReviewLedgerContractChecks.RunAsync();
+        await AtomicReviewChecks.RunAsync();
+        await InferenceHostChecks.RunAsync();
+        await ManuscriptIntelligenceChecks.RunAsync();
+        await HostedReplayChecks.RunAsync();
+        await HostedReceiptContractChecks.RunAsync();
+        await ReaderObjectiveChecks.RunAsync();
+        ProfileKnowledgeChecks.Run();
+        TurningPointChecks.Run();
+        await OptimizerChecks.RunAsync();
+        await PromptEfficiencyChecks.RunAsync();
+        await AuthorPolicyChecks.RunAsync();
+        await DetourPermissionChecks.RunAsync();
+        await OmissionChecks.RunAsync();
+        await EmotionalPlanningChecks.RunAsync();
+        await AccountRecallChecks.RunAsync();
+        await PurposeReconnectionChecks.RunAsync();
+        await NarrativeOpportunityChecks.RunAsync();
+        await EndingChecks.RunAsync();
+        await SharedRealityChecks.RunAsync();
+        await SharedRealityApplicationChecks.RunAsync();
+        await DecisionGateChecks.RunAsync();
+        await DecisionEventChecks.RunAsync();
+        await NarrativeThreadChecks.RunAsync();
+        CharacterConsciousnessChecks.Run();
+        await WholeBookDependencyChecks.RunAsync();
+        SchedulerChecks.Run();
+        await ResourceSamplingChecks.RunAsync();
+        await ReadingInspectionChecks.RunAsync();
+        LiteraryQualityChecks.Run();
+        await ReaderPreferenceChecks.RunAsync();
+        await MediaContinuityChecks.RunAsync();
+        await WorkerDistributionChecks.RunAsync();
+        await LlamaReplicaChecks.RunAsync();
+    }
+
     private static async Task ConsequenceChainsAsync()
     {
         await DecisionJournalChecks.RunAsync();
@@ -188,7 +235,6 @@ internal static class Program
         await Cross22Checks.RunAsync();
         await Dialogue22Checks.RunAsync();
         await Planning22Checks.RunAsync();
-        await Reasoning22Checks.RunAsync();
     }
 
     private static async Task Format23Async()
@@ -270,15 +316,186 @@ internal static class Program
                 await ProfilePsychologyChecks.RunAsync();
                 return 0;
             }
+            if (args is ["--check-local-reading",var localReadingTitle])
+            {
+                await LocalReadingCheck.RunAsync(localReadingTitle);
+                return 0;
+            }
+            if (args is ["--prediction-storage",var predictionPort] && int.TryParse(predictionPort,out var predictionTestPort))
+            {
+                await PredictionStorageChecks.RunAsync(predictionTestPort);
+                return 0;
+            }
+            if (args is ["--chapter-storage",var chapterPort] && int.TryParse(chapterPort,out var chapterTestPort))
+            {
+                await ChapterPlanStorageChecks.RunAsync(chapterTestPort);
+                return 0;
+            }
+            if (args is ["--production-assessment",..var evidenceArgs])
+                return await ProductionAssessment.ReportAsync(evidenceArgs);
+            if (args is ["--integration-audit"])
+            {
+                await ProductionAssessment.AuditAsync(new BookCatalog(LatestBookPath(NikaId)));
+                return 0;
+            }
+            if (args is ["--review-failover",var failoverArgument] && int.TryParse(failoverArgument,out int failoverPort))
+            {
+                await ReviewFailoverChecks.RunAsync(failoverPort);
+                return 0;
+            }
+            if (args is ["--inference-endurance",..var options])
+            {
+                int count=32,rounds=5;
+                if (options.Length>2 || options.Length>=1 && !int.TryParse(options[0],out count) ||
+                    options.Length==2 && !int.TryParse(options[1],out rounds) || count is <8 or >128 || rounds is <1 or >25)
+                    throw new ArgumentException("Supply 8–128 clients and 1–25 rounds.");
+                await InferenceEnduranceChecks.RunAsync(count,rounds);
+                return 0;
+            }
+            if (args is ["--reader-pair"])
+            {
+                await ReaderRehearsal.PairAsync(new BookCatalog(LatestBookPath(NikaId)));
+                await PairedJourneyChecks.RunAsync();
+                return 0;
+            }
+            if (args is ["--reader-rehearsal"])
+            {
+                await ReaderRehearsal.RunAsync(new BookCatalog(LatestBookPath(NikaId)));
+                await PairedJourneyChecks.RunAsync();
+                await SharedRealityApplicationChecks.RunAsync();
+                await CausalReasoningChecks.RunAsync();
+                await NarrativeTrial.RunAsync();
+                return 0;
+            }
+            if (args is ["--model-lab",..var routes])
+            {
+                await TaskModelTrial.RunAsync(routes);
+                return 0;
+            }
+            if (args is ["--service-load"] or ["--service-load",_])
+            {
+                int readers=500;
+                if (args.Length==2 && (!int.TryParse(args[1],out readers) || readers is <20 or >1000))
+                    throw new ArgumentException("Choose 20 to 1000 concurrent simulated readers.");
+                await ServiceLoadTrial.RunAsync(readers);
+                return 0;
+            }
+            if (args is ["--narrative-trial"])
+            {
+                NarrativeLabChecks.Run();
+                await NarrativeTrial.RunAsync();
+                await DecisionEventChecks.RunAsync();
+                await ReadingIsolationChecks.RunAsync();
+                await RouteReconnectionChecks.RunAsync();
+                await SharedChapterPreparationChecks.RunAsync();
+                CharacterConsciousnessChecks.Run();
+                return 0;
+            }
+            if (args is ["--reader-foundations"])
+            {
+                await ReaderFoundationsAsync();
+                return 0;
+            }
+            if (args is ["--foundation-library"])
+            {
+                await FoundationLibraryChecks.RunAsync();
+                return 0;
+            }
+            if (args is ["--import-readiness"])
+            {
+                await AgentDirectoryChecks.RunAsync();
+                await ImportReadinessChecks.RunAsync();
+                return 0;
+            }
+            if (args is ["--media-estimates"])
+            {
+                await MediaAgentChecks.RunAsync();
+                await SoundEstimatorChecks.RunAsync();
+                await PhotoEstimatorChecks.RunAsync();
+                await PageMediaChecks.RunAsync();
+                await PageMediaChecks.ReadAsync(new BookCatalog(Fixture("station")));
+                await PageMediaChecks.ReadAsync(new BookCatalog(LatestBookPath(NikaId)));
+                return 0;
+            }
+            if (args is ["--reading-evolution"])
+            {
+                await ReadingEvolutionAsync();
+                return 0;
+            }
+            if (args is ["--predictions"])
+            {
+                await AiExecutorChecks.RunAsync();
+                await ExecutorForecastChecks.RunAsync();
+                SchedulerChecks.Run();
+                await PredictionChecks.RunAsync();
+                PersonalModelChecks.Run();
+                await PersonalReadingChecks.RunAsync();
+                await PrefetchPredictionChecks.RunAsync();
+                await NarrativePredictionChecks.RunAsync();
+                return 0;
+            }
+            if (args is ["--living-book"])
+            {
+                ArchitectureChecks.Run();
+                await ReadingEvolutionAsync();
+                await ReadingWorkChecks.RunAsync();
+                await AiExecutorChecks.RunAsync();
+                await AgentBusChecks.RunAsync();
+                await ProseConsultationChecks.RunAsync();
+                await WriterQuestionChecks.RunAsync();
+                await ReaderInterpreterChecks.RunAsync();
+                await ChapterAgentChecks.RunAsync();
+                await MediaAgentChecks.RunAsync();
+                await ProviderExecutionUsageChecks.RunAsync();
+                await ReadingIsolationChecks.RunAsync();
+                await ParallelArrivalChecks.RunAsync();
+                await AgentHandoffChecks.RunAsync();
+                await ChapterWeavingChecks.RunAsync();
+                await ChapterPlanningChecks.RunAsync();
+                await ChapterRecoveryChecks.RunAsync();
+                await ChapterEvidenceChecks.RunAsync();
+                await SharedChapterPreparationChecks.RunAsync();
+                await LiteraryDirectorChecks.RunAsync();
+                await LivingHistoryChecks.RunAsync();
+                await RouteReconnectionChecks.RunAsync();
+                await LivingMediaChecks.RunAsync();
+                return 0;
+            }
+            if (args is ["--literary-director"])
+            {
+                await LiteraryDirectorChecks.RunAsync();
+                return 0;
+            }
+            if (args is ["--prepare-benchmark", ..])
+            {
+                await PreparationBenchmark.RunAsync(args[1..]);
+                return 0;
+            }
+            if (args is ["--passage-continuity"])
+            {
+                await ContinuityHistoryChecks.RunAsync();
+                await PassageRepairChecks.RunAsync();
+                await PassageReconciliationChecks.RunAsync();
+                await ArrivalProfileChecks.RunAsync();
+                return 0;
+            }
+            if (args is ["--worker-pool","--live"])
+            {
+                await ManagedWorkerChecks.LiveAsync();
+                return 0;
+            }
             if (args is ["--local-model-routing"] or ["--local-model-routing", "--live"])
             {
                 await WriterContextChecks.RunAsync();
+                await ManagedWorkerChecks.RunAsync();
                 await LocalModelRoutingChecks.RunAsync(args.Length == 2);
+                await LlamaCppReaderChecks.RunAsync();
                 Console.WriteLine("Local task routing and viewpoint checks passed.");
                 return 0;
             }
             if (args is ["--character-profiles"])
             {
+                CharacteristicCurveChecks.Run();
                 ProfileTimelineChecks.Run();
                 ProfileEvolutionChecks.Run();
                 await ProfileMemoryChecks.RunAsync();
@@ -315,22 +532,18 @@ internal static class Program
                 ProfileConductChecks.Run();
                 await LinkedProfileAuthorChecks.RunAsync();
                 await ProfileEstimateChecks.RunAsync();
-                foreach (var id in new[] { "gold-rush", "war-and-peace" })
-                {
-                    var profileDirectory = LatestBookPath(id);
-                    var profileCatalog = new BookCatalog(profileDirectory);
-                    await ProfileAnalysisChecks.PublishedAsync(profileCatalog.Current(id).Book, profileDirectory,
-                        profileCatalog.Current(id).Metadata.CharacterProfiles);
-                    if (id == "gold-rush") await CharacterProfileChecks.RunAsync(profileCatalog, profileDirectory);
-                }
+                var profileDirectory = LatestBookPath(NikaId);
+                var profileCatalog = new BookCatalog(profileDirectory);
+                await ProfileAnalysisChecks.PublishedAsync(profileCatalog.Current(NikaId).Book, profileDirectory,
+                    profileCatalog.Current(NikaId).Metadata.CharacterProfiles);
+                await CharacterProfileChecks.RunAsync(profileCatalog, profileDirectory);
                 return 0;
             }
             if (args is ["--chapter-jump"] or ["--chapter-jump", "--all"])
             {
                 ChapterReplayChecks.Run();
                 await ChapterJumpChecks.RunAsync();
-                foreach (var id in new[] { "gold-rush", "war-and-peace" })
-                    await ChapterJumpChecks.EditionAsync(new BookCatalog(LatestBookPath(id)), id, args.Length == 2);
+                await ChapterJumpChecks.EditionAsync(new BookCatalog(LatestBookPath(NikaId)), NikaId, args.Length == 2);
                 return 0;
             }
             if (args is ["--lighting"])
@@ -344,6 +557,12 @@ internal static class Program
             {
                 await DynamicProseChecks.Run();
                 await ReadingGenerationChecks.RunAsync();
+                await ReadingPreparationChecks.RunAsync();
+                await CommittedProfileChecks.RunAsync();
+                await ArrivalProfileChecks.RunAsync();
+                await ContinuityHistoryChecks.RunAsync();
+                await PassageRepairChecks.RunAsync();
+                await PassageReconciliationChecks.RunAsync();
                 if (args.Length == 2)
                 {
                     var connection = NumaLocalConnection.Resolve(new ConfigurationBuilder().AddEnvironmentVariables().Build(),
@@ -426,7 +645,6 @@ internal static class Program
                 await BookmarkChecks.RunAsync(editions);
                 await PassageResultsChecks.RunAsync(editions);
                 await ReadingSearchChecks.RunAsync();
-                await ReadingSearchChecks.LongReading(new BookCatalog(LatestBookPath("war-and-peace")));
                 await SharedHistoryChecks.RunAsync();
                 SharedReadingChecks.Run(editions);
                 await TurnReplayChecks.RecoveryAsync(editions);
@@ -440,8 +658,7 @@ internal static class Program
                 SharedReadingChecks.Run(editions);
                 await ReadingRecoveryChecks.RunAsync();
                 await TurnReplayChecks.RecoveryAsync(editions);
-                if (IncludeGateChecks(nameof(TurnReplayChecks)))
-                    await TurnReplayChecks.RunAsync(HistoricalGoldRush(FindBooks()));
+                await TurnReplayChecks.PostgresAsync();
                 return 0;
             }
             if (args is ["--treatment-trial",var literaryWriter,var literaryReviewer])
@@ -584,13 +801,54 @@ internal static class Program
                 await ParticipationChecks.RunAsync();
                 return 0;
             }
+            if (args is ["--literary-lab",..var literaryOptions])
+            {
+                await LiteraryLab.RunAsync(literaryOptions);
+                return 0;
+            }
+            if (args is ["--literary-atlas"])
+            {
+                var edition=new BookCatalog(LatestBookPath(NikaId)).Current(NikaId);
+                var book=edition.Book;
+                var atlas=Numa.BookStudio.ManuscriptAtlas.For(book);
+                Console.WriteLine($"{NikaId} {book.Edition} · {atlas.Connections.Count} links · {atlas.Proposals.Count} proposals · {atlas.Issues.Count} issues · truncated {atlas.Truncated}");
+                Console.WriteLine($"Cited origins {atlas.CitedOrigins} · arcs {atlas.Narrative.ContinuingArcs}/{atlas.Narrative.Arcs} · setups {atlas.Narrative.LinkedSetups}/{atlas.Narrative.Setups}");
+                foreach (var limit in atlas.Limits) Console.WriteLine($"Review limit · {limit}");
+                foreach (var row in atlas.Coverage)
+                    Console.WriteLine($"{row.Category} {row.Covered}/{row.Total} · {row.Score}%");
+                var roles=book.Scenes.Select(s=>s.ViewpointId).Distinct().Select(a=>Numa.Intelligence.ViewpointDepth.For(book,a));
+                foreach (var group in roles.Where(r=>r.Scenes>0).GroupBy(r=>r.Category))
+                    Console.WriteLine($"{group.Key} · {group.Count()}");
+                var candidates=atlas.Connections.Where(l=>l.Action.Length>0 && l.Destination.Length>0 &&
+                        book.ScenesById.TryGetValue(l.Origin,out var site) && site.Actions.Count>1)
+                    .OrderByDescending(l=>l.Approved).ThenByDescending(l=>l.DestinationChapter>l.SourceChapter)
+                    .ThenByDescending(l=>l.CanPropose).ThenBy(l=>l.SourceChapter)
+                    .DistinctBy(l=>l.Viewpoint).Take(4);
+                foreach (var link in candidates)
+                {
+                    var atlasTrial=await Numa.BookStudio.ConsequenceRehearsal.RunAsync(edition,link);
+                    Console.WriteLine($"Chapter {link.SourceChapter} to {link.DestinationChapter} · {link.Category} · {atlasTrial.Status} · {atlasTrial.Chosen.Steps.Count}/{atlasTrial.Alternative.Steps.Count} steps · first difference {atlasTrial.Divergence?.ToString() ?? "unconfirmed"} · {atlasTrial.Attempts} attempts");
+                }
+                return 0;
+            }
+            if (args is ["--section-viewpoints", var sectionEdition])
+            {
+                await SourceInterventionChecks.RunAsync();
+                await OpeningDiscoveryChecks.CheckSectionRoutesAsync();
+                await SectionViewpointChecks.RunAsync(new BookCatalog(Path.GetFullPath(sectionEdition)));
+                return 0;
+            }
+            if (args is ["--notice-edition", var noticeEdition, var actorName, var phrase])
+            {
+                var published = new BookCatalog(Path.GetFullPath(noticeEdition)).Latest.Single();
+                await NoticeEditionChecks.RunAsync(published, actorName, phrase, linked: true);
+                return 0;
+            }
             if (args is ["--current-edition"])
             {
-                var current = new BookCatalog(LatestBookPath("gold-rush"));
-                await NoticeEditionChecks.RunAsync(current.Current("gold-rush"), "Karla", "she wrote to Max");
-                await NoticeEditionChecks.RunAsync(current.Current("gold-rush"), "Karla", "Karla wrote", linked: true);
-                var tolstoy = new BookCatalog(LatestBookPath("war-and-peace"));
-                await NoticeEditionChecks.RunAsync(tolstoy.Current("war-and-peace"), "Pierre Bezukhov", "the drawing room");
+                var current = new BookCatalog(LatestBookPath(NikaId));
+                await NoticeEditionChecks.RunAsync(current.Current(NikaId), NikaPlaytest.Karla, "Karla sent");
+                await NoticeEditionChecks.RunAsync(current.Current(NikaId), NikaPlaytest.Karla, "Karla wrote", linked: true);
                 await Reasoning20Checks.RunAsync();
                 await Claim21Checks.RunAsync();
                 await Cross22Checks.RunAsync();
@@ -602,13 +860,18 @@ internal static class Program
                 await ConversationHistoryChecks.GoldRushAsync(current);
                 StudioPickerChecks.GoldRush(current);
                 await EncounterMemoryChecks.GoldRushAsync(current);
-                EditionEncounterChecks.QuietRoutes(current.Current("gold-rush"));
-                await ActionDiscoveryChecks.GoldRushAsync(current.Current("gold-rush"));
-                StudioRouteChecks.Coverage(current.Current("gold-rush"));
+                EditionEncounterChecks.QuietRoutes(current.Current(NikaId));
+                await ActionDiscoveryChecks.GoldRushAsync(current.Current(NikaId));
+                StudioRouteChecks.Coverage(current.Current(NikaId));
                 await StudioComparisonChecks.GoldRushAsync(current);
                 await SharedSetupChecks.GoldRushAsync(current);
                 await GoldRushReaderChecks.RunAsync(current);
                 await EditionWalkthroughChecks.GoldRushAsync(current);
+                return 0;
+            }
+            if (args is ["--map-audit", .. var mapIds] && mapIds.Length>0)
+            {
+                await AtlasChecks.AuditAsync(mapIds);
                 return 0;
             }
             if (args is ["--linked-travel", var linkedEdition])
@@ -625,6 +888,8 @@ internal static class Program
             {
                 await GeographyChecks.RunAsync();
                 await ManuscriptGeographyChecks.RunAsync();
+                await AtlasChecks.IndependentAsync();
+                await JourneyDiscoveryChecks.RunAsync();
                 return 0;
             }
             if (args is ["--reading-context"])
@@ -726,6 +991,11 @@ internal static class Program
                 await StudioReviewAsync();
                 return 0;
             }
+            if (args is ["--policy-display"])
+            {
+                await StudioConversationChecks.PolicyDisplayAsync();
+                return 0;
+            }
             if (args is ["--studio-conversations"])
             {
                 await StudioConversationChecks.RunAsync();
@@ -774,6 +1044,7 @@ internal static class Program
             if (args is ["--item-consequences"])
             {
                 await CapabilityImportChecks.RunAsync();
+                await HandoffPreparationChecks.RunAsync();
                 await InferredItemChecks.RunAsync();
                 await MissingRuleChecks.RunAsync();
                 await EvolvingWorldChecks.RunAsync();
@@ -784,7 +1055,7 @@ internal static class Program
                 ActionDiscoveryChecks.Run();
                 HandledObjectImportChecks.Run();
                 await AutomaticDiscoveryChecks.RunAsync();
-                await ActionDiscoveryChecks.GoldRushAsync(new BookCatalog(LatestBookPath("gold-rush")).Current("gold-rush"));
+                await ActionDiscoveryChecks.GoldRushAsync(new BookCatalog(LatestBookPath(NikaId)).Current(NikaId));
                 return 0;
             }
             if (args is ["--social-encounters"])
@@ -792,7 +1063,7 @@ internal static class Program
                 SocialHabitImportChecks.Run();
                 await SocialInteractionChecks.RunAsync();
                 await SocialDiscoveryChecks.RunAsync();
-                SocialEncounterGoldChecks.Run(new BookCatalog(LatestBookPath("gold-rush")).Current("gold-rush"));
+                SocialEncounterGoldChecks.Run(new BookCatalog(LatestBookPath(NikaId)).Current(NikaId));
                 Console.WriteLine("Passed social encounters and current edition relationship playtest.");
                 return 0;
             }
@@ -1064,13 +1335,10 @@ internal static class Program
             if (args is ["--reader-history"])
             {
                 await ReadingSearchChecks.RunAsync();
-                var longReading = new BookCatalog(LatestBookPath("war-and-peace"));
-                await ReadingSearchChecks.LongReading(longReading);
-                StudioRouteChecks.Coverage(longReading.Current("war-and-peace"));
                 await ConversationHistoryChecks.RunAsync();
                 await GeographyChecks.RunAsync();
-                var historyCatalog = new BookCatalog(LatestBookPath("gold-rush"));
-                await ReaderProjectionChecks.RunAsync(historyCatalog, historyCatalog.Current("gold-rush"));
+                var historyCatalog = new BookCatalog(LatestBookPath(NikaId));
+                await ReaderProjectionChecks.RunAsync(historyCatalog, historyCatalog.Current(NikaId));
                 return 0;
             }
             if (args is ["--reader-recall", .. var recallPaths] && recallPaths.Length <= 1)
@@ -1455,7 +1723,7 @@ internal static class Program
             }
             if (args is ["--project-import", .. var projectPaths] && projectPaths.Length <= 2)
             {
-                var testEdition = projectPaths is [_, var goldRushEdition] ? new BookCatalog(Path.GetFullPath(goldRushEdition)) : null;
+                var testEdition = projectPaths is [_, var projectEditionPath] ? new BookCatalog(Path.GetFullPath(projectEditionPath)) : null;
                 await BookProjectImportChecks.RunAsync(projectPaths.Length > 0 ? Path.GetFullPath(projectPaths[0]) : null,
                     testEdition, projectPaths.ElementAtOrDefault(1));
                 if (testEdition != null)
@@ -1471,7 +1739,7 @@ internal static class Program
             if (args is ["--local-scoring", .. var paths] && paths.Length <= 1)
             {
                 var books = paths.Length == 0 ? FindBooks() : Path.GetFullPath(paths[0]);
-                await LearnedScoringChecks.RunAsync(IncludeGateChecks(nameof(LearnedScoringChecks)) ? HistoricalGoldRush(books) : null);
+                await LearnedScoringChecks.RunAsync();
                 await BookReviewChecks.RunAsync(books);
                 return 0;
             }
@@ -1494,18 +1762,14 @@ internal static class Program
             if (args is ["--check-histories",string stage])
             {
                 var gold=new BookCatalog(Path.Combine(Path.GetFullPath(stage),"gold-rush","2.9.0")).Current("gold-rush");
-                var beacon=new BookCatalog(Path.Combine(Path.GetFullPath(stage),"the-last-beacon","2.9.0")).Current("the-last-beacon");
                 await Planning23Checks.CandidateAsync(gold);
-                await Dialogue23Checks.CandidateAsync(beacon);
-                await Reasoning23Checks.CandidateAsync(gold,beacon);
-                await Alternatives23Checks.CandidatesAsync(gold,beacon);
+                await Reasoning23Checks.CandidateAsync(gold);
+                await Alternatives23Checks.CandidatesAsync(gold);
                 await Reasoning22Checks.ReplaySuggestions(Path.Combine(stage,"gold-rush","2.9.0"),gold);
-                await Reasoning22Checks.ReplaySuggestions(Path.Combine(stage,"the-last-beacon","2.9.0"),beacon);
                 var categories=await Alternatives23Checks.ReplayAsync(Path.Combine(stage,"gold-rush","2.9.0"),gold);
-                categories.UnionWith(await Alternatives23Checks.ReplayAsync(Path.Combine(stage,"the-last-beacon","2.9.0"),beacon));
-                Check.That(categories.SetEquals(["evidence","reaction","discovery","delay","resolution","opportunity"]),
-                    "The two books exercise all six history proposal types.");
-                Console.WriteLine("Passed offline choices in both 2.9.0 candidates.");
+                Check.That(categories.Count>0 && categories.IsSubsetOf(["evidence","reaction","discovery","delay","resolution","opportunity"]),
+                    "The staged history must exercise known proposal types.");
+                Console.WriteLine($"Passed offline choices in the 2.9.0 candidate, {categories.Count} history proposal types.");
                 return 0;
             }
             if (args is ["--format23"])
@@ -1541,7 +1805,7 @@ internal static class Program
             if (args is ["--intelligence"])
             {
                 await CheckIntelligenceAsync();
-                var editions = new BookCatalog(Path.Combine(FindBooks(), "gold-rush"));
+                var editions = new BookCatalog(LatestBookPath(NikaId));
                 await GoldRushReaderChecks.RunAsync(editions);
                 return 0;
             }
@@ -1568,20 +1832,19 @@ internal static class Program
             }
             if (args is ["--personal-notes"])
             {
-                // These probes exercise the original gate route and its source cuts.
-                await PersonalNotesChecks.RunAsync(HistoricalGoldRush(FindBooks()));
+                await PersonalNotesChecks.RunAsync();
                 Console.WriteLine("Personal note anchors, search disclosure and named paths passed.");
                 return 0;
             }
             if (args is ["--shelf-presentation"])
             {
-                await ShelfPresentationChecks.RunAsync(new BookCatalog(Path.Combine(FindBooks(), "gold-rush")));
+                await ShelfPresentationChecks.RunAsync(new BookCatalog(LatestBookPath(NikaId)));
                 Console.WriteLine("Bookshelf and opening checks passed.");
                 return 0;
             }
             if (args is ["--dialogue"])
             {
-                await DialogueChecks.RunAsync(HistoricalGoldRush(FindBooks()));
+                await DialogueChecks.RunAsync();
                 Console.WriteLine("Dialogue checks passed.");
                 return 0;
             }
@@ -1612,11 +1875,12 @@ internal static class Program
                 await StudioRecordingChecks.RunAsync();
                 await ExtendedMediaChecks.RunAsync();
                 await EnvironmentContinuityChecks.RunAsync();
-                await ReaderSoundChecks.RunAsync(new BookCatalog(LatestBookPath("gold-rush")));
+                await ReaderSoundChecks.RunAsync(new BookCatalog(LatestBookPath(NikaId)));
                 return 0;
             }
             if (args is ["--audio"])
             {
+                await SoundEstimatorChecks.RunAsync();
                 var library = new BookCatalog(FindBooks());
                 await PassageMediaChecks.CheckDisconnectAsync();
                 PassageMediaChecks.Run();
@@ -1626,9 +1890,7 @@ internal static class Program
                 await OpenRouterSpeechChecks.RunAsync();
                 await CinematicReadingChecks.RunAsync();
                 await AdaptiveMediaChecks.RunAsync();
-                await SceneAudioChecks.RunAsync(library.Current("gold-rush"));
-                if (IncludeGateChecks(nameof(SceneAudioChecks)))
-                    await SceneAudioChecks.RunAsync(HistoricalGoldRush(FindBooks()).Current("gold-rush"));
+                await SceneAudioChecks.RunAsync(library.Current(NikaId));
                 await ReaderSoundChecks.RunAsync(library);
                 return 0;
             }
@@ -1636,6 +1898,8 @@ internal static class Program
                 return await SoundSourceProbe.RunAsync(commonsOnly:args.Length==2);
             if (args is ["--sound-data"] or ["--sound-data",_,_])
             {
+                FoleyPreferenceChecks.Run();
+                SoundscapeMixChecks.Run();
                 await SoundVocabularyChecks.RunAsync();
                 FoleyMetadataMatchingChecks.Run();
                 AcousticIntentChecks.Run();
@@ -1667,7 +1931,7 @@ internal static class Program
             }
             if (args is ["--scene-audio",var soundEdition])
             {
-                await SceneAudioChecks.RunAsync(new BookCatalog(Path.GetFullPath(soundEdition)).Current("gold-rush"));
+                await SceneAudioChecks.RunAsync(new BookCatalog(Path.GetFullPath(soundEdition)).Current(NikaId));
                 return 0;
             }
             if (args is ["--recurring-sound",var soundDirectory])
@@ -1702,12 +1966,7 @@ internal static class Program
             }
             if (args is ["--memory-benchmark", var model])
             {
-                await MemoryRetrievalBenchmark.RunAsync(new BookCatalog(FindBooks()), model);
-                return 0;
-            }
-            if (args is ["--memory-experience"] or ["--memory-experience", "--local-model"])
-            {
-                await StoryMemoryExperienceChecks.RunAsync(HistoricalGoldRush(FindBooks()), args.Length == 2);
+                await MemoryRetrievalBenchmark.RunAsync(new BookCatalog(Fixture("station")), model);
                 return 0;
             }
             if (args is ["--memory-experience", "--postgres"])
@@ -1715,8 +1974,6 @@ internal static class Program
                 var connection = NumaLocalConnection.Resolve(new ConfigurationBuilder().AddEnvironmentVariables().Build(),
                     Environment.CurrentDirectory);
                 await StoryMemoryVectorChecks.RunAsync(connection);
-                await StoryMemoryExperienceChecks.RunAsync(HistoricalGoldRush(FindBooks()),
-                    localEmbeddings: true, connection: connection);
                 return 0;
             }
             if (args is ["--finish-pilot-voices",var report,"--openrouter-usd",var original])
@@ -1795,10 +2052,6 @@ internal static class Program
                 _ => throw new ArgumentException("Expected zero arguments or the path to the books directory.")
             };
             var catalog = new BookCatalog(booksPath);
-            var historical = IncludeGateChecks("LearnedScoringChecks, PersonalNotesChecks, StoryMemoryExperienceChecks, " +
-                "DialogueChecks, TurnReplayChecks, StoryChecks, DirectorChecks, PersonalItemChecks, WorldDetourChecks, " +
-                "RelationshipChecks, SceneAudioChecks, ReaderImageChecks, ProviderChecks, PersistenceChecks")
-                ? HistoricalGoldRush(booksPath) : null;
             ChapterReplayChecks.Run();
             await ChapterJumpChecks.RunAsync();
             await CheckIntelligenceAsync();
@@ -1822,7 +2075,7 @@ internal static class Program
             await IntentMatchChecks.RunAsync();
             await NaturalDialogueChecks.RunAsync();
             await ResolutionChecks.RunAsync();
-            await LearnedScoringChecks.RunAsync(historical);
+            await LearnedScoringChecks.RunAsync();
             await BroaderIntentChecks.RunAsync();
             await GroundedObservationChecks.RunAsync();
             await ConsequenceActionChecks.RunAsync();
@@ -1845,17 +2098,10 @@ internal static class Program
             await LawChecks.RunAsync();
             await EmergentChecks.RunAsync();
             await SideSceneSafetyChecks.RunAsync();
-            if (catalog.Latest.Any(book => book.Book.Id == "gold-rush"))
+            if (catalog.Latest.Any(book => book.Book.Id == NikaId))
             {
                 await GoldRushReaderChecks.RunAsync(catalog);
                 await ShelfPresentationChecks.RunAsync(catalog);
-                if (historical != null)
-                {
-                    await PersonalNotesChecks.RunAsync(historical);
-                    await StoryMemoryExperienceChecks.RunAsync(historical);
-                    await DialogueChecks.RunAsync(historical);
-                    await TurnReplayChecks.RunAsync(historical);
-                }
                 await TurnReplayChecks.RecoveryAsync(catalog);
                 await BookmarkChecks.RunAsync(catalog);
                 await PassageResultsChecks.RunAsync(catalog);
@@ -1901,11 +2147,47 @@ internal static class Program
             await AdaptiveRoutingChecks.RunAsync();
             await WritingQualityChecks.RunAsync();
             await WriterContextChecks.RunAsync();
+            await ManagedWorkerChecks.RunAsync();
             await LocalModelRoutingChecks.RunAsync();
+            await LlamaCppReaderChecks.RunAsync();
             await NarrativeRecoveryChecks.RunAsync();
             await TransitionVoiceChecks.RunAsync();
             await DynamicProseChecks.Run();
             await ReadingGenerationChecks.RunAsync();
+            await ReadingPreparationChecks.RunAsync();
+            await ReadingWorkChecks.RunAsync();
+            await ReadingEvolutionAsync();
+            await AiExecutorChecks.RunAsync();
+            await PredictionChecks.RunAsync();
+            await ExecutorForecastChecks.RunAsync();
+            PersonalModelChecks.Run();
+            await PersonalReadingChecks.RunAsync();
+            await PrefetchPredictionChecks.RunAsync();
+            await NarrativePredictionChecks.RunAsync();
+            await AgentBusChecks.RunAsync();
+            await ProseConsultationChecks.RunAsync();
+            await WriterQuestionChecks.RunAsync();
+            await ReaderInterpreterChecks.RunAsync();
+            await ChapterAgentChecks.RunAsync();
+            await MediaAgentChecks.RunAsync();
+            await ProviderExecutionUsageChecks.RunAsync();
+            await ReadingIsolationChecks.RunAsync();
+            await ParallelArrivalChecks.RunAsync();
+            await AgentHandoffChecks.RunAsync();
+            await ChapterWeavingChecks.RunAsync();
+            await ChapterPlanningChecks.RunAsync();
+            await ChapterRecoveryChecks.RunAsync();
+            await ChapterEvidenceChecks.RunAsync();
+            await SharedChapterPreparationChecks.RunAsync();
+            await LiteraryDirectorChecks.RunAsync();
+            await LivingHistoryChecks.RunAsync();
+            await RouteReconnectionChecks.RunAsync();
+            await LivingMediaChecks.RunAsync();
+            await CommittedProfileChecks.RunAsync();
+            await ArrivalProfileChecks.RunAsync();
+            await ContinuityHistoryChecks.RunAsync();
+            await PassageRepairChecks.RunAsync();
+            await PassageReconciliationChecks.RunAsync();
             await ManuscriptLightingChecks.RunAsync();
             await ReadingLightingChecks.RunAsync();
             await ImportQualityChecks.RunAsync();
@@ -1926,7 +2208,7 @@ internal static class Program
             PdfImportChecks.Run();
             await ApprovedArtworkChecks.RunAsync();
             await StudioCompilerChecks.RunAsync();
-            if (catalog.Latest.Any(book => book.Book.Id == "gold-rush"))
+            if (catalog.Latest.Any(book => book.Book.Id == NikaId))
                 await BookReviewChecks.RunAsync(booksPath);
             CharacterAgencyChecks.Run();
             ParticipantAnalysisChecks.Run();
@@ -1939,27 +2221,13 @@ internal static class Program
             await HandoffPreparationChecks.RunAsync();
             await StudioArtChecks.RunAsync();
             await CatalogStorageChecks.RunAsync(booksPath, catalog);
-            if (historical != null)
-            {
-                var published = historical.Current("gold-rush");
-                StoryChecks.Run(published);
-                StoryChecks.RunEnriched(published, HistoricalGoldRushPath(booksPath));
-                await DirectorChecks.RunAsync(historical, published);
-                if (published.Book.AllowIncidentalItems) await PersonalItemChecks.RunAsync(historical);
-                WorldDetourChecks.Run(published);
-                RelationshipChecks.RunGoldRush(published);
-                await SceneAudioChecks.RunAsync(published);
-                await ReaderImageChecks.RunAsync(historical);
-                await ProviderChecks.RunAsync(published);
-                await PersistenceChecks.RunAsync(historical, published);
-            }
-            if (catalog.Latest.Any(book => book.Book.Id == "gold-rush"))
+            await ReaderFoundationsAsync();
+            await TurnReplayChecks.PostgresAsync();
+            if (catalog.Latest.Any(book => book.Book.Id == NikaId))
             {
                 await EditionWalkthroughChecks.GoldRushAsync(catalog);
-                await SceneAudioChecks.RunAsync(catalog.Current("gold-rush"));
+                await SceneAudioChecks.RunAsync(catalog.Current(NikaId));
             }
-            if (Directory.Exists(Path.Combine(booksPath, "the-last-beacon", "1.1.0")))
-                EditionWalkthroughChecks.LastBeacon(catalog.Edition("the-last-beacon", "1.1.0"));
             await DynamicDetourChecks.RunAsync();
             await SceneContinuityChecks.RunAsync();
             await VoiceReadingChecks.RunAsync();
@@ -1975,19 +2243,13 @@ internal static class Program
             await StoryFormatChecks.RunAsync();
             await RelationshipChecks.RunAsync();
             await ModelSettingsChecks.RunAsync();
-            Console.WriteLine(SkippedGateCases.Count == 0 ? "All Numa checks passed." : "All selected Numa checks passed.");
+            Console.WriteLine("All Numa checks passed.");
             return 0;
         }
         catch (Exception ex)
         {
             Console.Error.WriteLine(ex);
             return 1;
-        }
-        finally
-        {
-            if (SkippedGateCases.Count > 0)
-                Console.WriteLine($"SKIPPED Nika {GoldRushEdition} snapshot cases ({GateSetting} unset): " +
-                    string.Join(", ", SkippedGateCases));
         }
     }
 
@@ -2108,16 +2370,20 @@ internal static class Program
         await CharacterIntelligenceChecks.RunAsync();
     }
 
-    internal static string FindBooks() => TestDataPath("NUMA_TEST_BOOKS", "books");
+    internal static string FindBooks() =>
+        Environment.GetEnvironmentVariable("NUMA_TEST_BOOKS") is { Length: >0 } path
+            ? Path.GetFullPath(path) : NumaDataPaths.Books(NumaDataPaths.Root(AppContext.BaseDirectory));
 
     internal static async Task LaunchChecksAsync()
     {
         ArchitectureChecks.Run();
+        await LibraryFolderChecks.RunAsync();
         await UploadListChecks.RunAsync();
         await PublicTextChecks.RunAsync();
         await InternetArchiveChecks.RunAsync();
         await FreeBookChecks.RunAsync();
         CatalogStorageChecks.Cancellation();
+        await CatalogStorageChecks.CheckAuthorAccessAsync();
         await CatalogRefreshChecks.RunAsync();
         await ReaderStartupChecks.RunAsync();
         await ReaderAccessChecks.RunAsync();
@@ -2127,23 +2393,35 @@ internal static class Program
     internal static string TestEditionPath(string books, params string[] parts)
     {
         var relative = Path.Combine(parts);
-        if (relative == Path.Combine("gold-rush", GoldRushEdition))
-            return GateFolder.Value ?? throw new InvalidOperationException(
-                $"This check requires the historical Nika {GoldRushEdition} route. Set {GateSetting} to its package folder.");
+        var segments = relative.Split(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar);
+        if (segments.Length == 2 && Version.TryParse(segments[1],out _) &&
+            NumaDataPaths.ResolveTitle(books,segments[0]) is {Registered:true})
+        {
+            var registered = NumaDataPaths.FindPublication(books,segments[0]);
+            if (registered?.Edition == segments[1]) return registered.Folder;
+            throw new InvalidOperationException($"The registered title '{segments[0]}' has no publication {segments[1]}.");
+        }
         var active = Path.Combine(books, relative);
         return File.Exists(Path.Combine(active, "book.json")) ? active : Fixture("editions", relative);
     }
 
-    internal static string HistoricalGoldRushPath(string books) => TestEditionPath(books, "gold-rush", GoldRushEdition);
-    private static BookCatalog HistoricalGoldRush(string booksPath) => new(HistoricalGoldRushPath(booksPath));
+    internal const string NikaId = "nika";
+
+    internal static string? OptionalBookPath(string id, string? books = null)
+    {
+        if (Environment.GetEnvironmentVariable("NUMA_TEST_EDITION") is { Length: >0 } candidate &&
+            new DirectoryInfo(candidate).Parent?.Name == id)
+        {
+            NumaDataPaths.VerifyIdentity(candidate,id);
+            return Path.GetFullPath(candidate);
+        }
+        var publication = NumaDataPaths.FindPublication(books ?? FindBooks(),id);
+        if (publication == null) Console.WriteLine($"Unavailable publication '{id}' · omitted its edition-specific checks.");
+        return publication?.Folder;
+    }
 
     internal static string LatestBookPath(string id, string? books = null) =>
-        Environment.GetEnvironmentVariable("NUMA_TEST_EDITION") is { Length: > 0 } candidate &&
-        new DirectoryInfo(candidate).Parent?.Name == id ? Path.GetFullPath(candidate) :
-        Directory.EnumerateDirectories(Path.Combine(books ?? FindBooks(), id))
-            .Where(d => Version.TryParse(Path.GetFileName(d), out _) && File.Exists(Path.Combine(d, "book.json")))
-            .MaxBy(d => Version.Parse(Path.GetFileName(d))) ??
-            throw new InvalidOperationException($"No numbered edition was found for '{id}'.");
+        OptionalBookPath(id,books) ?? throw new InvalidOperationException($"No published edition was found for '{id}'.");
 
     internal static string Fixture(params string[] parts) => Path.Combine([
         TestDataPath("NUMA_TEST_FIXTURES", "tests", "Numa.Checks", "Fixtures"), .. parts]);

@@ -13,12 +13,60 @@ if (["127.0.0.1","localhost","[::1]"].includes(location.hostname) &&
     });
     window.addEventListener("pagehide", () => clearInterval(timer));
 }
+// Reader actions stay in the current tab. Cancel modified activation before
+// Blazor dispatches a click or a native form submission can open a window.
+// Studio is server-rendered. Keep working links without JavaScript and give
+// the signed-in workspace the same in-place navigation as the reader.
+for (const link of document.querySelectorAll(".studio > header :is(a.brand, .studio-links a)")) {
+    const control = document.createElement("button");
+    control.type = "button";
+    control.className = link.className;
+    control.dataset.route = link.href;
+    if (link.ariaCurrent) control.ariaCurrent = link.ariaCurrent;
+    control.append(...link.childNodes);
+    control.addEventListener("click", () => location.replace(control.dataset.route));
+    link.replaceWith(control);
+}
+const destination = "a[href], .masthead [data-route], .studio > header [data-route]";
+const activation = destination + ", button, input[type=submit], input[type=image]";
+function blockNewTab(event) {
+    if (!event.target.closest?.(activation)) return;
+    if (event.button !== 1 && !(event.button === 0 && (event.ctrlKey || event.metaKey || event.shiftKey))) return;
+    event.preventDefault();
+    event.stopPropagation();
+}
+for (const name of ["mousedown", "auxclick", "click"]) {
+    document.addEventListener(name, blockNewTab, true);
+}
+for (const name of ["contextmenu", "dragstart"]) {
+    document.addEventListener(name, event => {
+        if (event.target.closest?.(destination)) event.preventDefault();
+    }, true);
+}
+
+// Match ReaderNavigation for links, including generated shelf and profile links.
+// Listen after the target (e.g. a map control) and before Blazor's document
+// listener. Preserve downloads, artwork dialogs and external destinations.
+document.body.addEventListener("click", event => {
+    if (event.defaultPrevented || event.button !== 0 || event.altKey) return;
+    const link = event.target.closest?.("a[href]");
+    if (!link || link.matches('[download], [role="button"], [aria-haspopup="dialog"], [data-photo]')) return;
+    if (link.origin !== location.origin || link.getAttribute("href") === "#") return;
+    event.preventDefault();
+    const fragment = link.hash && link.pathname === location.pathname && link.search === location.search;
+    if (fragment || !window.Blazor?.navigateTo || link.dataset.enhanceNav === "false" ||
+        link.pathname.startsWith("/account/") || link.pathname === "/profiles") {
+        location.replace(link.href);
+    } else {
+        Blazor.navigateTo(link.href, {replaceHistoryEntry: true});
+    }
+});
+
 const controls = 'a[href],button,input:not([type=hidden]),select,textarea,summary,[tabindex="0"]';
 const overlay = 'dialog[open],:popover-open';
 const solo = '.reading-room[data-panel="Read"]:not(.choosing-character)';
 const passage = '[data-page-text]:not([hidden]),.pair-reading .pair-text';
-const activeSheet = '.scene-decisions[data-actions-open]';
-const backKeys = new Set(["Escape", "BrowserBack", "GoBack"]);
+const backKeys = new Set(["Escape", "GoBack"]);
 const masthead = "[data-book-menu]";
 let focusMark;
 let openedLayer;
@@ -56,9 +104,10 @@ function itemScope() {
     // The topmost native popover or modal contains its own directional focus.
     const active = document.activeElement?.closest(overlay);
     if (active) return active;
-    if (openedLayer?.matches(overlay)) return openedLayer;
-    const sheet = html.hasAttribute("data-tv") ? document.querySelector(activeSheet) : null;
-    return document.querySelector(overlay) ?? (sheet?.getClientRects().length ? sheet : document);
+    // A Blazor branch can discard an open dialog without a close event.
+    if (openedLayer?.isConnected && openedLayer.matches(overlay)) return openedLayer;
+    openedLayer = null;
+    return document.querySelector(overlay) ?? document;
 }
 function move(current, key) {
     const horizontal = key === "ArrowRight" || key === "ArrowLeft";
@@ -110,6 +159,7 @@ function closeLayer(event) {
         return true;
     }
     const active = event.composedPath()[0];
+    if (event.key === "Escape" && active.closest("[data-local-escape]")) return false;
     const expanded = active.closest("details[open]");
     if (expanded) {
         expanded.open = false;
@@ -120,7 +170,7 @@ function closeLayer(event) {
         active.blur();
         return true;
     }
-    const close = first(document,'[data-close-choices],.pair-close-panel,.return-to-story');
+    const close = first(document,'.pair-close-panel,.return-to-story');
     if (close) { close.click(); return true; }
     if (document.querySelector(".reading-room.is-focused")) {
         document.querySelector("[data-toggle-focus]")?.click();
@@ -133,7 +183,7 @@ function closeLayer(event) {
         exit?.click();
         return true;
     }
-    const home = document.querySelector("[data-remote-back],.destinations a");
+    const home = document.querySelector("[data-remote-back],.destinations [data-route]");
     if (location.pathname !== "/" && home) {
         home.click();
         return true;
@@ -141,8 +191,14 @@ function closeLayer(event) {
     return false;
 }
 document.addEventListener("keydown", event => {
-    if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey ||
-        event.metaKey || event.shiftKey) return;
+    if (event.defaultPrevented || event.isComposing) return;
+    if (event.key === "BrowserBack" || event.key === "BrowserForward" ||
+        (event.altKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) ||
+        (event.metaKey && (event.key === "[" || event.key === "]"))) {
+        event.preventDefault();
+        return;
+    }
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     const current = event.composedPath()[0];
     if (!(current instanceof HTMLElement)) return;
     // Some remotes send Backspace. Leave normal text editing to the browser.
@@ -182,15 +238,14 @@ document.addEventListener("keydown", event => {
         !(event.key === "ArrowDown" && current.matches("input[type=search]"))) return;
     const scope = itemScope();
     const room = document.querySelector(solo + ",.pair-reading");
-    const atText = current.matches("body,main,h1,[data-page-text],.pair-text,[data-show-choices]") ||
+    const atText = current.matches("body,main,h1,[data-page-text],.pair-text") ||
         current.closest(".scene-text") && !current.matches(controls);
-    if (room && scope === document && atText && !(ok && current.matches("[data-show-choices]"))) {
+    if (room && scope === document && atText) {
         if (event.key === "ArrowRight" || event.key === "ArrowLeft") return;
         event.preventDefault();
         if (event.key === "ArrowDown") {
-            const toggle = first(room,"[data-show-choices]");
-            if (toggle && !room.querySelector(activeSheet)) toggle.click();
-            else focus(first(room,".choice,.open-actions,.pair-actions button,.pair-tools button,[data-page-continue],[data-next-page]"));
+            focus(first(room, ".choice,#custom-action,.pair-actions button,.pair-tools button")
+                ?? first(room, "[data-action-next],[data-page-continue],[data-next-page]"));
         } else {
             const menu = first(document,masthead) ?? first(room);
             if (ok && menu?.matches(masthead)) menu.click();
@@ -213,6 +268,10 @@ document.addEventListener("keydown", event => {
     }
     if (current.closest(".page-controls") && ["ArrowRight","ArrowLeft"].includes(event.key)) return;
     event.preventDefault();
+    if (room && scope === document && event.key === "ArrowDown" && current.matches("#custom-action")) {
+        const next = first(room, "[data-action-next],[data-page-continue],[data-next-page]");
+        if (next) return focus(next);
+    }
     if (room && scope === document && event.key === "ArrowDown" &&
         current.closest(".book-tools,.screen-controls") && returnToText()) return;
     move(current,event.key);
@@ -231,11 +290,6 @@ document.addEventListener("toggle", event => {
     }
 },true);
 document.addEventListener("click", event => {
-    const page = event.target.closest("[data-action-page]")?.closest("[data-paginate]");
-    if (page && first(page, "[data-next-page]")) {
-        page.querySelector("[data-close-choices]")?.click();
-        page.querySelector("[data-next-page]").click();
-    }
     if (event.target.closest("[data-tv-toggle]")) {
         const on = html.toggleAttribute("data-tv");
         try { localStorage.setItem("numa.tv",on ? "on" : "off"); } catch { }
@@ -251,17 +305,9 @@ document.addEventListener("change", event => {
 });
 document.addEventListener("pointerdown", () => focusMark?.removeAttribute("data-remote-focus"),true);
 new MutationObserver(records => {
-    for (const {target,addedNodes,attributeName} of records) {
-        if (attributeName === "data-actions-open" && target.hasAttribute(attributeName)) {
-            requestAnimationFrame(() => {
-                if (!target.isConnected || !target.hasAttribute(attributeName) || document.querySelector(overlay) ||
-                    document.activeElement?.matches("#custom-action")) return;
-                focus(first(target,".choice:not([data-unread])") ?? first(target,"[data-action-page]") ??
-                    first(target,"#custom-action") ?? first(target));
-            });
-        }
+    for (const {addedNodes} of records) {
         if ([...addedNodes].some(node => node.nodeType === 1 && (node.matches("[data-tv-toggle]") || node.querySelector("[data-tv-toggle]"))))
             syncTv();
     }
-}).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:["data-actions-open"]});
+}).observe(document.body,{childList:true,subtree:true});
 syncTv();

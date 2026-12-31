@@ -21,13 +21,30 @@ public sealed class StoryPackage
     public ReadOnlyMemory<byte> WorldDigest { get; }
     public Reading StartReading(string? scenarioId = null) => opening.Start(scenarioId);
 
+    // The foundation library uses PascalCase folders. Keep portable editions
+    // produced by earlier Studio versions readable on case-sensitive volumes.
+    public static string ContentDirectory(string root, string name)
+    {
+        var canonical = name switch
+        {
+            "assets" => "Assets",
+            "world" => "World",
+            "authoring" => "Authoring",
+            "cast" => "Cast",
+            "teasers" => "Teasers",
+            _ => throw new ArgumentOutOfRangeException(nameof(name))
+        };
+        var modern = Path.Combine(root, canonical);
+        return Directory.Exists(modern) ? modern : Path.Combine(root, name);
+    }
+
     public static StoryPackage Load(string directory)
     {
         var bookPath = Path.Combine(directory, "book.json");
         var worldPath = Path.Combine(directory, "world.json");
         var bookBytes = File.ReadAllBytes(bookPath);
         var worldBytes = File.ReadAllBytes(worldPath);
-        var worldDirectory = Path.Combine(directory, "world");
+        var worldDirectory = ContentDirectory(directory, "world");
         var paths = Directory.Exists(worldDirectory) ? Directory.GetFiles(worldDirectory, "*.json").Order(StringComparer.Ordinal).ToArray() : [];
         if (paths.Length > 64) throw new BookValidationException("An edition can contain at most 64 world files.");
         if (paths.Any(path => new FileInfo(path).Length > 4 * 1024 * 1024))

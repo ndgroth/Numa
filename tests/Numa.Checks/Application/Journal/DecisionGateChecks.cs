@@ -50,6 +50,11 @@ internal static class DecisionGateChecks
                 "A pursuit cites distinct decisions across two scenes without exposing the private topic or evidence.");
 
             var row = restored.Snapshot!;
+            var causes=ReadingKnowledge.Causes(restored.ReadingEdition!,row.Save);
+            Check.That(causes.CausesOf(11).SequenceEqual([9]) && causes.ConsequencesOf(16).Contains(17) &&
+                !causes.ConsequencesOf(14).Contains(17) && causes.Weight(16)>0 &&
+                causes.Recent.All(e=>!e.Reason.Contains(Topic) && !e.Reason.Contains(Evidence)),
+                "The memory index crossed a reset, lost a cause or exposed private evidence.");
             var state = row.Save.State;
             DecisionJournal Inspect(Reading altered) => reader.ReviewDecisions(restored with
                 { Snapshot = row with { Save = row.Save with { State = altered } } });

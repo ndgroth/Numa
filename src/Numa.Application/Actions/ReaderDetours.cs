@@ -7,6 +7,17 @@ public static partial class ReaderDetours
     public const string FollowDetour = "studio-follow-consequence";
     private const string ReturnFromDetour = "studio-return-to-story";
 
+    // Every independent path ends on a generated leaf. Check permission for
+    // the whole path before offering its first irreversible commitment.
+    internal static bool CanDevelop(BookEdition book,Scene scene,Reading state,bool episode=false) =>
+        book.AuthorPolicy is not { } policy || AuthorialIntegrity.CanInventSequence(book,scene) &&
+            (state.Branch == null || policy.AlternativeEndings) && (!episode || policy.Reconvergence);
+
+    internal static bool Authorized(BookEdition book,Scene scene,Reading state,ReaderDetour detour) =>
+        book.AuthorPolicy is not { } policy || CanDevelop(book,scene,state,detour.Goal != null || detour.ReturnAction != null) &&
+            (policy.AlternativeEndings || !detour.Independent && detour.Chapter == null &&
+                !detour.Choices.Any(c => c.Commitment != null || c.Next != null || c.Objective != null));
+
     internal static bool CanProposeIntention(PublishedBook book, SavedRun save, string? request, string current)
         => ReaderActions.IsStoryPrompt(request) && save.Moments[^1] is { Narration:null, SourceOffset:null } &&
             ReaderPlans.CanMarkPhrase(book,save,current);
@@ -15,7 +26,8 @@ public static partial class ReaderDetours
     {
         if (!ReaderActions.IsStoryPrompt(save.Moments[^1].Request) ||
             ReaderIntentions.Freedom(save.State) == NarrativeFreedom.Faithful || save.State.Branch is not null ||
-            !writer.Enabled || save.Moments.Count < 3) return save;
+            !writer.Enabled || save.Moments.Count < 3 ||
+            !CanDevelop(book.Book,book.Scene(save.State.SceneId),save.State)) return save;
         // Prepared voice editions promise zero generation for bundled choices.
         if(book.Book.NarrativeStyle?.Voice is not null && !afterSideScene)return save;
         var advanced=EmergentThreads.Advanced(book.Book,save.State);
@@ -51,7 +63,7 @@ public static partial class ReaderDetours
             return save with {State=revisedState,Moments=[..save.Moments.Take(save.Moments.Count-1),notice]};
         }
         var proposed = decision.Detour;
-        if (proposed is null) return save;
+        if (proposed is null || !Authorized(book.Book,book.Scene(save.State.SceneId),save.State,proposed)) return save;
         var revised = last with { OfferedDetour = proposed, Menu = [..choices, new(FollowDetour, proposed.Title)] };
         return save with { Moments = [..save.Moments.Take(save.Moments.Count - 1), revised] };
     }
@@ -87,9 +99,11 @@ public static partial class ReaderDetours
             if (detour.Independent) throw new InvalidOperationException("Fork before this decision to follow the original route.");
             var scene = book.Scene(save.State.SceneId);
             var resumed = await RecordAsync(save, book, menuForScene, null, "Return to the story", SceneContinuity.Passage(scene,save.State), request, false);
-            return request is not null && writer is { Enabled:true } && HasOffScriptSequence(save)
+            return detour.Goal == null && request is not null && writer is { Enabled:true } && HasOffScriptSequence(save)
                 ? await OfferConsequenceAsync(writer, book, resumed, afterSideScene:true) : resumed;
         }
+        if (!Authorized(book.Book,book.Scene(save.State.SceneId),save.State,detour))
+            throw new InvalidOperationException("The author has restricted this side scene. Return to the story or fork before the decision.");
         var selected = detour.Choices.Select((choice, index) => (choice, index)).Where(item =>
             actionId == $"detour-{item.index}" || request is not null && (string.Equals(item.choice.Label, request, StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(MenuLabel(detour,item.choice),request,StringComparison.OrdinalIgnoreCase))).ToArray();
@@ -176,19 +190,37 @@ public static partial class ReaderDetours
                 ReaderIntentions.CanRemember(book.Book,scene,save.State,selected,passage,physical))
                 intention = selected;
         }
-        var state = StoryEngine.RecordDetour(book.Book,save.State,label,detour is null ? label : passage,remember,
+        Reading state;
+        if (detour == null && book.Book.AuthorPolicy != null)
+        {
+            // A plain exit remains available even when creative routes are off.
+            // It can only restore this encounter's own published passage.
+            if (remember || speech != null || save.Moments[^1].Detour is not { Independent:false,Visiting:false } ||
+                save.Moments[^1].SceneId != scene.Id || ReadingWorld.Position(save.State) >= 0)
+                throw new InvalidOperationException("This return is unavailable.");
+            state = StoryEngine.ResumeDetour(book.Book,save.State);
+            if (label != state.Turns[^1].Label || passage != SceneContinuity.Passage(scene,save.State))
+                throw new InvalidOperationException("This return does not match the original passage.");
+        }
+        else state = StoryEngine.RecordDetour(book.Book,save.State,label,detour is null ? label : passage,remember,
             detour is { Independent:true } ? new(commitment,detour.Ending) : null);
         if (intention != null) state = ReaderIntentions.RememberDecision(scene,state,intention);
         if (detour?.Chapter is { } chapter)
         {
-            state = ReadingWorld.StartChapter(state,scene,detour.Title,detour.Location,chapter.Objective,chapter.Progress);
+            state = ReadingWorld.StartChapter(book.Book,state,scene,detour.Title,detour.Location,chapter.Objective,chapter.Progress);
             detour = detour with { Chapter=null };
         }
         if (detour?.Additions is { } additions)
         {
-            state = ReadingWorld.Record(state,scene,detour.Location,additions);
+            state = ReadingWorld.Record(book.Book,state,scene,detour.Location,additions);
             detour = detour with { Additions = null };
         }
+        if (detour?.Goal is { } goal && (VerifiedGoal(book,state,goal) == null ||
+            (remember ? save.Moments[^1].Detour?.Goal != goal :
+                GoalFor(book,save) is not { } aim || AdvanceGoal(book,save,aim,detour,goal.Progress) != goal)))
+            throw new InvalidOperationException("The changed route no longer fits this reading.");
+        if (detour != null)
+            detour = detour with { ReturnAction = OfferReturn(book,save,state,detour) };
         List<ChoiceCard> menu = detour is null ? await menuForScene(book, state) : Menu(book,state,detour);
         var moment = new Moment(label, scene.Id, detour?.Location ?? scene.Location,
             state.Branch?.Chapters.LastOrDefault()?.Number ?? scene.Chapter, state.Minute, [..state.Facts],
@@ -227,7 +259,8 @@ public static partial class ReaderDetours
     {
         PassageIssue? Check(string text) => PassageSafety.Check(book,scene,state,text,visiblePassage:visible,items:items);
         var freedom = ReaderIntentions.Freedom(state);
-        if (freedom == NarrativeFreedom.Faithful || candidate.Independent && freedom != NarrativeFreedom.Free)
+        if (!Authorized(book,scene,state,candidate) || freedom == NarrativeFreedom.Faithful ||
+            candidate.Independent && freedom != NarrativeFreedom.Free)
         {
             failure = PassageIssue.Condition;
             return null;

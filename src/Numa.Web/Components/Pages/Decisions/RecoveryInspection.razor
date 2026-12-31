@@ -1,0 +1,66 @@
+@namespace Numa.Web.Components.Pages
+@using System.Globalization
+@using static Numa.Web.Components.Pages.AiActivity
+
+<details class="ai-exchanges" data-recovery-history>
+    <summary>
+        <strong>Recovery history</strong>
+        <span>@Reading.Deliveries.Count(d=>d.Status=="Pending") pending · @Reading.Workers.Sum(w=>w.Restarts) restarts</span>
+    </summary>
+    <h4>Supervised processes</h4>
+    @if (Reading.Workers.Count==0)
+    {
+        <p class="desk-note">No local supervisor reports available.</p>
+    }
+    @foreach (var worker in Reading.Workers)
+    {
+        <details @key="worker.Host" class="ai-person-detail" data-worker-history>
+            <summary><strong>@Name(worker.Host)</strong><span>@worker.State · @worker.Restarts restarts</span></summary>
+            <p class="desk-note">Last heartbeat @When(worker.HeartbeatUtc)</p>
+            <ol class="ai-job-list">
+                @foreach (var change in worker.Events.Take(24))
+                {
+                    <li>
+                        <strong>@change.Kind</strong> · @When(change.At)
+                        @if (change.RecoveryMs is int ms) { <span> · Recovered in @Timing(ms)</span> }
+                    </li>
+                }
+            </ol>
+        </details>
+    }
+    <h4>Durable messages for this reading</h4>
+    @if (Reading.RecoveryUnavailable)
+    {
+        <p class="desk-note">Message history could not be refreshed.</p>
+    }
+    else if (Reading.Deliveries.Count==0)
+    {
+        <p class="desk-note">No durable local reviews recorded for this reading.</p>
+    }
+    else
+    {
+        <p class="desk-note">A completed stage can be reused by an authorised worker. The review is applied only after the final save.</p>
+        <ol class="ai-job-list" data-message-history>
+            @foreach (var delivery in Reading.Deliveries)
+            {
+                <li @key="delivery.Id">
+                    <strong>@delivery.Sender → @delivery.Recipient</strong>
+                    <div>@delivery.Topic · @delivery.Status · Attempt @delivery.Attempt</div>
+                    <div>Revision @delivery.Revision · Conversation @Short(delivery.Conversation) · Message @Short(delivery.Id)</div>
+                    @if (delivery.Parent is {} parent) { <div>Parent @Short(parent)</div> }
+                    <div>@When(delivery.Started) @if (delivery.Completed is {} done) { <span> · @Duration(delivery.Started,done)</span> }</div>
+                </li>
+            }
+        </ol>
+    }
+</details>
+@code {
+    [Parameter,EditorRequired] public ReadingInspection Reading { get; set; }=null!;
+    private static string Short(Guid id)=>id.ToString("N")[..8];
+    private static string When(DateTimeOffset value)=>value.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss 'UTC'",CultureInfo.InvariantCulture);
+    private static string Name(string host)=>host switch
+    {
+        "reader"=>"Local reader", "home"=>"Home reader", "inference"=>"Inference gateway",
+        "chapter"=>"Chapter worker", "review"=>"Review worker", "llama"=>"llama.cpp router", _=>"Worker"
+    };
+}

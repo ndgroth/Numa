@@ -63,7 +63,7 @@
 }
 .story-clock button:hover, .story-moment button:hover, .recap-toggle:hover { text-decoration: underline; text-underline-offset: .22em; }
 .story-moment, .story-weather { display:inline-flex; align-items:center; justify-content:center; }
-.story-moment { flex-wrap:wrap; max-width:100%; }
+.story-moment { flex-wrap:wrap; max-width:100%; gap:.35rem; }
 .story-moment button, .story-phase { display:inline-flex; gap:.4rem; align-items:center; justify-content:center; }
 .time-of-day { display:block; width:1.2rem; height:1.2rem; flex:none; align-self:center; }
 .time-of-day path:not(.time-clock), .story-moment:has([data-phase]) .time-clock { display:none; }
@@ -141,7 +141,6 @@ body:has(.reading-recap[open]) { overflow: hidden; }
 .checkpoint-actions { align-items: center; margin-block: .35rem; }
 .checkpoint-actions .desk-note { margin: 0 auto 0 0; }
 .checkpoint-actions button { min-height: 44px; }
-.chapter-checkpoints li button[aria-current=step] { background: var(--tint); border-color: var(--navy); }
 .chapter-checkpoints ol {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
@@ -162,20 +161,140 @@ body:has(.reading-recap[open]) { overflow: hidden; }
 }
 .chapter-checkpoints .reader-icon { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
 .chapter-checkpoints small { color: var(--muted); font-size: .82rem; font-weight: 400; }
-.chapter-checkpoints :is(button:enabled,summary):hover { background: var(--tint); }
+.chapter-checkpoints :is(button:enabled:not([aria-current]),summary):hover { background: var(--tint); }
 .chapter-checkpoints .journal-pager { justify-content: space-between; margin-bottom: .5rem; }
 .chapter-checkpoints .journal-pager button { min-height: 44px; }
 
+[data-mobile-position] { display: none; }
+
 @media (max-width: 760px) {
-    /* Put the links across the page, below the portrait and its name. */
-    html:not([data-layout=text]) .reading-room .scene-grid:not([hidden]) .scene-rail:has(.viewpoint-context),
-    html:not([data-layout=text]) .reading-room .viewpoint-context { display: contents; }
-    html:not([data-layout=text]) .reading-room:has(.scene-grid:not([hidden]) .viewpoint-context) {
-        .scene-plate { grid-column: 1; grid-row: 1; align-self: end; margin-top: .65rem; }
-        .viewpoint-face { grid-column: 1; grid-row: 2; align-self: start; padding-top: .5rem; }
-        .changes-toggle { top: 0; }
-        .reader-heading { grid-row: 1 / span 2; }
-        .story-clock { grid-column: 1 / -1; grid-row: 3; flex-flow: row wrap; justify-content: center; padding: .35rem 0; }
-        .story-clock button { min-height: 36px; }
+    html:not([data-layout=text]):has(.reading-room .scene-grid:not([hidden]) .viewpoint-context) {
+        --viewpoint-dock-height: calc(max(72px, 4.5rem) + env(safe-area-inset-bottom));
+        numa-reading-status[data-reading] { bottom: calc(var(--viewpoint-dock-height) + .5rem); }
+    }
+}
+
+/* Stretch the rail to the end of the reading, even on a short page. Keeping
+   the portrait in flow reserves its space when the reader reaches Next. */
+html:not([data-layout=text]) .reading-room:has(.scene-grid:not([hidden]) .viewpoint-context) {
+    min-height: calc(100dvh - var(--bar-height) - 1px);
+    @media (min-width: 761px) {
+        display: flex;
+        flex-direction: column;
+        .scene-grid { flex: 1; }
+        .scene-rail {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            align-self: stretch;
+        }
+        .viewpoint-context {
+            position: sticky;
+            bottom: max(1rem, env(safe-area-inset-bottom));
+            margin-top: auto;
+        }
+        .story-clock { max-height: 20dvh; overflow-y: auto; }
+    }
+    @media (max-width: 760px) {
+        --page-arrow-size: 44px;
+        grid-template-rows: auto 1fr auto;
+        .scene-rail { display: contents; }
+        .scene-plate { grid-column: 1; grid-row: 1; align-self: center; margin-top: .65rem; }
+        &:not(:has(.scene-plate)) .reader-heading { grid-column: 1 / -1; }
+        /* The pager reserves the entire bottom row. The same portrait and
+           calendar used on desktop occupy its middle, including on short pages. */
+        .scene-column {
+            display: flex;
+            flex-direction: column;
+            padding-bottom: 0;
+        }
+        .page-controls {
+            grid-template-columns: var(--page-arrow-size) minmax(0, 1fr) var(--page-arrow-size);
+            margin-top: auto;
+            flex: none;
+            height: var(--viewpoint-dock-height);
+            padding-block: 0 env(safe-area-inset-bottom);
+        }
+        .page-controls .page-button {
+            grid-column: 3;
+            grid-row: 1;
+            justify-content: center;
+            width: var(--page-arrow-size);
+            min-height: var(--page-arrow-size);
+            padding: 0;
+        }
+        .page-controls [data-previous-page] { grid-column: 1; }
+        .page-controls .page-button > span { display: none; }
+        .page-controls .page-button > svg { display: block; font-size: 1.35rem; }
+        .page-controls [data-page-position] {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            overflow: hidden;
+            clip-path: inset(50%);
+        }
+        [data-mobile-position]:not(:empty) {
+            display: inline-block;
+            margin-inline-start: .5em;
+            font-variant-numeric: tabular-nums;
+            letter-spacing: normal;
+        }
+        &:has([data-page-controls]:not([hidden])) .viewpoint-context {
+            margin-top: calc(0px - var(--viewpoint-dock-height));
+            width: calc(100% - 2 * (var(--page-arrow-size) + 4px));
+            justify-self: center;
+        }
+        .viewpoint-context {
+            --face-width: clamp(40px, 6.25dvh, 54px);
+            grid-column: 1 / -1;
+            order: 1;
+            align-self: end;
+            display: flex;
+            container-type: inline-size;
+            justify-content: center;
+            align-items: center;
+            gap: clamp(6px, 2vw, 1.4rem);
+            position: sticky;
+            bottom: 0;
+            z-index: 4;
+            height: var(--viewpoint-dock-height);
+            padding-bottom: env(safe-area-inset-bottom);
+            border-top: 1px solid var(--line);
+            background: var(--reading-footer, var(--paper));
+        }
+        .viewpoint-face { width: auto; align-items: center; gap: .35rem; }
+        .viewpoint-card { min-width: 0; flex-direction: row; gap: .5rem; }
+        .viewpoint-portrait { flex: none; }
+        .viewpoint-name {
+            display: -webkit-box;
+            -webkit-box-orient: vertical;
+            -webkit-line-clamp: 2;
+            overflow: hidden;
+        }
+        .changes-toggle { position: static; flex: none; }
+        .story-clock { width: auto; flex: none; max-width: min(72%, calc(100% - 68px)); }
+        .story-moment { row-gap: 0; }
+        .story-clock button { min-height: 44px; padding: 0; }
+        .story-weather { padding: 0; min-height: 24px; }
+        /* A narrow centre can stack the name and wrap the weather below the time. */
+        @container (width < 21rem) {
+            .viewpoint-face:has(.changes-toggle) { min-width: 60px; }
+            .viewpoint-card { --face-width: 39px; flex-direction: column; gap: .1rem; }
+            .viewpoint-name { -webkit-line-clamp: 1; }
+            .changes-toggle {
+                position: absolute;
+                left: calc(50% + 3px);
+                top: -4px;
+                width: 32px;
+                height: 32px;
+            }
+        }
+        @container (width < 9rem) {
+            .viewpoint-face { flex-direction: column; gap: 0; }
+            .viewpoint-card { --face-width: min(39px, 1.5rem); }
+            .changes-toggle { position: static; width: 1.4rem; height: 1.4rem; }
+            .time-of-day { display: none; }
+            .story-weather img { width: 32px; height: 32px; }
+        }
     }
 }

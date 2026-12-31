@@ -33,18 +33,18 @@ In the reader, open the recap after finishing a passage. **Recent decisions** li
 | 19 | Locate stretches with few decisions | Rank the longest stretches with fewer than two distinct authored actions. Open the corresponding draft scene and its evidence when linked. |
 | 20 | Compare a decision on demand | Run two eligible choices from one starting point and compare destination, knowledge, access and later wording. A reported exclusive opportunity must work on one path and fail on the other. |
 
-## Results from the development editions
+## Development results for Nika
 
-| What Studio checked | Nika 3.0.7 | War and Peace 1.3.1 |
-|---|---:|---:|
-| Character viewpoints | 227 | 121 |
-| No scene-specific choices | 94 | 19 |
-| Some choices, but at most one per scene | 30 | 2 |
-| At least one scene with two distinct options in the book | 103 | 100 |
-| Longest stretch of scenes with fewer than two options | 15 | 5 |
-| Routes with a playable comparison from the opening | 101 | 100 |
-| Comparisons with a visible difference | 34 | 100 |
-| Comparisons that verified an exclusive opportunity | 6 | 10 |
+| What Studio checked | Nika 3.0.7 |
+|---|---:|
+| Character viewpoints | 227 |
+| No scene-specific choices | 94 |
+| Some choices, but at most one per scene | 30 |
+| At least one scene with two distinct options in the book | 103 |
+| Longest stretch of scenes with fewer than two options | 15 |
+| Routes with a playable comparison from the opening | 101 |
+| Comparisons with a visible difference | 34 |
+| Comparisons that verified an exclusive opportunity | 6 |
 
 Two *Nika* routes had no simultaneous pair in the opening test. The counter scene in chapter 24 offers a follow-up only after the reader listens to the room. One of Karla's routes has alternatives in optional map scenes outside the main sequence.
 
@@ -79,19 +79,18 @@ From the Numa project in PowerShell, use the normal Debug build. The route revie
 ```powershell
 dotnet build Numa.slnx -c Debug -warnaserror
 $checks = 'tests/Numa.Checks/bin/Debug/net11.0/Numa.Checks.dll'
-$gold = '../NumaData/books/gold-rush/3.0.7'
-dotnet $checks --route-review $gold
-dotnet $checks --route-review '../NumaData/books/war-and-peace/1.3.1'
-dotnet $checks --character-responses $gold
+$edition = '../NumaData/Books/Book00Nika/Publication'
+dotnet $checks --route-review $edition
+dotnet $checks --character-responses $edition
 dotnet $checks --autonomous-world
 dotnet $checks --language-and-writing
 dotnet $checks --reading-context
 dotnet $checks --journal-paths
-dotnet $checks --reading-architecture $gold
+dotnet $checks --reading-architecture $edition
 dotnet $checks --editorial-review
 dotnet $checks --import-media
-dotnet $checks --project-import '../../Prv/Nika' $gold
+dotnet $checks --project-import '../NumaData/Books/Book00Nika' $edition
 dotnet $checks --import-rehearsal
 ```
 
-The separate dialogue and memory regression suites use the older gate lesson in *Nika* 2.5.9. The English request benchmark retained all 60 first-attempt actions and all 20 clarifications. None of the 20 blocked requests advanced the story. These are fixed regression cases. Human readers and live models were outside this test.
+The English request benchmark retained all 60 first-attempt actions and all 20 clarifications. None of the 20 blocked requests advanced the story. These are fixed regression cases. Human readers and live models were outside this test.

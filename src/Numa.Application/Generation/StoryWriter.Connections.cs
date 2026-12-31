@@ -69,10 +69,12 @@ public sealed partial class StoryWriter
         var entries = candidates.ToArray();
         if (entries.Any(c => c.Cue.Length is < 1 or > 100 || c.Evidence.Length is < 1 or > 240 ||
             c.Decision is { Length: > 900 })) return null;
-        var options = entries.Select((c, i) => new { number = i + 1, c.Cue, c.Evidence, c.Decision }).ToArray();
         bool single = MemoryMatch.ValidQuote(passage,passage);
         var excerpts = Excerpts(passage).Take(49).Select((text,i) => new { number = i+1, text }).ToArray();
         if (!single && (excerpts.Length is 0 or > 48 || !excerpts.Any(e => MemoryMatch.ValidQuote(passage,e.text)))) return null;
+        var ranking=NarrativePredictions.Memories(passage,entries);
+        if (ranking!=null) entries=ranking.Apply(entries);
+        var options = entries.Select((c, i) => new { number = i + 1, c.Cue, c.Evidence, c.Decision }).ToArray();
 
         progress?.Invoke(ReadingStage.ConsideringConsequences);
         var format = single ? """
@@ -96,7 +98,8 @@ public sealed partial class StoryWriter
             ? JsonSerializer.SerializeToElement(new { candidates = options, passage = current, considerBehavior },JsonSerializerOptions.Web)
             : new { candidates = options, passage = current };
         var draft = await AskWritingAsync(StoryTask.Reasoning, ConnectionCriteria +
-            (considerBehavior ? BehaviorDirections : format),input,considerBehavior ? 650 : single ? 500 : 200);
+            (considerBehavior ? BehaviorDirections : format),input,considerBehavior ? 650 : single ? 500 : 200,
+            classify:considerBehavior);
 
         if (draft is not { ValueKind: JsonValueKind.Object } result) return null;
         bool numbered = considerBehavior && result.TryGetProperty("basis",out _);
@@ -114,7 +117,9 @@ public sealed partial class StoryWriter
                 {
                     var reading = new BehaviorReading(selection.Relation,selection.Basis,selection.EarlierAnchor,
                         selection.LaterAnchor,selection.Explanation,string.IsNullOrEmpty(selection.Alternative) ? null : selection.Alternative);
-                    return await ReviewBehaviorAsync(reading,entries[selection.Candidate-1],passage,text,visibleBehavior);
+                    var match=await ReviewBehaviorAsync(reading,entries[selection.Candidate-1],passage,text,visibleBehavior);
+                    if (match!=null) ranking?.Accepted(selection.Candidate-1);
+                    return match;
                 }
                 if (selection.Basis != "none" || selection.Explanation.Length != 0 || !string.IsNullOrEmpty(selection.Alternative) ||
                     selection.EarlierAnchor.Length != 0 || selection.LaterAnchor.Length != 0) return null;
@@ -157,12 +162,25 @@ public sealed partial class StoryWriter
             A well supported interpretation can use different words. Approve only that interpretation.
             Return one JSON boolean field named "approved".
             """;
+        // Attribute the independent verdict to the proposed anchored link,
+        // before the second call replaces the memory agent's job receipt.
+        var assess=ReadingWork.Current?.Quality(AgentRole.Memory,"Find connection");
         var verdict = await AskWritingAsync(StoryTask.Reasoning, ConnectionCriteria + criterion,
             new { candidate = options[selected - 1], passage, relation, quote }, 128);
 
-        return verdict is { ValueKind: JsonValueKind.Object } review &&
-            ApprovesConnection(review,relation,entries[selected-1].Evidence,quote)
-            ? new MemoryMatch(entries[selected-1].Revision,relation,quote) : null;
+        if (verdict is not { ValueKind:JsonValueKind.Object } review) return null;
+        if (!ApprovesConnection(review,relation,entries[selected-1].Evidence,quote))
+        {
+            if (review.TryGetProperty("approved",out var flag) && flag.ValueKind==JsonValueKind.False &&
+                (relation!="promise-broken" ? review.EnumerateObject().Count()==1 :
+                    review.EnumerateObject().Count()==2 && review.TryGetProperty("basis",out var basis) &&
+                    basis.ValueKind==JsonValueKind.String && basis.GetString() is "deadline" or "refusal" or "admission" or "open"))
+                assess?.Invoke(false);
+            return null;
+        }
+        assess?.Invoke(true);
+        ranking?.Accepted(selected-1);
+        return new MemoryMatch(entries[selected-1].Revision,relation,quote);
     }
 
     private static bool ApprovesConnection(JsonElement review,string relation,string earlier,string quote)

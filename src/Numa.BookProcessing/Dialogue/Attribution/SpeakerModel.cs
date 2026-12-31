@@ -68,7 +68,7 @@ internal static class SpeakerModel
             ? provider.AskAsync(StoryTask.Reasoning, Prompt, input, 160, token)
             : Task.FromResult<JsonElement?>(null));
 
-    internal static Task<SpeakerDecision?> AskAsync(OllamaTextClient local, string cache, string revisionKey,
+    internal static Task<SpeakerDecision?> AskAsync(LlamaTextClient local, string cache, string revisionKey,
         SpeakerInput input, CancellationToken token) =>
         AskAsync(cache, revisionKey, input, token,
             () => local.AskAsync(LocalTextTask.SpeakerReview, Prompt, input, 160, token, LocalSchema));

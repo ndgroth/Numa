@@ -16,21 +16,27 @@ class TeaserVideos {
     #muted = false;
     #blocked = null;
     #gain = 1;
+    #filmLevel = 1;
+    #soundtrack;
+    #silentBanner;
     #fade;
 
-    constructor(signal, control, players = null) {
+    constructor(signal, control, players = null, soundtrack = [], silentBanner = false) {
         signal.addEventListener("abort", () => this.clear(), {once:true});
+        this.#soundtrack = soundtrack;
         // A player without a sound control never acquires audio.
         if (!control) return;
         this.#control = control;
         this.#players = players;
+        this.#silentBanner = silentBanner;
         try {
             const setting = localStorage.getItem(TeaserVideos.#preference);
             const reader = JSON.parse(localStorage.getItem("numa.reading-audio.v1") || "{}");
-            if (!players) this.#muted = setting ? setting === "off" : reader.enabled === false || reader.volume === 0;
+            if (!players || soundtrack.length) this.#muted = setting ? setting === "off" : reader.enabled === false || reader.volume === 0;
             const volume = reader.volume || reader.lastVolume;
             if (Number.isFinite(volume) && volume > 0) this.#gain = Math.min(1, volume);
         } catch { /* Storage is optional in private windows. */ }
+        if (silentBanner) this.#muted = true;
         control.addEventListener("click", () => {
             this.#muted = this.#audible();
             if (this.#players) {
@@ -41,7 +47,7 @@ class TeaserVideos {
                     if (this.#muted) TeaserVideos.#mutedClips.add(video);
                     else TeaserVideos.#mutedClips.delete(video);
                 }
-            } else {
+            } else if (!silentBanner) {
                 try { localStorage.setItem(TeaserVideos.#preference, this.#muted ? "off" : "on"); } catch {}
             }
             this.#activate();
@@ -65,6 +71,8 @@ class TeaserVideos {
         this.#blocked = null;
         this.#sound();
         if (!this.#playing) return;
+        // Unlock every continuous track in the same gesture as the film.
+        for (const audio of this.#soundtrack) this.playTrack(audio);
         // Android WebView grants playback to individual elements. Use the
         // viewer's sound-on gesture for both sides of the next dissolve.
         const enablePair = this.#players && this.#audible();
@@ -81,7 +89,7 @@ class TeaserVideos {
 
     #sound() {
         if (!this.#control) return;
-        const visible = [...this.#active.values()].some(Boolean);
+        const visible = [...this.#active.values()].some(Boolean) || this.#soundtrack.some(audio => !audio.error);
         this.#control.hidden = !visible;
         if (visible && this.#playing && !this.#muted && !this.#blocked) {
             const previous = TeaserVideos.#owner;
@@ -97,11 +105,35 @@ class TeaserVideos {
             if (!video) continue;
             video.muted = !audible || TeaserVideos.#mutedClips.has(video);
         }
+        for (const audio of this.#soundtrack) {
+            audio.muted = !audible;
+            audio.volume = this.#gain;
+            if (!this.#playing) audio.pause();
+        }
         this.#control.setAttribute("aria-pressed", String(audible));
-        this.#control.title = audible ? (this.#players ? "Mute this teaser" : "Mute teaser") : "Unmute teaser";
+        this.#control.title = audible ? (this.#players && !this.#soundtrack.length ? "Mute this teaser" : "Mute teaser") : "Unmute teaser";
         if (this.#playing && this.#blocked && !this.#muted)
             this.#control.dataset.audioPrompt = "Select for sound";
         else delete this.#control.dataset.audioPrompt;
+    }
+
+    playTrack(audio) {
+        if (!this.#playing || this.#blocked || !audio.paused || audio.ended || audio.error) return;
+        audio.play().catch(error => {
+            if (!this.#playing || !audio.paused || error?.name !== "NotAllowedError") return;
+            this.#blocked = "sound";
+            this.#sound();
+        });
+    }
+
+    set filmLevel(value) {
+        if (value === this.#filmLevel) return;
+        this.#filmLevel = value;
+        if (!this.#fade) {
+            for (const video of this.#active.values()) {
+                if (video) video.volume = this.#gain * value;
+            }
+        }
     }
 
     #play(layer, video) {
@@ -120,17 +152,33 @@ class TeaserVideos {
 
     // Both tracks run on their own video clocks. Read the actual picture
     // animation's eased progress so a delayed decoder cannot start a second mix.
-    crossfade(outgoing, incoming, animation) {
+    crossfade(outgoing, incoming, animation, dialogue = false) {
         if (!this.#control) return;
         this.#fade?.();
         const from = this.#active.get(outgoing), to = this.#active.get(incoming);
         if (!from && !to) return;
+        this.#mix(animation, progress => {
+            // A line spoken over the last frames should finish before the
+            // incoming ambience swells. Keep the visual dissolve unchanged.
+            const angle = (dialogue ? progress ** 18 : progress) * Math.PI / 2;
+            const level = this.#gain * this.#filmLevel;
+            if (from) from.volume = progress === 1 ? 0 : level * Math.cos(angle);
+            if (to) to.volume = level * Math.sin(angle);
+        });
+    }
+
+    // Skip can land in the middle of a dissolve. Fade both tracks from
+    // their actual levels instead of bringing either back to full volume.
+    fadeOut(animation) {
+        const tracks = [...this.#active.values(), ...this.#soundtrack].filter(Boolean).map(media => [media, media.volume]);
+        this.#fade?.();
+        this.#mix(animation, progress => {
+            for (const [video, level] of tracks) video.volume = level * Math.cos(progress * Math.PI / 2);
+        });
+    }
+
+    #mix(animation, mix) {
         let frame;
-        const mix = progress => {
-            const angle = progress * Math.PI / 2;
-            if (from) from.volume = progress === 1 ? 0 : this.#gain * Math.cos(angle);
-            if (to) to.volume = this.#gain * Math.sin(angle);
-        };
         const draw = () => {
             mix(animation.effect.getComputedTiming().progress ?? 0);
             frame = requestAnimationFrame(draw);
@@ -238,6 +286,13 @@ class TeaserVideos {
         this.#upcoming = null;
         this.#fade?.();
         this.cancelAdvance();
+        for (const audio of this.#soundtrack) {
+            audio.pause();
+            audio.removeAttribute("src");
+            audio.remove();
+            audio.load();
+        }
+        this.#soundtrack = [];
         for (const layer of this.#active.keys()) this.discard(layer);
         this.#sound();
         if (this.#next) this.#release(this.#next);
@@ -252,7 +307,7 @@ class TeaserVideos {
 
     // Start the banner dissolve while both clips still have sound.
     // Keep the usual photo interval for stalls and short clips.
-    #schedule(video, {photoMs, advance, overlapMs}) {
+    #schedule(video, {photoMs, advance, overlapMs, minimumMs = photoMs}) {
         let position = video?.currentTime;
         const finish = () => {
             this.cancelAdvance();
@@ -268,18 +323,20 @@ class TeaserVideos {
             this.#rotating = video;
             if (overlapMs) video.ontimeupdate = () => {
                 const remainingMs = (video.duration - video.currentTime) * 1000 / (video.playbackRate || 1);
-                if (video.duration * 1000 >= photoMs + overlapMs &&
+                if (video.duration * 1000 >= minimumMs + overlapMs &&
                     remainingMs <= overlapMs + 150) finish();
             };
             video.onended = () => {
-                if (video.duration * 1000 >= photoMs) finish();
+                if (video.duration * 1000 >= minimumMs) finish();
             };
         }
         this.#timer = setTimeout(check, video?.ended ? 0 : photoMs);
     }
 
     #attach(layer, video) {
-        if (this.#players) {
+        // A TV spotlight mutes a single teaser. A continuous introduction
+        // has one sound setting across all its films, including on TV.
+        if (this.#players && !this.#soundtrack.length && !this.#silentBanner) {
             this.#muted = TeaserVideos.#mutedClips.has(video);
             this.#blocked = null;
         }
@@ -304,7 +361,7 @@ class TeaserVideos {
             const prepared = this.#next?.getAttribute("src") === url;
             const video = prepared ? this.#next : this.#prepare(url);
             if (prepared) this.#next = null;
-            if (this.#control) video.volume = preparing ? 0 : this.#gain;
+            if (this.#control) video.volume = preparing ? 0 : this.#gain * this.#filmLevel;
             this.#attach(layer, video);
             layer.append(video);
         }
@@ -313,7 +370,7 @@ class TeaserVideos {
             if (!video) continue;
             if (owner === layer) {
                 video.loop = rotation?.loop === true || (!rotation && !this.#control);
-                if (this.#control && !preparing && !this.#fade) video.volume = this.#gain;
+                if (this.#control && !preparing && !this.#fade) video.volume = this.#gain * this.#filmLevel;
             }
             if (!playing) {
                 video.pause();

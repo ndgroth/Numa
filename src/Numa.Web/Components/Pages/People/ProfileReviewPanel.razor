@@ -28,11 +28,11 @@
         }
         <fieldset disabled="@Busy">
             <legend class="timeline-hidden">Review filters</legend>
-            <div class="timeline-heading-row" role="group" aria-label="Review views">
-                <div class="timeline-level">
+            <div class="timeline-heading-row">
+                <div class="numa-tabs" role="group" aria-label="Review views">
                     @foreach (var tab in Enum.GetValues<Mode>())
                     {
-                        <button type="button" class="@(tab == mode ? "button button-primary" : "text-link")"
+                        <button type="button"
                                 data-review-mode="@tab.ToString().ToLowerInvariant()" aria-pressed="@(tab == mode ? "true" : "false")"
                                 @onclick="() => ChangeMode(tab)">@tab</button>
                     }

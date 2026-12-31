@@ -23,7 +23,7 @@ def check_tooltips(page):
 
     page.route("**/*", offline)
     page.goto("https://numa.test/")
-    for sheet in ("app.css", "reader.css", "reader-map.css", "reader-tools.css"):
+    for sheet in ("numa.css", "app.css", "reader.css", "reader-map.css", "reader-tools.css"):
         page.add_style_tag(path=ASSETS / sheet)
     canvas = page.locator(".geography-canvas")
     for width in (320, 390, 1280):
@@ -65,11 +65,44 @@ def check_tooltips(page):
         assert tip.bounding_box()["height"] < (75 if width < 500 else 40)
         canvas.evaluate("async el => (await import('/reader-geography.js')).unmount(el)")
 
+def check_witnesses(page):
+    canvas = page.locator(".geography-canvas")
+    for width, scale in ((320, 100), (390, 200), (1280, 100)):
+        page.set_viewport_size({"width": width, "height": 720})
+        page.evaluate("size => document.documentElement.style.fontSize = size+'%'", scale)
+        canvas.evaluate("""async el => {
+            const {mount,select} = await import('/reader-geography.js');
+            const place = (id,name,longitude) => ({id,name,kind:'landmark',availability:id==='port'?'here':'available',
+                point:{latitude:0,longitude}});
+            window.mapChecks=[];
+            await mount(el, {
+                places:[place('port','Landing',0),place('hill','Beacon',0.001)],
+                here:'port', peopleHere:['Ada'], lastSeen:[{placeId:'hill',character:'Ben',chapter:2}],
+                connections:[{from:'port',to:'hill',mode:'walk',metres:230,minutes:3,path:[]}],
+                journeys:[{actionId:'go',placeId:'hill',label:'Climb',mode:'walk',minutes:5,metres:260,path:[]}],
+                readers:[{placeId:'port',character:'Kit',isYou:true}]
+            }, {invokeMethodAsync:async(method,id)=>window.mapChecks.push([method,id])},true,false);
+            select(el,'port',null);
+        }""")
+        expect(canvas.locator("path.geography-reference")).to_have_attribute("stroke-dasharray", "7 7")
+        expect(canvas.locator(".leaflet-tile")).to_have_count(0)
+        here = canvas.locator(".geography-character-here")
+        past = canvas.locator(".geography-character-seen")
+        expect(here).to_have_accessible_name("Ada / Present")
+        expect(past).to_have_accessible_name("Ben / Last seen · Chapter 2")
+        past.focus()
+        past.press("Enter")
+        here.tap()
+        calls = page.evaluate("window.mapChecks.filter(([method])=>method!=='SetTilesAvailable')")
+        assert calls == [["InspectMarker", "hill"], ["InspectMarker", "port"]], calls
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        canvas.evaluate("async el => (await import('/reader-geography.js')).unmount(el)")
+
 
 def main():
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
-        page = browser.new_page()
+        page = browser.new_page(has_touch=True)
         page.set_content("""<!doctype html>
             <div class="reading-room" data-panel="Map">
                 <button class="reader-tab" data-observe="read">Read</button>
@@ -99,9 +132,16 @@ def main():
         check_map(False)  # Resizing the page can put the arrival below the fold again.
         passage.evaluate("p => { p.replaceChildren(); delete p.dataset.beforeArrival; delete p.dataset.soundEnd; }")
         check_map(True)  # A scene without a transition needs no wait state.
+        passage.evaluate("p => p.dataset.mapAfter = '8'")
+        check_map(False)
+        passage.evaluate("p => {p.dataset.soundEnd = '4';p.dataset.beforeMap='';}")
+        check_map(False)
+        passage.evaluate("p => {p.dataset.soundEnd = '9';delete p.dataset.beforeMap;}")
+        check_map(True)
         check_tooltips(page)
+        check_witnesses(page)
         browser.close()
-    print("Passed map arrival checks and marker tooltip sizing on hover and keyboard focus.")
+    print("Passed map arrival and evidence boundaries, tooltips, reference paths and character inspection at narrow widths and 200% root text.")
 
 
 if __name__ == "__main__":

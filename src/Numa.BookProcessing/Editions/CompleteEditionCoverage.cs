@@ -40,7 +40,10 @@ internal static class CompleteEditionCoverage
             sceneSoundDefaults=narrative.Where(s=>s.Ambience is not null).GroupBy(s=>s.Ambience!).ToDictionary(g=>g.Key,g=>g.Count()),
             chapterSound };
         File.WriteAllBytes(Path.Combine(directory,"authoring","coverage.json"),JsonSerializer.SerializeToUtf8Bytes(report,new JsonSerializerOptions{WriteIndented=true}));
-        var detail=$"{source.Chapters.Count} complete source sections, {routeIds.Count-1} playable characters and {roleScenes} character scenes.";
-        return draft.Voice is null ? detail : $"{detail} {sectionBranches} sections have prewritten explorations.";
+        static string Count(int value, string noun) => $"{value} {noun}{(value == 1 ? "" : "s")}";
+        var detail = $"{Count(source.Chapters.Count, "complete source section")}, " +
+                     $"{Count(routeIds.Count - 1, "playable character")} and {Count(roleScenes, "character scene")}.";
+        return draft.Voice is null ? detail :
+            $"{detail} {Count(sectionBranches, "section")} {(sectionBranches == 1 ? "has" : "have")} prewritten explorations.";
     }
 }

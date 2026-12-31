@@ -35,6 +35,7 @@ public static class PublicationReadiness
         string ReviewEvidence, int? PriorityFindings, int? UnresolvedArtwork)
     {
         public EditionBehavior? Behavior { get; init; }
+        public GeographyCoverage? Geography { get; init; }
         public bool ReviewClear => ReviewEvidence == "current" && PriorityFindings == 0 && UnresolvedArtwork == 0;
     }
 
@@ -112,7 +113,11 @@ public static class PublicationReadiness
         }
         var sounds = book.SoundFiles?.Count ?? 0;
         return new(1, book.Id, book.Edition, edition.Digest, stamp, count, edition.SharedStories.Count,
-            edition.Assets.Count - sounds, sounds, status, priority, unresolved) { Behavior = EditionBehavior.Inspect(book) };
+            edition.Assets.Count - sounds, sounds, status, priority, unresolved)
+        {
+            Behavior=EditionBehavior.Inspect(book),
+            Geography=GeographyCoverage.Measure(book,edition.Geography)
+        };
 
         void CheckOpening(Reading reading)
         {

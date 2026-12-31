@@ -39,8 +39,8 @@
     <div class="conversation-controls">
         @if (View.Plans is not null)
         {
-            <button type="button" class="button button-secondary" data-scene-request disabled="@Busy"
-                    @onclick='() => Run.InvokeAsync("stay silent")'>Stay silent</button>
+            <DecisionButton Label="Stay silent" Busy="Busy" Selected='@(SelectedStep == "stay silent")'
+                            Select='() => Run.InvokeAsync("stay silent")' />
         }
         <button type="button" class="button button-secondary" disabled="@Busy" @onclick="ToggleAction">
             @(Acting ? "Return to conversation" : "Do something else")
@@ -52,7 +52,7 @@
             @for (int i = 0; i < Suggestions.Count; i++)
             {
                 var choice = Suggestions[i];
-                <DecisionButton Number="@(i+1)" Label="@choice.Label" Busy="Busy" Hint="@View.DecisionHints.GetValueOrDefault(choice.Id)"
+                <DecisionButton Number="@(i+1)" Label="@choice.Label" Busy="Busy" Hint="@View.HintFor(choice)" Selected="@(Selected == choice)"
                                 Select="() => Choose.InvokeAsync(choice)" />
             }
         </div>
@@ -66,6 +66,8 @@
     [Parameter] public bool Busy { get; set; }
     [Parameter] public bool HideArt { get; set; }
     [Parameter] public bool Acting { get; set; }
+    [Parameter] public string? SelectedStep { get; set; }
+    [Parameter] public ChoiceCard? Selected { get; set; }
     [Parameter] public int SourceSegment { get; set; }
     [Parameter] public string? MediaToken { get; set; }
     [Parameter, EditorRequired] public EventCallback End { get; set; }

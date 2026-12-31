@@ -14,6 +14,8 @@ public static class WritingContract
     private static readonly JsonElement WithSpeech = Draft(true);
     private static readonly JsonElement Verdict = Review();
     private static readonly JsonElement Connection = ConnectionSelection();
+    private static readonly JsonElement ExchangeScores = Observations(false);
+    private static readonly JsonElement ConductScores = Observations(true);
     private static readonly JsonElement ReplyApproval = JsonSerializer.SerializeToElement(Shape(new()
         { ["approved"]=new { type="boolean" } }));
     private static readonly JsonElement ReplyWording = JsonSerializer.SerializeToElement(Shape(new()
@@ -27,18 +29,51 @@ public static class WritingContract
         ["kind"] = new { type = "string" }, ["basis"] = new { type = "string" }
     }));
 
+    // Reserve room for the schema, response, and chat template on the smaller
+    // CPU worker. Larger inputs stay on the reader without any truncation.
+    public static bool Classification(string instruction,JsonElement input,int tokens) =>
+        tokens is >0 and <=650 && input.ValueKind==JsonValueKind.Object &&
+        (input.TryGetProperty("deliveredExchange",out _) || input.TryGetProperty("deliveredConduct",out _) ||
+            input.TryGetProperty("considerBehavior",out var flag) && flag.ValueKind==JsonValueKind.True &&
+            input.TryGetProperty("candidates",out _) && input.TryGetProperty("passage",out _)) &&
+        System.Text.Encoding.UTF8.GetByteCount(instruction)+System.Text.Encoding.UTF8.GetByteCount(input.GetRawText())<=8192;
+
     // A provider can constrain these responses without changing the JSON
     // expected for other uses of the same prose or reasoning models.
     public static JsonElement? Schema(StoryTask task,JsonElement input)
     {
         if (input.ValueKind != JsonValueKind.Object) return null;
+        if (AgentContract.Schema(task,input) is { } agent) return agent;
+        if (task == StoryTask.Reasoning && input.TryGetProperty("deliveredExchange", out _)) return ExchangeScores;
+        if (task == StoryTask.Reasoning && input.TryGetProperty("deliveredConduct", out _)) return ConductScores;
+        if (input.TryGetProperty("reachedPassage",out _))
+            return task switch
+            {
+                StoryTask.Prose => PassageReconciliation.ProposalSchema,
+                StoryTask.Reasoning => PassageReconciliation.ReviewSchema,
+                _ => null
+            };
         if (ReplySelection(task,input))
             return task==StoryTask.Reasoning ? ReplyApproval :
                 input.TryGetProperty("referenceReply",out _) ? ReplyWording :
                 ReplySelections[input.GetProperty("replyChoices").GetArrayLength()-2];
         if (task == StoryTask.Prose && input.TryGetProperty("approvedOutcome",out var outcome) &&
             outcome.ValueKind == JsonValueKind.String && input.TryGetProperty("result",out _))
-            return HasSpeech(outcome.GetString()!) ? WithSpeech : Narrative;
+        {
+            if (HasSpeech(outcome.GetString()!)) return WithSpeech;
+            if (input.TryGetProperty("availableConsultations",out var options) &&
+                options.ValueKind==JsonValueKind.Array && options.GetArrayLength() is >0 and <=4 &&
+                options.EnumerateArray().All(item=>item.ValueKind==JsonValueKind.String &&
+                    item.GetString() is "memory" or "continuity" or "character" or "direction"))
+            {
+                var question=Shape(new() { ["ask"]=new { type="string",@enum=options } });
+                return JsonSerializer.SerializeToElement(Shape(new()
+                {
+                    ["passage"]=new { anyOf=new object[] { new {type="string"},question } }
+                }));
+            }
+            return Narrative;
+        }
         if (task == StoryTask.Reasoning && input.TryGetProperty("candidatePassage",out _) &&
             input.TryGetProperty("resolution",out _) && input.TryGetProperty("literaryRequired",out _))
             return Verdict;
@@ -96,6 +131,30 @@ public static class WritingContract
     {
         type="object",properties=fields,required=fields.Keys.ToArray(),additionalProperties=false
     };
+
+    private static JsonElement Observations(bool conduct)
+    {
+        var fields = new Dictionary<string, object>
+        {
+            ["trait"] = new { type = "string", @enum = CommittedProfileReader.Traits },
+            ["value"] = new { type = "integer", minimum = 0, maximum = 100 },
+            ["confidence"] = new { type = "integer", minimum = 1, maximum = 100 }
+        };
+        if (conduct)
+        {
+            fields["performer"] = new { type = "string", minLength = 1, maxLength = 120 };
+            fields["line"] = new { type = "integer", minimum = 1, maximum = 16 };
+        }
+        else
+        {
+            fields["isReply"] = new { type = "boolean" };
+            fields["evidence"] = new { type = "string", minLength = 1, maxLength = 160 };
+        }
+        return JsonSerializer.SerializeToElement(Shape(new()
+        {
+            ["scores"] = new { type = "array", maxItems = conduct ? 3 : 4, items = Shape(fields) }
+        }));
+    }
 
     private static JsonElement Draft(bool speech)
     {

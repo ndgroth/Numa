@@ -33,17 +33,15 @@ Both packages undergo the same offline Studio playtests. An altered route, recei
 
 ## 13 December 2026 run
 
-The latest eight local packages were processed as separate 2.0.0 candidates. Each passed validation and each matched path was replayed from the saved report.
+The table summarizes six local packages processed as separate 2.0.0 candidates. Each passed validation and each matched path was replayed from the saved report.
 
 | Source | New speaker spans | New sound cues | Scenes with a new motif | Matching paths | Commands replayed |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Nika 1.10.3 | 0 | 0 | 138 | 17 | 345 |
-| The Last Beacon 1.1.0 | 0 | 0 | 3 | 13 | 47 |
 | Tom Sawyer 1.3.0 | 192 | 1 | 27 | 15 | 194 |
-| War and Peace 1.3.0 | 2,025 | 24 | 109 | 13 | 545 |
 | Four one-scene catalogue samples | 0 | 0 | 0 | 8 | 0 |
-| **Total** | **2,217** | **25** | **277** | **66** | **1,131** |
+| **Total** | **192** | **1** | **165** | **40** | **539** |
 
 The four samples opened immediately at their endings. The counts measure preparation and replay. No human voice or music review was performed. [Upgrade checks](../tests/Numa.Checks/BookProcessing/Publication/UpgradeChecks.cs) verify that a reading opened before a new edition still resolves to its original digest and can take the same next action after reload.
 
-The editorial scan found 1,025 passage references for review, including 7 in Nika, 2 in The Last Beacon, 148 in Tom Sawyer and 868 in War and Peace. No references were omitted. These are possible clues. They did not alter the actions available to readers.
+The editorial scan found 155 passage references for review across the listed sources, including 7 in Nika and 148 in Tom Sawyer. No references were omitted. These are possible clues. They did not alter the actions available to readers.

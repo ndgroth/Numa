@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Numa.Intelligence/Numa.Intelligence.csproj" />
+    <InternalsVisibleTo Include="Numa.Training" />
+    <PackageReference Include="Microsoft.ML" Version="6.0.0" />
+    <!-- Explicitly include native support for SSA and both tree trainers.
+         Keep the remaining optional AutoML native trainers out of reader hosts. -->
+    <PackageReference Include="Microsoft.ML.TimeSeries" Version="6.0.0" />
+    <PackageReference Include="Microsoft.ML.FastTree" Version="6.0.0" />
+    <PackageReference Include="Microsoft.ML.LightGbm" Version="6.0.0" />
+    <PackageReference Include="Microsoft.ML.AutoML" Version="0.24.0" ExcludeAssets="native" />
+  </ItemGroup>
+</Project>

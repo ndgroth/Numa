@@ -52,8 +52,8 @@ internal static class JournalPathChecks
     {
         var connection = NumaLocalConnection.Resolve(new ConfigurationBuilder().Build(), Environment.CurrentDirectory);
         await using var db = new PostgresReadingStore(connection);
-        var catalog = new BookCatalog(Program.LatestBookPath("gold-rush"));
-        var book = catalog.Current("gold-rush");
+        var catalog = new BookCatalog(Program.LatestBookPath(Program.NikaId));
+        var book = catalog.Current(Program.NikaId);
         using var stub = new ProviderStub();
         using var http = new HttpClient(stub);
         var (writer, menus) = ProviderStub.Services(http, false);

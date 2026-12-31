@@ -257,6 +257,16 @@ public static partial class WorldPreparation
     private static async Task<JsonObject> ReadSceneAsync(StudioModelCalls calls, string stage, string prompt,
         object input, int index, bool repair, CancellationToken token)
     {
+        // Follow-ups nest the original scene under input. Keep the existing approval or
+        // rejection when resuming, but show the actual scene number in new examples.
+        if (repair && !calls.HasCheckpoint(stage, StoryTask.Reasoning, prompt, input) &&
+            await calls.ReadRejectionAsync(stage, StoryTask.Reasoning, prompt, input, token) is null)
+        {
+            var number = index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            prompt = prompt.Replace("\"scene\":0,", $"\"scene\":{number},", StringComparison.Ordinal) +
+                "\nUse input.scenes[0].scene. Return exactly one entry in scenes with " +
+                $"\"scene\":{number} and an elements array, even when it is empty.";
+        }
         JsonObject? scene = null;
         await calls.ReadAsync<JsonElement>(stage, StoryTask.Reasoning, prompt, input, reply =>
         {

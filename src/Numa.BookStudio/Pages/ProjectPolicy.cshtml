@@ -1,0 +1,282 @@
+@model ProjectModel
+@{
+    var project = Model.Book;
+    var expected = Model.ExpectedDraft;
+}
+<div class="intro">
+    <a asp-page="/Project" asp-route-id="@project.Id">Back to manuscript</a>
+    <p class="kicker">@project.Title · Edition @project.Edition</p>
+    <h1>@(Model.Atlas==null ? "Narrative intelligence" : "Consequences across the manuscript")</h1>
+</div>
+@if (Model.Atlas!=null)
+{
+    <partial name="ProjectConsequences" model="Model" />
+    return;
+}
+@if (Model.References is { } references)
+{
+    <section class="paper" aria-labelledby="identifiers">
+        <h2 id="identifiers">Find a published ID</h2>
+        <p>Copy an exact ID into the permissions editor. This list uses the matching compiled draft.</p>
+        @if (Model.Error is { } error)
+        {
+            <p class="error" role="alert">@error</p>
+        }
+        else
+        {
+            <form method="get" asp-page="/Project" asp-route-id="@project.Id" role="search">
+                <input type="hidden" name="handler" value="PolicyReferences" />
+                <input type="hidden" name="expected" value="@expected" />
+                <div class="pair">
+                    <label>Reference type
+                        <select name="kind">
+                            <option value="character" selected="@(Model.ReferenceKind == "character")">Characters</option>
+                            <option value="scene" selected="@(Model.ReferenceKind == "scene")">Scenes</option>
+                            <option value="fact" selected="@(Model.ReferenceKind == "fact")">Facts</option>
+                            <option value="route" selected="@(Model.ReferenceKind == "route")">Movement actions</option>
+                            <option value="decision" selected="@(Model.ReferenceKind == "decision")">Unique decisions</option>
+                            <option value="epilogue" selected="@(Model.ReferenceKind == "epilogue")">Reader-visible facts</option>
+                        </select>
+                    </label>
+                    <label>Search by name, ID or chapter
+                        <input type="search" name="q" value="@Model.ReferenceSearch" maxlength="160" />
+                    </label>
+                </div>
+                <button>Find IDs</button>
+            </form>
+            @if (references.Count == 0) { <p role="status">No matches. Try another reference type or a shorter search.</p> }
+            <dl>
+                @foreach (var entry in references.Take(ProjectModel.ReferencePageSize))
+                {
+                    <dt><code>@entry.Id</code></dt>
+                    <dd>@entry.Label <small> · @entry.Detail</small></dd>
+                }
+            </dl>
+            <nav class="actions" aria-label="Reference results">
+                @if (Model.ReferencePage > 1)
+                {
+                    <a asp-page-handler="PolicyReferences" asp-route-id="@project.Id" asp-route-expected="@expected"
+                       asp-route-kind="@Model.ReferenceKind" asp-route-q="@Model.ReferenceSearch"
+                       asp-route-referencePage="@(Model.ReferencePage-1)">Previous IDs</a>
+                }
+                <span>Page @Model.ReferencePage</span>
+                @if (references.Count > ProjectModel.ReferencePageSize)
+                {
+                    <a asp-page-handler="PolicyReferences" asp-route-id="@project.Id" asp-route-expected="@expected"
+                       asp-route-kind="@Model.ReferenceKind" asp-route-q="@Model.ReferenceSearch"
+                       asp-route-referencePage="@(Model.ReferencePage+1)">More IDs</a>
+                }
+            </nav>
+        }
+    </section>
+    return;
+}
+@if (TempData["PolicyReceipt"] is string receipt) { <p class="notice" role="status">@receipt</p> }
+@if (Model.Draft?.AuthorPolicy == null)
+{
+    <p class="notice">This draft has no saved permissions yet. Review the defaults below before saving.</p>
+}
+@if (Model.Status.Busy || expected != project.Draft)
+{
+    <p class="notice">The draft is changing or a newer revision is available.
+        <a asp-page-handler="AuthorPolicy" asp-route-id="@project.Id">Open the latest revision</a> before editing.</p>
+}
+<p id="editor-error" class="error" role="alert" hidden="@(Model.Error == null)" tabindex="-1">@Model.Error</p>
+<script type="module" src="~/draft-editor.js" asp-append-version="true"></script>
+<form method="post" asp-page-handler="AuthorPolicy" asp-route-id="@project.Id" class="paper" data-draft-editor data-author-policy>
+    <input type="hidden" name="expected" value="@expected" />
+    @if (Model.Coverage?.Dimensions is {} dimensions)
+    {
+        <section data-manuscript-atlas aria-labelledby="connections-title">
+            <h2 id="connections-title">Connections across the story</h2>
+            <p>Review the evidence behind each decision and rehearse a second path. A new tab keeps your current edits here.</p>
+            <a class="button secondary" asp-page-handler="Consequences" asp-route-id="@project.Id"
+               asp-route-expected="@expected" target="_blank" rel="noopener">Explore consequences</a>
+            <details>
+                <summary>Evidence across ten dimensions</summary>
+                <p class="hint">Scores reflect the proportion of relevant sites with a recorded signal. They cannot establish literary quality or prove that a route is playable.</p>
+                <dl>
+                    @foreach (var metric in dimensions)
+                    {
+                        <dt>
+                            <a asp-page-handler="Consequences" asp-route-id="@project.Id" asp-route-expected="@expected"
+                               asp-route-dimension="@metric.Category" target="_blank" rel="noopener">@metric.Category</a>
+                        </dt>
+                        <dd>
+                            <strong>@(metric.Total==0 ? "Not applicable" : $"{metric.Covered} of {metric.Total} · {metric.Score}%")</strong>
+                            <p class="hint">@metric.Detail</p>
+                        </dd>
+                    }
+                </dl>
+            </details>
+        </section>
+    }
+    <details data-manuscript-coverage>
+        <summary>Manuscript coverage</summary>
+        @if (Model.Coverage is { } coverage)
+        {
+            <p class="hint">These figures measure authored material across the compiled draft. A reader’s available decisions depend on the route and the current situation. Some stories deliberately leave questions open.</p>
+            <dl>
+                @foreach (var signal in coverage.Signals)
+                {
+                    <dt><strong>@signal.Name</strong></dt>
+                    <dd>
+                        @if (signal.Total==0) { <span>Not applicable</span> }
+                        else
+                        {
+                            <strong>@signal.Covered of @signal.Total · @(signal.Score)%</strong>
+                            @if (signal.Covered<signal.Total)
+                            { <span> · @(signal.Total-signal.Covered) outside this measure</span> }
+                        }
+                        <p class="hint">@signal.Detail</p>
+                    </dd>
+                }
+            </dl>
+        }
+        else
+        {
+            <p class="hint">Prepare the saved draft to measure coverage and review possible connections.</p>
+        }
+    </details>
+    <h2>Permissions for this edition</h2>
+    <p>Set what an individual reading can add or change. Your existing scenes, dialogue, actions and endings remain playable.</p>
+    <div class="pair">
+        <fieldset>
+            <legend>Writing and characters</legend>
+            <label class="inline"><input asp-for="Policy.PreserveProse" /> Preserve the author’s original prose</label>
+            <label class="inline"><input asp-for="Policy.AdditionalDialogue" /> Allow additional dialogue</label>
+            <label class="inline"><input asp-for="Policy.AutonomousBehaviour" /> Allow characters to act independently</label>
+            <label class="inline"><input asp-for="Policy.NewCharacters" /> Allow new characters</label>
+            <label class="inline"><input asp-for="Policy.NewRelationships" /> Allow new relationships</label>
+            <label class="inline"><input asp-for="Policy.PersonalityChanges" /> Allow personality changes</label>
+        </fieldset>
+        <fieldset>
+            <legend>Events and routes</legend>
+            <label class="inline"><input asp-for="Policy.HistoricalChanges" /> Allow changes to established history</label>
+            <label class="inline"><input asp-for="Policy.CentralDeaths" /> Allow deaths of central characters</label>
+            <label class="inline"><input asp-for="Policy.AlternativeSequences" /> Allow alternative sequences</label>
+            <label class="inline"><input asp-for="Policy.AlternativeEndings" /> Allow alternative endings</label>
+            <label class="inline"><input asp-for="Policy.Reconvergence" /> Allow routes to rejoin the story</label>
+            <label class="inline"><input asp-for="Policy.Epilogue" /> Allow a conditional epilogue</label>
+        </fieldset>
+    </div>
+    <p class="hint">A new side story can use several permissions at once. If Studio cannot verify that it would respect a restriction, the reader keeps the prepared route.</p>
+    <h2>Protected material</h2>
+    @if (project.Build == expected)
+    {
+        <p><a asp-page-handler="PolicyReferences" asp-route-id="@project.Id" asp-route-expected="@expected"
+              rel="noopener" target="_blank">Find published IDs in a new tab</a>. Keep this editor open while you search.</p>
+    }
+    else
+    {
+        <p class="hint">Prepare the saved draft to look up IDs. Studio checks every reference against the rebuilt edition.</p>
+    }
+    <p class="hint" id="protected-help">Enter one exact ID per line. Leave a list empty to clear its protections.</p>
+    <div class="cards">
+        <label>Character IDs<textarea asp-for="Policy.ProtectedCharacters" rows="4" spellcheck="false" aria-describedby="protected-help"></textarea></label>
+        <label>Scene IDs<textarea asp-for="Policy.ProtectedScenes" rows="4" spellcheck="false" aria-describedby="protected-help"></textarea></label>
+        <label>Fact IDs<textarea asp-for="Policy.ProtectedFacts" rows="4" spellcheck="false" aria-describedby="protected-help"></textarea></label>
+    </div>
+    <fieldset>
+        <legend>Route purposes</legend>
+        <p class="hint" id="purposes-help">Give movement actions the same purpose when they serve the same goal. Use a unique action ID and up to 120 characters of private wording per line.</p>
+        <label>Movement action ID = purpose
+            <textarea asp-for="Policy.RoutePurposes" rows="4" aria-describedby="purposes-help"></textarea>
+        </label>
+    </fieldset>
+    <fieldset>
+        <legend>Passage dependencies</legend>
+        @if (Model.Coverage!=null)
+        {
+            <details data-dependency-suggestions open="@(Model.Candidate!=null)">
+                <summary>Suggested connections · @Model.Suggestions.Count</summary>
+                @if (Model.Suggestions.Count==0)
+                {
+                    <p class="hint">No additional links were found in this edition.</p>
+                }
+                else
+                {
+                    <p class="hint">Compare the decision and its authored outcome with the later passage. Only checked links are added when you save. A link asks the reader to check the earlier decision if it happened. The wording, actions and outcomes stay unchanged.</p>
+                    @foreach (var batch in Model.Suggestions.Chunk(8))
+                    {
+                        <details open="@(batch.Any(e=>e.Key==Model.Candidate))">
+                            <summary>From chapter @batch[0].SourceChapter · @batch.Length @(batch.Length==1 ? "connection" : "connections")</summary>
+                            @foreach (var proposal in batch)
+                            {
+                                <fieldset id="@("candidate-"+proposal.Key)" data-dependency-candidate>
+                                    <legend>@proposal.Viewpoint · Chapters @proposal.SourceChapter and @proposal.DestinationChapter</legend>
+                                    <p><strong>@proposal.SourceTitle</strong> · @proposal.Choice</p>
+                                    <blockquote>@proposal.Outcome</blockquote>
+                                    <p><strong>@proposal.DestinationTitle</strong></p>
+                                    <blockquote>@proposal.Link.Quote</blockquote>
+                                    <p class="hint">Match score @proposal.Confidence/100 · @proposal.Reason</p>
+                                    @if (Model.TrialLinks.TryGetValue(proposal.Link,out int index))
+                                    {
+                                        <a asp-page-handler="Consequences" asp-route-id="@project.Id" asp-route-expected="@expected"
+                                           asp-route-rehearse="@index" asp-fragment="trial" target="_blank" rel="noopener">Rehearse both paths</a>
+                                    }
+                                    <label class="inline">
+                                        <input name="Policy.Approvals" type="checkbox" value="@proposal.Key"
+                                               checked="@Model.Policy.Approvals.Contains(proposal.Key)" />
+                                        Approve this connection
+                                    </label>
+                                </fieldset>
+                            }
+                        </details>
+                    }
+                }
+            </details>
+        }
+        <p class="hint" id="dependency-help">Link an earlier choice to a later sentence even when their wording differs. Enter one link per line. Use a short quotation that occurs once in the later scene and belongs to the same viewpoint.</p>
+        <label>Source scene ID | action ID | later scene ID | exact quotation
+            <textarea asp-for="Policy.Dependencies" rows="4" aria-describedby="dependency-help"></textarea>
+        </label>
+    </fieldset>
+    <fieldset>
+        <legend>Epilogue passages</legend>
+        <p class="hint" id="epilogue-help">With the epilogue enabled, a reader can see up to three approved passages for facts their character knows at the ending. Use a reader-visible fact ID and a single paragraph of up to 1,200 characters per line. You can supply up to 128 passages.</p>
+        <label>Fact ID = approved paragraph
+            <textarea asp-for="Policy.EpiloguePassages" rows="6" aria-describedby="epilogue-help"></textarea>
+        </label>
+    </fieldset>
+    <h2>Conditional endings and correspondence</h2>
+    <p class="hint">Enable the conditional epilogue above to show these passages. Give alternatives the same group. Only the highest eligible priority in each group appears. Up to three epilogue paragraphs and eight other pieces can appear in one reading.</p>
+    <p class="hint">Use one ID per line. Include at least one required fact or confirmed decision. Every condition must hold for the same viewpoint. Save to open another blank entry, up to 64 passages.</p>
+    <input type="hidden" name="Policy.ClosingCount" value="@Model.Policy.Rules.Count" />
+    @for (int i=0; i<Model.Policy.Rules.Count; i++)
+    {
+        var row=Model.Policy.Rules[i];
+        <details data-closing-rule open="@(Model.Error!=null)">
+            <summary>@(row.Group==null ? "Add a closing passage" : $"{i+1}. {row.Group} · {row.Kind} · priority {row.Priority}")</summary>
+            <fieldset>
+                <legend>Closing passage @(i+1)</legend>
+                <div class="pair">
+                    <label>Group<input asp-for="Policy.Rules[i].Group" maxlength="80" /></label>
+                    <label>Priority<input asp-for="Policy.Rules[i].Priority" min="0" max="999" /></label>
+                    <label>Kind<select asp-for="Policy.Rules[i].Kind">
+                        <option value="epilogue">Epilogue</option>
+                        <option value="letter">Letter</option>
+                        <option value="message">Message</option>
+                        <option value="outcome">Character outcome</option>
+                        <option value="reply">Answer to a question</option>
+                    </select></label>
+                    <label>Character ID (leave blank for an epilogue)<input asp-for="Policy.Rules[i].Character" spellcheck="false" /></label>
+                </div>
+                <div class="cards">
+                    <label>Required facts<textarea asp-for="Policy.Rules[i].Requires" rows="2" spellcheck="false"></textarea></label>
+                    <label>Excluded facts<textarea asp-for="Policy.Rules[i].Forbids" rows="2" spellcheck="false"></textarea></label>
+                    <label>Confirmed decisions<textarea asp-for="Policy.Rules[i].Decisions" rows="2" spellcheck="false"></textarea></label>
+                </div>
+                <label>Question (answers only)<input asp-for="Policy.Rules[i].Question" maxlength="240" /></label>
+                <label>Approved paragraph<textarea asp-for="Policy.Rules[i].Text" maxlength="1600" rows="4"></textarea></label>
+                <label class="inline"><input asp-for="Policy.Rules[i].Remove" /> Remove this passage on save</label>
+            </fieldset>
+        </details>
+    }
+    <p class="hint">Saving validates the references and rebuilds this draft for review. Publication is a separate step.</p>
+    <div class="actions editor-actions">
+        <span role="status"></span>
+        <a asp-page="/Project" asp-route-id="@project.Id">Cancel</a>
+        <button disabled="@(Model.Status.Busy || expected != project.Draft)">Save permissions and validate</button>
+    </div>
+</form>

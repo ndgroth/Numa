@@ -1,0 +1,190 @@
+@namespace Numa.Web.Components.Pages
+@using Numa.Core
+
+<details class="ai-exchanges ai-observatory" data-character-observatory>
+    <summary><strong>Character observatory</strong><span>@Reading.Characters.Count @(Reading.Characters.Count == 1 ? "perspective" : "perspectives")</span></summary>
+    @if (Reading.Characters.Count == 0)
+    {
+        <p class="desk-note">No character evidence available yet.</p>
+    }
+    else
+    {
+        var person = Reading.Characters[selected];
+        var outlook = CharacterForecast.For(person);
+        <label class="observatory-picker">
+            Relationship
+            <select @bind="selected">
+                @for (int i = 0; i < Reading.Characters.Count; i++)
+                {
+                    var pair = Reading.Characters[i];
+                    <option value="@i">@pair.Name toward @pair.Toward</option>
+                }
+            </select>
+        </label>
+        <div @key="selected" class="observatory-view">
+            <section data-character-forecast>
+                <h4>Possible next response</h4>
+                <p>@outlook.Relationship</p>
+                <p class="desk-note">@outlook.Continuity @outlook.Emotion</p>
+            </section>
+            @if (person.Mind.Conversation is { } dialogue)
+            {
+                <h4>Conversation</h4>
+                <p>@dialogue.Stage · @dialogue.Channel · @dialogue.Exchanges exchanges · @dialogue.Resistance</p>
+                <p class="desk-note">Turns @dialogue.Since to @dialogue.Latest · @(dialogue.CanContinue ? "Can continue" : "Closed")</p>
+            }
+            @if (person.Mind.Expectation is { } expectation)
+            {
+                <h4>What @person.Name expects</h4>
+                <p>@expectation.Expected · @expectation.Status · @expectation.Confidence% confidence from @expectation.Samples observations</p>
+                @if (expectation.ChallengedAt is { } challenge)
+                {
+                    <p class="desk-note">Challenged on turn @challenge.</p>
+                }
+            }
+            @foreach (var belief in person.Mind.Interpretations.TakeLast(6))
+            {
+                <p>Turn @belief.Revision · @belief.Signal · @belief.Meaning · @belief.Impulse · @belief.Status (@belief.Confidence%)</p>
+            }
+            @if (person.Mind.Timeline.Count>0)
+            {
+                <h4>Independent activity</h4>
+                @foreach (var entry in person.Mind.Timeline.TakeLast(8))
+                {
+                    <p>Minute @entry.Minute · @entry.Kind · @entry.Result · Exchanges @entry.Exchanges</p>
+                }
+            }
+            @if (person.Journey is { } journey)
+            {
+                var points = journey.TurningPoints.Where(t => t > 0 && t <= Reading.Turns).Distinct().Order().ToArray();
+                <figure class="observatory-journey" data-relationship-journey>
+                    <figcaption>
+                        <strong>@person.Name toward @person.Toward</strong>
+                        <span>@journey.Course</span>
+                    </figcaption>
+                    <svg viewBox="0 0 480 36" role="img" aria-label="Relationship history from turn @journey.FirstTurn to turn @journey.LatestTurn">
+                        <line x1="13" y1="18" x2="467" y2="18" class="observatory-scale" />
+                        <line x1="@X(journey.FirstTurn)" y1="18" x2="@X(journey.LatestTurn)" y2="18" class="observatory-span" />
+                        @foreach (int turn in points)
+                        {
+                            <circle cx="@X(turn)" cy="18" r="6" />
+                        }
+                        <path d="M 0 -11 L 10 0 L 0 11 L -10 0 Z" transform="translate(@X(journey.LatestTurn) 18)" />
+                    </svg>
+                    <div class="observatory-axis"><span>Turn 1</span><span>Turn @Reading.Turns</span></div>
+                    <p class="desk-note">Recorded on @(points.Length == 1 ? "turn" : "turns") @(string.Join(", ",points)). The diamond marks the latest change.</p>
+                    <dl class="ai-job-metrics">
+                        <div><dt>Acts of support</dt><dd>@journey.ActsOfSupport</dd></div>
+                        <div><dt>Open incidents</dt><dd>@journey.OpenIncidents</dd></div>
+                    </dl>
+                </figure>
+            }
+            else
+            {
+                <p class="desk-note">No relationship changes recorded for this pair.</p>
+            }
+            <h4>How information travelled</h4>
+            @if (person.Paths.Count == 0)
+            {
+                <p class="desk-note">No verified exchanges leading to @person.Name.</p>
+            }
+            @foreach (var path in person.Paths.Take(4))
+            {
+                <div class="observatory-path" data-information-path>
+                    <strong>@Status(path.Status)</strong>
+                    <ol>
+                        @foreach (var step in path.Steps.Take(4))
+                        {
+                            <li>
+                                <span>Turn @step.Revision · Minute @step.Minute</span>
+                                <b>@Name(step.From) to @Name(step.To)</b>
+                                @Kind(step.Kind)
+                            </li>
+                        }
+                    </ol>
+                </div>
+            }
+            <h4>Personal projects</h4>
+            @if (person.Mind.Projects.Count == 0)
+            {
+                <p class="desk-note">No verified projects for this perspective.</p>
+            }
+            @foreach (var project in person.Mind.Projects)
+            {
+                <div class="observatory-project" data-personal-project>
+                    <strong>@Cap(project.Goal)</strong> · @project.Status
+                    <p>@Cap(project.Strategy)@(project.Relationship == null ? "" : " · " + project.Relationship)</p>
+                    @if (project.Deadline is int deadline && project.UnderPressure(person.Mind.Minute))
+                    {
+                        var left = deadline - person.Mind.Minute;
+                        <p class="observatory-due">@(left == 0 ? "Due now" : left == 1 ? "1 story minute left" : $"{left} story minutes left")</p>
+                    }
+                    <dl class="ai-job-metrics">
+                        <div><dt>Started</dt><dd>Turn @project.Started</dd></div>
+                        <div><dt>Last update</dt><dd>Turn @project.Updated</dd></div>
+                        <div><dt>Recorded steps</dt><dd>@project.Progress</dd></div>
+                        @if (project.Deadline is int due)
+                        {
+                            <div><dt>Deadline</dt><dd>Minute @due</dd></div>
+                        }
+                    </dl>
+                </div>
+            }
+        </div>
+        <table class="observatory-matrix" data-knowledge-matrix>
+            <caption>Current knowledge</caption>
+            <thead>
+                <tr><th scope="col">Person</th><th scope="col">Direct</th><th scope="col">Believed</th><th scope="col">Disputed</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var actor in Reading.Characters.DistinctBy(c => c.Mind.ActorId))
+                {
+                    var accounts = actor.Accounts.Where(a => !a.Confidential && a.ActorId == actor.Mind.ActorId &&
+                        a.Disclosure != "protected" && a.Revision > 0 && a.Revision <= Reading.Turns).ToArray();
+                    var direct = accounts.Count(a => a.Status is "observed" or "heard");
+                    var believed = accounts.Count(a => a.Status == "believed");
+                    var disputed = accounts.Count(a => a.Status == "disputed");
+                    <tr>
+                        <th scope="row">@actor.Name</th>
+                        <td class="@(direct>0 ? "observatory-evidence" : null)">@direct</td>
+                        <td class="@(believed>0 ? "observatory-evidence" : null)">@believed</td>
+                        <td class="@(disputed>0 ? "observatory-dispute" : null)">@disputed</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        <p class="desk-note">Direct accounts include observations and words heard first-hand. The counts exclude confidential and retired accounts.</p>
+    }
+</details>
+
+@code {
+    [Parameter, EditorRequired] public ReadingInspection Reading { get; set; } = null!;
+    private int selected;
+    private ReadingInspection? prior;
+
+    protected override void OnParametersSet()
+    {
+        if (!ReferenceEquals(prior,Reading)) selected = 0;
+        prior = Reading;
+    }
+
+    private long X(int turn) => 13 + 454L * Math.Clamp(turn-1,0,Math.Max(0,Reading.Turns-1)) / Math.Max(1,Reading.Turns-1);
+
+    // The path carries private IDs. Only the inspection's already recognized
+    // names can label a hop, and neither a topic nor a quotation is needed.
+    private string Name(string id) =>
+        Reading.Characters.FirstOrDefault(c => c.Mind.ActorId == id)?.Name ??
+        Reading.Characters.FirstOrDefault(c => c.Mind.TargetId == id)?.Toward ?? "Another speaker";
+
+    private static string Cap(string text) => text.Length==0 ? "" : char.ToUpperInvariant(text[0])+text[1..];
+    private static string Status(string status) => status switch
+    {
+        "in use" => "In use", "superseded" => "Superseded", "other evidence preferred" => "Other evidence preferred",
+        _ => "Unresolved"
+    };
+    private static string Kind(string kind) => kind switch
+    {
+        "answer" => "Answer", "question" => "Question", "correction" => "Correction",
+        "different interpretation" => "Different interpretation", "report" => "Report", _ => "Exchange"
+    };
+}

@@ -11,8 +11,38 @@ internal static class EncounterMemory
 
     internal static bool Visible(BookEdition book, Scene scene, Reading state, StoryAction action, EncounterIndex.Link link) =>
         !state.Facts.Contains(link.Knowledge) && !state.Facts.Contains(link.Cue) && Usable(scene, state, action) &&
-        EncounterIndex.Cited(SceneContinuity.Passage(scene, state), link.Detail) &&
-        PassageSafety.Allows(book, scene, state, link.Detail);
+        VisibleDetail(book, scene, state, link.Detail);
+
+    private static bool VisibleDetail(BookEdition book, Scene scene, Reading state, string detail) =>
+        EncounterIndex.Cited(SceneContinuity.Passage(scene, state), detail) &&
+        PassageSafety.Allows(book, scene, state, detail);
+
+    // Some editions have no separate continuation. Preserve the actual eligible
+    // link, including its cost and effects, even when it closes the character's route.
+    internal static void KeepSoleExit(BookEdition book, Scene scene, Reading state, List<StoryAction> available)
+    {
+        if (!ReaderIntentions.Available(scene, state)) return;
+        var exit = -1;
+        for (var i = 0; i < available.Count; i++)
+        {
+            var action = available[i];
+            if (action.To is not { } to || to == scene.Id || book.FindScene(to) is not { } next ||
+                next.ViewpointId != scene.ViewpointId || next.HistoryScope != scene.HistoryScope) continue;
+            if (exit >= 0 || !ReadingControls.Memory(action)) return;
+            exit = i;
+        }
+        if (exit < 0) return;
+        var link = available[exit];
+        if (!scene.Actions.Contains(link) || EncounterIndex.CitedKnowledge(book, scene, link) is not { } fact ||
+            !VisibleDetail(book, scene, state, fact.Label)) return;
+        var label = KeepLabel(StoryEnvironment.French(book));
+        if (!available.Any(a => a.Label == label)) available[exit] = link.ForEncounter(label);
+    }
+
+    internal static string KeepLabel(bool french, bool question = false, bool quoted = false) =>
+        french ? "Garder ce souvenir et continuer" :
+        question ? "Remember the question and continue" :
+        quoted ? "Keep the exact words in mind and continue" : "Keep this detail in mind and continue";
 
     internal static bool Consider(BookEdition book, Scene scene, Reading state, StoryAction action,
         List<StoryAction> available, EncounterIndex.Link link)
@@ -42,10 +72,7 @@ internal static class EncounterMemory
         var french = StoryEnvironment.French(book);
         if (state.Turns.LastOrDefault() is { } turn && turn.ActionId == id && turn.FromSceneId == scene.Id)
         {
-            var keep = !ReadingControls.Memory(action) ? action.Label :
-                french ? "Garder ce souvenir et continuer" :
-                question ? "Remember the question and continue" :
-                quote != null ? "Keep the exact words in mind and continue" : "Keep this detail in mind and continue";
+            var keep = ReadingControls.Memory(action) ? KeepLabel(french, question, quote != null) : action.Label;
             if (!available.Any(a => a != action && a.Label == keep)) available[available.IndexOf(action)] = action.ForEncounter(keep);
             return true;
         }

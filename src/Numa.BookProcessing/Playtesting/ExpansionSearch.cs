@@ -79,7 +79,7 @@ internal static class ExpansionSearch
         using var http=LiterarySpecialists.LocalThemeClient();
         using var stop=CancellationTokenSource.CreateLinkedTokenSource(token);
         stop.CancelAfter(TimeSpan.FromMinutes(2));
-        var model=await OllamaStoryEmbeddings.InstalledAsync(http,reference.Model,stop.Token);
+        var model=await LlamaServer.InstalledAsync(http,reference.Model,stop.Token);
         var vectors=await LiterarySpecialists.EncodeAsync(http,model.Name,
             [..reference.Examples.Select(e=>e.Passage),..targets.Select(t=>t.Text),..Situations],stop.Token);
         var ranker=new LiterarySpecialists.ThemeRanker(reference.Examples.Select((e,i)=>(e.Area,vectors[i])).ToArray());
@@ -90,7 +90,7 @@ internal static class ExpansionSearch
             var point=vectors[reference.Examples.Count+i];
             var scores=ranker.Rank(point);
             if (!scores.Any(p=>p.Area=="intimacy")) continue;
-            var similar=vectors.TakeLast(Situations.Length).Select(v=>OllamaStoryEmbeddings.Similarity(v,point)).ToArray();
+            var similar=vectors.TakeLast(Situations.Length).Select(v=>LlamaStoryEmbeddings.Similarity(v,point)).ToArray();
             var margin=similar.Take(2).Max()-similar.Skip(2).Max();
             if (margin<=0) continue;
             var caution=scores.Any(t=>t.Area is "boundaries" or "cruelty" or "authority" or "dominance");

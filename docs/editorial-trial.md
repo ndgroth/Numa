@@ -23,13 +23,13 @@ Allowed categories are `theme`, `motif`, `foreshadowing`, `subtext`, `reliabilit
 
 ## Run and score separately
 
-From the repository root, use a local Ollama model already installed on this machine. The runner connects to the loopback service. Use a fresh results directory for a new independent trial. Reusing the directory resumes validated checkpoints for the same source, model and trial protocol.
+From the repository root, start the [managed llama.cpp router](model-manager.md) and choose a registered model alias. The runner connects over loopback. Use a fresh results directory for a new independent trial. Reusing the directory resumes validated checkpoints for the same source, model and trial protocol.
 
 ```powershell
 dotnet build Numa.slnx -warnaserror
 $checks = 'tests/Numa.Checks/bin/Debug/net11.0/Numa.Checks.dll'
 $root = '../NumaData/tests/Numa.Checks/Fixtures/editorial-trial'
-dotnet $checks --editorial-trial "$root/orbit.md" qwen3.5:9b '../NumaData/local/editorial-trial/measurements'
+dotnet $checks --editorial-trial "$root/orbit.md" qwen35-9b '../NumaData/local/editorial-trial/measurements'
 ```
 
 The runner imports the text, scans the cast and passages, performs the close and whole-book readings, reviews connections and character studies, builds a temporary edition and runs its playtests. It uses automatic viewpoint discovery. It does not publish an edition, generate artwork or audio, or run the separate commercial upload workflow. Model work is capped at 120 requests per invocation. The private report records the local model digest, source hash, readings, observations and playtest measurements. The temporary playable edition is removed after the run.
@@ -51,7 +51,7 @@ The direct comparison accepts two to 36 short paragraphs of up to 360 characters
 ```powershell
 $root = '../NumaData/tests/Numa.Checks/Fixtures/editorial-trial-2'
 $directory = '../NumaData/local/editorial-trial-2/paired'
-dotnet $checks --editorial-compare "$root/archive.md" $directory --local qwen3.5:9b
+dotnet $checks --editorial-compare "$root/archive.md" $directory --local qwen35-9b
 ```
 
 An authorized hosted trial uses `--openrouter-usd <ceiling>` in place of the local option. For the hosted full trial the arguments are a manuscript path, the same trial directory and the same spending option. Keep both books and both commands in one directory so they share the cumulative allowance. The trial transport permits only the two configured text models, reserves a conservative amount before every request, caps prices and records reported usage. An unconfirmed charge blocks further requests. Never reset a trial by deleting or replacing its ledger.
@@ -65,14 +65,14 @@ The hosted test uses a separate writer and critic. It does not change the defaul
 For a focused live trial on an independent manuscript, supply the text alone, an external output folder and an installed local model.
 
 ```powershell
-dotnet $checks --plan-trial '../NumaData/tests/Numa.Checks/Fixtures/consequence-first/reef.md' '../NumaData/local/consequence-first' qwen3.5:9b
+dotnet $checks --plan-trial '../NumaData/tests/Numa.Checks/Fixtures/consequence-first/reef.md' '../NumaData/local/consequence-first' qwen35-9b
 ```
 
 The trial automatically discovers viewpoints. It then tests the planning step on the original character passages, compiles a temporary edition and runs the playtest. This isolates planning from a full import. No previous character study, answer key or hand-written decision is supplied. The trial accepts 2 to 36 short paragraphs. With `--exchange`, use the file procedure below with separate evaluators for planner, opening and jury requests. Only the planner and jury may see the later passage. Do not send an opening writer earlier replies, later actions or the rest of the manuscript.
 
 ## Rehearsing a decision
 
-Use `--character-decisions` for the offline profile, planning, playtest, privacy and correction checks. To replay a completed import, supply the original manuscript, the matching import checkpoint directory containing its private report, a separate output directory and a local Ollama model.
+Use `--character-decisions` for the offline profile, planning, playtest, privacy and correction checks. To replay a completed import, supply the original manuscript, the matching import checkpoint directory containing its private report, a separate output directory and a registered local model.
 
 ```powershell
 dotnet $checks --decision-rehearsal $manuscript $checkpoints $output $model
@@ -89,7 +89,7 @@ Use a fresh output directory for each experiment. Run the independent assessment
 ```powershell
 $root = '../NumaData/tests/Numa.Checks/Fixtures/independent-reading'
 $out = '../NumaData/local/independent-reading/new-test'
-dotnet $checks --causal-trial "$root/first-batch.md" $out 'qwen3.5:9b' --critic 'mistral:latest'
+dotnet $checks --causal-trial "$root/first-batch.md" $out 'qwen35-9b' --critic 'mistral'
 dotnet $checks --causal-score "$root/first-batch.md" '<result.json path>' "$root/first-batch.expected.json"
 ```
 
@@ -218,8 +218,8 @@ A mixed trial can replay the two local readings from a previous `--causal-trial`
 $root = '../NumaData/tests/Numa.Checks/Fixtures/independent-reading'
 $baseline = '../NumaData/local/independent-reading/reviewed'
 $assisted = '../NumaData/local/assisted-reading'
-dotnet $checks --specialist-trial "$root/first-batch.md" $baseline $assisted 'qwen3.5:9b' 'mistral:latest'
-dotnet $checks --specialist-future "$assisted/ending" 'mistral:latest'
+dotnet $checks --specialist-trial "$root/first-batch.md" $baseline $assisted 'qwen35-9b' 'mistral'
+dotnet $checks --specialist-future "$assisted/ending" 'mistral'
 ```
 
 Give each new request to an independent reader, save the matching `.reply.json` and repeat the same command until no requests are pending. A disputed pair can prompt a further check if a quotation cannot be found. The future trial uses the existing beacon fixture and redirects only an eligible revision to the file exchange. Its local critic must still approve the revision. The trials simulate USD 0.04 per specialist request and a USD 0.10 ceiling. Those numbers exercise accounting and are unrelated to any provider tariff.
@@ -233,8 +233,8 @@ Run `--literary-specialists` and `--editorial-direction` for offline checks. The
 ```powershell
 $source = '../NumaData/tests/Numa.Checks/Fixtures/specialist-readers/fresh.md'
 dotnet $checks --reader-specialists $source '../NumaData/local/specialist-readers'
-$novel = '../NumaData/Founding-Collection/06 - The War of the Worlds/manuscript.md'
-dotnet $checks --specialist-novel $novel '../NumaData/local/novel-benchmark' --local 'mistral:latest' 'qwen3.5:9b' 'phi4-mini:latest'
+$novel = '../NumaData/Books/Book06TheWarOfTheWorlds/manuscript.md'
+dotnet $checks --specialist-novel $novel '../NumaData/local/novel-benchmark' --local 'mistral' 'qwen35-9b' 'phi4-mini'
 ```
 
 In the file trial, give each group of requests to a separate reader. Start with `writer`, then `critic`, then `arbiter` if requested. Give the arbiter only the matching request files. Save each answer as the adjacent `.reply.json` and repeat the command until no requests remain. The resulting `readings.json` includes the private study, the number of response changes applied and measurements of both editions. A dispute can have an editorial resolution while the playable response stays the same.
@@ -248,7 +248,7 @@ Run `--alternative-futures` for offline checks of automatic preparation, charact
 The following trial isolates the writing and review of a future. It supplies a six-section story, a reviewed intervention and the evidence connecting an arrival to a later log entry. It does not measure whether an import can discover those connections unaided. Use an external directory for the private proposals and results.
 
 ```powershell
-dotnet $checks --future-trial '../NumaData/local/future-trial' 'qwen3.5:9b'
+dotnet $checks --future-trial '../NumaData/local/future-trial' 'qwen35-9b'
 dotnet $checks --future-trial '../NumaData/local/future-trial' --exchange
 ```
 

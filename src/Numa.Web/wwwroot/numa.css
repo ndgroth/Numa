@@ -1,0 +1,365 @@
+/* Numa foundations. Both hosts load this file before feature layouts. */
+:root {
+    color-scheme: light;
+    --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    --serif: Georgia, "Times New Roman", serif;
+    --small: .875rem;
+    --label: 600 .9rem/1.35 var(--sans);
+    --title: 400 clamp(2.15rem, 3.2vw, 3rem)/1.12 var(--serif);
+    --section: 400 1.55rem/1.2 var(--serif);
+    --standard-paper: #f7f6f2;
+    --paper: var(--standard-paper);
+    --ink: #1b2b3b;
+    --muted: #526170;
+    --surface: #fff;
+    --tint: #e9eef1;
+    --navy: #183650;
+    --hover: #102639;
+    --on-action: #fff;
+    --red: #b1273e;
+    --red-ink: #982037;
+    --red-tint: #fbeef0;
+    --line: #d6dadd;
+    --control-line: #818d98;
+    --focus-ring: #ad243d;
+    --success: #226354;
+    --comparison: #275969;
+    --comparison-tint: #e9f1f3;
+    --scale-mid: #c9e0e5;
+    --scale-high: #a1c7d0;
+    --rail: rgb(12 29 47 / 68%);
+    --on-rail: #f8fafc;
+    --marker: #ff6477;
+    --dialog-shade: #0c1a28;
+    --dialog-scrim: rgb(6 16 28 / 48%);
+    --dialog-shadow: 0 1.2rem 5rem #08182b38, 0 3px 12px #08182b14;
+    --space-1: .25rem;
+    --space-2: .5rem;
+    --space-3: .75rem;
+    --space-4: 1rem;
+    --space-5: 1.5rem;
+    --space-6: 2rem;
+    --gutter: clamp(1rem, 3.6vw, 4rem);
+    --panel-pad: clamp(1rem, 2.2vw, 2rem);
+    --radius: .48rem;
+    --panel-radius: .85rem;
+    --control: 2.75rem;
+    --icon: 1.22rem;
+    --ease: 150ms ease-out;
+}
+:where(.studio, [data-density=compact]) { --control: 2.375rem; --panel-pad: clamp(1rem,1.8vw,1.65rem); }
+[data-density=comfortable] { --control: 2.75rem; }
+[data-density=tv] { --control: 3.25rem; --icon: 1.5rem; }
+@media (pointer:coarse) {
+    :root, .studio, [data-density=compact] { --control: max(44px, 2.75rem); }
+}
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; color: var(--ink); background: var(--paper); font: 1rem/1.5 var(--sans); }
+:where(button, input, select, textarea) { font: inherit; color: inherit; }
+:where(input, progress, meter) { accent-color: var(--navy); }
+:where(input[type=number], output, time, td, th) { font-variant-numeric: tabular-nums; }
+:where(button, summary, select, input[type=checkbox], input[type=radio], input[type=range]) {
+    cursor: pointer;
+    touch-action: manipulation;
+}
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 3px solid var(--focus-ring);
+    outline-offset: 3px;
+}
+:where(button, input, select, textarea):disabled { opacity: .58; cursor: default; }
+:where(button, [role=button])[aria-busy=true] { cursor: progress; }
+:where(h1,h2,h3) { color: var(--ink); font-family: var(--serif); font-weight: 400; text-wrap: balance; }
+:where(h1) { font: var(--title); letter-spacing: -.035em; }
+:where(h2) { font: var(--section); letter-spacing: -.018em; }
+:where(a) { color: var(--navy); text-underline-offset: .21em; }
+:where(.eyebrow, .kicker) {
+    color: var(--red-ink);
+    font: 650 .71rem/1.45 var(--sans);
+    text-transform: uppercase;
+    letter-spacing: .14em;
+}
+:where(.paper, .numa-panel) {
+    min-width: 0;
+    padding: var(--panel-pad);
+    border-radius: var(--panel-radius);
+    border: 1px solid var(--line);
+    background: var(--surface);
+}
+:where(.actions, .numa-actions) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+
+/* Shared browsing surfaces keep the same contrast over artwork in both applications. */
+@media screen and (forced-colors: none) and (prefers-contrast: no-preference) {
+    .studio,
+    :root:not([data-contrast=true]) body.with-backdrop :is(.library-page, .uploads-page),
+    :root:not([data-contrast=true]) body.with-backdrop:not(:has(.reading-room:not(.choosing-character), .pair-reading)) .navigation-panel {
+        color-scheme: dark;
+        --ink: #f5f7fa;
+        --muted: #c4cdd7;
+        --navy: white;
+        --on-action: #0b0e12;
+        --hover: #d8e2eb;
+        --surface: #101822;
+        --glass: rgb(10 17 25 / 82%);
+        --tint: rgb(255 255 255 / 12%);
+        --line: rgb(255 255 255 / 17%);
+        --control-line: rgb(255 255 255 / 50%);
+        --red: #ffacb3;
+        --red-ink: #ffacb3;
+        --red-tint: #39242d;
+        --rating-fill: #ffcb72;
+        --cover-stage-base: #0b0e12;
+        color: var(--ink);
+        & :focus-visible { outline-color: white; }
+        @media (prefers-reduced-transparency: reduce) {
+            --glass: var(--surface);
+        }
+    }
+}
+
+/* The same navigation component accepts Razor Pages links and Blazor buttons.
+   Surfaces supply the local inks, including the book's time-of-day lighting. */
+:where(.numa-tabs) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: .2rem;
+    min-width: 0;
+}
+.numa-tabs-rail {
+    --tab-ink: var(--on-rail);
+    --tab-active: white;
+    --tab-mark: var(--marker);
+    --tab-tint: rgb(255 255 255 / 10%);
+    --focus-ring: white;
+}
+.numa-tabs > :where(button, a), .numa-tab {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .45em;
+    min-height: var(--control);
+    max-width: 100%;
+    padding: .5rem .8rem;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--tab-ink, var(--navy));
+    font: 500 .9rem/1.35 var(--sans);
+    text-align: center;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+
+    &:is(:hover, :focus-visible):where(:not(:disabled)) {
+        background: color-mix(in srgb, var(--tab-tint, var(--tint)) 65%, transparent);
+    }
+    &:is([aria-pressed=true], [aria-current=page], [aria-selected=true]) {
+        color: var(--tab-active, var(--navy));
+        background: var(--tab-tint, var(--tint));
+        font-weight: 650;
+        box-shadow: inset 0 -2px var(--tab-mark, var(--red));
+    }
+}
+
+/* Vertical navigation keeps its place marker on the leading edge. */
+.numa-row:is([aria-pressed=true], [aria-current]:not([aria-current=false]), [aria-selected=true]),
+.numa-row:has(> [aria-pressed=true]),
+.numa-row-check:has(> :checked) + .numa-row {
+    background: var(--red-tint);
+    color: var(--red-ink);
+    box-shadow: inset 3px 0 var(--red);
+    font-weight: 650;
+
+    @media (forced-colors:active) {
+        border-inline-start: 3px solid Highlight;
+    }
+}
+.numa-choice {
+    color: var(--navy);
+    background: var(--surface);
+    font: var(--label);
+    padding: .5rem .8rem;
+    border-radius: var(--radius);
+    border: 1px solid var(--control-line);
+    min-height: var(--control);
+}
+.numa-choice:enabled:hover:not([aria-pressed=true]) { background-color: var(--tint); }
+button.numa-choice[aria-pressed=true] {
+    background: var(--red-tint);
+    border-color: var(--red);
+    color: var(--red-ink);
+    box-shadow: inset 0 0 0 1px var(--red);
+    font-weight: 650;
+}
+@media (forced-colors:active) {
+    :is(.numa-tabs > :where(a,button), .numa-tab, .numa-choice):is([aria-pressed=true], [aria-current=page], [aria-selected=true]) {
+        border-block-end: 2px solid Highlight;
+        text-decoration: underline;
+        text-underline-offset: .2em;
+    }
+}
+
+/* Controls use native interaction and form semantics in both rendering systems. */
+.button, :where(.studio, .numa-report) button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--control);
+    max-width: 100%;
+    padding: .56rem 1rem;
+    gap: var(--space-2);
+    font: var(--label);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+    border-radius: var(--radius);
+    border: 1px solid var(--navy);
+    background: var(--navy);
+    color: var(--on-action);
+}
+:is(.button, .studio button, .numa-report button):where(:not(.numa-tabs > button, .brand)):hover:enabled,
+a.button:hover { background: var(--hover); border-color: var(--hover); color: var(--on-action); }
+:is(.button, button):is(.button-secondary, .secondary, .choice) {
+    color: var(--navy);
+    background: transparent;
+    border-color: var(--control-line);
+}
+:is(.button, button):is(.button-secondary, .secondary, .choice):hover:not(:disabled) {
+    background: var(--tint);
+    color: var(--navy);
+    border-color: var(--navy);
+}
+.icon-button {
+    display: inline-grid; place-items: center; flex: none;
+    width: var(--control); height: var(--control);
+    font-size: var(--icon);
+    border: 0; border-radius: var(--radius);
+    background: transparent; color: var(--navy);
+}
+.icon-button:hover:not(:disabled) { background: var(--tint); }
+:where(input:not([type=hidden],[type=range],[type=checkbox],[type=radio],[type=submit],[type=button],[type=color]), select, textarea) {
+    min-height: var(--control); min-width: 0; max-width: 100%;
+    padding: .52rem .75rem;
+    font: 400 .9375rem/1.45 var(--sans);
+    background: var(--surface);
+    border: 1px solid var(--control-line);
+    color: var(--ink);
+    border-radius: var(--radius);
+}
+:where(input,textarea)::placeholder { color: var(--muted); opacity: 1; }
+:where(input,select,textarea):is(:user-invalid,[aria-invalid=true]) { border-color: var(--red-ink); }
+:where(input,select,textarea):focus-visible { outline-offset: 2px; }
+.button:active:not(:disabled), .icon-button:active:not(:disabled) { box-shadow: inset 0 0 0 2px currentColor; }
+:where(input[type=checkbox],input[type=radio]) { width: 1.1rem; height: 1.1rem; margin: 0; flex: none; }
+:where(input[type=range]) { min-height: 2rem; min-width: 0; max-width: 100%; }
+:where(input[type=file]) { padding: .28rem; font-size: var(--small); }
+input::file-selector-button {
+    cursor: pointer;
+    background: var(--tint); color: var(--navy);
+    padding: .4rem .8rem; margin-right: .75rem;
+    border: none; border-radius: calc(var(--radius) - 2px); font: var(--label);
+}
+:where(textarea) { resize: vertical; }
+:where(progress, meter) { width: 100%; height: .6rem; }
+:where(table) { border-collapse: collapse; width: 100%; text-align: left; }
+:where(th, td) { padding: var(--space-3); border-bottom: 1px solid var(--line); vertical-align: middle; }
+:where(th) { font: var(--label); color: var(--muted); }
+:where(.notice, .error, .feedback[role=alert]) {
+    border-inline-start: 3px solid var(--red-ink); padding: .75rem 1rem;
+    background: var(--red-tint); color: var(--ink); border-radius: 0 var(--radius) var(--radius) 0;
+}
+:where(dialog,[popover]) {
+    position: fixed; inset: 0; margin: auto;
+    max-width: calc(100dvw - 2rem); max-height: calc(100dvh - 2rem);
+    padding: var(--panel-pad); overflow: auto; overscroll-behavior: contain;
+    background: var(--surface); color: var(--ink);
+    border: 1px solid var(--line); border-radius: var(--panel-radius);
+    box-shadow: var(--dialog-shadow);
+}
+dialog::backdrop, [popover]::backdrop { background: var(--dialog-scrim); }
+@media (prefers-reduced-motion:no-preference) {
+    :where(button, a, summary, input, textarea, select) {
+        transition: background-color var(--ease), border-color var(--ease), box-shadow var(--ease);
+    }
+}
+@media (forced-colors:active) {
+    :where(.button, .icon-button, button, input, select, textarea) { border: 1px solid ButtonText; }
+    :focus-visible { outline-color: Highlight; }
+}
+
+/* Inputs and panels exposed by the two media players, including floating mode. */
+::part(audio-panel) {
+    box-sizing: border-box;
+    background: var(--surface);
+    color: var(--ink);
+    box-shadow: var(--dialog-shadow);
+    border: 1px solid var(--line);
+    border-radius: var(--panel-radius);
+    padding: var(--space-4);
+    accent-color: var(--navy);
+}
+::part(audio-level) { accent-color: var(--navy); min-height: 1.7rem; }
+::part(audio-select) {
+    border: 1px solid var(--control-line);
+    border-radius: var(--radius);
+    background-color: var(--surface);
+    color: var(--ink);
+    max-width: 62%;
+}
+numa-level {
+    display: grid;
+    grid-template-columns: auto minmax(3rem, 1fr) 4.25rem auto;
+    align-items: center;
+    gap: var(--space-2);
+    font: var(--label);
+    padding-block: .5rem;
+}
+numa-level input[type=number] { width: 100%; height: auto; padding: .5rem .3rem; text-align: center; }
+numa-level input[type=range] { width: 100%; height: var(--control); margin: 0; }
+.numa-table { overflow: auto; overscroll-behavior-inline: contain; margin-block: 1rem; }
+.numa-table :is(td, th) { padding: .65rem .8rem; }
+.numa-table th { background: var(--tint); font: var(--label); }
+.numa-table tbody tr:is(:hover, :focus-within) { background: color-mix(in srgb, var(--tint) 62%, transparent); }
+.numa-table tr:focus-within { box-shadow: inset 3px 0 var(--red); }
+.numa-table input { max-width: 100%; }
+.numa-report { margin: 0 auto; max-width: 70rem; padding: var(--gutter); line-height: 1.65; }
+.numa-report li { padding-block: .7rem; }
+.numa-report audio { vertical-align: middle; max-width: 100%; }
+.numa-report h1 { font: var(--title); }
+:where(.studio, .numa-report) .skip-link {
+    position: fixed; z-index: 20; top: .5rem; left: 1rem; padding: 1rem; background: var(--surface);
+}
+:where(.studio, .numa-report) .skip-link:not(:focus) { transform: translateY(-160%); }
+
+/* The white brand sits on the rail itself, never a separate tile. */
+:where(.studio > header, .masthead) .brand img { filter: brightness(0) invert(1); }
+@media (forced-colors:active) {
+    :where(.studio > header, .masthead) .brand img { filter: none; background: white; }
+}
+@media (prefers-reduced-transparency:reduce) {
+    :root { --rail: #102132; --dialog-scrim: #101923; }
+}
+
+/* Pending actions retain the label and reuse the button's existing icon slot. */
+button[aria-busy="true"]:not([data-turn-pending]) {
+    cursor: progress;
+    opacity: 1;
+    & > .reader-icon:first-child,
+    &:not(:has(> .reader-icon:first-child))::before {
+        content: "";
+        box-sizing: border-box;
+        display: inline-block;
+        vertical-align: middle;
+        flex: none;
+        width: 1em;
+        height: 1em;
+        border: .14em solid currentColor;
+        border-inline-start-color: transparent;
+        border-radius: 50%;
+        animation: numa-wait .8s linear infinite;
+    }
+    & > .reader-icon:first-child > * { visibility: hidden; }
+    &:not(.button):not(:has(> .reader-icon:first-child))::before { margin-inline-end: .4em; }
+}
+@keyframes numa-wait { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) {
+    button[aria-busy="true"]::before, button[aria-busy="true"] > .reader-icon { animation: none !important; }
+}

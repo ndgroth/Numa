@@ -85,7 +85,7 @@ internal static class IndependentRatings
         string pack=Guid.NewGuid().ToString("N");
         var template=typeof(IndependentRatings).Assembly.GetManifestResourceStream("Numa.Review.html")!;
         using var reader=new StreamReader(template,Encoding.UTF8);
-        var page=reader.ReadToEnd();
+        var page=reader.ReadToEnd().Replace("/*numa*/", Numa.Web.Services.ReviewStyles.Css, StringComparison.Ordinal);
         Directory.CreateDirectory(output);
         foreach(var lang in new[]{"en","fr"})
         {

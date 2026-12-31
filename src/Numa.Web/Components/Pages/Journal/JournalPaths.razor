@@ -107,7 +107,7 @@ else
             var active = View.Id == path.Id;
             var selected = comparing?.Id == path.Id;
             <li @key="path.Id" class="@(path.Depth > 5 ? "path-deep" : null)">
-                <button type="button" class="path-item" aria-current="@(active ? "true" : null)"
+                <button type="button" class="path-item numa-row" aria-current="@(active ? "true" : null)"
                         aria-pressed="@(selected ? "true" : "false")" disabled="@(active || loading)"
                         @onclick="() => Compare(path)">
                     <span class="path-label">@Label(path.Number) <strong>@(active ? "Current" : selected ? "Comparing" : "Compare")</strong></span>

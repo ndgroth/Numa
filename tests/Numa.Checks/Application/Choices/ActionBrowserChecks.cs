@@ -70,7 +70,15 @@ internal static class ActionBrowserChecks
                 ordered.Filter("district", "Vela", 6).Choices.SequenceEqual(filtered.Choices) &&
                 ordered.Clear() is { Filtered:false, Page:0 } reset && reset.Choices.SequenceEqual(browser.Choices),
                 "changing text or person and paging retain time controls while clearing restores the original order");
-            await RenderAsync(view, ordered);
+            Check.That(view.ActionChoices().SequenceEqual(original.Concat(choices)) &&
+                reader.ReviewMenuRequest(view, "The last choice", 0)?.Choice == choices[^1],
+                "the inline list preserves the saved order and includes all public additional actions");
+            var pageChoices = new ChoicePage(0, 10) { VisibleMask = 0b10100000 };
+            Check.That(reader.ReviewMenuRequest(view, "The first choice", 0, page: pageChoices)?.Choice == view.ActionChoices()[5] &&
+                reader.ReviewMenuRequest(view, "The last choice", 0, page: pageChoices)?.Choice == view.ActionChoices()[7] &&
+                reader.ReviewMenuRequest(view, "Choice 3", 0, page: pageChoices) is { Label: null },
+                "screen numbers skip hidden choices while retaining the original command identities");
+            await RenderAsync(view, selected);
             MenuReferenceChecks.CheckPage(reader, view, ordered);
             MenuReferenceChecks.CheckPage(reader, view, pages[1]);
             await Check.ThrowsAsync<InvalidOperationException>(() => reader.ChooseAsync(view.Id, view.Revision, selected.Id),
@@ -138,8 +146,8 @@ internal static class ActionBrowserChecks
 
     private static async Task GoldRushAsync()
     {
-        var catalog = new BookCatalog(Program.LatestBookPath("gold-rush"));
-        var book = catalog.Current("gold-rush").Book;
+        var catalog = new BookCatalog(Program.LatestBookPath(Program.NikaId));
+        var book = catalog.Current(Program.NikaId).Book;
         var store = new MemoryStore();
         using var provider = new ProviderStub();
         using var http = new HttpClient(provider);
@@ -162,7 +170,7 @@ internal static class ActionBrowserChecks
             "the inspected detail enters Max's knowledge and keeps the original menu without a provider call");
     }
 
-    private static async Task RenderAsync(ReadingView view, ActionBrowser browser)
+    private static async Task RenderAsync(ReadingView view, ChoiceCard selected)
     {
         await using var services = new ServiceCollection().AddLogging().BuildServiceProvider();
         await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
@@ -171,18 +179,16 @@ internal static class ActionBrowserChecks
             var component = await renderer.RenderComponentAsync<ReaderDecisions>(ParameterView.FromDictionary(
                 new Dictionary<string, object?>
                 {
-                    [nameof(ReaderDecisions.View)] = view, [nameof(ReaderDecisions.Browser)] = browser,
-                    [nameof(ReaderDecisions.BrowserChanged)] = EventCallback.Factory.Create<ActionBrowser?>(view, _ => { })
+                    [nameof(ReaderDecisions.View)] = view,
+                    [nameof(ReaderDecisions.Selected)] = selected
                 }));
-            var html = component.ToHtmlString();
-            Check.That(html.Contains("Back to choices") && html.Contains("Page 2 of") &&
-                html.Contains("Shortest first") && html.Contains("No story time passes") &&
-                html.Contains("Exclude scheduled pauses") && html.Contains("Exclude timing warnings") &&
-                html.Contains("Clear filters") && html.Split("checked").Length == 4 &&
-                html.Split("data-choice-key=").Length == browser.Choices.Count + 1 &&
-                browser.Choices.All(c => html.Contains(c.Label)) && !html.Contains("privately wants") &&
-                !view.Choices.Any(c => html.Contains($"aria-label=\"{c.Label}\"")),
-                "the reader replaces the menu with one numbered page and a way back");
+            var html = System.Net.WebUtility.HtmlDecode(component.ToHtmlString());
+            var choices = view.ActionChoices();
+            Check.That(!html.Contains("Browse actions") && !html.Contains("data-scene-request") &&
+                !html.Contains("reader-icon") && html.Split("aria-pressed=\"true\"").Length == 2 &&
+                html.Split("data-choice-key=").Length == choices.Count + 1 &&
+                choices.All(c => html.Contains(c.Label)) && !html.Contains("privately wants"),
+                "eligible rows show a single selection and only Next can submit a turn");
         });
     }
 }

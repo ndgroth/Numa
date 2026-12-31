@@ -92,6 +92,8 @@ internal static class AiCreditChecks
         Task<Guid?> Reserve(AiCreditAccess.Authorization request, int cents) =>
             database.ReserveAiCreditsAsync(request, cents, default);
 
+        Check.That(await Reserve(first with { Model = ReadingModelOption.LocalId }, 1) is null,
+            "a local-only reading cannot reserve credits");
         Check.That(await access.ReadingSpendAsync(owner, reading) == 0 &&
             await Reserve(first with { ReadingId = null }, 1) is null &&
             await Reserve(first with { ReadingLimitCents = null }, 1) is null,

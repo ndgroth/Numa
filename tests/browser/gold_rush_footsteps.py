@@ -12,17 +12,19 @@ from playwright.sync_api import sync_playwright
 
 
 ASSETS = Path(__file__).resolve().parents[2] / "src/Numa.Application/SoundAssets"
-PAGE = """<numa-sound data-plan="/plan" data-reading="gold-rush" data-turn="69" data-active="yes"></numa-sound>
+PAGE = """<numa-sound data-plan="/plan" data-reading="nika" data-turn="69" data-active="yes"></numa-sound>
 <script type="module" src="/reading-sound.js"></script>"""
 
 
 def main():
     book = json.loads((Path(sys.argv[1]) / "book.json").read_bytes())
-    assert book["id"] == "gold-rush"
-    scene = next(s for s in book["scenes"] if s.get("viewpointId") == "source-narrator" and s["chapter"] == 69)
+    assert book["id"] == "nika"
+    # Keep the crossing as the fixture when a recompile renumbers chapters.
+    scene, = [s for s in book["scenes"] if s.get("viewpointId") == "source-narrator" and all(
+        phrase in s["passage"] for phrase in ("Her heel struck", "On the runner the sound dulled",
+                                              "His heel caught the edge", "by the third step"))]
     text = scene["passage"]
     word = len(text[:text.index("Her heel struck")].split())
-    assert "On the runner the sound dulled" in text
     files = ["/sound-library/generated-" + digit * 64 + ".mp3" for digit in "abcde"]
     recordings = dict(zip(files, ("woodheels-1.mp3", "softheels-1.mp3", "shuffle-1.mp3", "stoneheels-1.mp3")))
 
@@ -179,7 +181,7 @@ def main():
         ]
         page.evaluate("""async () => {
             await sound.cinematic('end');
-            sound.dataset.reading = 'gold-rush-ordinary';
+            sound.dataset.reading = 'nika-ordinary';
             sound.dataset.turn = '69';
             starts.length = 0;
             sound.button.click();

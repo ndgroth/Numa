@@ -12,9 +12,19 @@ public sealed record SoundPath(SoundPosition From,SoundPosition? To = null)
 }
 public sealed record SoundVariation(double MinGap,double MaxGap,double MinIntensity,double MaxIntensity,
     double MinRate = 1,double MaxRate = 1);
-public sealed record AtmosphereChange(int Word,string[] Files);
+public sealed record AtmosphereChange(int Word,string[] Files)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public double? Gain { get; init; }
+}
 public sealed record SoundLayer(string Key,string[] Files,string Kind,string Repeat,double Gain,bool Immediate)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Soundscape { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Signature { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? EndWord { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public PlaybackPart[]? Performance { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
@@ -80,39 +90,14 @@ public static class SoundPlayback
         ContextSoundEffects? generated = null, bool baselineOnly = false, bool resolveRecordings = false)
     {
         token.ThrowIfCancellationRequested();
-        var direction = local ? SoundDirector.Local(frame) : await director.ChooseAsync(frame,provider,token);
+        local |= frame.Restrained;
+        using var page = new SoundDirector.Page(director,frame,local,provider,token);
+        var direction = await page.SelectAsync();
         var playlist = await PlanAsync(direction,library,token,recording);
-        // A treatment can colour an existing sound, but committed weather
-        // owns the loop, the single onset and the end of each active condition.
-        bool Committed(string cue) => cue == frame.EnvironmentAmbient || cue == frame.EnvironmentEffect ||
-            cue == "thunder" && frame.EnvironmentKind == "storm" || frame.Weather?.Backgrounds.Contains(cue) == true;
-        var treatments = baselineOnly ? [] : (await director.TexturesAsync(frame,playlist,provider,local,token))
-            .Where(item => SoundDirector.WeatherAllows(frame, item.Cue) && !Committed(item.Cue))
+        var treatments = baselineOnly ? [] : (await page.TexturesAsync(playlist))
+            .Where(item => SoundDirector.WeatherAllows(frame, item.Cue) && !Committed(frame,item.Cue))
             .ToArray();
-        var layers = playlist.Layers
-            .Select(layer => (Layer:layer, Model:treatments.FirstOrDefault(texture=>texture.Cue==SoundDirector.CueId(layer.Key))))
-            .Where(item => item.Model?.Mode != "stop").ToList();
-        var designs = frame.Anchors.Where(anchor=>anchor.Design is not null);
-        foreach (var anchor in designs.Take(4).Concat(designs.Skip(4).Where(a=>frame.Prepared?.ContainsKey(a.Key)==true))
-                     .Take(MaximumLayers))
-        {
-            if (!CanEnrich(frame)) break;
-            if (Committed(anchor.Cue)) continue;
-            var design = anchor.Design!;
-            if (SoundDirector.ContradictsObject(design.Description,anchor.Evidence)) continue;
-            var level = design.Description == "door knock" ? SoundDirector.ContactLevel(anchor.Evidence) : "even";
-            var treatment = new SoundTreatment(anchor.Cue,anchor.Evidence,design.Description,design.Mode,
-                design.Mode=="continuous" ? "layered" : "natural",level,"varied","subtle",design.Seconds,design.Search);
-            var index = layers.FindIndex(item=>item.Layer.Key==anchor.Key || item.Layer.Key==anchor.Cue);
-            if (index>=0) layers[index]=(layers[index].Layer,treatment);
-            else if (layers.Count<MaximumLayers && anchor.Cue==StorySound.Custom)
-            {
-                var clips = recording?.Invoke(anchor.Cue) is { } supplied ? new[]{supplied} :
-                    SoundDirector.ObjectClip(design.Description) is { } id ? BundledClips(id) : [];
-                layers.Add((new(anchor.Key,clips,design.Mode=="continuous" ? "background" : "effect","once",.65,true)
-                    { Word=anchor.Word },treatment));
-            }
-        }
+        var layers = Describe(frame,playlist,treatments,recording);
         foreach (var treatment in treatments.Where(t=>t.Mode!="stop"))
         {
             if (layers.Count == MaximumLayers) break;
@@ -132,48 +117,14 @@ public static class SoundPlayback
         var canResolve = false;
         foreach (var (layer,model) in layers)
         {
-            var cue = SoundDirector.CueId(layer.Key);
-            if (SoundDirector.IsFoley(cue))
-            {
-                // Keep incidental human sounds finite, quiet and local. A
-                // generated interpretation cannot create an extra performance.
-                if ((!frame.AnchoredFoley || frame.Anchors.Any(a=>a.Key==layer.Key && a.Cue==cue)) &&
-                    SoundDirector.LocalTreatment(frame,layer) is { } evidence)
-                    waiting.Add((ApplyTreatment(layer,evidence with { Mode="once" }),null));
-                continue;
-            }
-            var treatment = model ?? SoundDirector.LocalTreatment(frame,layer);
-            cue = treatment?.Cue ?? cue;
-            if (treatment is null && layer.Kind=="effect" && StorySound.Effects.Contains(cue) && !Committed(cue)) continue;
-            var adjusted = treatment is null ? layer : ApplyTreatment(layer,treatment);
-            var anchor = frame.Anchors.FirstOrDefault(a=>a.Key==layer.Key);
-            if (anchor is not null) adjusted = SoundDirector.PositionContact(frame,adjusted,anchor);
-            if (treatment is null || recording?.Invoke(cue) is not null)
+            if (DirectLayer(frame,layer,model,recording) is not {} result) continue;
+            var (adjusted,treatment)=result;
+            if (treatment==null)
             {
                 waiting.Add((adjusted,null));
                 continue;
             }
-            if (SoundPerformances.PreparedFor(frame,layer) is { } prepared)
-            {
-                if (adjusted.Files.Length==0)
-                    adjusted=adjusted with { Files=[SoundClip.PlaybackUrl(prepared.Parts[0].RecordingId)] };
-                waiting.Add((adjusted,null));
-                continue;
-            }
-            if (anchor is not null)
-                adjusted = SoundDirector.FootworkRecording(adjusted,cue,anchor.Evidence);
-            if (cue==StorySound.Custom && SoundDirector.ObjectRecording(treatment) is { } recorded &&
-                BundledClips(recorded) is { Length:>0 } takes)
-            {
-                waiting.Add((adjusted with
-                {
-                    Files=takes, FallbackFiles=adjusted.Files,
-                    Pulses=adjusted.Repeat=="once" ? SoundDirector.ContactCount(recorded,treatment.Evidence) : 0,
-                    Gain=recorded=="recordeddishes" && treatment.Evidence.Contains("wall",StringComparison.OrdinalIgnoreCase)
-                        ? adjusted.Gain*.55 : adjusted.Gain
-                },null));
-                continue;
-            }
+            var cue=treatment.Cue;
             var exact = IsRecording(cue,treatment,adjusted);
             var query = !exact && library.Enabled && cue==StorySound.Custom && CanEnrich(frame)
                 ? LibraryCue.ForDesign(treatment.Description,treatment.Mode,treatment.Search) : null;
@@ -232,17 +183,7 @@ public static class SoundPlayback
         var mixed = (await Task.WhenAll(waiting.Select(async item =>
             item.Render is not null && await item.Render is { } clip ? ReplaceClip(item.Layer,clip) : item.Layer)))
             .Where(layer => layer.Files.Length > 0).ToList();
-        SoundDirector.ApplyRecurrence(frame, mixed, recording);
-        var acoustics = SoundDirector.Acoustics(frame);
-        for (var index=0; index<mixed.Count; index++)
-        {
-            var layer = mixed[index];
-            if (layer.Repeat!="loop" || SoundDirector.CueId(layer.Key) is not ("ventilation" or "clock" or "washer" or "faucet"))
-                continue;
-            var room = frame.Changes.LastOrDefault(c=>c.Room is not null && c.Word<=(layer.Word ?? -1))?.Room ?? acoustics;
-            if (SoundDirector.Indoors(room)) mixed[index] = layer with { RoomProfile=room };
-        }
-        AddTextures(mixed);
+        var acoustics=FinishMix(frame,mixed,recording);
         string[] PrimaryFiles(string cue, string kind)
         {
             var key = direction.Library?.Layer == kind ? "library-" + kind : cue;
@@ -266,6 +207,122 @@ public static class SoundPlayback
                 return Preview(id);
             return synthesize ? await generated!.ResolveAsync(design,!local,token) : null;
         }
+    }
+
+    // The local preview and live mix use the same cue decisions. A preview
+    // never contacts the library, the production cache or a provider.
+    internal static SoundPlaylist LocalPreview(SoundFrame frame,ReadingSound direction,Func<string,string?> recording,
+        CancellationToken token)
+    {
+        var playlist=Assemble(direction,recording,[]);
+        var mixed=new List<SoundLayer>();
+        foreach (var (layer,model) in Describe(frame,playlist,[],recording))
+        {
+            token.ThrowIfCancellationRequested();
+            if (DirectLayer(frame,layer,model,recording) is { } item && item.Layer.Files.Length>0)
+                mixed.Add(item.Layer);
+        }
+        if (mixed.Count<MaximumLayers && SoundDirector.PlaceLayer(frame,mixed) is {} place && recording(place.Key)==null)
+            mixed.Add(place);
+        for (int i=0;i<mixed.Count;i++)
+        {
+            var bed=mixed[i];
+            if (bed.Kind=="background" && recording(bed.Key)==null)
+                mixed[i]=SoundDirector.DressBackground(frame,bed,out _);
+        }
+        var acoustics=FinishMix(frame,mixed,recording);
+        return SoundPerformances.Apply(playlist with { Layers=mixed,Acoustics=acoustics,Changes=frame.Changes },frame,recording);
+    }
+
+    // Committed weather owns its loop, onset and end.
+    private static bool Committed(SoundFrame frame,string cue) =>
+        cue==frame.EnvironmentAmbient || cue==frame.EnvironmentEffect ||
+        cue=="thunder" && frame.EnvironmentKind=="storm" || frame.Weather?.Backgrounds.Contains(cue)==true;
+
+    private static List<(SoundLayer Layer,SoundTreatment? Model)> Describe(SoundFrame frame,SoundPlaylist playlist,
+        IReadOnlyList<SoundTreatment> treatments,Func<string,string?>? recording)
+    {
+        var layers = playlist.Layers
+            .Select(layer => (Layer:layer, Model:treatments.FirstOrDefault(texture=>texture.Cue==SoundDirector.CueId(layer.Key))))
+            .Where(item => item.Model?.Mode != "stop").ToList();
+        var designs = frame.Anchors.Where(anchor=>anchor.Design is not null);
+        foreach (var anchor in designs.Take(4).Concat(designs.Skip(4).Where(a=>frame.Prepared?.ContainsKey(a.Key)==true))
+                     .Take(MaximumLayers))
+        {
+            if (!CanEnrich(frame)) break;
+            if (Committed(frame,anchor.Cue)) continue;
+            var design = anchor.Design!;
+            if (SoundDirector.ContradictsObject(design.Description,anchor.Evidence)) continue;
+            var level = design.Description == "door knock" ? SoundDirector.ContactLevel(anchor.Evidence) : "even";
+            var treatment = new SoundTreatment(anchor.Cue,anchor.Evidence,design.Description,design.Mode,
+                design.Mode=="continuous" ? "layered" : "natural",level,"varied","subtle",design.Seconds,design.Search);
+            var index = layers.FindIndex(item=>item.Layer.Key==anchor.Key || item.Layer.Key==anchor.Cue);
+            if (index>=0) layers[index]=(layers[index].Layer,treatment);
+            else if (layers.Count<MaximumLayers && anchor.Cue==StorySound.Custom)
+            {
+                var clips = recording?.Invoke(anchor.Cue) is { } supplied ? new[]{supplied} :
+                    SoundDirector.ObjectClip(design.Description) is { } id ? BundledClips(id) : [];
+                layers.Add((new(anchor.Key,clips,design.Mode=="continuous" ? "background" : "effect","once",.65,true)
+                    { Word=anchor.Word },treatment));
+            }
+        }
+        return layers;
+    }
+
+    // Only a remaining treatment may request a licensed or generated clip.
+    private static (SoundLayer Layer,SoundTreatment? Treatment)? DirectLayer(SoundFrame frame,SoundLayer layer,
+        SoundTreatment? model,Func<string,string?>? recording)
+    {
+        var cue=SoundDirector.CueId(layer.Key);
+        if (SoundDirector.IsFoley(cue))
+        {
+            // Incidental human sounds remain finite, quiet and local.
+            if ((!frame.AnchoredFoley || frame.Anchors.Any(a=>a.Key==layer.Key && a.Cue==cue)) &&
+                SoundDirector.LocalTreatment(frame,layer) is { } evidence)
+                return (ApplyTreatment(layer,evidence with { Mode="once" }),null);
+            return null;
+        }
+        var treatment=model ?? SoundDirector.LocalTreatment(frame,layer);
+        cue=treatment?.Cue ?? cue;
+        if (treatment is null && layer.Kind=="effect" && StorySound.Effects.Contains(cue) && !Committed(frame,cue)) return null;
+        var adjusted=treatment is null ? layer : ApplyTreatment(layer,treatment);
+        var anchor=frame.Anchors.FirstOrDefault(a=>a.Key==layer.Key);
+        adjusted=SoundEstimator.Align(frame,adjusted,anchor);
+        if (anchor is not null) adjusted=SoundDirector.PositionContact(frame,adjusted,anchor);
+        if (treatment is null || recording?.Invoke(cue) is not null) return (adjusted,null);
+        if (SoundPerformances.PreparedFor(frame,layer) is { } prepared)
+        {
+            if (adjusted.Files.Length==0)
+                adjusted=adjusted with { Files=[SoundClip.PlaybackUrl(prepared.Parts[0].RecordingId)] };
+            return (adjusted,null);
+        }
+        if (anchor is not null) adjusted=SoundDirector.FootworkRecording(adjusted,cue,anchor.Evidence);
+        if (cue==StorySound.Custom && SoundDirector.ObjectRecording(treatment) is { } recorded &&
+            BundledClips(recorded) is { Length:>0 } takes)
+            return (adjusted with
+            {
+                Files=takes, FallbackFiles=adjusted.Files,
+                Pulses=adjusted.Repeat=="once" ? SoundDirector.ContactCount(recorded,treatment.Evidence) : 0,
+                Gain=recorded=="recordeddishes" && treatment.Evidence.Contains("wall",StringComparison.OrdinalIgnoreCase)
+                    ? adjusted.Gain*.55 : adjusted.Gain
+            },null);
+        return (adjusted,treatment);
+    }
+
+    private static string FinishMix(SoundFrame frame,List<SoundLayer> mixed,Func<string,string?>? recording)
+    {
+        SoundDirector.ApplyRecurrence(frame, mixed, recording);
+        var acoustics = SoundDirector.Acoustics(frame);
+        for (var index=0; index<mixed.Count; index++)
+        {
+            var layer = mixed[index];
+            if (layer.Repeat!="loop" || SoundDirector.CueId(layer.Key) is not ("ventilation" or "clock" or "washer" or "faucet"))
+                continue;
+            var room = frame.Changes.LastOrDefault(c=>c.Room is not null && c.Word<=(layer.Word ?? -1))?.Room ?? acoustics;
+            if (SoundDirector.Indoors(room)) mixed[index] = layer with { RoomProfile=room };
+        }
+        AddTextures(mixed);
+        return acoustics;
     }
 
     private static string Preview(long id) => OpenSoundLibrary.PreviewUrl(id);
@@ -321,20 +378,16 @@ public static class SoundPlayback
     public static async Task<SoundPlaylist> PlanAsync(ReadingSound direction,OpenSoundLibrary library,CancellationToken token,
         Func<string,string?>? recording = null)
     {
+        var variants=direction.Library is {} cue ? (await library.FindAsync(cue,token)).Select(Preview).ToArray() : [];
+        return Assemble(direction,recording,variants);
+    }
+
+    private static SoundPlaylist Assemble(ReadingSound direction,Func<string,string?>? recording,string[] variants)
+    {
         string[] Clips(string cue) => cue==StorySound.Silence ? [] :
             recording?.Invoke(cue) is { } file ? [file] : BundledClips(cue);
-        var ambient=Clips(direction.Ambient);
-        var effect=Clips(direction.Effect);
-        if(direction.Library is {} cue)
-        {
-            var ids=await library.FindAsync(cue,token);
-            var variants=ids.Select(Preview).ToArray();
-            if(variants.Length>0)
-            {
-                if(cue.Layer=="ambient")ambient=variants;
-                else effect=variants;
-            }
-        }
+        var ambient=variants.Length>0 && direction.Library?.Layer=="ambient" ? variants : Clips(direction.Ambient);
+        var effect=variants.Length>0 && direction.Library?.Layer=="effect" ? variants : Clips(direction.Effect);
         var layers = new List<SoundLayer>();
         void Add(SoundCue cue,string[] files)
         {

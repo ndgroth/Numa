@@ -103,12 +103,14 @@
     <div class="actions">
         <button type="submit" name="operation" value="compare">Compare with original</button>
     </div>
+    @if (HttpContext.Features.Get<PersonalStudio>() is null)
+    {
     <details>
         <summary>Ask for alternative wording</summary>
         @if (Model.UsesLocalDraft)
         {
             <input type="hidden" name="LocalOnly" value="true" />
-            <p>Ollama drafts and checks the paragraph locally. Loading both models can take up to two minutes. If either step fails, your wording stays in place.</p>
+            <p>One local model drafts the paragraph and another checks it. Loading both can take up to two minutes. If either step fails, your wording stays in place.</p>
         }
         else
         {
@@ -118,6 +120,7 @@
         <label class="inline"><input asp-for="Send" /> Send these words for a draft and an independent review</label>
         <button type="submit" name="operation" value="propose" class="secondary">Request alternative</button>
     </details>
+    }
     <label class="inline"><input asp-for="Reviewed" /> I reviewed the evidence, viewpoint, limits and exact wording of this change.</label>
     <div class="actions">
         <button type="submit" name="operation" value="approve">Approve working paragraph</button>

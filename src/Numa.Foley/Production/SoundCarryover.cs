@@ -91,7 +91,8 @@ public static class SoundCarryover
         if (sameText) return matches.Any(c=>c.Start==anchor.Start) ? anchor.Start : null;
         if (matches.Length == 0) return null;
         var originals = (old.PassageSounds ?? []).Where(c => Equivalent(old,c)).ToArray();
-        if (originals.Length == 1 && matches.Length == 1) return matches[0].Start;
+        if (originals.Length == 1 && matches.Length == 1)
+            return Corroborated(old, next, anchor, matches[0].Start) ? matches[0].Start : null;
 
         // A short recurring phrase needs unique context in both editions.
         // Never fall back to the closest offset or the Nth occurrence.
@@ -115,7 +116,8 @@ public static class SoundCarryover
             return i>=0 && text.IndexOf(phrase,i+1,StringComparison.Ordinal)<0 ? i : -1;
         }
         var at=Unique(next.Passage,evidence);
-        if (at>=0 && Unique(old.Passage,evidence)==anchor.Start) return at;
+        if (at>=0 && Unique(old.Passage,evidence)==anchor.Start)
+            return Corroborated(old, next, anchor, at) ? at : null;
         // A short action or the opening word of a room can occur repeatedly.
         // Move it only if the surrounding prose identifies the same occurrence
         // uniquely in both editions. Never guess from distance or sequence.
@@ -125,5 +127,42 @@ public static class SoundCarryover
         if (Unique(old.Passage,context)!=left) return null;
         var relocated=Unique(next.Passage,context);
         return relocated>=0 ? relocated+(anchor.Start-left) : null;
+    }
+
+    // A recompile can reuse a scene ID for a different encounter. Even a name
+    // or a short phrase such as "shut the gate" can be unique in both passages.
+    // Look immediately to either side for support, independent of numbering.
+    private static bool Corroborated(Scene old, Scene next, PassageSound anchor, int at)
+    {
+        var quote = old.Passage.AsSpan(anchor.Start, anchor.Length);
+        if (quote.Length >= 24 && ChoiceWindow.WordCount(quote) >= 4) return true;
+
+        const int radius = 48;
+        var letters = 0;
+        var left = 0;
+        var right = 0;
+        while (left < radius && left < anchor.Start && left < at &&
+            old.Passage[anchor.Start - left - 1] == next.Passage[at - left - 1])
+        {
+            left++;
+            if (char.IsLetterOrDigit(next.Passage[at - left])) letters++;
+        }
+        var end = anchor.Start + anchor.Length;
+        var movedEnd = at + anchor.Length;
+        while (right < radius && end + right < old.Passage.Length && movedEnd + right < next.Passage.Length &&
+            old.Passage[end + right] == next.Passage[movedEnd + right])
+        {
+            if (char.IsLetterOrDigit(next.Passage[movedEnd + right])) letters++;
+            right++;
+        }
+        // A very short passage can survive as a complete paragraph, even when
+        // the evidence accounts for every word of it.
+        static bool WholeParagraph(string text, int start, int end) =>
+            (start == 0 || text[start - 1] == '\n') && (end == text.Length || text[end] == '\n');
+        return letters >= 8 ||
+            left == anchor.Start && end + right == old.Passage.Length &&
+            WholeParagraph(next.Passage, at - left, movedEnd + right) ||
+            left == at && movedEnd + right == next.Passage.Length &&
+            WholeParagraph(old.Passage, anchor.Start - left, end + right);
     }
 }

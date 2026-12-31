@@ -33,9 +33,9 @@ public sealed class JournalBrowserChecks : ComponentBase
         for (var i = 0; i < 14; i++)
             before = await library.CustomAsync(before.Id, before.Revision, "wait 1 minute", before.SubmissionId);
 
-        var catalog = new BookCatalog(Program.LatestBookPath("gold-rush"));
+        var catalog = new BookCatalog(Program.LatestBookPath(Program.NikaId));
         var personal = new ReaderLibrary(catalog,new MemoryStore(),new TestIdentity("reader-a"),writer,menus);
-        var karla = await personal.StartAsync("gold-rush","as-karla-reich");
+        var karla = await personal.StartAsync(Program.NikaId,"as-karla-reich");
         foreach (var choice in new[] { "view-karla-reich-1-a","view-karla-reich-2-a","view-karla-reich-3-a","view-karla-reich-4-recall" })
             karla = await personal.ChooseAsync(karla.Id,karla.Revision,choice,karla.SubmissionId);
         var journal = personal.ReviewDecisions(await personal.GetAsync(karla.Id));
@@ -53,7 +53,7 @@ public sealed class JournalBrowserChecks : ComponentBase
         builder.Services.AddRazorComponents().AddInteractiveServerComponents();
         builder.Services.AddSingleton(library);
         builder.Services.AddSingleton(before);
-        builder.Services.AddSingleton(catalog.Current("gold-rush"));
+        builder.Services.AddSingleton(catalog.Current(Program.NikaId));
         builder.Services.AddSingleton(journal);
         await using var app = builder.Build();
         app.UseStaticFiles();
@@ -92,7 +92,7 @@ public sealed class JournalBrowserChecks : ComponentBase
         builder.AddMarkupContent(0, """
             <!doctype html><html lang="en"><head><base href="/">
             <meta name="viewport" content="width=device-width, initial-scale=1">
-            <link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/reader.css">
+            <link rel="stylesheet" href="/numa.css"><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/reader.css">
             <link rel="stylesheet" href="/reading-journal.css"><link rel="stylesheet" href="/reading-context.css">
             <link rel="stylesheet" href="/personal-notes.css">
             <link rel="stylesheet" href="/shared-history.css">

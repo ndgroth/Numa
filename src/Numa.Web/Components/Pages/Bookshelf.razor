@@ -22,7 +22,7 @@
     <div class="home-shelf">
         @if (!loading && !loadFailed && books.Count > 0)
         {
-            var home = new HomeShelf(FilteredBooks.ToArray(), feedback);
+            var home = new HomeShelf(FilteredBooks.ToArray(), feedback,preferences);
             var (featured, target) = home.Featured;
             <Spotlight Books="@(new[] { featured })" Context="@target.Detail" Rating="RatingFor" Reading="@(previewBook == featured.Id ? readingSlides : Array.Empty<BookTeaser>())">
                 <Actions Context="book">
@@ -38,7 +38,8 @@
                             <ReaderIcon Name="@ReaderIconName.BookOpen" /><span>@target.Action</span>
                         </button>
                     }
-                    <a class="feature-more" href="@BookLink(book)">About the book</a>
+                    <BookStudioButton Book="book" Class="feature-more" Disabled="busy" />
+                    <a class="feature-more" href="@BookLink(book)">@(book.HasStudio ? "Details" : "About the book")</a>
                 </Actions>
             </Spotlight>
             @foreach (var row in home.Rows)
@@ -80,7 +81,13 @@ else
 {
 <div class="library-page">
     <div class="page-heading">
-        @if (TitleId == null) { <h1>@PageHeading</h1> }
+        @if (TitleId == null)
+        {
+            <div class="library-title">
+                <p class="eyebrow">Library</p>
+                <h1>@PageHeading</h1>
+            </div>
+        }
         @if (!loading && !loadFailed)
         {
             @if (TitleId != null || Genre != null)
@@ -95,7 +102,6 @@ else
                            placeholder="Title, author, scene or role" />
                 </div>
             }
-            <a class="text-link catalogue-link" href="/catalogue"><ReaderIcon Name="@ReaderIconName.Shop" /><span>Shop</span></a>
         }
     </div>
     @if (!loading && !loadFailed)
@@ -110,6 +116,7 @@ else
                     <button class="feature-action" type="button" disabled="@busy" @onclick="() => Open(book.Id, action)">
                         <ReaderIcon Name="ReaderIconName.Play" /><span>@action.Action</span>
                     </button>
+                    <BookStudioButton Book="book" Class="feature-more" Disabled="busy" />
                 </Actions>
             </Spotlight>
             <BookExtras Book="detail.Book" Books="books" Cast="Library.OpeningCast(detail.Book)" />
@@ -119,7 +126,7 @@ else
             <div class="library-bar">
                 @if (View != "together")
                 {
-                    <div class="library-tabs" role="group" aria-label="Filter books">
+                    <div class="library-tabs numa-tabs" role="group" aria-label="Filter books">
                         @foreach (var filter in Enum.GetValues<ShelfFilter>())
                         {
                             <button type="button" aria-pressed="@(filter == selection ? "true" : "false")" @onclick="() => selection = filter">@FilterText(filter)</button>
@@ -158,6 +165,7 @@ else
                 var rating = RatingFor(book);
                 var badgeStyle = DisplayFor(book)?.BadgeStyle ?? "standard";
                 var personal = book.Private;
+                var authorCard = book.HasStudio && TitleId is null && View != "together";
                 var info = FeedbackFor(book.Id);
                 var isOpen = expanded.Contains(book.Id);
                 var target = listing.Open(selection == ShelfFilter.Together);
@@ -192,14 +200,16 @@ else
                         </div>
                         @if (!string.IsNullOrWhiteSpace(book.Author)) { <p class="byline">@book.Author</p> }
                         @if (!string.IsNullOrWhiteSpace(summary)) { <p class="shelf-excerpt">@summary</p> }
-                        <div class="book-actions">
+                        <div class="book-actions @(authorCard ? "author-actions" : null)">
                             @if (View != "together")
                             {
-                            <button class="new-reading" type="button" title="New reading"
-                                    aria-label="@($"Start a new reading of {book.Title}")" data-observe="start-reading"
-                                    disabled="@busy" @onclick="() => Start(book.Id)">
-                                <ReaderIcon Name="ReaderIconName.BookOpen" /><span>New reading</span>
-                            </button>
+                                <button class="new-reading" type="button" title="@(book.HasStudio ? "Start reading" : "New reading")"
+                                        aria-label="@($"Start a new reading of {book.Title}")" data-observe="start-reading"
+                                        disabled="@busy" @onclick="() => Start(book.Id)">
+                                    <ReaderIcon Name="ReaderIconName.BookOpen" /><span>@(book.HasStudio ? "Start reading" : "New reading")</span>
+                                </button>
+                                <BookStudioButton Book="book" Disabled="busy" />
+                                @if (authorCard) { <a class="text-link" href="@BookLink(book)">Details</a> }
                             }
                             @if (listing.CanReadTogether)
                             {
@@ -208,7 +218,6 @@ else
                                     <ReaderIcon Name="ReaderIconName.ReadTogether" /><span>@(listing.Room is null ? "Read together" : "New invitation")</span>
                                 </a>
                             }
-                            @if (personal) { <a class="text-link" href="/uploads">Manage upload</a> }
                         </div>
                     </div>
                     <div class="library-options">
@@ -240,28 +249,32 @@ else
                                 aria-expanded="@(isOpen ? "true" : "false")" @onclick="() => ToggleExpanded(book.Id)">
                             <span>@(listing.MatchingReadings ? "Matching readings" : "Your readings") (@count)</span><ReaderIcon Name="@(isOpen ? ReaderIconName.Collapse : ReaderIconName.Expand)" />
                         </button>
-                        <details class="library-about" open="@(TitleId == book.Id)">
-                            <summary>Book details</summary>
-                            <p class="book-metadata">
-                                <span>Edition @book.Edition</span>
-                                @if (rating is not null) { <span class="age-rating @badgeStyle" aria-label="@($"Publisher age guidance {rating}")">@rating</span> }
-                                @if (book.Genres?.Count > 0) { <span>@string.Join(", ", book.Genres)</span> }
-                            </p>
-                            <p class="book-description">@book.Description</p>
-                            @if (TitleId is null) { <a class="text-link" href="@BookLink(book)">About the book</a> }
-                            @if (!personal)
-                            {
-                                <div class="shelf-community">
-                                    <span class="catalogue-owners">@OwnerCount(book.Id) @(OwnerCount(book.Id) == 1 ? "owner" : "owners")</span>
-                                    @if (book.Shareable) { <ShareBook BookId="@book.Id" Title="@book.Title" /> }
-                                    <div class="shelf-rating">
-                                        <BookRating Title="@book.Title" Average="@info.AverageRating" Count="@info.RatingCount"
-                                                    MyRating="@info.MyRating" Disabled="@(!feedbackReady || favoriteBusy.Contains(book.Id))"
-                                                    OnRate="@(stars => Rate(book.Id, stars))" />
+                        @if (personal) { <a class="text-link" href="/uploads">Manage upload</a> }
+                        @if (!authorCard)
+                        {
+                            <details class="library-about" open="@(TitleId == book.Id)">
+                                <summary>Book details</summary>
+                                <p class="book-metadata">
+                                    <span>Edition @book.Edition</span>
+                                    @if (rating is not null) { <span class="age-rating @badgeStyle" aria-label="@($"Publisher age guidance {rating}")">@rating</span> }
+                                    @if (book.Genres?.Count > 0) { <span>@string.Join(", ", book.Genres)</span> }
+                                </p>
+                                <p class="book-description">@book.Description</p>
+                                @if (TitleId is null) { <a class="text-link" href="@BookLink(book)">About the book</a> }
+                                @if (!personal)
+                                {
+                                    <div class="shelf-community">
+                                        <span class="catalogue-owners">@OwnerCount(book.Id) @(OwnerCount(book.Id) == 1 ? "owner" : "owners")</span>
+                                        @if (book.Shareable) { <ShareBook BookId="@book.Id" Title="@book.Title" /> }
+                                        <div class="shelf-rating">
+                                            <BookRating Title="@book.Title" Average="@info.AverageRating" Count="@info.RatingCount"
+                                                        MyRating="@info.MyRating" Disabled="@(!feedbackReady || favoriteBusy.Contains(book.Id))"
+                                                        OnRate="@(stars => Rate(book.Id, stars))" />
+                                        </div>
                                     </div>
-                                </div>
-                            }
-                        </details>
+                                }
+                            </details>
+                        }
                     </div>
                     @if (isOpen)
                     {
@@ -403,6 +416,7 @@ else
 
     private ReadingStatus readingStatus = null!;
     private IReadOnlyList<BookCard> books = [];
+    private IReadOnlyDictionary<string,double>? preferences;
     private Dictionary<string, RunCard[]> byBook = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> runLimits = new(StringComparer.Ordinal);
     private const int PageSize = 8;
@@ -478,7 +492,7 @@ else
 
     private void ClearFilters()
     {
-        if (TitleId != null || Genre != null) Navigation.NavigateTo("/bookshelf");
+        if (TitleId != null || Genre != null) Navigation.OpenInPlace("/bookshelf");
         selection = View == "together" ? ShelfFilter.Together : ShelfFilter.All;
         search = "";
     }
@@ -488,7 +502,7 @@ else
     private async Task Open(string bookId, ShelfTarget target)
     {
         if (busy) return;
-        if (target.Link is { } href) Navigation.NavigateTo(href);
+        if (target.Link is { } href) Navigation.OpenInPlace(href);
         else await Start(bookId);
     }
 
@@ -497,6 +511,7 @@ else
     {
         var runs = (await Library.RunsAsync()).OrderByDescending(r => r.LastActive).ToArray();
         byBook = runs.GroupBy(r => r.BookId).ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.Ordinal);
+        preferences=runs.Length==0 ? null : await Library.RecommendedBooksAsync(runs[0].Id,books,lifetime.Token);
     }
 
     private string? error;
@@ -583,12 +598,14 @@ else
             {
                 startupDismissed = true;
                 try { await JS.InvokeVoidAsync("numaStartup.ready"); }
+                catch (JSDisconnectedException) { return; }
                 catch (JSException) { }
             }
             if (focusSearch && !loadFailed)
             {
                 focusSearch = false;
                 try { await searchBox.FocusAsync(); }
+                catch (JSDisconnectedException) { return; }
                 catch (JSException) { }
             }
         }
@@ -678,8 +695,7 @@ else
         try
         {
             scenario ??= books.FirstOrDefault(book => book.Id == bookId)?.PickerScenario;
-            var reading = await readingStatus.RunAsync(reader => reader.StartAsync(bookId, scenario));
-            Navigation.NavigateTo($"/read/{reading.Id:D}");
+            await readingStatus.StartAsync(bookId, scenario);
         }
         catch (Exception ex) when (ex is KeyNotFoundException or InvalidOperationException)
         {

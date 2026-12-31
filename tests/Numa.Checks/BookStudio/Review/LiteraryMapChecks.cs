@@ -23,9 +23,9 @@ internal static class LiteraryMapChecks
         var config=JsonSerializer.Deserialize<JsonElement>(await File.ReadAllBytesAsync(
             Path.Combine(studio,"appsettings.Development.json"))).GetProperty("Numa").GetProperty("Studio");
         var title=config.GetProperty("PlaytestBook").GetString()!;
-        var plan=Path.GetFullPath(config.GetProperty("ResponseRehearsal").GetString()!,studio);
+        var plan=config.TryGetProperty("ResponseRehearsal",out var setting) && setting.GetString() is { Length: >0 } path
+            ? Path.GetFullPath(path,studio) : null;
         await PublicationAsync(Program.LatestBookPath(title),plan);
-        await PublicationAsync(Program.LatestBookPath("war-and-peace"),null);
     }
 
     private static LiteraryMap Map(BookEdition book,ThemeRehearsal? plans=null) =>
@@ -118,7 +118,7 @@ internal static class LiteraryMapChecks
         finally {temp.Delete(true);}
     }
 
-    private static async Task PublicationAsync(string path,string? planPath)
+    internal static async Task PublicationAsync(string path,string? planPath=null)
     {
         var catalog=new BookCatalog(path);
         var edition=catalog.Latest.Single();

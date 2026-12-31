@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { matchTurn, elapsedSummary, orderTurns } from "../../src/Numa.BookStudio/wwwroot/playtest-history.js";
+import { matchTurn, elapsedSummary, orderTurns } from "../../src/Numa.BookStudio.UI/wwwroot/playtest-history.js";
 
 const turns = [
     { number: 13, title: "L’épingle dorée", chapter: "3", type: "chosen", suggestions: ["Demander à Léa", "Walk home"],

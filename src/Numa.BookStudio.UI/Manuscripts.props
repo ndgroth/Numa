@@ -1,0 +1,9 @@
+<Project>
+  <!-- Compile the manuscript workspace once for both hosts. Keep machine-wide tools in the standalone app. -->
+  <ItemGroup>
+    <StudioTool Include="$(StudioRoot)Pages/Index.cshtml;$(StudioRoot)Pages/Presentation.cshtml;$(StudioRoot)Pages/PublishPackage.cshtml;$(StudioRoot)Pages/TeaserVideos.cshtml;$(StudioRoot)Pages/FoleyReview.cshtml;$(StudioRoot)Pages/Sounds.cshtml" />
+    <ManuscriptSource Include="$(StudioRoot)Pages/**/*.cs;$(StudioRoot)Review/*.cs;$(StudioRoot)Hosting/PersonalStudio.cs;$(StudioRoot)Hosting/PlaytestEdition.cs"
+                      Exclude="@(StudioTool->'%(Identity).cs')" />
+    <ManuscriptView Include="$(StudioRoot)Pages/**/*.cshtml" Exclude="@(StudioTool);$(StudioRoot)Pages/_ViewImports.cshtml" />
+  </ItemGroup>
+</Project>

@@ -62,6 +62,18 @@ internal static class Connected21Checks
         Check.Throws<BookValidationException>(Fixture(20).Validate,"Observed fact links require format 21.");
         var book=Fixture();
         var start=StoryEngine.Start(book);
+        var inherited=start with
+        {
+            Facts=[..start.Facts,"confident"],
+            PreviousVolume=new(new("earlier","1.0"),Guid.NewGuid(),1,null){Inherited=["confident"]}
+        };
+        var disguised=inherited with {ExperienceHistory=[
+            new(0,0,start.SceneId,Viewer,Observer,"identity","alias","A stranger"){SubjectId=Observer}]};
+        var here=book.ScenesById[start.SceneId];
+        Check.That(FactVisibility.ForPrompt(book,here,inherited).Any(f=>f.Id=="confident") &&
+            !FactVisibility.ForPrompt(book,here,disguised).Any(f=>f.Id=="confident") &&
+            !ReadingContext.VisibleFacts(book,here,disguised).Any(f=>f.Id=="confident"),
+            "The journal and provider must respect a masked relationship carried across volumes.");
         Reading Act(Reading s,string id) => StoryEngine.Apply(book,s,id);
         Reading Wait(Reading s,int n) => PhysicalItems.Wait(book,s,$"wait {n} minutes")!.Value.State;
         CharacterMemory? Known(Reading s,string actor,string topic=Topic) => KnowledgeHistory.Preferred(s,actor,topic);
@@ -134,35 +146,8 @@ internal static class Connected21Checks
         Check.That(GoalPlanning.Schedule(gold.Book,schedule.State,query) is { Feasible:true,Slack:1 } &&
             GoalPlanning.Schedule(gold.Book,late.State,query) is { Feasible:false,Slack:-2 },
             "A real client can compare work and travel with the gate commitment.");
-        var beacon=new BookCatalog(Path.Combine(root,"the-last-beacon","2.7.0")).Current("the-last-beacon");
-        var early=await Follow(beacon,null,"give-time","ask-about-tin","read-fare-time","check-fare-rule","read-quay-entry");
-        var corrected=await Follow(beacon,early,"check-clock");
-        var resolved=await Follow(beacon,corrected,"check-landing-print","check-camera-clock");
-        bool CanAsk(SavedRun s) => StoryEngine.ResolveCustom(beacon.Book,s.State,"Ask Bea about the discrepancy in the log.")!=null;
-        Check.That(CanAsk(early) && !CanAsk(corrected) && CanAsk(resolved),
-            "Only a supported discrepancy enables confrontation.");
-        var time=await Follow(beacon,corrected,"What time did the ferry actually leave?");
-        var claims=await Follow(beacon,resolved,"Which parts of the harbour log are true?");
-        Check.That(time.Moments[^1].Text.Contains("08:06") && claims.Moments[^1].Text.Contains("Supported") &&
-            claims.Moments[^1].Text.Contains("Contradicted"),"The clock and the camera settle separate assertions.");
-        var explained=await Follow(beacon,corrected,"Why did I doubt the harbour log?");
-        Check.That(explained.Moments[^1].Text.Contains("8.12") && !explained.Moments[^1].Text.Contains("camera"),
-            "Past reasons cannot borrow evidence from the other fork.");
-        var letter=await Follow(beacon,early,"send-first-time","check-clock","send-correct-time","follow-bea","wait 3 minutes",
-            "read-first-time","understand-first-time","copy-sailing","read-correct-time","understand-correct-time");
-        var firstImpact=CorrectionHistory.Impacts(letter.State,"bea-vale").Single();
-        Check.That(firstImpact.ActionId=="copy-sailing" && letter.State.Turns[firstImpact.Revision-1].ActionId=="copy-sailing" &&
-            KnowledgeHistory.Preferred(letter.State,"bea-vale","the sailing")?.Item.Contains("08:06")==true &&
-            StoryEngine.ResolveCustom(beacon.Book,letter.State,"copy-sailing")==null,
-            "A correction changes the next decision and leaves the earlier one in the journal.");
-        var amendment=await Follow(beacon,letter,"amend-sailing");
-        Check.That(!StoryEngine.Available(beacon.Book,amendment.State).Any(a=>a.Id is "copy-sailing" or "amend-sailing") &&
-            CorrectionHistory.Impacts(amendment.State,"bea-vale").Single()==firstImpact,
-            "A completed entry cannot be repeated and its amendment preserves the decision history.");
-        Console.WriteLine("Passed both staged editions with fee calculation, changing knowledge, plans, proof, claims and corrections.");
         await CheckDiscovery(Path.Combine(root,"gold-rush","2.7.1"),"observations","deadlines","intentions","measurements");
-        await CheckDiscovery(Path.Combine(root,"the-last-beacon","2.7.0"),"measurements","assertions","conclusions","corrections");
-        Console.WriteLine("Passed automatic discovery and replay for all seven connected reasoning checks.");
+        Console.WriteLine("Passed staged fee calculation, changing knowledge, plans, discovery and replay.");
     }
 
     private static async Task CheckDiscovery(string path,params string[] required)

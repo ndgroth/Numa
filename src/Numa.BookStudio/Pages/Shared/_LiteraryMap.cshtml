@@ -96,7 +96,7 @@
     @if (motif!=null)
     {
         <h4>@motif.Name · @panel.Timeline.Length matching chapters</h4>
-        <nav class="chapter-questions" aria-label="Recurring detail timeline">
+        <nav class="chapter-questions numa-tabs" aria-label="Recurring detail timeline">
             @foreach (var moment in panel.Timeline.Skip(Math.Max(0,Array.FindIndex(panel.Timeline,r=>r.Number==panel.Selected)-10)).Take(22))
             {
                 <a asp-page="/Review" asp-all-route-data="@panel.Link(moment.Number)" asp-fragment="literary-map"

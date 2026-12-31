@@ -336,6 +336,7 @@ SELECT CASE WHEN
 }
 
 . (Join-Path $PSScriptRoot 'Numa-Reader.ps1')
+. (Join-Path $PSScriptRoot 'Numa-Supervision.ps1')
 
 function Get-NumaWebProcess([string]$HomeAddress) {
     $rows = @(Get-NumaListeners $numaWebPort)
@@ -376,16 +377,7 @@ function Stop-NumaWeb($Reader) {
     Write-Host 'Stopped the Numa reader.'
 }
 
-function Start-NumaWeb([string]$Password) {
-    $already = Get-NumaWebProcess
-    if ($already -and !$RestartReader) { Write-Host "Numa reader is running at $numaUrl (dotnet PID $($already.Id))"; return $already }
-    $prior = Get-NumaWebRecord
-    $slot = if ($prior.slot -eq 'a') { 'b' } else { 'a' }
-    # The original launcher ran directly from Debug. Migrate it using the
-    # existing x64 solution output so a build failure leaves it running.
-    $legacy = $already -and !$prior.slot
-    Build-NumaReader -UseX64:$legacy
-    $dll = Copy-NumaReaderRuntime -Slot $slot -UseX64:$legacy
+function New-NumaReaderLaunch([string]$Dll, [string]$Password) {
     $vars = @{
         'Numa__Database__ConnectionString' = "Host=127.0.0.1;Port=$numaPort;Database=$numaDb;Username=$numaApp;Password=$Password;SSL Mode=Disable"
         'ASPNETCORE_ENVIRONMENT' = 'Development'
@@ -399,6 +391,20 @@ function Start-NumaWeb([string]$Password) {
     }
     $info = New-NumaProcess (Get-Command dotnet.exe).Source @($dll, '--urls', $numaUrl, '--contentRoot', $numaWebProject) $vars
     $info.WorkingDirectory = $numaWebProject
+    return $info
+}
+
+function Start-NumaWeb([string]$Password) {
+    $already = Get-NumaWebProcess
+    if ($already -and !$RestartReader) { Write-Host "Numa reader is running at $numaUrl (dotnet PID $($already.Id))"; return $already }
+    $prior = Get-NumaWebRecord
+    $slot = if ($prior.slot -eq 'a') { 'b' } else { 'a' }
+    # The original launcher ran directly from Debug. Migrate it using the
+    # existing x64 solution output so a build failure leaves it running.
+    $legacy = $already -and !$prior.slot
+    Build-NumaReader -UseX64:$legacy
+    $dll = Copy-NumaReaderRuntime -Slot $slot -UseX64:$legacy
+    $info = New-NumaReaderLaunch $dll $Password
     $current = Get-NumaWebProcess
     if ($current) {
         if (!$already -or $current.Id -ne $already.Id -or $current.StartTime -ne $already.StartTime) { throw 'The reader changed during the build.' }
@@ -442,11 +448,22 @@ function Wait-NumaReaderReady($Reader) {
 
 if ($MyInvocation.InvocationName -ne '.') {
     if ($Status) { Show-NumaReaderStatus; return }
+    # The manager provisions a private key and preset on first use.
+    if (!$DatabaseOnly -and $env:Numa__Ai__Enabled -ne 'false' -and
+        $env:Numa__Ai__LocalModels__Enabled -ne 'false' -and
+        (Test-Path -LiteralPath (Join-Path $numaRoot 'dependencies\llama.cpp\win-x64\llama-server.exe') -PathType Leaf) -and
+        (Test-Path -Path (Join-Path $numaExternal 'local\Models\*\model.json') -PathType Leaf)) {
+        try { & (Join-Path $PSScriptRoot 'Numa-Models.ps1') Start | Out-Host }
+        catch { Write-Warning 'The local model router could not start. Check scripts/Numa-Models.ps1 Status. Authored reading is available.' }
+    }
     $lock = Enter-NumaLock -WaitSeconds 5
     try {
         Select-NumaPort -Requested $DatabasePort
         $connectionPassword = Start-NumaDatabase
-        if (!$DatabaseOnly) { $readerProcess = Start-NumaWeb $connectionPassword }
+        if (!$DatabaseOnly) {
+            $readerProcess = Start-NumaWeb $connectionPassword
+            Start-NumaWatch -Kind reader -Reader $readerProcess
+        }
     } finally { $lock.Dispose() }
     if (!$DatabaseOnly -and !$Background) { $readerProcess.WaitForExit() }
 }

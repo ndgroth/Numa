@@ -100,11 +100,16 @@ public sealed partial class SoundDirector
 
     private static bool OutsideSetting(string? id) => id is "shoreline" or "garden" or "residential" or "nightcity";
 
-    private static bool AllowsAtmosphere(SoundFrame frame, IReadOnlyList<SoundLayer> layers)
+    private static bool AllowsAtmosphere(SoundFrame frame, IReadOnlyList<SoundLayer> layers) =>
+        !layers.Any(l=>l.Kind=="background") && SoundPlayback.CanEnrich(frame) && AllowsSetting(frame);
+
+    // A verified, previously active loop can resume even under dialogue.
+    // A quotation alone still cannot select or start a new ambient sound.
+    internal static bool AllowsSetting(SoundFrame frame)
     {
-        if (frame.Baseline=="silence" || frame.EnvironmentKind is not null ||
-            frame.Changes.Any(c=>c.Hush==true) || frame.Earlier?.Hushed==true ||
-            layers.Any(l=>l.Kind=="background") || !SoundPlayback.CanEnrich(frame)) return false;
+        if (frame.AtRest || frame.KeepExpositionQuiet || frame.EnvironmentChange ||
+            frame.Baseline=="silence" || frame.EnvironmentKind is not null ||
+            frame.Changes.Any(c=>c.Hush==true) || frame.Earlier?.Hushed==true) return false;
         var words=CurrentSoundText(frame);
         return !QuietSetting().IsMatch(words) && !Hush.IsMatch(words) && !Stops.Any(s=>s.Pattern.IsMatch(words));
     }
@@ -132,6 +137,29 @@ public sealed partial class SoundDirector
     {
         if (!AllowsAtmosphere(frame, layers)) return null;
         var setting=Place(frame,frame.Changes.LastOrDefault(c=>c.Room is not null && c.Word<0));
+        if (setting == null && frame.Site is { } site && !frame.Changes.Any(c=>c.Room != null) &&
+            !frame.Location.StartsWith("Outside ",StringComparison.OrdinalIgnoreCase) &&
+            !frame.Location.Contains("remembered",StringComparison.OrdinalIgnoreCase))
+        {
+            // Only a generic local background. A charted ship does not imply
+            // motion or open water, and an address does not imply traffic.
+            var profile = site.Kind switch
+            {
+                "waterfront" => "shoreline",
+                "garden" when WeatherAllows(frame,"birds") || frame.Weather?.Today is
+                    "clear-night" or "starry-night" or "partly-cloudy-night" => "garden",
+                "library" => "library",
+                "inn" or "interior" or "clinic" => "indoorair",
+                _ => null
+            };
+            if (profile == null) return null;
+            var files = SoundPlayback.BundledClips("atmo"+profile);
+            if (files.Length == 0) return null;
+            if (profile=="garden") files=[files[Night(frame) && files.Length>1 ? 1 : 0]];
+            var cue = profile switch { "garden" => "garden", "shoreline" => "coast", _ => "room" };
+            return new(cue,files,"background","loop",site.Precision=="verified" ? .48 : .36,true)
+                { Atmosphere=true,Word=site.Word,Outdoors=OutsideSetting(profile) };
+        }
         // A room label alone cannot override the director's decision to
         // leave an interior silent. A moving car or open setting has its own bed.
         if (setting is null || !OutsideSetting(setting) && setting!="carinterior") return null;
@@ -145,9 +173,12 @@ public sealed partial class SoundDirector
     {
         search=null;
         if (layer.Kind!="background" || layer.Repeat!="loop" || layer.Texture ||
+            layer.Atmosphere && frame.Site!=null && layer.Key is "room" or "garden" or "coast" ||
             layer.Files.Length==0 || layer.Files.Any(f=>!f.StartsWith("/sound-library/"+layer.Key+"-",StringComparison.Ordinal)
                 && !f.StartsWith("/sound-library/atmo",StringComparison.Ordinal))) return layer;
         var place=Place(frame,frame.Changes.LastOrDefault(c=>c.Room is not null && c.Word<0));
+        if (place == null && frame.Site is { Word:null, Kind:"library" } && !frame.Changes.Any(c=>c.Room!=null))
+            place="library";
         var night=Night(frame);
         string Indoor(string? setting) => (setting is null || OutsideSetting(setting))
             ? layer.Key=="ventilation" ? "ductair" : "indoorair" : setting;

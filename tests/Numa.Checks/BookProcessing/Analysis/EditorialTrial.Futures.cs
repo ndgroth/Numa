@@ -20,7 +20,7 @@ internal static partial class EditorialTrial
             using var http=LiteraryAudit.LocalClient();
             if (!exchange)
             {
-                var installed=await OllamaStoryEmbeddings.InstalledAsync(http,model);
+                var installed=await LlamaServer.InstalledAsync(http,model,default);
                 name=installed.Name;
                 digest=installed.Digest;
             }

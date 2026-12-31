@@ -18,15 +18,15 @@ internal sealed class PassageTimeline(LightingCue opening, StoryCalendar? calend
 
     // Keep an established clock through a nearby exchange. The saved
     // environment supplies today's weather, not an earlier forecast.
-    internal void Restore(string text)
+    internal void Restore(string text, bool sameWeather = false)
     {
         foreach (var block in CorrespondenceLayout.Page(text))
         {
             if (block.IsCorrespondence) continue;
-            foreach (var (_, light, _, exact, duration) in ManuscriptLighting.PageCues(block.Text))
+            foreach (var (_, light, weather, exact, duration) in ManuscriptLighting.PageCues(block.Text))
             {
                 ObserveTime(light.Phase, exact, duration);
-                if (light.Light != null) current = current with { Light = light.Light };
+                current = ReadingLighting.ApplyPage(current,light,sameWeather ? weather : null,scene.Sky,weatherOverride);
             }
         }
     }

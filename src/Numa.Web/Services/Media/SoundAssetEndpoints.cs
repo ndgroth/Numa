@@ -51,6 +51,8 @@ public static class SoundAssetEndpoints
             sp.GetRequiredService<ISoundCatalogueStore>(),sp.GetService<IStoryMemoryRanker>()));
         services.AddSingleton<ElevenLabsBalance>();
         services.AddSingleton<IReadingSoundPlanCache>(sp => sp.GetRequiredService<PostgresReadingStore>());
+        services.AddSingleton<FoleyRefinement>();
+        services.AddHostedService(sp=>sp.GetRequiredService<FoleyRefinement>());
         services.AddSingleton<SoundEnrichment>();
         services.AddSingleton<IOpenRouterSoundEffects,OpenRouterSoundEffects>();
         services.AddSingleton<ContextSoundEffects>();
@@ -177,7 +179,7 @@ public static class SoundAssetEndpoints
         {
             var list=string.Join("",library.Credits().Select(c=>$"<li><a href=\"{HtmlEncoder.Default.Encode(c.SourcePage)}\">{HtmlEncoder.Default.Encode(c.Title)}</a> by {HtmlEncoder.Default.Encode(c.Creator)} ({c.Provider})</li>"));
             if(list.Length==0)list="<li>No discovered recordings are currently cached.</li>";
-            return Results.Content("<!doctype html><meta charset=utf-8><title>Discovered recordings · Numa</title><h1>Discovered recordings</h1><p>Recordings from Freesound via Openverse and Wikimedia Commons under <a href=\"https://creativecommons.org/publicdomain/zero/1.0/\">CC0 1.0</a>.</p><ul>"+list+"</ul>","text/html; charset=utf-8");
+            return Results.Content("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width, initial-scale=1'><title>Discovered recordings · Numa</title><link rel=stylesheet href='/numa.css'><body class=numa-report><h1>Discovered recordings</h1><p>Recordings from Freesound via Openverse and Wikimedia Commons under <a href=\"https://creativecommons.org/publicdomain/zero/1.0/\">CC0 1.0</a>.</p><ul>"+list+"</ul>","text/html; charset=utf-8");
         });
         app.MapGet("/sound-library/{file}", (string file, HttpContext ctx) =>
         {
@@ -207,9 +209,9 @@ public static class SoundAssetEndpoints
     private static readonly JsonSerializerOptions SpeechJson = new(JsonSerializerDefaults.Web)
         { AllowDuplicateProperties = false, MaxDepth = 2, RespectNullableAnnotations = true, PropertyNameCaseInsensitive = false };
 
-    // Keep reader playback behind the signed reading profile. Studio alone
-    // provides a loopback audio control for auditioning unpublished clips.
-    internal static bool IsEmbeddedPlayback(HttpContext ctx, bool studio)
+    // Keep reader playback behind the signed reading profile. Only the browsing
+    // theme and Studio's loopback auditions accept a native audio element.
+    internal static bool IsEmbeddedPlayback(HttpContext ctx, bool studio, bool allowAudio = false)
     {
         var headers = ctx.Request.Headers;
         if (studio ? !IsLocalSpeechRequest(ctx) : ctx.User.Identity?.IsAuthenticated != true) return false;
@@ -217,7 +219,7 @@ public static class SoundAssetEndpoints
         if (headers.ContainsKey("Origin") && headers.Origin != $"{ctx.Request.Scheme}://{ctx.Request.Host}") return false;
         return headers["X-Numa-Sound"] == "1" ||
             headers["Sec-Fetch-Site"] == "same-origin" && (headers["Sec-Fetch-Dest"] == "empty" ||
-                studio && headers["Sec-Fetch-Dest"] == "audio");
+                (studio || allowAudio) && headers["Sec-Fetch-Dest"] == "audio");
     }
 
     private static bool SameSiteSpeech(HttpRequest request)

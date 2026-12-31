@@ -6,7 +6,13 @@ namespace Numa.Web.Services;
 
 public sealed partial class PostgresReadingStore
 {
-    private const int EditorialFileLimit = 8 * 1024 * 1024;
+    // A complete Studio adaptation contains every source passage plus the private
+    // evidence for all viewpoints. Limit only the known reports to Studio's 32 MiB.
+    internal static int EditorialFileLimit(string? packageKey) => packageKey switch
+    {
+        "authoring/adaptation.json" or "authoring/playtest.json" => 32 * 1024 * 1024,
+        _ => 8 * 1024 * 1024
+    };
     private static readonly string[] ReviewFiles = ["arc.json", "references.json", "illustrations.json", "AUTHORING.md"];
 
     public async Task ImportEditorialAsync(string editionFolder, string sourceRoot, CancellationToken token = default)
@@ -15,6 +21,13 @@ public sealed partial class PostgresReadingStore
         if (IsUploadBookId(book.Book.Id))
             throw new InvalidOperationException("Use the personal upload workflow to store an uploaded book.");
 
+        var snapshot = await ReadEditorialSnapshotAsync(editionFolder,sourceRoot,token);
+        await StoreEditorialSnapshotAsync(book,snapshot,token);
+    }
+
+    internal static async Task<IReadOnlyDictionary<string, byte[]>> ReadEditorialSnapshotAsync(
+        string editionFolder, string sourceRoot, CancellationToken token)
+    {
         var snapshot = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         foreach (var name in ReviewFiles)
         {
@@ -30,16 +43,27 @@ public sealed partial class PostgresReadingStore
                 var name = Path.GetFileName(Uri.UnescapeDataString(path).Replace('\\','/'));
                 if (!name.EndsWith(".md",StringComparison.OrdinalIgnoreCase) || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
                     throw new InvalidDataException("A manuscript reference must name a Markdown file.");
-                var output = Path.Combine(sourceRoot,"output");
-                if (await ReadEditorialInputAsync(Path.Combine(output,name),token) is not { } source)
-                    throw new FileNotFoundException("The referenced manuscript was not found in the selected source output folder.",name);
+                var location = path == name && File.Exists(Path.Combine(sourceRoot, name))
+                    ? Path.Combine(sourceRoot, name) : Path.Combine(sourceRoot, "output", name);
+                if (await ReadEditorialInputAsync(location,token) is not { } source)
+                    throw new FileNotFoundException("The referenced manuscript was not found in the selected project.",name);
+                if (manuscript.TryGetProperty("sha256",out var expected) &&
+                    !Convert.ToHexString(SHA256.HashData(source)).Equals(expected.GetString(),StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("The manuscript differs from the publication reference.");
                 snapshot.Add("manuscript.md",source);
             }
         }
-        if (await ReadEditorialInputAsync(Path.Combine(sourceRoot,"cast","README.md"),token) is { } cast)
+        var castDirectory = Numa.Core.StoryPackage.ContentDirectory(sourceRoot,"cast");
+        if ((await ReadEditorialInputAsync(Path.Combine(castDirectory,"README.md"),token) ??
+            await ReadEditorialInputAsync(Path.Combine(castDirectory,"index.md"),token)) is { } cast)
             snapshot.Add("cast.md",cast);
         if (snapshot.Count == 0) throw new InvalidDataException("There is no editorial material to import.");
+        return snapshot;
+    }
 
+    private async Task StoreEditorialSnapshotAsync(PublishedBook book, IReadOnlyDictionary<string, byte[]> snapshot,
+        CancellationToken token)
+    {
         await using var connection = await OpenAsync(token);
         await EnsureCatalogAsync(connection, token);
         await using var tx = await connection.BeginTransactionAsync(token);
@@ -66,23 +90,25 @@ public sealed partial class PostgresReadingStore
         await tx.CommitAsync(token);
     }
 
-    private static async Task<byte[]?> ReadEditorialInputAsync(string path,CancellationToken token)
+    private static async Task<byte[]?> ReadEditorialInputAsync(string path,CancellationToken token,string? packageKey = null)
     {
         var info = new FileInfo(path);
         if (!info.Exists) return null;
-        CheckEditorialInput(info);
+        CheckEditorialInput(info,packageKey);
         await using var stream = info.OpenRead();
         var bytes = new byte[stream.Length];
         await stream.ReadExactlyAsync(bytes,token);
         return bytes;
     }
 
-    private static void CheckEditorialInput(FileInfo info)
+    internal static void CheckEditorialInput(FileInfo info,string? packageKey)
     {
         if (info.Attributes.HasFlag(FileAttributes.ReparsePoint) ||
             info.Directory is { } parent && parent.Attributes.HasFlag(FileAttributes.ReparsePoint))
             throw new InvalidDataException("Editorial input must be a regular file in the selected folder.");
-        if (info.Length is 0 or > EditorialFileLimit) throw new InvalidDataException("Editorial files must be between 1 byte and 8 MiB.");
+        var limit = EditorialFileLimit(packageKey);
+        if (info.Length == 0 || info.Length > limit)
+            throw new InvalidDataException($"The editorial file {info.Name} must be between 1 byte and {limit / (1024 * 1024)} MiB.");
     }
 
     private static async Task StoreEditionFileAsync(NpgsqlConnection connection,NpgsqlTransaction tx,PublishedBook book,

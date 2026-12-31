@@ -47,7 +47,8 @@ public sealed record ArtworkPlacement(string File, int? Chapter, string? Viewpoi
 public static partial class ApprovedArtwork
 {
     public const string InputName = PersonalUploadInput.ApprovedArtwork;
-    public const long MaximumUploadBytes = 256L * 1024 * 1024;
+    public const long MaximumUploadBytes = 320L * 1024 * 1024;
+    internal const long MaximumUploadMiB = MaximumUploadBytes / (1024 * 1024);
     internal const int MaximumImageBytes = 12 * 1024 * 1024;
     internal const int MaximumPlacements = 4000;
     private const int ManifestLimit = 1024 * 1024;
@@ -61,7 +62,7 @@ public static partial class ApprovedArtwork
     {
         if (file.Length is <= 0 or > MaximumUploadBytes ||
             !Path.GetExtension(file.FileName).Equals(".zip", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("Choose an artwork ZIP up to 256 MiB.");
+            throw new InvalidDataException($"Choose an artwork ZIP up to {MaximumUploadMiB} MiB.");
         var target = Path.Combine(project, InputName);
         var temporary = target + $".{Guid.NewGuid():N}.tmp";
         try
@@ -215,7 +216,8 @@ public static partial class ApprovedArtwork
                 picture.SceneIds is not null && (picture.Chapter is null || picture.AfterText is null ||
                     picture.SceneIds.Count is 0 or > 16 || picture.SceneIds.Any(id => !StudioSource.Short(id, 160))) ||
                 picture.AfterText is not null && (picture.AfterText.Length > 512 || string.IsNullOrWhiteSpace(picture.AfterText) ||
-                    string.IsNullOrWhiteSpace(picture.Alt) || picture.Alt.Length > 500 || picture.Side is not (null or "left" or "right")))
+                    string.IsNullOrWhiteSpace(picture.Alt) || picture.Alt.Length > 500 ||
+                    picture.Side is not null && !PassageInset.IsValidSide(picture.Side)))
                 throw new InvalidDataException("An artwork entry has an invalid image, chapter, viewpoint or anchor.");
             if (picture.Chapter is not int chapter)
             {
@@ -229,7 +231,7 @@ public static partial class ApprovedArtwork
                 throw new InvalidDataException("An image has conflicting checksums.");
         }
         if (expanded > MaximumUploadBytes || entries.Count != assets.Count + (hasManifest ? 1 : 0))
-            throw new InvalidDataException("Include only the manifest and its referenced artwork, up to 256 MiB of images.");
+            throw new InvalidDataException($"Include only the manifest and its referenced artwork, up to {MaximumUploadMiB} MiB of images.");
         return (manifest, entries);
     }
 

@@ -8,7 +8,7 @@ internal static class CastRevisionChecks
 {
     internal static async Task RunAsync(BookCatalog catalog)
     {
-        var book = catalog.Current("gold-rush");
+        var book = catalog.Current(Program.NikaId);
         var seed = CastSeed.From(book);
         var publicIds = book.Book.Characters.Where(c => c.Id != FullBookCompiler.BaselineId)
             .Select(c => c.Id).ToHashSet(StringComparer.Ordinal);

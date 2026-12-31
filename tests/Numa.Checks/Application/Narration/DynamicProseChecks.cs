@@ -10,7 +10,7 @@ internal static class DynamicProseChecks
     internal static async Task Run()
     {
         await CheckHarbourAsync();
-        await CheckVoiceEditionAsync(new BookCatalog(Program.LatestBookPath("gold-rush")).Current("gold-rush"));
+        await CheckVoiceEditionAsync(new BookCatalog(Program.LatestBookPath(Program.NikaId)).Current(Program.NikaId));
         Console.WriteLine("Passed dynamic prose, protected choices, linked chapters and later consequences.");
     }
 

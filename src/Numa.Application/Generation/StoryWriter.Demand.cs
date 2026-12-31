@@ -96,9 +96,10 @@ public sealed partial class StoryWriter
         bool refusal = SocialDynamics.Transcript(spoken)?.Exchange?.Decision == "decline";
         var phrasing = DemandPhrasing(DeliveryCadence(edition.Book, location, spoken, listener, viewpoint),
             refusal, StoryEnvironment.French(edition.Book)) + ViewpointPhrasing(viewpoint, dialogue: true) +
-            SpokenStyleDirections(viewpoint, singleClause: true, question: !refusal);
+            SpokenStyleDirections(viewpoint, singleClause: true, question: !refusal) +
+            await DeliveryStanceAsync(edition,location,spoken,listener,local.Request);
         progress?.Invoke(ReadingStage.WritingDialogue);
-        var answer=await AskWritingAsync(StoryTask.Prose,ReplyBoundary+phrasing+"""
+        var answer=await AskWritingAsync(StoryTask.Prose,ReplyBoundary+phrasing+LiteraryDirector.Guidance(Direction,true)+"""
 
             Write a fresh, natural equivalent of referenceReply for the listener, responding to these
             particular words. Follow the listener's audible style within the required form.

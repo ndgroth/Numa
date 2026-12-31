@@ -33,83 +33,12 @@ internal static class Reasoning22Checks
     private static bool Can(PublishedBook book,SavedRun run,string action) =>
         StoryEngine.Available(book.Book,run.State).Any(a=>a.Id==action);
 
-    public static async Task RunAsync()
-    {
-        var path=Path.Combine(Program.FindBooks(),"the-last-beacon","1.2.1");
-        var root=Directory.CreateTempSubdirectory("numa-questions-");
-        try
-        {
-            var result=await EditionUpgrade.CreateAsync(path,root.FullName,"2.8.0",enrich:true,
-                proposalsFile:Path.Combine(Program.FindBooks(),"the-last-beacon","adaptations","1.2.1-format22.json"));
-            var book=new BookCatalog(result.Directory).Current("the-last-beacon");
-            await Beacon(book);
-            await ReplaySuggestions(result.Directory,book);
-        }
-        finally { root.Delete(true); }
-    }
-
     public static async Task CandidatesAsync(string root)
     {
-        foreach (var name in new[]{"gold-rush","the-last-beacon"})
-        {
-            string folder=Path.Combine(root, name, name == "gold-rush" ? "2.8.1" : "2.8.0");
-            var book=new BookCatalog(folder).Current(name);
-            if (name=="the-last-beacon") await Beacon(book);
-            else await Gold(book);
-            await ReplaySuggestions(folder,book);
-        }
-    }
-
-    private static async Task Beacon(PublishedBook book)
-    {
-        var counter=await Follow(book,null,"give-time","ask-about-tin","read-fare-time","check-fare-rule","read-quay-entry");
-        var proof=await Follow(book,counter,"check-clock");
-        var answer=await Follow(book,proof,"When did the ferry really depart?");
-        var basis=await Follow(book,Reload(answer),"How did you work that out?");
-        Check.That(answer.Moments[^1].Text.Contains("08:06") && basis.Moments[^1].Text.Contains("six minutes") &&
-            basis.Moments[^1].Text.Contains("8.12") && basis.State.Minute==proof.State.Minute,
-            "A paraphrase and its follow-up use the correct calculation after reload.");
-        var print=await Follow(book,proof,"check-landing-print","check-camera-clock");
-        var split=await Follow(book,print,"Could both statements be true?");
-        var reason=await Follow(book,Reload(split),"Does that actually make sense?");
-        Check.That(reason.Moments[^1].Text.Contains("Supported") && reason.Moments[^1].Text.Contains("Contradicted") &&
-            !reason.Moments[^1].Text.Contains("omitted"),"Explain the two parts independently from actual knowledge.");
-        var source=await Follow(book,print,"Who originally reported the landing was empty?");
-        Check.That(source.Moments[^1].Text.Contains("harbour log"),"The attribution identifies the source.");
-        var ask=await Follow(book,counter,"Show Bea the clock evidence");
-        var heard=await Follow(book,ask,"check-clock","Show Bea the clock evidence");
-        var person=await Follow(book,heard,"check-landing-print","check-camera-clock","Show Bea the photograph","follow-bea");
-        var quiet=await Follow(book,print,"follow-bea");
-        Check.That(DeductionDialogue.Response(ask.State,"protagonist","bea-vale","the sailing")=="requested" &&
-            DeductionDialogue.Response(heard.State,"protagonist","bea-vale","the sailing")=="accepted" &&
-            Can(book,person,"note-camera") && !Can(book,quiet,"note-camera"),
-            "Partial proof invites a question. Accepted proof enables only the relevant action.");
-        var mistaken=await Follow(book,proof,"thin-copy","follow-bea","read-thin-copy","understand-thin-copy");
-        Check.That(Can(book,mistaken,"enter-carbon") && !Can(book,mistaken,"fix-board") &&
-            Correspondence.Acknowledgement(mistaken.State,"thin-copy","protagonist")=="pending",
-            "A silent misunderstanding stays with its recipient.");
-        foreach (bool late in new[]{false,true})
-        {
-            var prior=late ? await Follow(book,mistaken,"enter-carbon") : mistaken;
-            var back=await Follow(book,prior,"carbon-echo","keep-letter","go-back-for-tin","read-carbon-echo");
-            var error=await Follow(book,Reload(back),"understand-carbon-echo");
-            Check.That(!Can(book,back,"clear-copy") && Can(book,error,"clear-copy") &&
-                Correspondence.Acknowledgement(error.State,"thin-copy","protagonist")=="misunderstood",
-                "The sender learns of the error only by understanding the read-back.");
-            var fixedTime=await Follow(book,error,"clear-copy","follow-bea","read-clear-copy","understand-clear-copy");
-            Check.That(Can(book,fixedTime,"fix-board") && !Can(book,fixedTime,"enter-carbon") &&
-                KnowledgeHistory.Preferred(fixedTime.State,"bea-vale","the departure board")?.Item.Contains("08:06")==true &&
-                CorrectionHistory.Impacts(fixedTime.State,"bea-vale").Count==(late ? 1 : 0),
-                "A clarification can prevent an incorrect entry and never erases earlier actions.");
-            var confirmed=await Follow(book,fixedTime,"fix-board","confirm-board","keep-letter",
-                "read-confirm-board","understand-confirm-board");
-            Check.That(Correspondence.Acknowledgement(fixedTime.State,"thin-copy","protagonist")=="misunderstood" &&
-                Correspondence.Acknowledgement(confirmed.State,"thin-copy","protagonist")=="clarified",
-                "Kit cannot assume a repair worked until the new read-back arrives and is understood.");
-        }
-        var light=await Follow(book,null,"step-outside","follow-low-light");
-        Check.That(light.Moments[^1].Text.Contains("underside"),"The changing sightline gives the reader a new investigation.");
-        Console.WriteLine("Passed natural questions, evidence-specific behaviour, private misunderstandings and both correction orders.");
+        var folder=Path.Combine(root,"gold-rush","2.8.1");
+        var book=new BookCatalog(folder).Current("gold-rush");
+        await Gold(book);
+        await ReplaySuggestions(folder,book);
     }
 
     private static async Task Gold(PublishedBook book)

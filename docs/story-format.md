@@ -393,7 +393,7 @@ starts at offset 11.
 
 ### Decisions under uncertainty in format 23
 
-The [Nika proposal](../../NumaData/books/gold-rush/adaptations/2.5.4-format23.json) covers the weekly budget, the library copy and a gardener working against a deadline. The [Last Beacon proposal](../../NumaData/books/the-last-beacon/adaptations/1.2.1-format23.json) covers the ferry time, the space beneath the tin and an agreement to withhold a source’s name.
+The [Nika proposal](../../NumaData/books/gold-rush/adaptations/2.5.4-format23.json) covers the weekly budget, the library copy and a gardener working against a deadline.
 
 **Estimates.** Set `range` to true on a calculation operand to read a bounded interval or an approximate amount. Arithmetic propagates the bounds. A comparison is settled only when every possible value gives the same answer. A rough “about” estimate alone cannot settle a threshold. A later exact clue can use `supersedesKey` to replace the earlier estimate. An exact observation made first also takes precedence. An estimated finding has no exact `Number` and cannot satisfy an action requiring confirmation. Division across zero and open-ended intervals are unsupported.
 
@@ -411,7 +411,7 @@ The [Nika proposal](../../NumaData/books/gold-rush/adaptations/2.5.4-format23.js
 
 ### Reasoning across chapters in format 22
 
-The [Nika proposal](../../NumaData/books/gold-rush/adaptations/2.5.4-format22.json) follows a letter from the library to a failed attempt with a key. The [Last Beacon proposal](../../NumaData/books/the-last-beacon/adaptations/1.2.1-format22.json) lets the reader show the clerk one piece of evidence at a time and check how she understood a faint carbon copy. [Automatic chapter review](reanalysis.md#automatic-chapter-review-in-format-22) supplies additional questions for either book.
+The [Nika proposal](../../NumaData/books/gold-rush/adaptations/2.5.4-format22.json) follows a letter from the library to a failed attempt with a key. [Automatic chapter review](reanalysis.md#automatic-chapter-review-in-format-22) supplies additional questions for the edition.
 
 **Evidence.** Put a stable `originId` on an original `clue` impression. Reuse it for transcriptions and reports from the same observation. Independent observers can have different origins even when the words match. Use `originLabel` for the public attribution. If a separate observation is required to identify the source, set `originKey` to that clue. The internal ID stays private.
 
@@ -429,7 +429,7 @@ In another scene, add an impression with the same `observerId`, `key`, `kind` an
 
 ### Connected reasoning in format 21
 
-The [Last Beacon proposal](../../NumaData/books/the-last-beacon/adaptations/1.2.1-format21.json) lets the reader check a ferry time, challenge a log entry and correct a letter. The [Nika proposal](../../NumaData/books/gold-rush/adaptations/2.5.4-format21.json) connects observations, work and commitments. Both run with generation disabled.
+The [Nika proposal](../../NumaData/books/gold-rush/adaptations/2.5.4-format21.json) connects observations, work and commitments. The example runs with generation disabled.
 
 **Calculations.** A scene's `world.reality.calculations` accepts up to 12 entries. Each operand names an observed `clue` impression or an earlier calculation by the same actor. Add an exact `quote` to isolate one value in a clue. Optional `requires` lists up to eight further observations or confirmed deductions. In this example the stamp reads 08:12 and the clock runs six minutes fast. Only after checking when fares are stamped can the reader establish 08:06.
 
@@ -456,7 +456,7 @@ An assertion can be `supported`, `contradicted`, `unverified` or `disputed`. A s
 
 Visible balances, item transfers, appointments and agreements also generate records for the people who know about them. Try “Why did I change my mind about the catch?” or “What has Graham promised to do?”
 
-**Discussing a conclusion.** Add `discussion` with `topic`, `listenerId`, `question` and `reply` to a viewpoint character's `world.reality.deductions` entry. “Why did I doubt the harbour log?” uses the evidence held then. “Ask Bea to explain the discrepancy” and “Show Bea the evidence” require a currently supported conclusion and an available listener. Sharing follows the actual proof, up to 12 direct clues and 600 characters, subject to language, perception and who can overhear. “Keep the conclusion to myself” withholds it until “Reconsider the conclusion”.
+**Discussing a conclusion.** Add `discussion` with `topic`, `listenerId`, `question` and `reply` to a viewpoint character's `world.reality.deductions` entry. “Why did I doubt the harbour log?” uses the evidence held then. “Ask Ivy to explain the discrepancy” and “Show Ivy the evidence” require a currently supported conclusion and an available listener. Sharing follows the actual proof, up to 12 direct clues and 600 characters, subject to language, perception and who can overhear. “Keep the conclusion to myself” withholds it until “Reconsider the conclusion”.
 
 **Corrections and receipts.** Set `message.corrects` on a fresh `send` to the ID of an earlier transmission with the same sender, recipient and topic. Both statements use `intent: "information"`. Correction, reply and forwarding links must be acyclic and at most 16 links deep. For a calculated statement set `findingKey` to the sender's current local calculation and put a single `{value}` in the message text and matching passage. The engine fills it at transmission. Keep this send free of speech spans, commitments and reply variants.
 
@@ -464,7 +464,7 @@ Understanding a correction revises that recipient's account. A late older copy c
 
 **Future instructions.** Try “When Graham replies, open his message”, “When the delivery arrives, inspect the package”, “When I have enough money, pay the outstanding bill” or “If she mentions the letter again, ask where she found it”. Use one follow-up per condition, up to 200 characters and eight active instructions. A new reply, observed delivery, known funds sufficient for the cost or a heard mention can trigger a reminder. A reminder can precede the opportunity to act. Use `carry out N` to confirm one matching local step or `cancel intention N`. The engine rechecks availability at confirmation.
 
-**Time and commitments.** Ask “Can I finish cleaning the steps and still get back in time to hold the gate?” or “Can I inspect both inside and underneath the lunch tin and still get back to the landing within two minutes?” Estimates combine remaining work, known travel, interruptions and deadlines. A round trip can include one or two inspections at one site. Route search uses the last 128 turns, up to five edges and 48 expansions. Advice is available through 4,096 turns. Explicit time budgets span 1 to 1,440 minutes. Advice leaves the choice of working, returning or renegotiating to the reader.
+**Time and commitments.** Ask “Can I finish cleaning the steps and still get back in time to hold the gate?” Estimates combine remaining work, known travel, interruptions and deadlines. A round trip can include one or two inspections at one site. Route search uses the last 128 turns, up to five edges and 48 expansions. Advice is available through 4,096 turns. Explicit time budgets span 1 to 1,440 minutes. Advice leaves the choice of working, returning or renegotiating to the reader.
 
 For a character's planned action or event, `forecast.schedule` requires positive `workMinutes`. Add nonnegative `travelMinutes`, `returnMinutes`, `preparationMinutes` and `reserveMinutes` as needed. The total and optional `withinMinutes` are bounded by 525,600 minutes. Optional `priority` ranges from 1 to 10 and defaults to 1. Omit `waitMinutes`. The character checks the full interval against commitments and the calendar. The estimate itself spends no time. [Planning checks](../tests/Numa.Checks/Core/Planning/Planning21Checks.cs)
 
@@ -472,7 +472,7 @@ For a character's planned action or event, `forecast.schedule` requires positive
 
 ### Practical reasoning in format 20
 
-The [Nika proposal](../../NumaData/books/gold-rush/adaptations/1.17.17-format20.json) extends the gate and kitchen steps. The [Last Beacon proposal](../../NumaData/books/the-last-beacon/adaptations/1.2.1-format20.json) separates the journey, the ticket inside the tin and the envelope underneath it. Both work with generation disabled.
+The [Nika proposal](../../NumaData/books/gold-rush/adaptations/1.17.17-format20.json) extends the gate and kitchen steps. The example works with generation disabled.
 
 **Inspection.** An action's `inspection` names a hidden `fact`, a `found` passage and an `absent` passage. Keep the action label and introductory passage neutral. Use `itemId` for a physical item, `sense` for the required perception, `topic` for a dated observation and `foundTo` for a destination on success. A private outcome fact cannot also guard the action. The reader can attempt the check when the object and required sense are available. The first turn of a return journey cannot disclose the answer. [Inspection and fork checks](../tests/Numa.Checks/Core/World/Inspection20Checks.cs)
 
@@ -490,7 +490,7 @@ The [Nika proposal](../../NumaData/books/gold-rush/adaptations/1.17.17-format20.
 
 ### Conversational reasoning and conditional waits in format 19
 
-The [Nika proposal](../../NumaData/books/gold-rush/adaptations/1.17.15-format19.json) links the gate conversation, the gardener's assessment and work on the kitchen steps. The [Last Beacon proposal](../../NumaData/books/the-last-beacon/adaptations/1.2.1-format19.json) supports returning to a familiar counter and checking a carrier. Earlier packages continue to load. The reader can use the new language and planning features on supported earlier data.
+The [Nika proposal](../../NumaData/books/gold-rush/adaptations/1.17.15-format19.json) links the gate conversation, the gardener's assessment and work on the kitchen steps. Earlier packages continue to load. The reader can use the new language and planning features on supported earlier data.
 
 **Dialogue.** Give an authored binary question two distinct spoken answers and explanations. The listener can use the order in the question, synonyms, negation, corrections and qualifications. An uncertain reply carries less weight. A short ambiguous reply prompts clarification when the alternatives are recognisable. A sentence can also open a second question. Use an addressed conversation with a matching topic and reply form for its answer. Unanswered parts persist across saves. [Dialogue tests](../tests/Numa.Checks/Core/Dialogue/Dialogue19Checks.cs)
 
@@ -498,7 +498,7 @@ The [Nika proposal](../../NumaData/books/gold-rush/adaptations/1.17.15-format19.
 
 **Investigation.** An initiative's `inquiry.decision` contains a later `planId` and 2–8 possible `findings`. Each has a distinct `text` and a positive integer `likelihood`. Percentages sum to 100. The later alternatives share the same actor, site and trigger. Their forecasts can depend on the finding. The actor estimates the advantage of selecting a response after learning the answer over choosing a fixed response now. A test with no decision value is skipped. Actual knowledge still needs an accessible observation or source. Hypothetical findings stay private.
 
-**Route advice.** A question such as “How can I inspect the lunch tin?” can lead to advice about a return journey. The search uses up to 128 recent turns, five steps and 48 expansions. It preserves the reader's control over each step and rechecks local conditions on arrival. Hidden contents cannot change the route advice. [Planning tests](../tests/Numa.Checks/Core/Planning/Planning19Checks.cs)
+**Route advice.** A question such as “How can I inspect the board?” can lead to advice about a return journey. The search uses up to 128 recent turns, five steps and 48 expansions. It preserves the reader's control over each step and rechecks local conditions on arrival. Hidden contents cannot change the route advice. [Planning tests](../tests/Numa.Checks/Core/Planning/Planning19Checks.cs)
 
 **Conditional time.** Use “Wait for Graham’s reply” or “Wait until Graham replies, but no longer than ten minutes.” A wait without an explicit limit covers up to 60 story minutes. An explicit limit covers 1–1,440 minutes. An earlier observable interruption or deadline takes priority. Delivery leaves the reply unread. A second request while it is waiting offers the eligible opening action.
 
@@ -506,7 +506,7 @@ The [Nika proposal](../../NumaData/books/gold-rush/adaptations/1.17.15-format19.
 
 ### Answers, initiatives, carriers and shared work in format 18
 
-The [Nika proposal](../../NumaData/books/gold-rush/adaptations/1.17.15-interactions.json) gives a complete example at the gate. The [Last Beacon proposal](../../NumaData/books/the-last-beacon/adaptations/1.2.1-interactions.json) follows one object through two viewpoints. Both work with generation disabled.
+The [Nika proposal](../../NumaData/books/gold-rush/adaptations/1.17.15-interactions.json) gives a complete example at the gate. The example works with generation disabled.
 
 **Answers.** A conversation can specify up to 16 `answers` to an audible question. Each entry supplies `phrases` and an `outcome` of `answered`, `partial`, `refused`, `evaded` or `misleading`. A `signal` requires sight. An optional `explanation` identifies an existing competing motive. A `reply` names a local exchange on the same topic. Only that exchange runs. The reader retains control over the physical action that would ordinarily prompt it. A bare answer needs a unique live question and addressee. A later witnessed action can contradict an earlier answer. Older motive probes support conservative matches against the question and its explanations. [Answer checks](../tests/Numa.Checks/Core/Reasoning/AnswerEvidenceChecks.cs)
 
@@ -861,14 +861,14 @@ in a contemporary setting. [Station at Dawn](../../NumaData/tests/Numa.Checks/Fi
 is a small science-fiction fixture with a first-person voice, a flight-deck
 environment, a tool belt and its own character reaction. The shipped
 [Nika](../../NumaData/books/gold-rush/2.5.6/AUTHORING.md) offers the complete 93-chapter manuscript and a separate interactive route.
-[The Last Beacon](../../NumaData/books/the-last-beacon/1.1.0/book.json) uses the same relationship and knowledge rules in a first-person mystery. Examining the old fare board opens a route to the waiting room. How Kit approaches Bea changes what the reader can do from Bea�s viewpoint.
 ## Geographic maps for an edition
 
-An edition can supply one optional `geography` object in `world.json` or a world module. Its `version` is 1. It contributes to the edition digest. Existing editions keep the schematic map of visited places.
+An edition can supply `geography` in `world.json` or a world module. This contributes to the edition digest. Versions 1 and 2 remain supported. Studio prepares version 3 in the `readingMap` field of `catalog.json`. This lets an existing edition gain reviewed positions without changing the manuscript, story digest or saved reading. `PublishedBook.Geography` resolves the prepared map first and falls back to the world module. Books without geographic data retain a schematic map of visited places.
 
 - `places` gives stable IDs, reader-facing names, categories and WGS 84 `point` objects with `latitude` and `longitude`. Set `showWhenUnknown` to `true` when the point itself can be public before its identity is revealed. The reader receives only its coordinates and displays a question mark labelled **Unknown**. Use this flag for locations whose coordinates are safe to reveal. A named marker at the same coordinates takes precedence.
 - `scenes` binds a `sceneId` to a `placeId`. Optional `knownPlaces` lists public places the viewpoint can know from that passage.
 - `journeys` identifies an existing authored action by `sceneId` and `actionId`. The action travels to another mapped scene in the same viewpoint. The journey supplies `mode`, `metres` and an optional `path` of geographic points. Travel time comes from the action's effective duration.
+- Version 3 adds `connections` for reference routes. Each has `from`, `to`, `mode`, `metres`, `minutes` and an optional `path`. An estimate alone cannot enable travel. A scene can explicitly allow a return walk using `walkDestinations` along a reviewed footpath to a known public place.
 
 The Map tab distinguishes the current place, reachable places, places with a currently blocked journey and known places without a direct connection. A dashed marker marks a place this viewpoint has yet to visit. Add a destination to `knownPlaces` when the character should know its identity before the journey becomes eligible or after it closes. An otherwise undisclosed destination gets its name and any travel options when its authored journey becomes eligible. Give nearby rooms the same coordinates if they share an entrance. Their marker offers a choice of known places.
 
@@ -877,3 +877,16 @@ Marker inspection leaves the reading unchanged. Travel commits a normal turn and
 During manuscript generation, Studio can match cited scene locations against a local [GeoNames city archive](https://www.geonames.org/export/). Place the [cities15000.zip download](https://download.geonames.org/export/dump/cities15000.zip) in `geography/cities15000.zip` under the external Numa data root. The analysis chooses among cities mentioned in the source and classifies supported venues. It records the source citation in the editorial draft and publishes approximate city-centre pins. Ambiguous or fictional places without a supported real-world anchor remain in Places. Authors can supply more precise points and playable journeys in an authored geography module.
 
 A Read Together role passage can supply `map` with a `placeId` and optional `knownPlaces` from the same edition. Its Map shows the reader’s own position, the other occupied roles they can hear at the same place, and occupied roles at separate places listed in their `knownPlaces`. Hover labels pair the character with the reader’s registration name. Guest seats use a numbered guest label. A shared-only map can leave the solo `scenes` array empty.
+
+### Prepare and review a story map
+
+Follow section 16 of the [Master Artwork Prompt](../../NumaData/Books/Master%20Artwork%20Prompt.txt). Register `WorldDetails/reading-map.json` in the project index under `registers.readingMap`. The private source file uses version 1 and contains a `credit`, `places`, `anchors` and `connections`. When `atlas` is `locations-map.json`, review every place from that adjacent register by ID. The Geography agent combines the two sources with any existing world geography.
+
+1. For each place record the source and a broad-to-local `hierarchy`. Set `precision` to `verified`, `approximate` or `fictional`. An estimate may use `relativeTo`, `offsetMetres` and `bearingDegrees` from an earlier place in place of a direct point. Rooms can share a position.
+2. Bind a scene with `sceneId`, `chapter`, `placeId` and a short, unique verbatim `quote` from its passage. Check `knownPlaces` and `walkDestinations` from that viewpoint. The agent checks the passage, stores its hash and the evidence boundary, and omits the private quote. Every chapter on the complete-book route needs a setting. Leave unsupported character scenes open for review.
+3. Give each connection a source and travel mode. Supply distances, times and paths where known. Review estimates against the period, terrain and available transport. Inspecting a marker never starts travel. The reader reveals a position only after the supporting text. Previously witnessed characters are distinguished from characters present now.
+4. Review automatic matches and `authoring/geography-review.json` when present. A local nearest-centroid classifier learns from this book’s reviewed anchors each time it runs. Its suggestions stay private. Correct the register and repeat the review to change a binding.
+
+From the repository root, review an existing publication with `dotnet run --project src/Numa.Author -- review-maps <bookId> [...]`. Compare places, distinct positions, complete chapters, unresolved scenes, connections, journeys and walks. Only for an authorized live map update, use `apply-maps` with the same IDs. It updates the catalogue in PostgreSQL and synchronizes the active catalogue files. A repeat with identical input should make no changes. Do not republish a story for a map update.
+
+Run `dotnet run --project tests/Numa.Checks -- --map-audit <bookId> [...]` against the active editions. Use `pwsh -File scripts/Test-Isolated.ps1 -Offline -CheckGroup '--geography,--reader-discovery'` for independent fixtures and `python tests/browser/reader_map.py` for offline map interaction.

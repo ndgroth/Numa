@@ -3,12 +3,15 @@
 @implements IDisposable
 @using Microsoft.AspNetCore.Components.Sections
 
-@if (View.History.Count > 1 && View.Personas.Count == 0 && View.Context != null)
+@if ((View.History.Count > 1 || Reminder!=null) && View.Personas.Count == 0 && View.Context != null)
 {
     <button type="button" class="recap-toggle @(Returning ? "recap-returning" : "")"
             title="Review this reading" aria-haspopup="dialog" aria-controls="reading-recap"
             disabled="@Busy" data-close-menu @onclick="Open">
-        Previously… @if (Returning) { <small>@DaysAway @(DaysAway == 1 ? "day ago" : "days ago")</small> }
+        Previously… @if (Returning)
+        {
+            <small>@(Reminder==null ? "Last save" : Reminder.Listening ? "Listened" : "Read") @DaysAway @(DaysAway == 1 ? "day ago" : "days ago")</small>
+        }
     </button>
     <SectionContent SectionName="reading-recap-dialog">
     <dialog @ref="dialog" closedby="any" id="reading-recap" class="viewpoint-profile reading-recap"
@@ -28,6 +31,18 @@
                     <h3>Where you left off</h3>
                     <p>@View.SceneTitle</p>
                     <p class="recap-time"><StoryClock View="View" /></p>
+                    @if (Reminder is { } saved)
+                    {
+                        @if (saved.Context is {Length:>0} contextLine)
+                        {
+                            <p class="desk-note">Just before your saved place</p>
+                            <blockquote>@contextLine</blockquote>
+                        }
+                        <button type="button" class="button button-secondary" disabled="@(Busy || leaving)"
+                                @onclick="()=>Navigate(()=>Resume.InvokeAsync())">
+                            @(saved.Listening ? "Return to my listening position" : "Return to my reading position")
+                        </button>
+                    }
                 </section>
                 <RecapDecisions View="View" Complete="Complete" Busy="@(Busy || leaving)" Revisit="OpenDecision" />
                 @if (Complete)
@@ -38,6 +53,10 @@
                 }
                 <RecapFollowUps View="View" Complete="Complete" Busy="@(Busy || leaving)"
                                 Browse="OpenSection" Person="OpenPerson" />
+                @if (Feedback && Complete && !View.Ended)
+                {
+                    <ReadingEnjoyment View="View" />
+                }
                 <button type="button" class="button button-secondary" @onclick="Close">Return to reading</button>
             </div>
         }
@@ -49,13 +68,17 @@
     [Parameter, EditorRequired] public ReadingView View { get; set; } = null!;
     [Parameter] public bool Busy { get; set; }
     [Parameter] public int SourceSegment { get; set; }
+    [Parameter] public ReadingReminder? Reminder { get; set; }
+    [Parameter] public bool Feedback { get; set; }
+    [Parameter] public EventCallback Resume { get; set; }
     [Parameter, EditorRequired] public EventCallback<int> Revisit { get; set; }
     [Parameter] public EventCallback<NotebookSection> Browse { get; set; }
     [Parameter] public EventCallback<string> Person { get; set; }
 
     private ElementReference dialog;
     private bool showing, present, reviewed;
-    private int DaysAway => View.Context is { } context ? (DateTimeOffset.UtcNow - context.SavedAt).Days : 0;
+    private int DaysAway => (Reminder?.EngagedAt ?? View.Context?.SavedAt) is {} at
+        ? Math.Max(0,(DateTimeOffset.UtcNow-at).Days) : 0;
     private bool Returning => !reviewed && DaysAway >= 1;
     private bool Complete => View.SourceSegments.Count == 0 ||
         View.SourceSegments.ElementAtOrDefault(SourceSegment) is { AfterParagraph: null };

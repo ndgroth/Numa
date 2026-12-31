@@ -374,7 +374,7 @@ internal sealed partial class CharacterProfileService(ChapterJumpService access,
                 return "Changed during this reading";
             if (point.Evidence?.StartsWith("Cast assessment · ", StringComparison.Ordinal) == true)
                 return "Cast assessment";
-            if (point.Evidence?.StartsWith("Ollama estimate", StringComparison.Ordinal) == true)
+            if (Numa.BookStudio.LlamaProfileReader.IsEstimate(point.Evidence))
                 return "Shared estimate";
             return point.Value == value ? "Shared baseline" : "Interpolated score";
         }

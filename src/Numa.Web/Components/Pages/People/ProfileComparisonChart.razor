@@ -35,7 +35,7 @@
             <button type="button" class="text-link" @onclick="Reset">Current moment</button>
         </div>
     </header>
-    <div class="plot-mode" role="group" aria-label="Compare by">
+    <div class="plot-mode numa-tabs" role="group" aria-label="Compare by">
         <button type="button" aria-pressed="@(mode == Sources ? "true" : "false")" @onclick="() => View(Sources)">Sources</button>
         <button type="button" aria-pressed="@(mode == Traits ? "true" : "false")" @onclick="() => View(Traits)">Several traits</button>
         @if (Data.Counterpart != null)

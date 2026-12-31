@@ -38,8 +38,36 @@ internal static class AgencyPlaytestChecks
             "A cancelled trial cannot dispatch even a cached comparison.");
         CheckObservedEffects();
         CheckEditorialReplays();
+        CheckOpeningReadiness();
         await CompiledAsync();
         Console.WriteLine("Passed reachable matched decisions, local actions, delayed exclusivity, rejection, reload and agency reporting.");
+    }
+
+    private static void CheckOpeningReadiness()
+    {
+        var book=Orchard();
+        var visit=StoryEngine.Apply(book,StoryEngine.Start(book),"go");
+        var scene=book.Scenes.Single(s=>s.Id==visit.SceneId);
+        var pool=StoryEngine.Available(book,visit);
+        Check.That(scene.Actions.Any(a=>a.Id=="barred") && !pool.Any(a=>a.Id=="barred"),
+            "The independent opening fixture needs one decision with an unmet prerequisite.");
+        var survey=new ImportReadiness.Survey();
+        survey.Observe(scene,pool);
+        var report=survey.Report(book,default);
+        Check.That(report is { CharacterOpenings:1,OpeningsWithChoices:1,OpeningsWithAlternatives:1,SourceOpenings:0 } &&
+            report.AuthoredDecisions==scene.Actions.Count && report.EligibleOpeningDecisions==scene.Actions.Count-1 &&
+            report.PrincipalRoles+report.SupportingRoles+report.CameoRoles==1,
+            "An unavailable decision must stay out of the eligible opening count.");
+        var quiet=new ImportReadiness.Survey();
+        var manuscript=new Scene { Id="folio",ViewpointId=FullBookCompiler.BaselineId,Ambience=StorySound.Silence,
+            Image="private.png",Insets=[new("detail.png",new string('a',64),"a phrase","Hidden label","right")] };
+        quiet.Observe(manuscript,[]);
+        var inventory=quiet.Report(new() {Scenes=[manuscript,new() {Id="next",Ambience="rain"}]},default);
+        Check.That(inventory is { SourceOpenings:1,CharacterOpenings:0,EligibleOpeningDecisions:0,
+            ScenesWithPlates:1,InsetAnchors:1,ScenesWithSoundCues:1,SoundRecordings:0 } &&
+            !inventory.Summary().Any(line=>line.Contains("private.png") || line.Contains("Hidden label")),
+            "A manuscript-only import must distinguish media anchors from files without exposing editorial text.");
+        Check.Throws<OperationCanceledException>(()=>quiet.Report(book,new(true)),"Cancelled readiness inventory.");
     }
 
     internal static void CheckEditorialReplays()
@@ -175,6 +203,16 @@ internal static class AgencyPlaytestChecks
             Check.That(AgencyPlaytest.Probe(package,scene.Id,Id(first),Id(second),default,follow.Id,target.Id).Verified,
                 "The package probe reaches the real opening and plays the requested follow-up after reload.");
             var report = await EditionPlaytest.RunAsync(package,draft,source:source);
+            Check.That(report.Readiness is { Version:1,CharacterOpenings:1,OpeningsWithAlternatives:1,
+                    SourceOpenings:1,EligibleOpeningDecisions:>=2,AuthoredDecisions:>=2 },
+                "The compiled opening report must use both actual entry routes and the live character action pool.");
+            var oldReport=JsonSerializer.Serialize(report with {Readiness=null},StudioWorkspace.Json);
+            Check.That(!oldReport.Contains("\"readiness\":") &&
+                JsonSerializer.Deserialize<EditionPlaytestReport>(oldReport,StudioWorkspace.Json)?.Readiness==null &&
+                JsonSerializer.Deserialize<EditionPlaytestReport>(JsonSerializer.Serialize(report,StudioWorkspace.Json),
+                    StudioWorkspace.Json)?.Readiness==report.Readiness &&
+                !JsonSerializer.Serialize(report.Readiness,StudioWorkspace.Json).Contains("Vera"),
+                "Readiness must remain aggregate, round-trip and remain optional on earlier reports.");
             Check.That(report.Agency is { Verified:>0,VerifiedViewpoints:1,ComparedViewpoints:1,
                     Interventions.Narrative:>0 } sample &&
                 sample.Compared+sample.Unavailable+sample.Rejected+sample.Unreached == sample.Selected &&

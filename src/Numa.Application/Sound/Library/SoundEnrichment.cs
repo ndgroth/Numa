@@ -12,13 +12,16 @@ public interface IReadingSoundPlanCache
 
 public sealed class SoundEnrichment(SoundDirector director, OpenSoundLibrary library,
     ContextSoundEffects generator, IReadingSoundPlanCache cache, IHostApplicationLifetime host,
-    ISoundPerformanceStore? performances = null,FoleyPlaybackPalette? palette=null)
+    ISoundPerformanceStore? performances = null,FoleyPlaybackPalette? palette=null,
+    FoleyRefinement? refinement=null)
 {
     public async Task<SoundPlaylist> PlanAsync(string stage, SoundFrame frame, string edition, bool local,
         Func<IStoryProvider> provider, Func<string, string?> recording, Func<string, string> recordingUrl,
         CancellationToken token, ISoundPerformanceStore? preview = null, bool continuousAmbience = false)
     {
         var staging=preview ?? performances;
+        AuthoredSoundPage? authored = null;
+        var selection=!frame.Editorial || palette?.IsDirected(frame.SoundBookId)==true ? null : refinement?.Current;
         if (staging is not null && frame.SourceSceneId is { } scene && !frame.AtRest)
         {
             try
@@ -26,17 +29,25 @@ public sealed class SoundEnrichment(SoundDirector director, OpenSoundLibrary lib
                 var entries=await staging.PerformancesAsync(edition,scene,token);
                 if (frame.FocusScene is { SourceEntryOffset: not null } focus)
                     entries=SoundPerformances.ForListener(frame,entries,await staging.PerformancesAsync(edition,focus.Id,token));
+                authored = AuthoredSoundPage.Project(frame,entries,selection==null ? null : selection.LoopSetting);
                 frame=SoundPerformances.Prepare(frame,entries);
+                if (selection!=null)
+                    frame=selection.Select(frame,edition,recording,preview==null && stage=="baseline",token);
             }
             catch (Exception ex) when (ex is System.Data.Common.DbException or IOException or InvalidDataException or
-                TimeoutException or JsonException or InvalidOperationException) { /* Play the original mix. */ }
+                TimeoutException or JsonException or InvalidOperationException) { selection=null; /* Play the original mix. */ }
         }
-        var plan = await ResolvePlanAsync(stage,frame,edition,local,provider,recording,recordingUrl,token);
+        var plan = await ResolvePlanAsync(stage,frame,edition,local || frame.Restrained,provider,recording,recordingUrl,token);
         var directed=SoundPerformances.Apply(plan,frame,recording);
         // Keep device preferences out of the stored score and respect the edition's approved clips.
         if (continuousAmbience) directed = SoundDirector.WithRoomTone(frame, directed);
-        return palette!=null && frame.SoundBookId is { } bookId
-            ? await palette.ApplyAsync(bookId,directed,token) : directed;
+        if (authored != null) directed = authored.Mix(directed, recording);
+        if (selection!=null)
+            directed=selection.Soundscapes.Mix(frame,directed,authored?.DirectsBackground==true,recording);
+        if (palette!=null && frame.SoundBookId is { } bookId)
+            directed=await palette.ApplyAsync(bookId,directed,token);
+        await SoundEstimator.ObserveAsync(frame,directed,token);
+        return directed;
     }
 
     private async Task<SoundPlaylist> ResolvePlanAsync(string stage, SoundFrame frame, string edition, bool local,

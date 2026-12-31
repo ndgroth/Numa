@@ -12,7 +12,7 @@ internal static class ProfileEstimateStoreChecks
         var scene = book.Book.Scenes.First(s => s.ViewpointId != "source-narrator");
         var other = book.Book.Scenes.First(s => s.ViewpointId != scene.ViewpointId && s.ViewpointId != "source-narrator");
         var point = new ProfilePoint(scene.ViewpointId, null, "confidence", scene.Chapter, 1, 23,
-            true, "Ollama estimate · " + scene.Passage[..Math.Min(120, scene.Passage.Length)], scene.Id, scene.Chapter);
+            true, "Llama estimate · " + scene.Passage[..Math.Min(120, scene.Passage.Length)], scene.Id, scene.Chapter);
         var batch = new ProfileEstimateBatch(point.ActorId, null, point.Chapter, [point]);
         Task<ProfileEstimateBatch> Store(ProfileEstimateBatch value) =>
             store.StoreEstimatesAsync(book, Version, value, default);

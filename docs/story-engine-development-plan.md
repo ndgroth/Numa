@@ -54,7 +54,7 @@ The goal is for a reader to change a story in ways the author never anticipated 
 - [x] Give each supported arc its own progress, setbacks, dependencies, resolution and possible abandonment. Allow any mix of emotional, cultural, political, technological, investigative, physical or other developments, including none.
 - [x] Link each change to evidence in the manuscript or to an event in this reading. Track what each viewpoint can observe at the current stage.
 
-**Done when** a change to one arc affects another only through a recorded dependency. Verify a multi-viewpoint chapter in *War and Peace* and a quiet manuscript with no emotional arc.
+**Done when** a change to one arc affects another only through a recorded dependency. Verify a multi-viewpoint chapter in an independent fixture and a quiet manuscript with no emotional arc.
 
 ## 7. Direct pacing and discovery
 
@@ -67,7 +67,7 @@ The goal is for a reader to change a story in ways the author never anticipated 
 
 - The initial paired check failed with Ruth holding the red button while Monday still put it on the worktable. It now passes after reload in both the reader and Studio. A second fixture tracks an amber seal. The checks cover preserved dialogue attribution, source markers, journal cuts and an alternate route when a prerequisite is unavailable.
 - The timed gate event in Nika 1.10.0 applies once. Latching first cancels it in the fork. Max observes the seated catch without learning who closed it. The continuous route through all 74 chapters also passed.
-- The imported Workroom fixture covers a private appointment, the refusal after two missed errands, the alternate branch where a kept promise averts it, hearsay and correction, a returned loan, stale toast, an explicit arc dependency and a menu that follows an explored clue. The shipped editions cover the missing brush in Tom Sawyer and two viewpoints in one chapter of War and Peace. The quiet import checks still allow a manuscript with no emotional thread.
+- The imported Workroom fixture covers a private appointment, the refusal after two missed errands, the alternate branch where a kept promise averts it, hearsay and correction, a returned loan, stale toast, an explicit arc dependency and a menu that follows an explored clue. The Tom Sawyer check covers the missing brush. The quiet import checks still allow a manuscript with no emotional thread.
 - The warning-as-error Release build and the complete Numa.Checks suite passed. The local sample measured 0.13 ms for one prepared turn and 0.65 ms for one typed turn, with zero generation calls and a 6,127-byte serialized fixture after four turns. These are sample measurements. The `Numa.Story` meter exposes stage timing, provider attempts, retries, token use, reported cost and serialized save sizes. Points 95 and 96 add live pilot and PostgreSQL measurements.
 
 ## 8. Separate reasoning from literary composition
@@ -166,7 +166,7 @@ The reader marks the commitment before selection. The tests play two distinct en
 
 - [x] Test histories spanning hundreds of chapters and explicitly linked volumes. Restore established entities and commitments without exposing future information.
 
-A [300-chapter fixture](../tests/Numa.Checks/Core/Continuity/SequenceAndVolumeChecks.cs) crosses a volume boundary after six reloads. Additional cases test a changed custodian, a cleared promise, a stale report, a widened audience and an unrelated room with a reused scene ID. The three principal routes reproduced in 152, 36 and 365 commands for *Nika*, *Tom Sawyer* and *War and Peace* respectively. A separate offline sample of 1,000 readers per edition flagged no failures in 44,208 commands. The sample covers up to 24 commands per reader.
+A [300-chapter fixture](../tests/Numa.Checks/Core/Continuity/SequenceAndVolumeChecks.cs) crosses a volume boundary after six reloads. Additional cases test a changed custodian, a cleared promise, a stale report, a widened audience and an unrelated room with a reused scene ID. The principal routes reproduced in 152 commands for *Nika* and 36 for *Tom Sawyer*.
 
 ## 21. Discover actions during play
 
@@ -248,7 +248,7 @@ A [300-chapter fixture](../tests/Numa.Checks/Core/Continuity/SequenceAndVolumeCh
 
 - [x] Probe impossible commands, missing contacts, premature actions, forged intervention offsets and oversized sequences. Check that rejection leaves state untouched and that the next command succeeds after a fresh load. Follow longer alternative paths, compare untouched forks and replay the recorded commands.
 
-**Verification.** Four paired stress readings per book reached endings on both sides in Nika 1.10.3, Tom Sawyer 1.3.0 and War and Peace 1.3.0. The principal stress routes used 293, 62 and 626 commands respectively. Separate runs of 1,000 seeded readers per edition flagged no failures in 44,208 commands. The import checks, media fixtures and controlled reviews supply coverage for rules and artwork absent from those published editions.
+**Verification.** Four paired stress readings per book reached endings on both sides in Nika 1.10.3 and Tom Sawyer 1.3.0. The principal stress routes used 293 and 62 commands respectively. The import checks, media fixtures and controlled reviews supply coverage for rules and artwork absent from those published editions.
 
 ## 41. Discover new concepts while reading
 
@@ -672,9 +672,9 @@ Run `dotnet run -c Release --project tests/Numa.Checks -- --intelligence` for th
 - [x] **151. Follow evidence.** Preserve document custody and provenance through copying, sending, hiding, finding, verification and deletion.
 - [x] **152. Sustain strategies.** Carry private objectives, tactics, recruitment, costs and abandonment across encounters.
 - [x] **153. Reason about constraints.** Combine available speech, tools, free grips, fragile possessions and storage to explain a blocked choice and offer a feasible step.
-- [x] **154. Enrich existing editions.** Stage cited changes and replay both editions. Report changed alternatives and the coverage of direct comparisons.
+- [x] **154. Enrich existing editions.** Stage cited changes and replay each edition. Report changed alternatives and the coverage of direct comparisons.
 
-Each new capability needs an offline playable example in Nika and a second genre. The focused `--intelligence` checks exercise Nika and The Last Beacon. See [candidate checks](reanalysis.md#interactions-and-comparison) for the separate staged edition.
+Each new capability needs an offline playable example in Nika and a second genre. The focused `--intelligence` checks exercise Nika and independent fixtures. See [candidate checks](reanalysis.md#interactions-and-comparison) for the separate staged edition.
 
 ## 155–162. Reasoning about changing circumstances
 

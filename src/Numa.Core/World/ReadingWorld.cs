@@ -33,9 +33,11 @@ public static partial class ReadingWorld
         };
     }
 
-    public static Reading StartChapter(Reading reading, Scene scene, string title, string location, string objective, string progress)
+    public static Reading StartChapter(BookEdition book,Reading reading, Scene scene, string title, string location, string objective, string progress)
     {
-        if (reading.Branch is not { EndingRevision: null } branch || reading.Turns.LastOrDefault() is not { } turn ||
+        if (book.AuthorPolicy!=null && (!book.AuthorPolicy.AlternativeEndings ||
+            !AuthorialIntegrity.CanInventSequence(book,scene)) ||
+            reading.Branch is not { EndingRevision: null } branch || reading.Turns.LastOrDefault() is not { } turn ||
             turn.Revision != reading.Revision || branch.Chapters.LastOrDefault()?.Revision >= reading.Revision ||
             !turn.Passage.Contains(objective,StringComparison.Ordinal) || !turn.Passage.Contains(progress,StringComparison.Ordinal))
             throw new InvalidOperationException("The new chapter must follow the committed passage.");
@@ -48,13 +50,15 @@ public static partial class ReadingWorld
             entry.Detail.Route != null || entry.Detail.Resident != null || entry.Detail.Object != null
                 ? entry.Detail.Memory : entry.Detail.Observation)).Distinct(StringComparer.Ordinal);
 
-    public static Reading Record(Reading reading, Scene scene, string location, IReadOnlyList<WorldDetail> details)
+    public static Reading Record(BookEdition book,Reading reading, Scene scene, string location, IReadOnlyList<WorldDetail> details)
     {
         var additions = reading.Additions.ToList();
         int position = Position(reading);
         int anchor = Anchor(reading);
         foreach (var detail in details)
         {
+            if (detail.Route?.MapWalk!=null || !AuthorialIntegrity.AllowsDetail(book,scene,detail))
+                throw new InvalidOperationException("This edition does not allow that additional detail.");
             int at = detail.At == null ? position : additions.FindIndex(a => a.Detail.Name == detail.At && a.Detail.Route != null);
             if (detail.At != null && at < 0) throw new InvalidOperationException("This place is unknown.");
             additions.Add(new(reading.Revision,scene.Id,scene.ViewpointId,location,detail) { Position = at, Anchor = anchor });
@@ -84,6 +88,7 @@ public static partial class ReadingWorld
             .ToHashSet(StringComparer.Ordinal);
         foreach (var (index,detail) in Known(scene,reading))
         {
+            if (!AuthorialIntegrity.AllowsDetail(book,scene,detail)) continue;
             var id = $"recall-addition-{index}";
             if (!reserved.Add(id) || !labels.Add(StoryEngine.MatchText(detail.Recall)) ||
                 !PassageSafety.Allows(book,scene,reading,detail.Recall) ||
@@ -95,7 +100,7 @@ public static partial class ReadingWorld
     public static bool Fits(BookEdition book, Scene scene, Reading reading, IReadOnlyList<WorldDetail> details,
         string visible, string opening)
     {
-        if (details.Count is < 1 or > 3) return false;
+        if (details.Count is < 1 or > 3 || details.Any(d=>!AuthorialIntegrity.AllowsDetail(book,scene,d))) return false;
         var names = reading.Additions.Select(a => a.Detail.Name)
             .Concat(book.Characters.SelectMany(c => c.Aliases.Append(c.Name)))
             .Concat(scene.People.Select(p => p.Name)).Append(scene.ViewpointName).Append(scene.Location)

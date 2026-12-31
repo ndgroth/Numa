@@ -209,8 +209,18 @@ public sealed partial class SoundDirector
             { Variation=ThunderVariation });
         var anchoredEffects = frame.Anchors.Where(a=>effects.Contains(a.Cue) && (!storm || a.Cue!="thunder"))
             .OrderBy(a=>a.Word).DistinctBy(a=>a.Key).ToArray();
+        // A single movement may carry both a broad footstep and a heel label.
+        // Match import order unless an editor placed a take on another label.
+        // Keep both keys staged below so no unanchored fallback plays on top.
+        var contacts = anchoredEffects.Where(a=>Footwork(a.Cue))
+            .GroupBy(a=>(a.Word,a.Evidence))
+            .Select(g=>g.FirstOrDefault(a=>frame.Prepared?.ContainsKey(a.Key)==true) ?? g.First())
+            .ToHashSet();
         foreach (var anchor in anchoredEffects)
+        {
+            if (Footwork(anchor.Cue) && !contacts.Contains(anchor)) continue;
             cues.Add(Effect(anchor.Key,EffectGain(anchor.Cue,anchor.Cue==effect),anchor.Cue) with { Word=anchor.Word });
+        }
         var staged = anchoredEffects.Select(a=>a.Cue).ToHashSet(StringComparer.Ordinal);
         foreach (var key in effects.Where(k => (!storm || k != "thunder") && !staged.Contains(k)).OrderByDescending(k=>k==effect))
         {

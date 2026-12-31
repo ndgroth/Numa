@@ -66,6 +66,31 @@ function validLevels(value) {
     return Object.fromEntries(Object.entries(value).filter(([k,v])=>
         /^[a-z]{2,24}$/.test(k) && Number.isInteger(v) && v>=0 && v<=3).slice(0,32));
 }
+window.numaExperience = async mode => {
+    const page=document.querySelector("[data-paginate]");
+    if (!page || !["Listen","Live"].includes(mode)) return false;
+    // The toolbar and its shadow controls can mount after the story page.
+    // Never start playback, activate a model or submit a prompt here.
+    for (let frame=0;frame<12;frame++) {
+        if (!page.isConnected || document.hidden || document.querySelector("dialog[open]")) return false;
+        const control = mode === "Listen"
+            ? document.querySelector("#reading-playback > div")?.shadowRoot?.querySelector(".toggle") ??
+                page.querySelector("numa-read-aloud")?.shadowRoot?.querySelector(".toggle")
+            : document.querySelector(".prompt-toggle[popovertarget='reader-ai-options']");
+        if (control && !control.disabled) {
+            if (mode === "Live") {
+                if (!document.getElementById("reader-ai-options")?.matches(":popover-open")) control.click();
+                return true;
+            }
+            if (control.getClientRects().length) {
+                control.focus();
+                return control.matches(":focus");
+            }
+        }
+        await new Promise(requestAnimationFrame);
+    }
+    return false;
+};
 window.numaTreatmentLevels={
     read:()=>validLevels(read(treatmentKey)),
     save:value=>localStorage.setItem(treatmentKey,JSON.stringify(validLevels(value)))
@@ -97,7 +122,8 @@ function apply(lightingOnly = false) {
 function showIntensity(slider) {
     const percent = slider.value + "%";
     slider.setAttribute("aria-valuetext", percent);
-    document.getElementById("lighting-percent").textContent = percent;
+    const numeric = slider.closest("numa-level")?.querySelector("input[type=number]");
+    if (numeric && document.activeElement !== numeric) numeric.value = slider.value;
 }
 function syncControls(panel) {
     if (!panel) return;
@@ -201,9 +227,9 @@ document.addEventListener("numa-audio-mode-changed", event => {
     if (control) control.value = event.detail.mode;
 });
 document.addEventListener("click", event => {
-    // Close the account layer before the native button opens the appearance panel.
+    // Close the account or settings layer before opening the selected reading panel.
     // Otherwise the menu stays underneath it or the modal makes the controls inert.
-    const opener = event.target.closest('[popovertarget="reading-text-size"][popovertargetaction="show"]');
+    const opener = event.target.closest(':is([popovertarget="reading-text-size"],[popovertarget="reader-ai-options"])[popovertargetaction="show"]');
     if (opener) {
         opener.closest(":popover-open")?.hidePopover();
         opener.closest("dialog[open]")?.close();
@@ -253,26 +279,46 @@ document.addEventListener("click", event => {
     status.textContent = remove ? "Mode removed." : "Reading mode saved.";
 });
 
-// Hide the navigation without changing the amount of prose on the page.
-let timer;
+// Only the masthead retreats on idle. Reveal it over the area its controls
+// occupy so the pointer can stop short of the browser's fullscreen edge.
+const reading = '.reading-room[data-panel="Read"]:not(.choosing-character), .pair-reading';
+const edgeHeight = 48;
+const barDelay = 3200;
+let barRoom, barTimer;
+
+function hideBar() {
+    if (!barRoom?.matches(reading) || !barRoom.isConnected) return;
+    // The audio menus live inside shadow roots and cannot be matched with :has().
+    if (document.querySelector("#reading-playback > div")?.shadowRoot?.querySelector("details[open]") ||
+        document.querySelector("#reading-sound > div")?.shadowRoot?.querySelector("[data-open]")) {
+        barTimer = setTimeout(hideBar, barDelay);
+        return;
+    }
+    root.setAttribute("data-quiet-reading", "");
+}
+
+function updateBar(event, room) {
+    const entered = room !== barRoom;
+    const touch = event?.type === "pointerdown" && event.pointerType === "touch";
+    const atEdge = event?.pointerType && event.pointerType !== "touch" && event.clientY <= edgeHeight;
+    const onBar = event?.target.closest?.(".masthead");
+    if (!entered && event && !touch && !atEdge && !onBar) return;
+    barRoom = room;
+    clearTimeout(barTimer);
+    root.removeAttribute("data-quiet-reading");
+    if (room) barTimer = setTimeout(hideBar, barDelay);
+}
+
 function showTools(event) {
     if (event?.detail?.reason === "speech") return;
-    clearTimeout(timer);
-    root.removeAttribute("data-quiet-reading");
-    const reading = '.reading-room[data-panel="Read"],.pair-reading';
-    if (!settings.hide || !document.querySelector(reading)) return;
-    timer = setTimeout(() => {
-        const room = document.querySelector(reading);
-        if (!room || room.querySelector('.persona-picker, dialog[open], [data-actions-open], .pair-tools:not([data-panel="None"])') ||
-            document.querySelector(':popover-open, dialog[open], .navigation-toggle[aria-expanded=true]') ||
-            document.activeElement?.closest("input, textarea, select, .scene-decisions") ||
-            document.querySelector(".masthead :focus-visible, .reader-tabs :focus-visible") ||
-            document.querySelector("#reading-playback > div")?.shadowRoot?.querySelector("details[open]") ||
-            document.querySelector("#reading-sound > div")?.shadowRoot?.querySelector("[data-open]")) return;
-        const text = room.querySelector("[data-page-text],.pair-text");
-        if (text && text.getBoundingClientRect().bottom > 40) root.setAttribute("data-quiet-reading", "");
-    }, 4800);
+    const room = settings.hide ? document.querySelector(reading) : null;
+    updateBar(event, room);
 }
 for (const name of ["pointermove", "pointerdown", "focusin", "keydown", "scroll", "numa-reader-page", "numa-shared-screen", "toggle"])
     document.addEventListener(name, showTools, {capture:true, passive:true});
+// Give the reader time to move back to an icon after crossing the bar's edge.
+document.addEventListener("pointerout", event => {
+    const bar = event.target.closest?.(".masthead");
+    if (bar && !bar.contains(event.relatedTarget) && barRoom) updateBar(event, barRoom);
+}, true);
 apply();

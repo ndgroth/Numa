@@ -12,10 +12,10 @@ IMAGE_LOADER = ASSETS.parents[1] / "Numa.Web/wwwroot/reader-image.js"
 PAGE = b"""<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
 <main style="width:100%;height:130vh"><button id="outside">Other action</button></main>
 <numa-sound data-plan="/plan" data-reading="probe" data-turn="2" data-active="yes"></numa-sound>
-<script type="module" src="/sound-library/reading-sound.js?v=44"></script>"""
+<script type="module" src="/sound-library/reading-sound.js?v=48"></script>"""
 OPENING = b"""<!doctype html><html data-tv><main>
 <button class="feature-action">Open book</button></main>
-<script type="module" src="/sound-library/reading-sound.js?v=44"></script></html>"""
+<script type="module" src="/sound-library/reading-sound.js?v=48"></script></html>"""
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -78,7 +78,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 MEASURE = r"""async () => {
-    const {ReadingMix, maximumVoices} = await import('/sound-library/reading-mix.js?v=18');
+    const {ReadingMix, maximumVoices} = await import('/sound-library/reading-mix.js?v=19');
     const rate = 32000;
     const random = Math.random;
     Math.random = () => .5;
@@ -285,7 +285,16 @@ def check_tv_sound(browser, origin):
     button.focus()
     page.keyboard.press("Enter")
     assert page.evaluate("created === 1 && !document.querySelector('numa-sound')")
+    page.evaluate("""() => {
+        window.intro = document.body.appendChild(document.createElement('dialog'));
+        intro.className = 'reading-intro';
+        intro.showModal();
+    }""")
     page.evaluate("() => new Promise(resolve => setTimeout(() => { mount(); resolve() }, 40))")
+    page.wait_for_function("player.ctx === clock && player.playing")
+    page.evaluate("player.refresh()")
+    assert not ambience and page.evaluate("!player.plan && player.mix.voices.size === 0")
+    page.evaluate("intro.close(); player.updateMedia()")
     playing = "player.playing && [...player.mix.voices].some(v=>v.key==='wind' && !v.interrupted)"
     page.wait_for_function(playing, timeout=8000)
     assert ambience and all(value == "continuous" for value in ambience), ambience
@@ -325,12 +334,138 @@ def check_tv_sound(browser, origin):
     print("TV gesture handoff, audible scene output, resume, saved levels and explicit mute passed.")
 
 
+def check_authored_atmosphere(browser, origin):
+    """Run the same page in cinema and ordinary reading using real, local Web Audio."""
+    page = browser.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.add_init_script("localStorage.setItem('numa.reading-audio.v1', JSON.stringify({enabled:false}))")
+    page.goto(origin)
+    page.evaluate("""async () => {
+        window.player = document.querySelector("numa-sound");
+        window.passage = document.body.appendChild(document.createElement("article"));
+        passage.dataset.paginate = "";
+        window.bed = "atmosphere:authored";
+        window.activeBed = () => player.layers.get(bed)?.voice;
+        window.clip = id => "/sound-library/generated-" + id.repeat(64) + ".mp3";
+        window.loads = [];
+        window.scene = {key:bed,kind:"background",repeat:"loop",atmosphere:true,
+            word:2,files:[clip("a")],gain:.35,switches:[
+                {word:4,files:[clip("a")],gain:.6},
+                {word:5,files:[],gain:null},
+                {word:7,files:[clip("b")],gain:.24},
+                {word:9,files:["https://invalid.example/clip.mp3"]},
+                {word:10,files:[],gain:null},
+                {word:12,files:[clip("c")],gain:.7}
+            ]};
+        const original = window.fetch;
+        window.fetch = (url,options) => {
+            if (options?.method==="POST") return Promise.resolve(Response.json({layers:[scene]}));
+            loads.push(url);
+            return original("/sound-library/room-1.mp3",options);
+        };
+        window.display = async (start,end) => {
+            Object.assign(passage.dataset,{soundStart:String(start),soundEnd:String(end)});
+            await player.refresh();
+            await player.settled();
+        };
+        await player.cinematic("start");
+    }""")
+    assert page.evaluate("!loads.length && !player.cueWords().length")
+    page.evaluate("display(0,12)")
+    assert page.evaluate("player.cueWords()") == [2, 4, 5, 7, 10]
+    page.evaluate("player.narratedThrough(2)")
+    assert page.evaluate("!loads.length && !activeBed()")
+    page.evaluate("player.narratedThrough(3)")
+    page.wait_for_function("!!activeBed()")
+    page.evaluate("window.firstBed=activeBed(); player.narratedThrough(5)")
+    assert page.evaluate("activeBed()===firstBed && player.layers.get(bed).effectiveGain===.6")
+    page.evaluate("player.narratedThrough(6)")
+    assert page.evaluate("""!activeBed() && firstBed.interrupted && firstBed.end-firstBed.interrupted.time>=2 &&
+        loads.length===1 && loads[0]===clip("a")""")
+    assert page.evaluate("player.cueWords()") == [7, 10]
+    page.evaluate("player.narratedThrough(8)")
+    page.wait_for_function("!!activeBed()")
+    assert page.evaluate("""loads.length===2 && loads[1]===clip("b") &&
+        Math.abs(activeBed().trim.gain.value-.24)<.001""")
+    page.evaluate("player.narratedThrough(14)")
+    assert page.evaluate("!player.layers.has(bed) && !player.cueWords().length && loads.length===2")
+    # Seeking into a rest must keep only the visible, still upcoming changes.
+    page.evaluate("player.cinematic('start',6)")
+    page.wait_for_function("player.cueWords().length===2 && !player.staging")
+    assert page.evaluate("!activeBed() && player.cueWords()[0]===7 && loads.length===2")
+    page.evaluate("player.cinematic('end')")
+    page.evaluate("""() => {
+        player.buffers.clear();
+        loads.length=0;
+        passage.dataset.soundEnd="10";
+        passage.dataset.soundPace="300";
+    }""")
+    page.get_by_role("button", name="Reading sounds", exact=True).click()
+    page.wait_for_function("!!activeBed()")
+    assert page.evaluate("""loads.length===1 && loads[0]===clip("a") && player.cueWords()[0]===4""")
+    page.wait_for_function("!activeBed() && player.cueWords()[0]===7")
+    page.wait_for_function("!!activeBed()")
+    assert page.evaluate("""loads.length===2 && loads[1]===clip("b") && !player.cueWords().length &&
+        Math.abs(activeBed().trim.gain.value-.24)<.001""")
+    page.evaluate("window.lastBed=activeBed(); display(0,12)")
+    assert page.evaluate("lastBed===activeBed() && player.cueWords()[0]===10")
+    page.wait_for_function("lastBed.interrupted && !player.layers.has(bed)")
+    assert page.evaluate("loads.length===2")
+    page.evaluate("""async () => {
+        Object.assign(scene,{word:null,files:[],switches:[{word:15,files:[clip('c')],gain:.7}]});
+        await player.cinematic("start",12);
+        await display(12,18);
+    }""")
+    assert page.evaluate("!activeBed() && loads.length===2 && player.cueWords()[0]===15")
+    page.evaluate("player.narratedThrough(16)")
+    page.wait_for_function("!!activeBed()")
+    assert page.evaluate("loads.length===3 && loads[2]===clip('c') && player.layers.get(bed).gain===.7")
+    # A pending replacement cannot outlive a stop. A failed download should
+    # leave the next entrance intact just as a deliberate silence would.
+    page.evaluate("""async () => {
+        const fetchNow=window.fetch;
+        window.fetch=(url,options)=>{
+            if (url===clip("d")) return new Promise((resolve,reject)=>{
+                window.delayedBed=options.signal;
+                delayedBed.addEventListener("abort",()=>reject(delayedBed.reason),{once:true});
+            });
+            if (url===clip("e")) return Promise.resolve(new Response("",{status:404}));
+            return fetchNow(url,options);
+        };
+        window.carried=activeBed();
+        Object.assign(scene,{files:[clip("c")],gain:.7,switches:[
+            {word:19,files:[clip("d")]},{word:20,files:[]},{word:21,files:[clip("c")]},
+            {word:22,files:[clip("e")]},{word:23,files:[clip("b")],gain:.4}]});
+        await display(18,24);
+        player.narratedThrough(20);
+    }""")
+    assert page.evaluate("activeBed()===carried && !delayedBed.aborted")
+    page.evaluate("player.narratedThrough(21)")
+    assert page.evaluate("delayedBed.aborted && carried.interrupted && !activeBed()")
+    page.evaluate("player.narratedThrough(22)")
+    page.wait_for_function("!!activeBed()")
+    page.evaluate("player.narratedThrough(23)")
+    page.wait_for_function("!activeBed() && player.cueWords()[0]===23")
+    page.evaluate("player.narratedThrough(24)")
+    page.wait_for_function("!!activeBed() && player.layers.get(bed).gain===.4")
+    page.evaluate("""async () => {
+        Object.assign(scene,{word:26,files:[clip("b")],switches:[]});
+        await display(24,28);
+    }""")
+    assert page.evaluate("!activeBed() && player.cueWords()[0]===26")
+    assert not errors, errors
+    page.close()
+    print("Authored ambience timing, gain changes, silent gaps, restarts and visible-page bounds passed.")
+
+
 def main():
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     Thread(target=server.serve_forever, daemon=True).start()
     try:
         with sync_playwright() as pw:
             browser = pw.chromium.launch(headless=True)
+            check_authored_atmosphere(browser, f"http://127.0.0.1:{server.server_port}")
             check_tv_sound(browser, f"http://127.0.0.1:{server.server_port}")
             ctx = browser.new_context(viewport={"width": 1366, "height": 768})
             page = ctx.new_page()

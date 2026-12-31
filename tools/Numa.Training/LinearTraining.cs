@@ -3,11 +3,9 @@ using Microsoft.ML;
 using Microsoft.ML.Data;
 using Microsoft.ML.Trainers;
 using Numa.BookStudio;
-#if NUMA_AUTOML
 using Microsoft.ML.AutoML;
 using Microsoft.ML.SearchSpace;
-using Microsoft.ML.SearchSpace.Option;
-#endif
+using Numa.Learning;
 
 namespace Numa.Training;
 
@@ -57,9 +55,8 @@ internal static class LinearTraining
     private static async Task<BinaryPredictionTransformer<LinearBinaryModelParameters>> SweepAsync(
         MLContext context, IDataView train, IDataView validation)
     {
-#if NUMA_AUTOML
-        var space = new SearchSpace<TrainerOptions>();
-        var estimator = context.Auto().CreateSweepableEstimator<TrainerOptions>(
+        var space = new SearchSpace<PredictionTrainer.TrainerOptions>();
+        var estimator = context.Auto().CreateSweepableEstimator<PredictionTrainer.TrainerOptions>(
             (ml, options) => CreateTrainer(ml, options.Regularization), space);
         var experiment = context.Auto().CreateExperiment()
             .SetPipeline(context.Transforms.CopyColumns("Features", "Features").Append(estimator))
@@ -70,19 +67,7 @@ internal static class LinearTraining
         var model = trial.Model is TransformerChain<ITransformer> chain ? chain.LastTransformer : trial.Model;
         return model as BinaryPredictionTransformer<LinearBinaryModelParameters> ??
             throw new InvalidDataException("AutoML did not return an exportable linear model.");
-#else
-        await Task.CompletedTask;
-        throw new InvalidOperationException("Build with -p:EnableNumaAutoML=true to run AutoML.");
-#endif
     }
-
-#if NUMA_AUTOML
-    public sealed class TrainerOptions
-    {
-        [Range(0.001f, 1f, 0.1f)]
-        public float Regularization { get; set; } = 0.1f;
-    }
-#endif
 
     internal static void Write<T>(string path, T value)
     {

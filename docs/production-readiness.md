@@ -1,5 +1,7 @@
 # Production readiness
 
+Use the [integration audit, rehearsal and evidence assessment](reading-service.md#release-assessment) before reviewing the deployment steps below. The automated gate distinguishes an absent measurement from a verified zero. Its thresholds are proposed defaults for evaluating a paid service.
+
 See [recovering from interruptions](reading-recovery.md#batch-4--catalogue-and-session-availability) for the catalogue metrics, session behavior and the checks for a stale or draining host. Preserve the waiting page and `Retry-After` header if the gateway forwards a reader page’s 503 response.
 
 Keep public sales disabled until the intended host passes the configuration check, traffic rehearsal, backup restore and payment rehearsal below. Record the build identifier, environment, measured results, exceptions and person responsible for each decision. Never attach credentials, customer records or full request URLs to that record.

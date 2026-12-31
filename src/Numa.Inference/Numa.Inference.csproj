@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Numa.Worker/WorkerPulse.cs" Link="Hosting/WorkerPulse.cs" />
+    <ProjectReference Include="../Numa.BookProcessing/Numa.BookProcessing.csproj" />
+    <InternalsVisibleTo Include="Numa.Checks" />
+  </ItemGroup>
+</Project>

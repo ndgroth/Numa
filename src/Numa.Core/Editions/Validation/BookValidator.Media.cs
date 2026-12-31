@@ -17,7 +17,8 @@ internal static partial class BookValidator
         }
     }
 
-    private static void ValidateMedia(BookEdition book,Scene scene)
+    private static void ValidateMedia(BookEdition book,Scene scene,
+        Lazy<ILookup<(string Actor,string Contact),string>> reactions)
     {
         if (scene.Insets is { } insets)
         {
@@ -30,7 +31,7 @@ internal static partial class BookValidator
                     Path.GetFileName(inset.File) != inset.File ||
                     Path.GetExtension(inset.File).ToLowerInvariant() is not (".png" or ".jpg" or ".jpeg" or ".webp") ||
                     inset.Sha256 is not { Length: 64 } || !inset.Sha256.All(char.IsAsciiHexDigit) ||
-                    inset.Side is not ("left" or "right") || string.IsNullOrWhiteSpace(inset.Alt) || inset.Alt.Length > 500 ||
+                    !PassageInset.IsValidSide(inset.Side) || string.IsNullOrWhiteSpace(inset.Alt) || inset.Alt.Length > 500 ||
                     string.IsNullOrWhiteSpace(inset.AfterText) || inset.AfterText.Length > 512 ||
                     scene.Passage.IndexOf(inset.AfterText, StringComparison.Ordinal) < 0 ||
                     scene.Passage.IndexOf(inset.AfterText, StringComparison.Ordinal) != scene.Passage.LastIndexOf(inset.AfterText, StringComparison.Ordinal))
@@ -55,6 +56,15 @@ internal static partial class BookValidator
                 when.Situations is not { Count: <= 16 } || when.Environment != null && !EnvironmentCondition.KnownKind(when.Environment) ||
                 scene.Interventions.Count != 0 && (when.Facts.Count != 0 || when.Items.Count != 0 || when.Situations.Count != 0))
                 return false;
+            if (when.UsesMediaState && (book.FormatVersion < BookEdition.MediaStateFormat ||
+                scene.Interventions.Count!=0 || scene.ViewpointId=="source-narrator")) return false;
+            if (when.Posture is {} posture && (scene.World?.Body is not {} body ||
+                posture!=body.Posture && !body.Demands.Any(d=>d.EndPosture==posture))) return false;
+            if (when.Feeling is {} feeling &&
+                !scene.People.Any(p=>reactions.Value[(scene.ViewpointId,p.Id)].Contains(feeling))) return false;
+            if (when.Vacated is {} vacancies && (vacancies.Count is <1 or >16 ||
+                vacancies.Distinct().Count()!=vacancies.Count ||
+                vacancies.Any(id=>!scene.LocationClaims.Any(c=>c.ItemId==id)))) return false;
             if (when.Wearing is { } keys && (book.FormatVersion < BookEdition.EncounterFormat ||
                 keys.Count is < 1 or > 16 || keys.Distinct().Count() != keys.Count ||
                 keys.Any(key => string.IsNullOrWhiteSpace(key) ||
@@ -90,6 +100,8 @@ internal static partial class BookValidator
                 image.Subjects is not { Count: <= 21 } || image.Subjects.Distinct().Count() != image.Subjects.Count ||
                 !image.Subjects.All(Present) || image.PortraitFor is { } actor && !image.Subjects.SequenceEqual([actor]) ||
                 image.Arrival is int arrival && (arrival < 0 || arrival >= scene.Arrivals.Count) || !Visible(image.When) ||
+                image.When.Vacated!=null && image.PortraitFor!=null ||
+                (image.When.Posture!=null || image.When.Feeling!=null) && !image.Subjects.Contains(scene.ViewpointId) ||
                 image.When.Wearing?.Any(key => !image.Subjects.Contains(
                     scene.World!.Body!.Wardrobe!.First(w => w.Key == key).WearerId ?? scene.ViewpointId)) == true)
                 throw new BookValidationException($"Invalid reviewed illustration in {scene.Id}.media.images.");

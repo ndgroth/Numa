@@ -1,0 +1,320 @@
+@namespace Numa.Web.Components.Pages
+@using System.Globalization
+@using static Numa.Web.Components.Pages.AiActivity
+
+<details class="ai-exchanges ai-observatory" data-learning-observatory>
+    <summary>
+        <strong>ML observatory</strong>
+        <span>@(Reading.Learning?.Status ?? "No training snapshot")</span>
+    </summary>
+    <h4>Shared models across readings</h4>
+    @if (Reading.Learning is { } learning)
+    {
+        @if (learning.Health is {} health)
+        {
+            <p class="desk-note" data-learning-health><strong>@health.State</strong> · @Count(health.Collected) batches collected on this host · @Count(health.Written) saved</p>
+            <dl class="ai-job-metrics">
+                <div><dt>Last model check</dt><dd>@(health.LastRefresh is {} check ? When(check) : "Pending")</dd></div>
+                <div><dt>Last saved batch</dt><dd>@(health.LastWrite is {} write ? When(write) : "Awaiting data")</dd></div>
+                <div><dt>Storage failures</dt><dd>@Count(health.WriteFailures)</dd></div>
+                <div><dt>Training or refresh failures</dt><dd>@Count(health.TrainingFailures)</dd></div>
+            </dl>
+        }
+        <dl class="ai-job-metrics" data-learning-release>
+            <div><dt>Active release</dt><dd>@Release(learning.Version)</dd></div>
+            <div><dt>Latest batch</dt><dd>@Count(learning.Latest)</dd></div>
+            <div><dt>Evaluated through</dt><dd>@Count(learning.Evaluated)</dd></div>
+            <div><dt>Batches pending</dt><dd>@Count(Math.Max(0,learning.Latest-learning.Evaluated))</dd></div>
+            <div><dt>Dropped on this host</dt><dd>@Count(learning.Dropped)</dd></div>
+            <div><dt>Drift warnings</dt><dd>@learning.Tasks.Count(t=>t.Status=="Drift warning")</dd></div>
+            <div><dt>Inactive models</dt><dd>@learning.Tasks.Count(t=>t.Inactive)</dd></div>
+        </dl>
+        @if (learning.Tasks.Count > 0)
+        {
+            var task = learning.Tasks.FirstOrDefault(t => t.Task==selected) ?? learning.Tasks[0];
+            <label class="observatory-picker">Prediction task
+                <select @bind="selected">
+                    @foreach (var entry in learning.Tasks)
+                    {
+                        <option value="@entry.Task">@Name(entry.Task) · @entry.Status</option>
+                    }
+                </select>
+            </label>
+            <div class="observatory-journey" data-learning-task>
+                <strong role="status">@Name(task.Task) · @task.Algorithm · @task.Status</strong>
+                @if (task.Inactive)
+                {
+                    <p class="desk-note">No new observations for this model in the last 8,192 evaluated batches.</p>
+                }
+                else if (task.Status=="Collecting")
+                {
+                    <p class="desk-note">Training needs at least 100 complete batches and varied outcomes.
+                        @if (task.Samples>=100) { <text>Fitting again requires 64 fresh batches.</text> }
+                    </p>
+                }
+                @if (task.ShadowAlgorithm is {} challenger)
+                {
+                    <p class="desk-note">@challenger is being tested on @Count(task.ShadowSamples) new batches. It needs at least 20 with varied outcomes before it can replace the current estimate.</p>
+                }
+                @if (task.Experiments>0)
+                {
+                    <p class="desk-note">@task.Strategy · @task.Experiments candidates compared</p>
+                }
+                <dl class="ai-job-metrics">
+                    <div><dt>Sample batches</dt><dd>@Count(task.Samples)</dd></div>
+                    <div><dt>New since fitting</dt><dd>@Count(task.NewSamples)</dd></div>
+                    <div><dt>Test cases</dt><dd>@Count(task.TestCases)</dd></div>
+                    <div><dt>Accuracy</dt><dd>@Percent(task.Accuracy)</dd></div>
+                    <div><dt>Confidence</dt><dd>@Percent(task.Confidence)</dd></div>
+                    <div><dt>Calibration error</dt><dd>@Percent(task.Calibration)</dd></div>
+                    <div><dt>Model error</dt><dd>@Error(task.Error)</dd></div>
+                    <div><dt>Baseline error</dt><dd>@Error(task.Baseline)</dd></div>
+                    @if (task.AccuracyHistory.Count>0)
+                    {
+                        <div><dt>Live accuracy, oldest to newest</dt><dd>@string.Join(" → ",task.AccuracyHistory.Select(value=>Percent(value)))</dd></div>
+                    }
+                </dl>
+                @if (task.Features.Count>0)
+                {
+                    <p class="desk-note">Increase in validation error when each feature was shuffled. Larger increases indicate greater influence.</p>
+                    <dl class="ai-job-metrics" data-learning-features>
+                        @foreach (var feature in task.Features)
+                        {
+                            <div><dt>@feature.Name</dt><dd>+@Error(feature.ErrorIncrease)</dd></div>
+                        }
+                    </dl>
+                }
+                @if (task.ErrorHistory.Count >= 2)
+                {
+                    var values = task.ErrorHistory.TakeLast(8).ToArray();
+                    <svg viewBox="0 0 300 68" role="img" aria-label="@History(values)" data-learning-trend>
+                        <line x1="5" x2="295" y1="62" y2="62" class="observatory-scale"/>
+                        <polyline points="@Plot(values)" stroke="currentColor" stroke-width="2.5" fill="none"/>
+                    </svg>
+                    <div class="observatory-axis">
+                        <span>Previous error @Error(values[^2])</span>
+                        <span>Latest error @Error(values[^1])</span>
+                    </div>
+                }
+                else
+                {
+                    <p class="desk-note">Two evaluation windows are needed to show a trend.</p>
+                }
+            </div>
+            <p class="desk-note">Error is mean squared error from 0 to 1. Lower is better. The trend runs from earlier to later windows. A dash means unavailable or inapplicable.</p>
+            <p class="desk-note">Accuracy counts correct outcomes, first-ranked picks or estimates within tolerance. Confidence is the lower 95% bound on that rate. Calibration error measures how far predicted probabilities were from observed frequencies.</p>
+            @if (Reading.PersonalPredictions.FirstOrDefault(p=>p.Task==task.Task) is {} influence)
+            {
+                <h4>Prediction weights for @Name(task.Task).ToLowerInvariant()</h4>
+                <dl class="ai-job-metrics" data-learning-personal>
+                    <div><dt>Shared model or rules</dt><dd>@Percent(1-influence.ReadingWeight-influence.ReaderWeight)</dd></div>
+                    @if (influence.ReaderSamples is long other)
+                    {
+                        <div><dt>Your other readings</dt><dd>@Percent(influence.ReaderWeight) · @Count(other) batches</dd></div>
+                    }
+                    <div><dt>This reading · @Release(Reading.ReadingId)</dt><dd>@Percent(influence.ReadingWeight) · @Count(influence.ReadingSamples) batches</dd></div>
+                </dl>
+                <p class="desk-note">Each personal estimate starts contributing after @Numa.Core.ReaderPattern.MinimumDecisions batches for this task.
+                    @if (influence.ReaderSamples==null) { <text>This task stays within the current reading.</text> }
+                </p>
+                @if (influence.Comparisons>0)
+                {
+                    <p class="desk-note">Error on the same decisions before training · @Count(influence.Comparisons) recent comparisons. Lower is better.</p>
+                    <dl class="ai-job-metrics" data-learning-comparison>
+                        <div><dt>Shared estimate</dt><dd>@Error(influence.GeneralError)</dd></div>
+                        @if (influence.ReaderSamples!=null)
+                        {
+                            <div><dt>With other readings</dt><dd>@Error(influence.ReaderError)</dd></div>
+                        }
+                        <div><dt>With this reading</dt><dd>@Error(influence.ReadingError)</dd></div>
+                    </dl>
+                }
+            }
+        }
+        else { <p class="desk-note">No task observations yet.</p> }
+        @if (learning.Trials.Count>0)
+        {
+            <details class="ai-person-detail" data-learning-trials>
+                <summary><strong>Recent experiments</strong><span>@learning.Trials.Count results</span></summary>
+                <ol class="ai-job-list">
+                    @foreach (var trial in learning.Trials)
+                    {
+                        <li>
+                            <strong>@Name(trial.Task) · @trial.Action</strong>
+                            <div>@trial.Algorithm · @Count(trial.Batches) batches · @When(trial.At)</div>
+                            <div>Parent @Release(trial.Parent) @if (trial.Candidate!=null) { <text> · Candidate @Release(trial.Candidate)</text> }</div>
+                            @if (trial.Release!=null) { <div>Promoted in release @Release(trial.Release)</div> }
+                            @if (trial.Error!=null) { <div>Candidate error @Error(trial.Error) · Reference @Error(trial.Reference)</div> }
+                        </li>
+                    }
+                </ol>
+            </details>
+        }
+        <details class="ai-person-detail" data-learning-releases>
+            <summary><strong>Deployments and rollbacks</strong><span>@learning.Changes.Count changes</span></summary>
+            @if (learning.Changes.Count == 0) { <p class="desk-note">No deployment changes recorded.</p> }
+            else
+            {
+                <ol class="ai-job-list">
+                    @foreach (var item in learning.Changes.Take(16))
+                    {
+                        <li>
+                            <strong>@item.Action · @Release(item.Version)</strong>
+                            <div>@When(item.At) @if (item.Tasks > 0) { <span> · @item.Tasks tasks</span> }</div>
+                        </li>
+                    }
+                </ol>
+            }
+        </details>
+    }
+    else { <p class="desk-note">Shared learning measurements are unavailable.</p> }
+
+    @if (Reading.Interests is {} interests)
+    {
+        <details class="ai-person-detail" data-learning-interests>
+            <summary><strong>Reading preferences</strong><span>@Count(interests.Decisions) decisions</span></summary>
+            <p class="desk-note">Recent patterns compared with longer history across @interests.Groups groups of your readings. A score of 50% means no preference between the available options.</p>
+            <dl class="ai-job-metrics">
+                @foreach (var signal in interests.Signals)
+                {
+                    <div><dt>@signal.Preference</dt><dd>@Percent(signal.Recent) · previously @Percent(signal.History)</dd></div>
+                }
+                @if (interests.FrequentContact!=null)
+                {
+                    <div><dt>Frequent contact</dt><dd>@interests.FrequentContact · @interests.Interactions choices</dd></div>
+                }
+            </dl>
+            @if (interests.Session!=null) { <p class="desk-note">@interests.Session</p> }
+        </details>
+    }
+    @if (Reading.Assessment is {Preserve:false,Forecast.NextTension:not null} assessment)
+    {
+        var forecast=assessment.Forecast;
+        <details class="ai-person-detail" data-learning-narrative>
+            <summary><strong>Narrative outlook</strong><span>Next tension @forecast.NextTension / 10</span></summary>
+            <dl class="ai-job-metrics">
+                <div><dt>Structural surprise</dt><dd>@Percent(forecast.Surprise)</dd></div>
+                <div><dt>Beats in a repeated pattern</dt><dd>@forecast.RepeatedBeats</dd></div>
+            </dl>
+            <p class="desk-note">Surprise estimates how unusual the last sequence was in this viewpoint. @forecast.Direction</p>
+        </details>
+    }
+    <h4>Prefetching in this reading</h4>
+    @if (Reading.Outlook is {} timing)
+    {
+        <dl class="ai-job-metrics" data-learning-outlook>
+            <div><dt>Words per minute</dt><dd>@Count(timing.WordsPerMinute)</dd></div>
+            <div><dt>Decision time</dt><dd>@Timing(timing.DecisionMs)</dd></div>
+            <div><dt>Session time remaining</dt><dd>@Timing(timing.SessionRemainingMs)</dd></div>
+            <div><dt>Chance of stopping</dt><dd>@Percent(timing.StopProbability)</dd></div>
+            <div><dt>Follow-on choices checked</dt><dd>@timing.NextChoices</dd></div>
+            <div><dt>Audio demand</dt><dd>@Timing(timing.AudioMs)</dd></div>
+            <div><dt>Upcoming pictures</dt><dd>@timing.Pictures</dd></div>
+            <div><dt>Timing estimate</dt><dd>@(timing.TimeSeries ? "Time series" : "Recent timings")@(timing.Anomaly ? " · Spike detected" : "")</dd></div>
+        </dl>
+    }
+    @if (Reading.LearningPerformance is { } work)
+    {
+        <dl class="ai-job-metrics" data-learning-prefetch>
+            <div><dt>Decisions measured</dt><dd>@Count(work.Decisions)</dd></div>
+            <div><dt>Ready on click</dt><dd>@Count(work.Ready) · @Percent(work.Decisions > 0 ? (double)work.Ready / work.Decisions : null)</dd></div>
+            <div><dt>Partly prepared</dt><dd>@Count(work.Partial)</dd></div>
+            <div><dt>Wait p95</dt><dd>@Timing(work.WaitP95Ms)</dd></div>
+            <div><dt>Reused</dt><dd>@Count(work.Reused)</dd></div>
+            <div><dt>Discarded</dt><dd>@Count(work.Discarded)</dd></div>
+            <div><dt>Abandoned</dt><dd>@Count(work.Abandoned)</dd></div>
+            <div><dt>Rejected</dt><dd>@Count(work.Rejected)</dd></div>
+            <div><dt>Unattempted</dt><dd>@Count(work.Unattempted)</dd></div>
+            <div><dt>Failed preparations</dt><dd>@Count(work.Failed)</dd></div>
+            <div><dt>Estimated wait avoided</dt><dd>@Timing(work.EstimatedSavedMs)</dd></div>
+            <div><dt>Overlapping time</dt><dd>@Timing(work.OverlappedMs)</dd></div>
+            <div><dt>Unused run time</dt><dd>@Timing(work.UnusedMs)</dd></div>
+            <div><dt>First job remaining</dt><dd>@Timing(work.RemainingMs)</dd></div>
+        </dl>
+        <p class="desk-note">P95 covers 95% of measured server waits. Estimated wait avoided sums preparation time for finished drafts reused on click. Actual savings depend on foreground load.</p>
+    }
+    else { <p class="desk-note">No prefetch measurements for this reading.</p> }
+    <details class="ai-person-detail" data-learning-models>
+        <summary><strong>Model requests in this reading</strong><span>@Reading.ModelPerformance.Count models</span></summary>
+        @if (!Reading.ModelPerformance.Any(m => m.Tasks.Count > 0))
+        {
+            <p class="desk-note">No per-task model measurements yet.</p>
+        }
+        @foreach (var model in Reading.ModelPerformance.Where(m => m.Tasks.Count>0))
+        {
+            <details class="ai-person-detail" data-learning-model>
+                <summary><strong>@model.Model</strong><span>@Count(model.Requests) requests</span></summary>
+                <ul class="ai-job-list">
+                    @foreach (var job in model.Tasks)
+                    {
+                        <li>
+                            <strong>@job.Agent · @job.Task</strong>
+                            @if (job.Recommended) { <span> · Recommended for comparison</span> }
+                            <dl class="ai-job-metrics">
+                                <div><dt>Requests</dt><dd>@Count(job.Requests)</dd></div>
+                                <div><dt>Completed</dt><dd>@Count(job.Completed)</dd></div>
+                                <div><dt>Failed</dt><dd>@Count(job.Failed)</dd></div>
+                                <div><dt>Queue p95</dt><dd>@Timing(job.QueueP95Ms)</dd></div>
+                                <div><dt>Run p95</dt><dd>@Timing(job.RunP95Ms)</dd></div>
+                                <div><dt>Tokens</dt><dd>@Count(job.Tokens)</dd></div>
+                                <div><dt>Reported cost</dt><dd>@Cost(job.CostCents)</dd></div>
+                                <div><dt>Approved</dt><dd>@Count(job.Approved)</dd></div>
+                                <div><dt>Rejected</dt><dd>@Count(job.Rejected)</dd></div>
+                                @if (job.QualityAccuracy!=null)
+                                {
+                                    <div><dt>Quality prediction accuracy</dt><dd>@Percent(job.QualityAccuracy)</dd></div>
+                                }
+                                @if (job.Revisions!=null)
+                                {
+                                    <div><dt>Revisions</dt><dd>@Count(job.Revisions)</dd></div>
+                                }
+                                @if (job.ComparedRoutes>0)
+                                {
+                                    <div><dt>Route changes</dt><dd>@job.ChangedRoutes of @job.ComparedRoutes comparisons</dd></div>
+                                    <div><dt>Estimated reservation reduction</dt><dd>@Cost(job.EstimatedSavingsCents)</dd></div>
+                                    <div><dt>Estimated cost avoided at the same token count</dt><dd>@(job.EstimatedAvoidedUsd is {} avoided ? avoided.ToString("0.######",CultureInfo.InvariantCulture)+" USD" : "—")</dd></div>
+                                }
+                                @if (job.LocalConcurrency!=null)
+                                {
+                                    <div><dt>Local concurrency</dt><dd>@Count(job.LocalConcurrency)</dd></div>
+                                    <div><dt>Free VRAM decrease</dt><dd>@Percent(job.VramPressure)</dd></div>
+                                    <div><dt>Keep model loaded</dt><dd>@Timing(job.KeepWarmSeconds*1000L)</dd></div>
+                                }
+                            </dl>
+                        </li>
+                    }
+                </ul>
+            </details>
+        }
+    </details>
+    <h4>Local host resources</h4>
+    @if (Reading.Resources is { } host && host.MeasuredAt != default)
+    {
+        <dl class="ai-job-metrics" data-learning-host>
+            <div><dt>@(host.ProcessCpu ? "Process CPU" : "CPU")</dt><dd>@Percent(host.CpuPercent / 100d)</dd></div>
+            <div><dt>GPU utilisation</dt><dd>@(host.GpuPercent is int gpu ? $"{gpu}%" : "Unavailable")</dd></div>
+            @if (Reading.Learning?.Health is {PreviousGpu:{} previous,LatestGpu:{} latest})
+            {
+                <div><dt>GPU change</dt><dd>@previous% → @latest%</dd></div>
+            }
+            <div><dt>RAM available</dt><dd>@AiReadingInspection.Size(host.RamAvailableBytes)</dd></div>
+            <div><dt>VRAM free</dt><dd>@AiReadingInspection.Size(host.VramFreeMiB * 1048576L)</dd></div>
+        </dl>
+        <p class="desk-note">Measured @When(host.MeasuredAt)</p>
+    }
+    else { <p class="desk-note">No host measurements yet. GPU utilisation unavailable.</p> }
+</details>
+
+@code {
+    [Parameter, EditorRequired] public ReadingInspection Reading { get; set; } = null!;
+    private string? selected;
+    private static string Release(Guid? id) => id?.ToString("N")[..8] ?? "Built-in rules";
+    private static string When(DateTimeOffset date) => date.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture);
+    private static string Error(double? value) => value?.ToString("0.####",CultureInfo.InvariantCulture) ?? "—";
+    private static string Name(string task) => string.Concat(task.Select((c,i) =>
+        i>0 && char.IsUpper(c) ? " " + char.ToLowerInvariant(c) : c.ToString())).Replace("Vram", "VRAM", StringComparison.Ordinal);
+    private static string History(double[] values) => "Mean squared error by evaluation window, earliest first, " +
+        string.Join(", ",values.Select(value => Error(value)));
+    private static string Plot(double[] values) => string.Join(" ",values.Select((value,i) =>
+        FormattableString.Invariant($"{5+290d*i/(values.Length-1):0.##},{62-56*value:0.##}")));
+}

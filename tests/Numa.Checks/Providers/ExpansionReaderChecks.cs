@@ -15,6 +15,17 @@ internal static class ExpansionReaderChecks
     internal sealed class Pipeline(AiCreditAccess credit) : IStoryProvider
     {
         public bool Enabled=>credit.Current!=null;
+        public bool UsesLocalWriting => credit.Current?.Model == ReadingModelOption.LocalId;
+        public Task<IReadOnlyList<ReadingModelOption>> ReadingModelsAsync(CancellationToken cancellationToken=default) =>
+            Task.FromResult<IReadOnlyList<ReadingModelOption>>(
+                [new(ReadingModelOption.LocalId,"test-reader",true),new("test/writer","test/writer",false)]);
+        internal System.Collections.Concurrent.ConcurrentQueue<AiCreditAccess.Authorization?> StoryCalls { get; } = new();
+        public Task<JsonElement?> AskStoryAsync(StoryTask task,string instruction,object input,int maxTokens,
+            CancellationToken cancellationToken=default)
+        {
+            StoryCalls.Enqueue(credit.Current);
+            return Task.FromResult<JsonElement?>(null);
+        }
         internal string? Error { get; set; }
         internal List<(StoryTask Task,AiCreditAccess.Authorization Charge)> Calls {get;}=[];
         internal int WordingCalls {get; private set;}

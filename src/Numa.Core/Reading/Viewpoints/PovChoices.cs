@@ -79,15 +79,16 @@ public static class PovChoices
         var prefix = scene.ViewpointId == "source-narrator" ? "enter-" : "switch-role-";
         var destinations = scene.Actions.Where(a => a.Id.StartsWith(prefix,StringComparison.Ordinal) && a.To is not null &&
             a.Requires.Count==0 && (a.Forbids.Count==0 || book.FindScene(a.To)?.ReplyReturn?.EntryAction == a.Id) &&
-            !a.NeedsSituation).ToDictionary(a=>a.To!,StringComparer.Ordinal);
+            !a.NeedsSituation).ToLookup(a=>a.To!,StringComparer.Ordinal);
         if (destinations.Count==0) yield break;
         var people = book.CastById ?? book.Characters.ToDictionary(p=>p.Id,StringComparer.Ordinal);
         var section = book.Chapters?[scene.Chapter] ?? book.Scenes.Where(s=>s.Chapter==scene.Chapter);
         foreach (var target in section)
-            if (destinations.TryGetValue(target.Id,out var choice) && people.TryGetValue(target.ViewpointId,out var person) &&
+            if (destinations.Contains(target.Id) && people.TryGetValue(target.ViewpointId,out var person) &&
                 (!scene.Canonical.People.Any(p=>p.Id==target.ViewpointId) ||
                     scene.People.Any(p=>p.Id==target.ViewpointId && !p.Masked)))
-                yield return (person,choice);
+                foreach (var choice in destinations[target.Id])
+                    yield return (person,choice);
     }
 
     // A compiled character route can share the narrator's explicit entry

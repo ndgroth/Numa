@@ -1,0 +1,88 @@
+@namespace Numa.Web.Components.Pages
+@using Numa.Intelligence
+@using System.Globalization
+
+<details class="ai-exchanges ai-observatory" data-page-media>
+    <summary><strong>Sound mix and pictures</strong>
+        <span>@(Report is { } current ? $"Words {current.Page.Start+1}–{current.Page.End}" : "Awaiting page")</span>
+    </summary>
+    @if (Report is not {} plan)
+    {
+        <p class="desk-note">Estimates appear when the displayed page settles.</p>
+    }
+    else
+    {
+        <p class="desk-note">Word numbers refer to the current passage. Estimates use the visible page and do not commission sounds or artwork.</p>
+        <h4>Sound mixer</h4>
+        @if (plan.Sound is { } mix)
+        {
+            <p class="desk-note">@(plan.Mixed ? "Playback mix" : "Local estimate") · @mix.Layers layers · @mix.Loops loops · @mix.Overlaps shared cue positions · @mix.Missing missing cues</p>
+            @if (mix.Placements.Count==0)
+            {
+                <p>No sound cues indicated.</p>
+            }
+            <ol class="ai-job-list">
+                @foreach (var cue in mix.Placements.OrderBy(c=>c.Word ?? -1))
+                {
+                    <li data-mix-cue>
+                        <div class="ai-job-heading">
+                            <strong>@Word(cue.Word) · @cue.Cue.Replace('-',' ')</strong>
+                            <span class="ai-job-status">@cue.Action</span>
+                        </div>
+                        <dl class="ai-job-metrics">
+                            <div><dt>Layer</dt><dd>@(cue.Texture ? "Texture" : cue.Kind)</dd></div>
+                            <div><dt>Playback</dt><dd>@Mode(cue)</dd></div>
+                            <div><dt>Pitch / rate</dt><dd>@Range(cue.MinRate,cue.MaxRate)×</dd></div>
+                            <div><dt>Base gain</dt><dd>@Number(cue.Gain)×</dd></div>
+                            @if (cue.MinGap is double min && cue.MaxGap is double max)
+                            {
+                                <div><dt>Gap</dt><dd>@Range(min,max) s</dd></div>
+                            }
+                            @if (cue.Tracks>1) { <div><dt>Tracks</dt><dd>@cue.Tracks</dd></div> }
+                            @if (cue.Pan!=null || cue.Metres!=null)
+                            {
+                                <div><dt>Position</dt><dd>@Location(cue.Pan,cue.Metres)
+                                    @if (cue.ToPan!=null || cue.ToMetres!=null) { <text> → @Location(cue.ToPan,cue.ToMetres)</text> }</dd></div>
+                            }
+                        </dl>
+                        @if (cue.Reason.Length>0) { <p class="desk-note">@cue.Reason</p> }
+                    </li>
+                }
+            </ol>
+            @if (mix.Truncated) { <p class="desk-note">The mixer reached its review limit.</p> }
+        }
+        else { <p class="desk-note">Waiting for the local mix.</p> }
+        <h4>Scene photos and insets</h4>
+        @if (plan.Photos is { } art)
+        {
+            @if (art.Placements.Count==0) { <p class="desk-note">@art.Reason</p> }
+            <ol class="ai-job-list">
+                @foreach (var photo in art.Placements)
+                {
+                    <li data-photo-placement>
+                        <div class="ai-job-heading"><strong>@(photo.Kind=="Plate" ? "Scene photo" : "Inset") · @photo.Subject</strong>
+                            <span class="ai-job-status">@photo.Decision</span></div>
+                        <p>Paragraph @photo.Paragraph · @Word(photo.Word) · @(photo.Side=="rail" ? "Illustration rail" : photo.Side)</p>
+                        <p class="desk-note">@photo.Reason</p>
+                    </li>
+                }
+            </ol>
+        }
+        else { <p class="desk-note">Waiting for the visual assessment.</p> }
+    }
+</details>
+@code {
+    [Parameter] public PageMediaEstimate? Report { get; set; }
+    private static string Word(int? word)=>word is int n ? $"Word {n+1}" : "Page entry";
+    private static string Number(double n)=>n.ToString("0.###",CultureInfo.InvariantCulture);
+    private static string Range(double a,double b)=>a==b ? Number(a) : $"{Number(a)}–{Number(b)}";
+    private static string Mode(SoundPlacement cue)=>cue.Repeat switch
+    {
+        "loop"=>"Loop","random"=>"Intermittent",_=>cue.Pulses>1 ? $"{cue.Pulses} onsets" : "Once"
+    };
+    private static string Location(double? pan,double? metres)
+    {
+        var side=pan switch { < -0.05=>"Left", > 0.05=>"Right",_=>"Centre" };
+        return metres is double m ? $"{side} · {Number(m)} m" : side;
+    }
+}

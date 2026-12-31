@@ -11,17 +11,15 @@ internal static class ConnectionEditionChecks
     internal static async Task LocalAsync(string? model,bool automatic = false)
     {
         using var http = LiteraryAudit.LocalClient();
-        var installed = model == null ? null : await OllamaStoryEmbeddings.InstalledAsync(http,model);
+        var installed = model == null ? null : await LlamaServer.InstalledAsync(http,model,default);
         var writer = installed == null ? null : new StoryWriter(new LiteraryAudit.LocalAnalysis(http,installed.Name));
         if (automatic && writer != null) await UnmarkedMemoryChecks.LocalAsync(writer);
-        var nika = new BookCatalog(Program.LatestBookPath("gold-rush")).Current("gold-rush");
+        var nika = new BookCatalog(Program.LatestBookPath(Program.NikaId)).Current(Program.NikaId);
         await TryAsync(nika,writer,"Helen Renwick",50,53,"back of the receipt",automatic);
         await TryAsync(nika,writer,"Karla",18,33,"booth strip",automatic);
         await TryAsync(nika,writer,"Eleanor Reich",51,67,"Philip kept away",automatic);
         await TryAsync(nika,writer,"Max",55,56,"show him the receipt",automatic);
         await TryAsync(nika,writer,"Max",15,84,"clinic card",automatic);
-        var tolstoy = new BookCatalog(Program.LatestBookPath("war-and-peace")).Current("war-and-peace");
-        await TryAsync(tolstoy,writer,"Pierre Bezukhov",85,86,"one shriveled finger",automatic);
     }
 
     private static async Task TryAsync(PublishedBook edition,StoryWriter? writer,string actor,

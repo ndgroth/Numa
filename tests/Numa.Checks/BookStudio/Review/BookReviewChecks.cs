@@ -83,21 +83,20 @@ internal static class BookReviewChecks
         {
             var builder = WebApplication.CreateBuilder();
             builder.Configuration["Numa:Studio:Path"] = root.FullName;
-            builder.Configuration["Numa:Studio:PlaytestBook"] = "gold-rush";
+            var id = Program.NikaId;
+            builder.Configuration["Numa:Studio:PlaytestBook"] = id;
             builder.Services.AddSingleton<SpeechReview>();
             await using var app = builder.Build();
             using var cache = new MemoryCache(new MemoryCacheOptions());
-            var gate = Program.IncludeGateChecks("BookReviewChecks gate event and original notes");
-            var rootEdition = gate ? Program.HistoricalGoldRushPath(books) : Program.LatestBookPath("gold-rush", books);
+            var rootEdition = Program.LatestBookPath(id, books);
             var authored = new BookCatalog(rootEdition);
             var editorial = new StoredEditorial(new Dictionary<string,byte[]>
             {
-                ["arc.json"] = gate ? File.ReadAllBytes(Path.Combine(rootEdition,"arc.json"))
-                    : System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
-                    {
-                        edition = authored.Current("gold-rush").Book.Edition,
-                        chapters = new[] { new { chapter = 64, title = "Stored chapter notes" } }
-                    }),
+                ["arc.json"] = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
+                {
+                    edition = authored.Current(id).Book.Edition,
+                    chapters = new[] { new { chapter = 64, title = "Stored chapter notes" } }
+                }),
                 ["references.json"] = File.ReadAllBytes(Path.Combine(rootEdition,"references.json")),
                 ["manuscript.md"] = "### Chapter 74: Stored source\nA paragraph kept in the source snapshot."u8.ToArray()
             });
@@ -110,36 +109,28 @@ internal static class BookReviewChecks
             };
 
             var overview = Review();
-            Check.That(await overview.OnGetAsync("gold-rush", "overview", null, null) is PageResult && overview.CanPlay &&
+            Check.That(await overview.OnGetAsync(id, "overview", null, null) is PageResult && overview.CanPlay &&
                 overview.Edition == playtest.Current?.Book.Edition, "review uses the same validated edition as the primary playtest");
 
-            if (gate)
-            {
-                var events = Review();
-                Check.That(await events.OnGetAsync("gold-rush", "events", "graham-seats-gate-catch", null) is PageResult &&
-                    events.Records.Any(record => record.Id == "graham-seats-gate-catch" && record.Fields.Any(field => field.Label == "Delay in story minutes" && field.Value == "3")),
-                    "review exposes the authored event and its engine timing");
-            }
-
             var progression = Review();
-            Check.That(await progression.OnGetAsync("gold-rush", "progression", null, 64) is PageResult &&
+            Check.That(await progression.OnGetAsync(id, "progression", null, 64) is PageResult &&
                 progression.Records.All(record => record.Chapters.Contains(64)) &&
                 progression.Records.Any(record => record.Kind.StartsWith("Manuscript notes", StringComparison.Ordinal)) &&
                 progression.Records.Any(record => record.Kind == "Playable scene"), "chapter filters preserve both source notes and playable scenes");
 
             var lastPage = Review();
-            await lastPage.OnGetAsync("gold-rush", "progression", null, null, int.MaxValue);
+            await lastPage.OnGetAsync(id, "progression", null, null, int.MaxValue);
             Check.That(lastPage.Batches > 1 && lastPage.Batch == lastPage.Batches &&
                 lastPage.Records.Count is > 0 and <= ReviewModel.PageSize, "review pagination clamps out-of-range requests");
             Check.That(await Review().OnGetAsync("../gold-rush", null, null, null) is NotFoundResult,
                 "only a configured book or editorial project resolves in Book Review");
             var speech = Review();
-            Check.That(await speech.OnGetAsync("gold-rush", "speech", null, null) is PageResult &&
+            Check.That(await speech.OnGetAsync(id, "speech", null, null) is PageResult &&
                 speech.Total > 0 && speech.Records.Count <= ReviewModel.PageSize && !speech.UsesSpeechModel &&
                 speech.Records.All(record => record.Evidence.Any(evidence => evidence.Quote!.Contains(record.Summary!))),
                 "published Nika speaker review displays bounded source evidence with baseline ordering");
             var fromSnapshot = Review();
-            await fromSnapshot.OnGetAsync("gold-rush","overview",null,null,sourceChapter:74);
+            await fromSnapshot.OnGetAsync(id,"overview",null,null,sourceChapter:74);
             Check.That(fromSnapshot.SourceText?.Text == "A paragraph kept in the source snapshot.",
                 "source review reads the stored manuscript rather than following the original path");
         }

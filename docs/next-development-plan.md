@@ -24,8 +24,6 @@ The [offline baseline](../tests/Numa.Checks/Playtests/Scenarios/StoryBaseline.cs
 | Package | Story format | Scenes | Viewpoint IDs | Only one scene | Scenes with people | Scenes with explicit person agency | Event rules / initiatives |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Nika 3.0.7 | 19 | 860 | 227 | 152 | 94 | 0 | 2 / 0 |
-| War and Peace 1.3.1 | 2 | 1,190 | 121 | 55 | 93 | 2 | 0 / 0 |
-| The Last Beacon 1.2.1 | 2 | 5 | 2 | 1 | 2 | 0 | 0 / 0 |
 
 An authored branch can work without a person-agency field. A short viewpoint can be intentional. Use these counts to choose scenes for review. The [Max walkthrough](../tests/Numa.Checks/Playtests/GoldRush/EditionWalkthroughChecks.cs) found decisions in all 92 playable scenes and contextual additions in 53. It does not measure whether those decisions matter later.
 
@@ -151,8 +149,6 @@ $gold = Get-ChildItem '../NumaData/books/gold-rush' -Directory |
     Where-Object { $_.Name -match '^\d+(\.\d+){1,3}$' } |
     Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1 -ExpandProperty FullName
 dotnet $checks --story-baseline $gold
-dotnet $checks --story-baseline ../NumaData/books/war-and-peace/1.3.1
-dotnet $checks --story-baseline ../NumaData/books/the-last-beacon/1.2.1
 dotnet $checks --character-responses $gold
 dotnet $checks --autonomous-world
 dotnet $checks --current-edition
@@ -175,7 +171,7 @@ dotnet $checks --editorial-review
 dotnet $checks --import-rehearsal
 dotnet $checks --cast-revision
 dotnet $checks --import-media
-dotnet $checks --project-import '../../Prv/Nika' $gold
+dotnet $checks --project-import '../NumaData/Books/Book00Nika' $gold
 ```
 
 For each phase keep the edition digest, matched inputs, expected and actual visible changes, and reload result. Compare [turn measurements](turn-measurements.md) on the same hardware for prepared and typed actions. Record median and 95th-percentile latency, allocations, saved bytes, provider requests, retries, tokens and cost. Investigate a repeatable slowdown above 10% before expanding coverage. Offline checks and replay require zero paid calls.

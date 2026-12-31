@@ -30,7 +30,9 @@ def main():
             assert page.locator("audio").first.evaluate("async a => { await a.play(); a.pause(); return a.duration > 0 }")
 
         folder = Path(scratch)
-        template = (Path(__file__).resolve().parents[2] / "src/Numa.Application/Speech/Review/AuditionTemplate.html").read_text("utf-8")
+        src = Path(__file__).resolve().parents[2] / "src"
+        template = (src / "Numa.Application/Speech/Review/AuditionTemplate.html").read_text("utf-8")
+        template = template.replace("/*numa*/", (src / "Numa.Web/wwwroot/numa.css").read_text("utf-8"))
         sheet = folder / "review.html"
         recording = folder / "actor.wav"
         label = "Actor <label> & friends"

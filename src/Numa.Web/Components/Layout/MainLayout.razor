@@ -4,35 +4,37 @@
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
 @inject UploadService Uploads
+@inject BrowsingMusic Music
 @inject IConfiguration Configuration
-<MudThemeProvider ObserveSystemDarkModeChange="false" />
-<MudPopoverProvider />
 <a class="skip-link" href="@(new Uri(Navigation.Uri).GetLeftPart(UriPartial.Query) + "#main-content")">Skip to content</a>
 <header class="masthead">
     <div class="page-width masthead-inner">
-        <a class="brand" href="/" aria-label="Numa home">
+        <RailLink Class="brand" Href="/" Label="Numa home">
             <img class="brand-symbol" src="@Assets["images/corporate/numa-symbol.svg"]" width="240" height="272" alt="" />
             <img class="brand-wordmark" src="@Assets["images/corporate/numa-wordmark.svg"]" width="645" height="92" alt="" />
-        </a>
+        </RailLink>
         <nav class="navigation" aria-label="Main navigation">
-            <div class="destinations">
-                <NavLink class="destination" href="/" Match="NavLinkMatch.All"><ReaderIcon Name="ReaderIconName.Home" /><span>Home</span></NavLink>
-                <a class="destination" href="/bookshelf" aria-current="@CurrentShelf(null)"><ReaderIcon Name="ReaderIconName.Bookshelf" /><span>Library</span></a>
-                <NavLink class="destination" href="/catalogue"><ReaderIcon Name="ReaderIconName.Shop" /><span>Shop</span></NavLink>
-                <a class="destination" href="/bookshelf?view=together" aria-current="@CurrentShelf("together")"><ReaderIcon Name="ReaderIconName.ReadTogether" /><span>Together</span></a>
-                <a class="destination" href="/bookshelf?view=search" aria-current="@CurrentShelf("search")"><ReaderIcon Name="ReaderIconName.Search" /><span>Search</span></a>
-                <NavLink class="destination uploads-link" href="/uploads">
+            <div class="destinations numa-tabs numa-tabs-rail">
+                <RailLink Href="/" Current="@CurrentPage("/")"><ReaderIcon Name="ReaderIconName.Home" /><span>Home</span></RailLink>
+                <RailLink Href="/bookshelf" Current="@CurrentShelf(null)"><ReaderIcon Name="ReaderIconName.Bookshelf" /><span>Library</span></RailLink>
+                <RailLink Href="/catalogue" Current="@CurrentPage("/catalogue")"><ReaderIcon Name="ReaderIconName.Shop" /><span>Shop</span></RailLink>
+                <RailLink Href="/bookshelf?view=together" Current="@CurrentShelf("together")"><ReaderIcon Name="ReaderIconName.ReadTogether" /><span>Together</span></RailLink>
+                <RailLink Class="destination uploads-link" Href="/uploads" Current="@CurrentPage("/uploads")">
                     <ReaderIcon Name="ReaderIconName.Upload" /><span>My uploads</span>
-                </NavLink>
+                </RailLink>
                 <button type="button" class="destination profile" popovertarget="numa-account" aria-label="Manage account" title="Manage account">
                     <ReaderIcon Name="ReaderIconName.Account" /><span>Profile</span>
                 </button>
                 <button type="button" class="destination" aria-haspopup="dialog" data-observe="settings" @onclick="OpenSettings">
                     <ReaderIcon Name="ReaderIconName.Settings" /><span>Settings</span>
                 </button>
+                @if (musicSource is not null)
+                {
+                    <BrowsingMusicToggle Source="@musicSource" Active="@IsBrowsing" />
+                }
             </div>
             <div class="book-tools" role="group" aria-label="Reader controls">
-                <a class="destination leave-book" href="/bookshelf" title="Leave book"><ReaderIcon Name="ReaderIconName.Previous" /><span>Library</span></a>
+                <RailLink Class="destination leave-book" Href="/bookshelf" Title="Leave book"><ReaderIcon Name="ReaderIconName.Previous" /><span>Library</span></RailLink>
                 <button type="button" class="destination navigation-toggle" data-book-menu popovertarget="book-menu"
                         aria-label="Menu" aria-expanded="false" aria-controls="book-menu">
                     <ReaderIcon Name="ReaderIconName.Menu" /><span>Menu</span>
@@ -60,6 +62,7 @@
                         <SectionOutlet SectionName="reader-gallery" />
                         <SectionOutlet SectionName="book-navigation" />
                         <SectionOutlet SectionName="prompt-options" />
+                        <SectionOutlet SectionName="ai-activity" />
                     </details>
                 </div>
                 <div class="device-tools">
@@ -72,7 +75,7 @@
                     <button type="button" popovertarget="numa-account" aria-label="Manage account"><ReaderIcon Name="ReaderIconName.Account" /><span class="icon-label">Profile</span></button>
                 </div>
             </div>
-            <div popover id="numa-account" class="tool-panel navigation-panel" role="group" aria-label="Account and tools">
+            <div popover data-centered id="numa-account" class="tool-panel navigation-panel" role="dialog" aria-modal="true" aria-label="Account and tools">
                 <div class="mode-heading">
                     <strong>Account and tools</strong>
                     <button type="button" class="tool-close" aria-label="Close account menu" popovertarget="numa-account" popovertargetaction="hide">×</button>
@@ -92,6 +95,7 @@
                             @if (administrator)
                             {
                                 <a href="/administration"><ReaderIcon Name="@ReaderIconName.ReviewUploads" /><span class="icon-label">Review uploads</span></a>
+                                <a href="/administration/operations"><ReaderIcon Name="@ReaderIconName.Settings" /><span class="icon-label">Service operations</span></a>
                             }
                             <a href="/account/sign-out" data-enhance-nav="false"><ReaderIcon Name="@ReaderIconName.ExitFullscreen" /><span class="icon-label">Sign out</span></a>
                         }
@@ -107,184 +111,189 @@
                     <ReaderIcon Name="@ReaderIconName.Feedback" /><span class="icon-label">Give feedback on Numa</span>
                 </button>
             </div>
-            <div id="reading-text-size" class="text-size-panel navigation-panel" popover role="group" aria-label="Reading text size">
+            <div data-centered id="reading-text-size" class="text-size-panel navigation-panel" popover role="dialog" aria-modal="true" aria-label="Reading appearance">
                 <div class="mode-heading">
                     <strong>Reading appearance</strong>
                     <button type="button" class="tool-close" popovertarget="reading-text-size" popovertargetaction="hide" aria-label="Close reading appearance">×</button>
                 </div>
-                <label class="mode-picker">Reading mode
-                    <select id="reader-mode">
-                        <option value="custom">Custom</option>
-                        <option value="classic">Classic</option>
-                        <option value="interactive">Interactive</option>
-                        <option value="cinematic">Cinematic</option>
-                        <option value="immersive">Immersive</option>
-                        <option value="investigation">Investigation</option>
-                        <option value="accessible">Accessibility</option>
-                    </select>
-                </label>
-                <p id="mode-help" class="desk-note" aria-live="polite"></p>
-                <button type="button" class="start-cinema" data-start-cinema hidden>Start cinematic playback</button>
-                <div class="size-steppers">
-                <strong>Text size</strong>
-                <button type="button" data-text-size-step="-1" aria-label="Decrease reading text size">−</button>
-                <output aria-label="Current reading text size">100%</output>
-                <button type="button" data-text-size-step="1" aria-label="Increase reading text size">+</button>
-                </div>
-                <TvToggle />
-                <div class="reading-settings">
-                    <label>Background audio
-                        <select data-audio-mode>
-                            <option value="effects">Sound effects only</option>
-                            <option value="music">Music only</option>
-                            <option value="both">Sound effects and music</option>
-                        </select>
-                    </label>
-                    <details id="reading-lighting" class="reading-type lighting-settings">
-                        <summary>Ambient lighting</summary>
-                        <label>Lighting mode
-                            <select data-appearance="lighting" aria-describedby="lighting-help">
-                                <option value="fixed">Fixed</option>
-                                <option value="time">Story time</option>
-                                <option value="atmosphere" selected>Story atmosphere</option>
+                <div class="appearance-columns">
+                    <section class="appearance-group" aria-label="Reading and sound">
+                        <label class="mode-picker">Reading mode
+                            <select id="reader-mode">
+                                <option value="custom">Custom</option>
+                                <option value="classic">Classic</option>
+                                <option value="interactive">Interactive</option>
+                                <option value="cinematic">Cinematic</option>
+                                <option value="immersive">Immersive</option>
+                                <option value="investigation">Investigation</option>
+                                <option value="accessible">Accessibility</option>
                             </select>
                         </label>
-                        <p id="lighting-help"></p>
-                        <div class="lighting-adjustments">
-                            <p class="lighting-contrast-note">High contrast pauses ambient lighting.</p>
-                            <label>Intensity
-                                <input type="range" min="0" max="100" step="1" value="35" data-appearance="intensity" />
-                                <span id="lighting-percent" aria-hidden="true">35%</span>
-                            </label>
-                            <label>Transition speed
-                                <select data-appearance="fade">
-                                    <option value="instant">Instant</option>
-                                    <option value="slow" selected>Slow (6s)</option>
-                                    <option value="cinematic">Cinematic (10s)</option>
-                                </select>
-                            </label>
-                            <p class="lighting-motion-note">Your motion settings make lighting changes instant.</p>
-                            <div class="lighting-atmosphere">
-                                <label><input type="checkbox" data-appearance="weatherlight" checked /> Weather influence</label>
-                                <label><input type="checkbox" data-appearance="interiorlight" checked /> Interior lighting</label>
-                            </div>
-                            <label><input type="checkbox" data-appearance="protectcontrast" checked /> Preserve text contrast</label>
+                        <p id="mode-help" class="desk-note" aria-live="polite"></p>
+                        <button type="button" class="start-cinema" data-start-cinema hidden>Start cinematic playback</button>
+                        <div class="size-steppers">
+                            <strong>Text size</strong>
+                            <button type="button" data-text-size-step="-1" aria-label="Decrease reading text size">−</button>
+                            <output aria-label="Current reading text size">100%</output>
+                            <button type="button" data-text-size-step="1" aria-label="Increase reading text size">+</button>
                         </div>
-                    </details>
-                    <details>
-                        <summary>Content notices</summary>
-                        <p>Pause before marked passages in personal readings. Changes apply on the next arrival. Your journal retains the original text.</p>
-                        <label><input type="checkbox" data-notice="all" /> Pause at every author notice</label>
-                        @foreach (var (value,label) in new[] { ("intensity","Thematic intensity"), ("language","Strong language"), ("detail","Explicit detail"), ("violence","Violence"), ("sexual","Sexual content") })
-                        {
-                            <label>@label
-                                <select data-notice="@value">
-                                    <option value="4">No pause</option>
-                                    <option value="3">High</option>
-                                    <option value="2">Moderate or higher</option>
-                                    <option value="1">Any marked level</option>
+                        <TvToggle />
+                        <div class="reading-settings">
+                            <label>Background audio
+                                <select data-audio-mode>
+                                    <option value="effects">Sound effects only</option>
+                                    <option value="music">Music only</option>
+                                    <option value="both">Sound effects and music</option>
                                 </select>
                             </label>
-                        }
-                        <label><input type="checkbox" data-notice="brief" /> Prefer the author’s brief version when available</label>
-                        <p>For marked passages and adult editions</p>
-                        <label><input type="checkbox" data-notice="hideArt" /> Hide passage illustrations and portraits</label>
-                        <label><input type="checkbox" data-notice="muteVoice" /> Disable read-aloud</label>
-                        <label><input type="checkbox" data-notice="muteEffects" /> Silence scene audio</label>
-                        <p>These settings stay in this browser. Each participant confirms adult access separately.</p>
-                    </details>
-                    <label>Layout
-                        <select data-appearance="layout">
-                            <option value="illustrated">Illustrated</option>
-                            <option value="text">Text only</option>
-                            <option value="wide">Full width</option>
-                            <option value="cinema">Cinematic</option>
-                            <option value="spread">Two pages</option>
-                        </select>
-                    </label>
-                    <label>Typeface
-                        <select data-appearance="face">
-                            <option value="classic">Georgia</option>
-                            <option value="book">Palatino</option>
-                            <option value="modern">Sans serif</option>
-                        </select>
-                    </label>
-                    <label>Line spacing
-                        <select data-appearance="spacing">
-                            <option value="regular">Regular</option>
-                            <option value="close">Compact</option>
-                            <option value="open">Generous</option>
-                        </select>
-                    </label>
-                    <details class="reading-type">
-                        <summary>Text spacing, weight and alignment</summary>
-                        <label>Letter spacing
-                            <select data-appearance="tracking">
-                                <option value="regular">Regular</option>
-                                <option value="open">Open</option>
-                                <option value="wide">Wide</option>
-                            </select>
-                        </label>
-                        <label>Word spacing
-                            <select data-appearance="wordgap">
-                                <option value="regular">Regular</option>
-                                <option value="open">Open</option>
-                                <option value="wide">Wide</option>
-                            </select>
-                        </label>
-                        <label>Paragraph spacing
-                            <select data-appearance="paragraphs">
-                                <option value="compact">Compact</option>
-                                <option value="regular">Regular</option>
-                                <option value="open">Generous</option>
-                            </select>
-                        </label>
-                        <label>Text weight
-                            <select data-appearance="weight">
-                                <option value="regular">Regular</option>
-                                <option value="bold">Bold</option>
-                            </select>
-                        </label>
-                        <label>Prose alignment
-                            <select data-appearance="alignment">
-                                <option value="start">Natural</option>
-                                <option value="justify">Justified</option>
-                            </select>
-                        </label>
-                    </details>
-                    <label>Margins
-                        <select data-appearance="margins">
-                            <option value="standard">Standard</option>
-                            <option value="small">Narrow</option>
-                            <option value="large">Wide</option>
-                        </select>
-                    </label>
-                    <label>Transitions
-                        <select data-appearance="motion">
-                            <option value="soft">Gentle fade</option>
-                            <option value="instant">Instant</option>
-                        </select>
-                    </label>
-                    <label><input type="checkbox" data-appearance="hide" checked /> Hide navigation while reading</label>
-                    <label><input type="checkbox" data-appearance="hints" /> Underline interactive words</label>
-                    <label><input type="checkbox" data-appearance="changes" checked /> Show what changed after decisions</label>
-                    <label><input type="checkbox" data-appearance="clock" checked /> Show story time and surroundings</label>
-                    <label><input type="checkbox" data-appearance="duration" checked /> Show estimated story time for choices</label>
-                    <label><input type="checkbox" data-appearance="contrast" /> High contrast</label>
-                    <label><input type="checkbox" data-appearance="confirm" checked /> Confirm irreversible choices</label>
-                    <p>Select a person or object for details. Swipe or tap the edge of the text to turn a page.</p>
-                </div>
-                <div class="preset-tools">
-                    <label for="preset-name">Save these settings on this device</label>
-                    <div class="preset-row">
-                        <input id="preset-name" maxlength="40" type="text" autocomplete="off" placeholder="Name this mode" />
-                        <button type="button" data-save-preset>Save</button>
-                    </div>
-                    <div class="preset-row">
-                        <button class="restore-reading" type="button" data-reset-reading>Restore defaults</button>
-                        <button type="button" data-remove-preset hidden>Remove mode</button>
-                    </div>
-                    <p role="status" id="preset-status"></p>
+                            <details id="reading-lighting" class="reading-type lighting-settings">
+                                <summary>Ambient lighting</summary>
+                                <label>Lighting mode
+                                    <select data-appearance="lighting" aria-describedby="lighting-help">
+                                        <option value="fixed">Fixed</option>
+                                        <option value="time">Story time</option>
+                                        <option value="atmosphere" selected>Story atmosphere</option>
+                                    </select>
+                                </label>
+                                <p id="lighting-help"></p>
+                                <div class="lighting-adjustments">
+                                    <p class="lighting-contrast-note">High contrast pauses ambient lighting.</p>
+                                    <LevelField Label="Intensity" Value="35" Appearance="intensity" />
+                                    <label>Transition speed
+                                        <select data-appearance="fade">
+                                            <option value="instant">Instant</option>
+                                            <option value="slow" selected>Slow (6s)</option>
+                                            <option value="cinematic">Cinematic (10s)</option>
+                                        </select>
+                                    </label>
+                                    <p class="lighting-motion-note">Your motion settings make lighting changes instant.</p>
+                                    <div class="lighting-atmosphere">
+                                        <label><input type="checkbox" data-appearance="weatherlight" checked /> Weather influence</label>
+                                        <label><input type="checkbox" data-appearance="interiorlight" checked /> Interior lighting</label>
+                                    </div>
+                                    <label><input type="checkbox" data-appearance="protectcontrast" checked /> Preserve text contrast</label>
+                                </div>
+                            </details>
+                            <details>
+                                <summary>Content notices</summary>
+                                <p>Pause before marked passages in personal readings. Changes apply on the next arrival. Your journal retains the original text.</p>
+                                <label><input type="checkbox" data-notice="all" /> Pause at every author notice</label>
+                                @foreach (var (value,label) in new[] { ("intensity","Thematic intensity"), ("language","Strong language"), ("detail","Explicit detail"), ("violence","Violence"), ("sexual","Sexual content") })
+                                {
+                                    <label>@label
+                                        <select data-notice="@value">
+                                            <option value="4">No pause</option>
+                                            <option value="3">High</option>
+                                            <option value="2">Moderate or higher</option>
+                                            <option value="1">Any marked level</option>
+                                        </select>
+                                    </label>
+                                }
+                                <label><input type="checkbox" data-notice="brief" /> Prefer the author’s brief version when available</label>
+                                <p>For marked passages and adult editions</p>
+                                <label><input type="checkbox" data-notice="hideArt" /> Hide passage illustrations and portraits</label>
+                                <label><input type="checkbox" data-notice="muteVoice" /> Disable read-aloud</label>
+                                <label><input type="checkbox" data-notice="muteEffects" /> Silence scene audio</label>
+                                <p>These settings stay in this browser. Each participant confirms adult access separately.</p>
+                            </details>
+                            <label><input type="checkbox" data-appearance="changes" checked /> Show what changed after decisions</label>
+                            <label><input type="checkbox" data-appearance="clock" checked /> Show story time and surroundings</label>
+                            <label><input type="checkbox" data-appearance="duration" checked /> Show estimated story time for choices</label>
+                            <label><input type="checkbox" data-appearance="confirm" checked /> Confirm irreversible choices</label>
+                        </div>
+                    </section>
+                    <section class="appearance-group" aria-label="Type and layout">
+                        <h3>Type and layout</h3>
+                        <div class="reading-settings">
+                            <label>Layout
+                                <select data-appearance="layout">
+                                    <option value="illustrated">Illustrated</option>
+                                    <option value="text">Text only</option>
+                                    <option value="wide">Full width</option>
+                                    <option value="cinema">Cinematic</option>
+                                    <option value="spread">Two pages</option>
+                                </select>
+                            </label>
+                            <label>Typeface
+                                <select data-appearance="face">
+                                    <option value="classic">Georgia</option>
+                                    <option value="book">Palatino</option>
+                                    <option value="modern">Sans serif</option>
+                                </select>
+                            </label>
+                            <label>Line spacing
+                                <select data-appearance="spacing">
+                                    <option value="regular">Regular</option>
+                                    <option value="close">Compact</option>
+                                    <option value="open">Generous</option>
+                                </select>
+                            </label>
+                            <details class="reading-type">
+                                <summary>Text spacing, weight and alignment</summary>
+                                <label>Letter spacing
+                                    <select data-appearance="tracking">
+                                        <option value="regular">Regular</option>
+                                        <option value="open">Open</option>
+                                        <option value="wide">Wide</option>
+                                    </select>
+                                </label>
+                                <label>Word spacing
+                                    <select data-appearance="wordgap">
+                                        <option value="regular">Regular</option>
+                                        <option value="open">Open</option>
+                                        <option value="wide">Wide</option>
+                                    </select>
+                                </label>
+                                <label>Paragraph spacing
+                                    <select data-appearance="paragraphs">
+                                        <option value="compact">Compact</option>
+                                        <option value="regular">Regular</option>
+                                        <option value="open">Generous</option>
+                                    </select>
+                                </label>
+                                <label>Text weight
+                                    <select data-appearance="weight">
+                                        <option value="regular">Regular</option>
+                                        <option value="bold">Bold</option>
+                                    </select>
+                                </label>
+                                <label>Prose alignment
+                                    <select data-appearance="alignment">
+                                        <option value="start">Natural</option>
+                                        <option value="justify">Justified</option>
+                                    </select>
+                                </label>
+                            </details>
+                            <label>Margins
+                                <select data-appearance="margins">
+                                    <option value="standard">Standard</option>
+                                    <option value="small">Narrow</option>
+                                    <option value="large">Wide</option>
+                                </select>
+                            </label>
+                            <label>Transitions
+                                <select data-appearance="motion">
+                                    <option value="soft">Gentle fade</option>
+                                    <option value="instant">Instant</option>
+                                </select>
+                            </label>
+                            <label><input type="checkbox" data-appearance="hide" checked /> Hide navigation while reading</label>
+                            <label><input type="checkbox" data-appearance="hints" /> Underline interactive words</label>
+                            <label><input type="checkbox" data-appearance="contrast" /> High contrast</label>
+                        </div>
+                        <div class="preset-tools">
+                            <label for="preset-name">Save these settings on this device</label>
+                            <div class="preset-row">
+                                <input id="preset-name" maxlength="40" type="text" autocomplete="off" placeholder="Name this mode" />
+                                <button type="button" data-save-preset>Save</button>
+                            </div>
+                            <div class="preset-row">
+                                <button class="restore-reading" type="button" data-reset-reading>Restore defaults</button>
+                                <button type="button" data-remove-preset hidden>Remove mode</button>
+                            </div>
+                            <p role="status" id="preset-status"></p>
+                        </div>
+                    </section>
                 </div>
             </div>
         </nav>
@@ -294,36 +303,42 @@
 @if (accountOpen) { <AccountDialog OnClose="() => accountOpen = false" /> }
 @if (feedbackOpen) { <ExperienceFeedbackDialog OnClose="() => feedbackOpen = false" /> }
 <span class="fullscreen-status" data-fullscreen-status role="status" aria-live="polite"></span>
-<main id="main-content" class="page-width" tabindex="-1">
-    @Body
-</main>
+<ReadingIntro>
+    <main id="main-content" class="page-width" tabindex="-1">
+        @Body
+    </main>
+</ReadingIntro>
 <numa-backdrop></numa-backdrop>
 
 @code {
     private static RenderFragment SignIn => @<a href="/account/sign-in" data-enhance-nav="false">
         <ReaderIcon Name="@ReaderIconName.Account" /><span class="icon-label">Sign in or sign up</span>
     </a>;
+    private string? CurrentPage(string path) =>
+        new Uri(Navigation.Uri).AbsolutePath.TrimEnd('/').Equals(path.TrimEnd('/'), StringComparison.OrdinalIgnoreCase) ? "page" : null;
+
     private string? CurrentShelf(string? view)
     {
         var url = new Uri(Navigation.Uri);
-        return url.AbsolutePath.TrimEnd('/') == "/bookshelf" &&
-            Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(url.Query).GetValueOrDefault("view").FirstOrDefault() == view
-            ? "page" : null;
+        var selected = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(url.Query).GetValueOrDefault("view").FirstOrDefault();
+        return CurrentPage("/bookshelf") != null && (selected == "together" ? selected : null) == view ? "page" : null;
     }
     private bool settingsOpen;
+    private string? musicSource;
+    private bool IsBrowsing => new Uri(Navigation.Uri).AbsolutePath.TrimEnd('/').ToLowerInvariant()
+        is "" or "/bookshelf" or "/catalogue" or "/settings" or "/uploads";
     private bool SettingsRoute => new Uri(Navigation.Uri).AbsolutePath.TrimEnd('/').Equals("/settings", StringComparison.OrdinalIgnoreCase);
     private void OpenSettings() => settingsOpen = true;
     private void CloseSettings()
     {
         settingsOpen = false;
-        if (SettingsRoute) Navigation.NavigateTo("/bookshelf", replace: true);
+        if (SettingsRoute) Navigation.OpenInPlace("/bookshelf");
     }
 
     private void OnLocationChanged(object? sender, LocationChangedEventArgs args)
     {
-        if (!settingsOpen) return;
         settingsOpen = false;
-        StateHasChanged();
+        _ = InvokeAsync(StateHasChanged);
     }
 
     public void Dispose() => Navigation.LocationChanged -= OnLocationChanged;
@@ -335,6 +350,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        musicSource = Music.Source;
         Navigation.LocationChanged += OnLocationChanged;
         if (!(await Authentication).User.HasClaim("numa.account", "true")) return;
         try { administrator = await Uploads.IsAdministratorAsync(); }

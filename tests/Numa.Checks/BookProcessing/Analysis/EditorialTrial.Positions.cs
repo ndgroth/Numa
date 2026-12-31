@@ -15,8 +15,8 @@ internal static partial class EditorialTrial
             .OrderBy(x=>x.Area,StringComparer.Ordinal).ThenBy(x=>x.Source.Sha256,StringComparer.Ordinal).ToArray();
         Check.That(holdout.Length==510 && holdout.DistinctBy(e=>e.Source.Sha256).Count()==510,"check the held-out sample");
         using var client=LiteraryAudit.LocalClient();
-        var a=await OllamaStoryEmbeddings.InstalledAsync(client,writer);
-        var b=await OllamaStoryEmbeddings.InstalledAsync(client,critic);
+        var a=await LlamaServer.InstalledAsync(client,writer,default);
+        var b=await LlamaServer.InstalledAsync(client,critic,default);
         if (a.Digest==b.Digest) throw new InvalidDataException("Use two distinct local reviewers.");
         using var stop=new CancellationTokenSource(TimeSpan.FromMinutes(8));
         var timer=System.Diagnostics.Stopwatch.StartNew();

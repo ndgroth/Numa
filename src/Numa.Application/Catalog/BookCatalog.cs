@@ -8,6 +8,7 @@ namespace Numa.Web.Services;
 public sealed record PublishedBook(BookEdition Book, WorldGuide Guide, string Digest, IReadOnlyDictionary<string,string> Assets) : ISoundEdition
 {
     internal StoryPackage? Package { get; init; }
+    public StoryGeography? Geography => Metadata.ReadingMap ?? Guide.Geography;
     // Reading digests omit catalogue changes. Editorial approval covers the
     // effective metadata too, including the available shared routes.
     public string PublicationFingerprint()
@@ -90,6 +91,14 @@ public sealed record PublishedBook(BookEdition Book, WorldGuide Guide, string Di
         }
     }
     public IReadOnlyList<BookTeaser> TeaserSlides { get; private init; } = [];
+    // The shelf and the opening use the same published sequence. Keep the
+    // original slide indexes when filtering older presentation packages.
+    public IReadOnlyList<BookTeaser> PublicTeasers => TeaserSlides.Count > 0 ? TeaserSlides :
+        Metadata.Presentation?.Slides.Select((slide, index) => (slide, index))
+            .Where(item => item.slide.Public)
+            .Select(item => new BookTeaser(item.slide.Text,
+                AssetUrl(Book.Cover) + (item.slide.Image is null ? "" : $"?slide={item.index}"),
+                item.slide.Video == null ? null : AssetUrl(Book.Cover) + $"?slide={item.index}&preview=clip")).ToArray() ?? [];
     public CatalogMetadata Metadata { get; init; } = new();
     public int? AudienceAge => Book.AdultReading ? Math.Max(18,Metadata.MinimumAge??0) : Metadata.MinimumAge;
     public bool DatabaseBacked { get; init; }
@@ -183,6 +192,11 @@ public sealed record BookPresentation(int Version, IReadOnlyList<PresentationSli
 
 public sealed record CatalogMetadata
 {
+    // Catalogue maps are bound to the text without changing the saved
+    // narrative digest or the fingerprints of the existing shared routes.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public StoryGeography? ReadingMap { get; init; }
+
     public IEnumerable<string> AssetNames(BookEdition book)
     {
         foreach (var image in book.PublicImages()) yield return image;
@@ -225,6 +239,14 @@ public sealed record CatalogMetadata
     public IReadOnlyDictionary<string, CharacterIntro>? CharacterProfiles { get; init; }
     public void ValidateSharedStories(BookEdition book, StoryGeography? geography = null)
     {
+        if (ReadingMap is { } overlay)
+        {
+            if (overlay.Version != 3 || overlay.Scenes is not { Count: > 0 })
+                throw new BookValidationException("A catalogue map requires a version 3 scene index.");
+            overlay.Validate(book);
+            GeographyCoverage.RequireRetention(geography,overlay);
+            geography=overlay;
+        }
         if (PairedStories is not { Count: <= 48 } || PairedStories.Any(s => s is null))
             throw new BookValidationException("An edition can supply up to 48 additional paired stories.");
         var routes = SharedStories.ToArray();
@@ -394,7 +416,7 @@ public sealed class BookCatalog
             var hash = Convert.ToHexString(digest.GetHashAndReset());
             if (hash != record.Digest) throw new InvalidOperationException("Stored edition digest does not match its contents.");
             if (record.ReaderMedia is { } media && record.UploadStatus is null)
-                ReaderMediaGuide.Parse(media).Apply(book,package.Guide.Geography,hash,hashes,files,approved);
+                ReaderMediaGuide.Parse(media).Apply(book,metadata.ReadingMap??package.Guide.Geography,hash,hashes,files,approved);
             loaded.Add((book.Id, book.Edition), new(book, package.Guide, hash, files)
                 { Package = package, Metadata = metadata, ApprovedImages=approved, DatabaseBacked = true, UploadStatus = record.UploadStatus,
                     Teaser = record.UploadStatus == null && !metadata.Unlisted ? record.Teaser : null });
@@ -442,6 +464,7 @@ public sealed class BookCatalog
             digest.AppendData(package.WorldDigest.Span);
             var approved = book.ReviewedImages().DistinctBy(i=>i.File).ToDictionary(i=>i.File,i=>i.Sha256);
             long soundBytes = 0;
+            var assetFolder = StoryPackage.ContentDirectory(folder, "assets");
             foreach (var name in metadata.AssetNames(book))
             {
                 var sound = book.SoundFiles?.Contains(name,StringComparer.Ordinal) == true;
@@ -452,7 +475,7 @@ public sealed class BookCatalog
                 if (!sound && !preview && (Path.GetFileName(name) != name || name.Contains('\\') || name.Contains('/') ||
                     !new[] { ".jpg", ".jpeg", ".png", ".webp" }.Contains(Path.GetExtension(name), StringComparer.OrdinalIgnoreCase)))
                     throw new FormatException($"Invalid public image name {name}.");
-                var asset = Path.Combine(folder, "assets", name);
+                var asset = Path.Combine(assetFolder, name);
                 if (!File.Exists(asset))
                     throw new FileNotFoundException($"Published edition {book.Id} references missing asset {name}.", asset);
                 files.Add(name, asset);
@@ -510,9 +533,12 @@ public sealed record StoredEdition(string Id, string Edition, byte[] Book, byte[
     public int UploadPriceCents { get; init; }
 }
 
+// Upload projects have editable drafts. Catalogue grants open the published edition's review and playtest.
+public sealed record AuthorProjects(IReadOnlyDictionary<string, Guid> Uploads, IReadOnlySet<string> Catalogue);
+
 public interface IUploadAccess
 {
-    Task<IReadOnlyList<string>> VisibleUploadIdsAsync(string owner);
+    Task<AuthorProjects> AuthorProjectsAsync(string owner);
     Task<bool> CanReadUploadAsync(string? owner, string bookId);
     Task<bool> IsAdministratorAsync(string owner);
 }

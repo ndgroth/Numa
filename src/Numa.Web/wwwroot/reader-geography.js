@@ -185,7 +185,7 @@ function arrangePins(state) {
     }
 }
 
-export async function mount(element, model, callback, travelOnMarker = false) {
+export async function mount(element, model, callback, inMapDialog = false, streetTiles = true) {
     const request = {};
     pending.set(element, request);
     const L = await library();
@@ -211,7 +211,7 @@ export async function mount(element, model, callback, travelOnMarker = false) {
         if (points.length === 1) map.setView(points[0], 14, { animate: false });
         else map.fitBounds(points, { paddingTopLeft: [26, 72], paddingBottomRight: [26, 32], maxZoom: 17, animate: false });
     };
-    const initial = travelOnMarker && here ? nearby(L, here, model.places, hints) : bounds.length ? bounds : hints;
+    const initial = inMapDialog && here ? nearby(L, here, model.places, hints) : bounds.length ? bounds : hints;
     fit(initial);
 
     const layer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -232,11 +232,13 @@ export async function mount(element, model, callback, travelOnMarker = false) {
         const state = instances.get(element);
         if (state?.map !== map) return;
         element.classList.toggle("geography-grid", !loaded);
-        if (!loaded && travelOnMarker) arrangePins(state);
+        if (!loaded && inMapDialog) arrangePins(state);
         callback.invokeMethodAsync("SetTilesAvailable", loaded).catch(() => {});
     });
-    layer.addTo(map);
-    const line = L.polyline([], { className: "geography-route", weight: 5, opacity: 0.95 }).addTo(map);
+    if (streetTiles) layer.addTo(map);
+    const references = L.polyline([], { className: "geography-reference", weight: 3, dashArray: "7 7",
+        interactive: false }).addTo(map);
+    const line = L.polyline([], { className: "geography-route", weight: 5, opacity: 0.95, interactive: false }).addTo(map);
     const pins = [], unknown = [];
     for (const point of hints) {
         const marker = L.marker(point, {
@@ -257,8 +259,8 @@ export async function mount(element, model, callback, travelOnMarker = false) {
     }
     const describe = place => {
         const trips = journeys.get(place.id);
-        if (!travelOnMarker || !trips?.length) return availability[place.availability];
-        return trips.length === 1 ? `Travel here · ${trips[0].minutes} min` : "Choose a journey";
+        if (!inMapDialog || !trips?.length) return availability[place.availability];
+        return trips.length === 1 ? `View journey · ${trips[0].minutes} min` : "View journeys";
     };
     const markers = new Map();
     const sites = new Map();
@@ -271,7 +273,7 @@ export async function mount(element, model, callback, travelOnMarker = false) {
         if (instances.get(element)?.map !== map || !element.isConnected || !element.clientWidth) return;
         // The server resolves this place against the current reading. A
         // co-located group or multiple journeys requires an explicit choice.
-        if (travelOnMarker && !journeys.has(place.id)) {
+        if (inMapDialog && !journeys.has(place.id)) {
             const box = document.createElement("div");
             const name = document.createElement("strong");
             name.textContent = place.name;
@@ -294,7 +296,7 @@ export async function mount(element, model, callback, travelOnMarker = false) {
                 iconSize: [30, 30], iconAnchor: [15, 15], tooltipAnchor: [0, -15], popupAnchor: [0, -15] })
         }).addTo(map);
         const icon = keyboard(marker);
-        if (travelOnMarker) {
+        if (inMapDialog) {
             const caption = document.createElement("span");
             caption.className = "geography-pin-label";
             caption.setAttribute("aria-hidden", "true");
@@ -327,7 +329,7 @@ export async function mount(element, model, callback, travelOnMarker = false) {
         }
         for (const entry of places) markers.set(entry.id, marker);
     }
-    if (travelOnMarker) mapTools(L, map, markers.get(model.here), unknown, () => fit([...bounds, ...hints]));
+    if (inMapDialog) mapTools(L, map, markers.get(model.here), unknown, () => fit([...bounds, ...hints]));
     const leaders = L.polyline([], { className:"geography-leaders", interactive:false, weight:1.5 }).addTo(map);
     let needsFit = !element.clientWidth || !element.clientHeight;
     const observer = new ResizeObserver(() => {
@@ -339,9 +341,13 @@ export async function mount(element, model, callback, travelOnMarker = false) {
     });
     observer.observe(element);
     const readerMarkers = L.layerGroup().addTo(map);
-    const state = { L, map, line, markers, model, observer, readerMarkers, selectPlace, element, leaders, pins };
+    const inspect = id => {
+        if (instances.get(element)?.map === map && element.isConnected && element.clientWidth)
+            callback.invokeMethodAsync("InspectMarker", id).catch(() => {});
+    };
+    const state = { L, map, line, references, markers, model, observer, readerMarkers, inspect, element, leaders, pins };
     instances.set(element, state);
-    if (travelOnMarker) {
+    if (inMapDialog) {
         pins.sort((a,b) => a.priority - b.priority);
         map.on("moveend resize", () => arrangePins(state));
     }
@@ -354,7 +360,14 @@ export function showReaders(element, readers) {
     state.readerMarkers.clearLayers();
     const at = new Map(state.model.places.map(place => [place.id, place]));
     const groups = new Map();
-    for (const reader of readers) {
+    // The server supplies only witnessed positions. A character marker is
+    // always informational, including at a currently reachable destination.
+    const occupants = [
+        ...readers,
+        ...(state.model.peopleHere ?? []).map(character => ({ placeId: state.model.here, character, present: true })),
+        ...(state.model.lastSeen ?? []).map(entry => ({ ...entry, historical: true }))
+    ];
+    for (const reader of occupants) {
         const place = at.get(reader.placeId);
         if (!place) continue;
         const key = position(place.point).join(",");
@@ -368,13 +381,15 @@ export function showReaders(element, readers) {
         const rowSize = Math.min(4, group.length - row * 4);
         const x = (index % 4 - (rowSize - 1) / 2) * 32;
         const y = -32 - row * 32;
-        const username = reader.isYou
-            ? (reader.username ? `${reader.username} · You` : "You")
-            : reader.username;
+        const username = reader.present ? "Present" :
+            reader.historical ? `Last seen · Chapter ${reader.chapter}` :
+            reader.isYou ? (reader.username ? `${reader.username} · You` : "You") : reader.username;
+        const style = reader.present ? "character-here" : reader.historical ? "character-seen" :
+            reader.isYou ? "reader-you" : "reader-other";
         const marker = state.L.marker(position(place.point), {
             zIndexOffset: reader.isYou ? 1100 : 1000,
             icon: state.L.divIcon({
-                className: `geography-marker geography-reader-${reader.isYou ? "you" : "other"}`,
+                className: `geography-marker geography-${style}`,
                 html: markerContent("reader"), iconSize: [27, 27], iconAnchor: [13 - x, 13 - y],
                 tooltipAnchor: [x, y - 11]
             })
@@ -388,7 +403,7 @@ export function showReaders(element, readers) {
         name.textContent = username;
         label.append(character, name);
         marker.bindTooltip(label);
-        marker.on("click", () => state.selectPlace(place));
+        marker.on("click", () => state.inspect(place.id));
     }
     if (state.pins.some(pin => pin.label)) arrangePins(state);
 }
@@ -401,10 +416,19 @@ export function select(element, id, action) {
     state.selection = marker;
     if (!marker) {
         state.line.setLatLngs([]);
+        state.references.setLatLngs([]);
         return;
     }
     marker.getElement()?.classList.add("geography-marker-selected");
-    const journey = state.model.journeys.find(trip => trip.placeId === id && trip.actionId === action);
+    const journey = (state.model.journeys ?? []).find(trip => trip.placeId === id && trip.actionId === action);
+    const reference = [];
+    for (const link of state.model.connections ?? []) {
+        if (link.from !== id && link.to !== id) continue;
+        const from = state.markers.get(link.from), to = state.markers.get(link.to);
+        if (!from || !to) continue;
+        reference.push(link.path?.length > 1 ? link.path.map(position) : [from.getLatLng(), to.getLatLng()]);
+    }
+    state.references.setLatLngs(reference);
     state.line.setLatLngs((journey?.path ?? []).map(position));
     state.map.panInside(marker.getLatLng(), { padding: [18, 24] });
 }

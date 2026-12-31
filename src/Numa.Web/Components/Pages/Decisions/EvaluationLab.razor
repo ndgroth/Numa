@@ -1,0 +1,322 @@
+@namespace Numa.Web.Components.Pages
+@using Numa.Intelligence
+@using System.Globalization
+@implements IDisposable
+
+<details class="ai-exchanges evaluation-lab" data-inspect-evaluation>
+    <summary><strong>AI evaluation lab</strong><span>Comparisons · @session.Rounds</span></summary>
+    <p class="desk-note">Compare passages without calling a model or changing the story. Closing this inspection or leaving the page clears the session.</p>
+    <h4 tabindex="-1" @ref="heading">@(session.CanVote ? "Blind review" : Results ? "Comparison results" : "Choose passages")</h4>
+    @if (!session.CanVote && !Results)
+    {
+        <details data-writing-import>
+            <summary>Compare timed local drafts</summary>
+            <label>One JSON round from the local writing trial
+                <textarea rows="3" maxlength="18000" spellcheck="false" autocomplete="off" @bind="roundJson"></textarea>
+            </label>
+            <button type="button" class="button button-secondary" @onclick="ImportAsync">Review timed drafts</button>
+        </details>
+        <label for="evaluation-source">Comparison source</label>
+        <select id="evaluation-source" @bind="source" @bind:after="ResetError">
+            @for (var i = 0; i < Cases.Count; i++)
+            {
+                var sample = Cases[i];
+                <option value="@i">Chapter @sample.Chapter · Turn @sample.Turn · Comparison @(i + 1)</option>
+            }
+            <option value="-1">Paste model outputs</option>
+        </select>
+        <label>Task
+            <select @bind="task">
+                @foreach (var value in BlindEvaluation.Tasks) { <option value="@value">@value</option> }
+            </select>
+        </label>
+        <label>Language
+            <select @bind="language"><option>Other</option><option>English</option><option>French</option></select>
+        </label>
+        @if (Cases.Count == 0) { <p class="desk-note">No saved revisions to compare. Paste two or three different passages.</p> }
+        @if (Selected is { } saved)
+        {
+            <p class="desk-note">This comparison uses @saved.Candidates.Count versions of a passage from the saved reading.</p>
+        }
+        else
+        {
+            <p class="desk-note">Use a distinct model label for each output. Reuse that label across rounds to combine its scores.</p>
+        }
+        @if (Selected?.Candidates.Count != 3)
+        {
+            <label class="evaluation-third">
+                <input type="checkbox" @bind="third" @bind:after="ResetError" /> Add a third passage
+            </label>
+        }
+        @for (var i = Selected?.Candidates.Count ?? 0; i < (third ? 3 : 2); i++)
+        {
+            var slot = i;
+            <fieldset @key="slot" data-evaluation-input>
+                <legend>Output @(slot + 1)</legend>
+                <label>Model label
+                    <input type="text" autocomplete="off" maxlength="@BlindEvaluation.MaximumLabelLength" @bind="labels[slot]" />
+                </label>
+                <label>Passage
+                    <textarea rows="4" autocomplete="off" spellcheck="false" maxlength="@BlindEvaluation.MaximumPassageLength"
+                              @bind="texts[slot]"></textarea>
+                </label>
+            </fieldset>
+        }
+        <p class="desk-note">Passages appear in random order. Labels stay hidden until you vote.</p>
+        <button type="button" class="button button-primary" data-evaluation-start @onclick="StartAsync">Start blind review</button>
+    }
+    else
+    {
+        @if (importedContext!=null)
+        {
+            <p class="desk-note">@task · @language · @importedContext</p>
+        }
+        else if (Selected?.Context is { Length: > 0 } context)
+        {
+            <p class="desk-note">@context</p>
+        }
+        @if (session.CanVote)
+        {
+            <p class="desk-note">Rate each passage from 1 (weak) to 5 (excellent). Check what the character could know and whether earlier choices still matter.</p>
+        }
+        else
+        {
+            <p role="status">@(winner == Tie ? "You chose a tie." : $"You chose passage {Letter(winner)}.")</p>
+        }
+        @for (var i = 0; i < session.Passages.Count; i++)
+        {
+            var slot = i;
+            <fieldset data-evaluation-passage>
+                <legend>Passage @Letter(slot)
+                    @if (Results) { <span data-evaluation-label> · @session.Revealed[slot].Label</span> }
+                </legend>
+                <p class="evaluation-text">@session.Passages[slot]</p>
+                @if (session.CanVote)
+                {
+                    <div class="evaluation-scores">
+                        @for (var j = 0; j < Measures.Length; j++)
+                        {
+                            var field = j;
+                            <label>@Measures[field]
+                                <select @bind="scores[slot][field]" aria-label="@($"Passage {Letter(slot)} · {Measures[field]}")">
+                                    <option value="0" disabled>Rate</option>
+                                    @for (var score = 1; score <= 5; score++) { <option value="@score">@score</option> }
+                                </select>
+                            </label>
+                        }
+                    </div>
+                }
+                else
+                {
+                    @if (session.Revealed[slot].Measurement is {} measurement)
+                    {
+                        <p class="desk-note">Imported timing · @measurement.Milliseconds ms ·
+                            @(measurement.InputTokens?.ToString() ?? "—") in · @(measurement.OutputTokens?.ToString() ?? "—") out ·
+                            @(measurement.Resident switch { true=>"Resident",false=>"Cold",_=>"Unknown residency" })</p>
+                    }
+                    <dl class="ai-job-metrics">
+                        @for (var j = 0; j < Measures.Length; j++)
+                        {
+                            <div><dt>@Measures[j]</dt><dd>@scores[slot][j] / 5</dd></div>
+                        }
+                    </dl>
+                }
+            </fieldset>
+        }
+        @if (session.CanVote)
+        {
+            <label for="evaluation-winner">Preferred passage</label>
+            <select id="evaluation-winner" @bind="winner">
+                <option value="-2" disabled>Choose a passage or a tie</option>
+                @for (var i = 0; i < session.Passages.Count; i++)
+                {
+                    <option value="@i">Passage @Letter(i)</option>
+                }
+                <option value="@Tie">Tie</option>
+            </select>
+            <p class="desk-note" role="status">@Rated of @(scores.Length * Measures.Length) scores entered</p>
+            <div class="numa-actions">
+                <button type="button" class="button button-primary" data-evaluation-vote disabled="@(!Complete)"
+                        @onclick="VoteAsync">Vote and reveal</button>
+                <button type="button" class="button button-secondary" @onclick="NextAsync">Cancel round</button>
+            </div>
+        }
+        else if (session.Rounds < BlindEvaluation.MaximumRounds)
+        {
+            <button type="button" class="button button-secondary" @onclick="NextAsync">Next comparison</button>
+        }
+        else { <p class="desk-note">Session full. Clear this session to start again.</p> }
+    }
+    @if (error != null) { <p class="feedback" role="alert">@error</p> }
+    @if (!session.CanVote && session.Rounds > 0)
+    {
+        var standings = session.Standings;
+        <h4>Session scores</h4>
+        <details data-evaluation-dimensions>
+            <summary>Ratings by task and language</summary>
+            <p class="desk-note">A score of 1 or 2 for knowledge or continuity flags a passage for review.</p>
+            <ul class="ai-job-list">
+                @foreach (var group in session.Details.Where(x=>standings.Skip(firstScore).Take(ScorePage)
+                    .Any(y=>string.Equals(x.Label,y.Label,StringComparison.OrdinalIgnoreCase))))
+                {
+                    <li><strong>@group.Label · @group.Task · @group.Language</strong>
+                        <p>@group.Samples scored · @group.Warnings flagged</p>
+                        <dl class="ai-job-metrics">
+                            @for (int i=0;i<Measures.Length;i++)
+                            {
+                                <div><dt>@Measures[i]</dt><dd>@group.Scores[i].ToString("0.0",CultureInfo.InvariantCulture)</dd></div>
+                            }
+                        </dl>
+                    </li>
+                }
+            </ul>
+        </details>
+        <p class="desk-note">Each average includes all six ratings for every scored passage with that label.</p>
+        <ul class="ai-job-list" data-evaluation-scores>
+            @foreach (var entry in standings.Skip(firstScore).Take(ScorePage))
+            {
+                <li>
+                    <strong>@entry.Label</strong>
+                    <dl class="ai-job-metrics">
+                        <div><dt>Passages</dt><dd>@entry.Samples</dd></div>
+                        <div><dt>Wins</dt><dd>@entry.Wins</dd></div>
+                        <div><dt>Ties</dt><dd>@entry.Ties</dd></div>
+                        <div><dt>Average</dt><dd>@entry.Average.ToString("0.00", CultureInfo.InvariantCulture) / 5</dd></div>
+                    </dl>
+                </li>
+            }
+        </ul>
+        @if (standings.Count > ScorePage)
+        {
+            <div class="numa-actions">
+                <button class="button button-secondary" type="button" disabled="@(firstScore == 0)"
+                        @onclick="() => firstScore -= ScorePage">Previous scores</button>
+                <span role="status">@(firstScore + 1)–@Math.Min(firstScore + ScorePage,standings.Count) of @standings.Count</span>
+                <button class="button button-secondary" type="button" disabled="@(firstScore + ScorePage >= standings.Count)"
+                        @onclick="() => firstScore += ScorePage">Next scores</button>
+            </div>
+        }
+    }
+    <div class="numa-actions evaluation-clear">
+        <button type="button" class="button button-secondary" @onclick="() => confirmClear = !confirmClear">
+            @(confirmClear ? "Keep session" : "Clear session")
+        </button>
+        @if (confirmClear)
+        {
+            <p role="status">Clear all scores and pasted passages?</p>
+            <button type="button" class="button button-primary" @onclick="ClearAsync">Clear now</button>
+        }
+    </div>
+</details>
+
+@code {
+    [Parameter,EditorRequired] public IReadOnlyList<EvaluationCase> Cases { get; set; } = [];
+    [Parameter] public EventCallback<bool> BlindChanged { get; set; }
+    private static readonly string[] Measures = ["Voice","Character fidelity","Continuity","Knowledge","Consequences","Quality"];
+    private const int Tie = -1, ScorePage = 12;
+    private readonly BlindEvaluation session = new();
+    private readonly string[] labels = ["","",""], texts = ["","",""];
+    private int[][] scores = [];
+    private int source, winner, firstScore;
+    private string task="Prose", language="Other";
+    private string? importedContext;
+    private string roundJson="";
+    private bool third, confirmClear, focus;
+    private string? error;
+    private ElementReference heading;
+    private EvaluationCase? Selected => source >= 0 && source < Cases.Count ? Cases[source] : null;
+    private bool Results => session.Revealed.Count > 0;
+    private int Rated => scores.Sum(row => row.Count(n => n is >= 1 and <= 5));
+    private bool Complete => winner >= Tie && winner < scores.Length && Rated == scores.Length * Measures.Length;
+    private static char Letter(int index) => (char)('A' + index);
+    protected override void OnInitialized() => source = Cases.Count > 0 ? 0 : -1;
+    private void ResetError() => error = null;
+
+    private async Task ImportAsync()
+    {
+        if (session.CanVote || Results) return;
+        try
+        {
+            var round=session.LoadRound(roundJson);
+            importedContext=round.Length+" · "+round.Context;
+            task=round.Task;
+            language=round.Language;
+        }
+        catch (Exception ex) when (ex is ArgumentException or System.Text.Json.JsonException)
+        {
+            error="Use one complete local writing trial with two or three different passages.";
+            return;
+        }
+        await BeginBallotAsync();
+    }
+
+    private async Task StartAsync()
+    {
+        if (session.CanVote || Results) return;
+        var candidates = new List<EvaluationCandidate>(Selected?.Candidates ?? []);
+        for (int i = candidates.Count; i < (third ? 3 : 2); i++)
+            candidates.Add(new(labels[i],texts[i]));
+        try { session.Start(candidates,task,language); }
+        catch (ArgumentException)
+        {
+            error = "Use a different label and passage for each output. Both fields are required.";
+            return;
+        }
+        await BeginBallotAsync();
+    }
+
+    private async Task BeginBallotAsync()
+    {
+        roundJson="";
+        Array.Fill(labels,string.Empty);
+        Array.Fill(texts,string.Empty);
+        winner = -2;
+        scores = session.Passages.Select(_ => new int[Measures.Length]).ToArray();
+        await ShowStageAsync();
+    }
+
+    private async Task VoteAsync()
+    {
+        if (!session.CanVote || !Complete) return;
+        session.Vote(winner == Tie ? null : winner, scores.Select(row =>
+            new EvaluationScores(row[0],row[1],row[2],row[3],row[4],row[5])).ToArray());
+        await ShowStageAsync();
+    }
+
+    private Task NextAsync()
+    {
+        session.DiscardRound();
+        importedContext=null;
+        roundJson="";
+        third = false;
+        scores = [];
+        return ShowStageAsync();
+    }
+
+    private Task ClearAsync()
+    {
+        session.Clear();
+        Array.Fill(labels,string.Empty);
+        Array.Fill(texts,string.Empty);
+        return NextAsync();
+    }
+
+    private Task ShowStageAsync()
+    {
+        focus = true;
+        firstScore = 0;
+        confirmClear = false;
+        error = null;
+        return BlindChanged.InvokeAsync(session.CanVote);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!focus) return;
+        focus = false;
+        try { await heading.FocusAsync(); }
+        catch (JSException) { }
+    }
+
+    public void Dispose() => session.Clear();
+}

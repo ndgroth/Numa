@@ -49,7 +49,7 @@ The English edition builds on the 3.2.0 package read from the local Numa databas
 
 The opening review samples the first pair on each route. It reaches 108 of 109 possible pairs. In chapter 24, the second counter action becomes available only after the first disappears. The 28 observational viewpoints are still labelled in the picker.
 
-The scripted comparisons follow 34 decisions, including both sides of the ten above, and check later choices after saving and restoring progress. All 62 passed. Max's walkthrough completed 92 playable scenes. The separate comparison on War and Peace 1.3.1 played 100 of 100 opening pairs.
+The scripted comparisons follow 34 decisions, including both sides of the ten above, and check later choices after saving and restoring progress. All 62 passed. Max's walkthrough completed 92 playable scenes.
 
 The new story material adds 40 facts specific to the viewpoint and marks 43 lines of dialogue in 20 actions. Karla's portrait changes between chapters 35 and 40. The customer at Arthur's counter appears as Nika. A caller whose identity Conrad does not know stays anonymous.
 

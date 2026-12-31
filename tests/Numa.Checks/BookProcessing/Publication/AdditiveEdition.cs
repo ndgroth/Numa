@@ -257,10 +257,27 @@ internal static class AdditiveEdition
     internal static void RefreshInsets(JsonObject book, JsonObject art)
     {
         var byFile = art.Rows("insets").ToDictionary(i => "approved-" + i.Text("image"));
+        var nested = byFile.Values.Where(i => i.Text("image").Contains('/')).ToLookup(i => i.Number("chapter"));
         foreach (var scene in book.Rows("scenes"))
         foreach (var inset in scene.Rows("insets"))
         {
-            if (!byFile.TryGetValue(inset.Text("file"),out var link)) continue;
+            var file = inset.Text("file");
+            if (!byFile.TryGetValue(file, out var link))
+            {
+                // Repeated ChapterNNN/Insets/Inset01.jpg names become numbered
+                // ZIP entries. A sequence number can change when plates are added.
+                if (nested.Count == 0 || !file.StartsWith("approved-", StringComparison.Ordinal)) continue;
+                var candidates = nested[scene.Number("chapter")];
+                if (!candidates.Any()) continue;
+                bool SameName(JsonObject row) => file == "approved-" + Path.GetFileName(row.Text("image"));
+                bool numbered = file.StartsWith("approved-project-image-", StringComparison.Ordinal);
+                if (!numbered && !candidates.Any(SameName)) continue;
+                var matches = candidates.Where(row => row.Text("sha256").Equals(inset.Text("sha256"),
+                    StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+                Require(matches.Length == 1 && (numbered || SameName(matches[0])),
+                    $"Changed or ambiguous artwork for {file} in {scene.Text("id")}. Explicit review is required.");
+                link = matches[0];
+            }
             Require(link.Text("sha256").Equals(inset.Text("sha256"),StringComparison.OrdinalIgnoreCase),
                 "A chapter illustration has changed. Explicit review is required.");
             var text = scene.Text("passage");
@@ -272,7 +289,7 @@ internal static class AdditiveEdition
             Require(pos >= 0 && pos == text.LastIndexOf(phrase,StringComparison.Ordinal),
                 $"Ambiguous artwork anchor in {scene.Text("id")}.");
             inset["afterText"] = phrase;
-            inset["side"] = link["side"]?.DeepClone() ?? "right";
+            inset["side"] = (uses.FirstOrDefault()?["side"] ?? link["side"])?.DeepClone() ?? "right";
             inset["alt"] = link["alt"]!.DeepClone();
         }
     }

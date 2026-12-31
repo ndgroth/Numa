@@ -13,7 +13,7 @@
         <p class="desk-note map-before-arrival" role="status">Keep reading to explore the map.</p>
         @if (ready)
         {
-            <ReaderGeography Map="Map" Busy="@(Busy || leaving)" Travel="Depart" TravelOnMarker="true" />
+            <ReaderGeography Map="Map" Busy="@(Busy || leaving)" Travel="Depart" InMapDialog="true" />
             @ChildContent
         }
     </div>

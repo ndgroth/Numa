@@ -170,6 +170,11 @@
                         }
                         break;
                     case NotebookSection.Discoveries:
+                        @if (View.Inherited.Count>0)
+                        {
+                            <h3>From earlier volumes</h3>
+                            @foreach (var entry in View.Inherited) { <p>@entry</p> }
+                        }
                         <ReaderDiscoveries @key="(View.Id,View.Revision,SourceSegment,seenThrough)" View="View"
                             Segment="SourceSegment" SeenThrough="seenThrough" MediaToken="@MediaToken" />
                         break;

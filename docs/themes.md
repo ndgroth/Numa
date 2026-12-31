@@ -59,13 +59,13 @@ The **Question tested**, **First assessment** and **Independent assessment** fie
 
 The readers distinguish direct statements, implications from contrasting circumstances, later corrections and unresolved evidence. For instance, a change in behaviour after a practical incentive disappears can challenge an instrumental explanation. When an intervening or subsequent encounter concerns the same person, Studio can include it as a third, linked source. Both readers use it to test the account of the original two encounters. A later revelation cannot give a character earlier knowledge. A difference in the readers’ grounds stays visible even when their answers agree.
 
-Run `dotnet run --project tests/Numa.Checks -- --theme-evidence $writer $reviewer` with two distinct locally installed Ollama models. Append discipline IDs to narrow the trial, for example `cruelty dominance boundaries`. The external file `tests/Numa.Checks/Fixtures/specialist-readers/theme-contrasts.json` in the Numa data folder contains 30 synthetic pairs. The proposed reference answers are engineering test cases and have no author approval. Each question has a supporting case, an explicit counterexample and an unresolved case. Rows contain the discipline, expected direction, subject and two passages. The models receive the passages and the discipline alone.
+Run `dotnet run --project tests/Numa.Checks -- --theme-evidence $writer $reviewer` with two distinct chat aliases registered with the [Numa Model Manager](model-manager.md), such as `qwen35-9b` and `phi4-mini`. Append discipline IDs to narrow the trial, for example `cruelty dominance boundaries`. The external file `tests/Numa.Checks/Fixtures/specialist-readers/theme-contrasts.json` in the Numa data folder contains 30 synthetic pairs. The proposed reference answers are engineering test cases and have no author approval. Each question has a supporting case, an explicit counterexample and an unresolved case. Rows contain the discipline, expected direction, subject and two passages. The models receive the passages and the discipline alone.
 
 Count correct answers on clear cases separately from deliberate abstention on unresolved cases. A missing, disputed or withheld result earns no credit for abstention. Each triplet shares its opening. The report separately counts how often both citations come from the changed second passage. Check the individual votes for attribution errors, false positive claims and mistaken reversals. These are development cases used to refine the questions. Their scores cannot establish accuracy on a novel, or whether the proposed alternative is persuasive.
 
 #### Local development trial on 26 December 2026
 
-With `qwen3.5:9b` proposing and `phi4-mini:latest` reviewing, an early prompt asked whether the evidence supported a claim. Both models sometimes chose support while correctly quoting a denial. The revised prompt asks the question directly and gives the models separate answers for yes, no and unknown. Both runs used the same 30 examples. An earlier format experiment yielded no usable proposals and prompted a simpler response contract.
+In a historical trial, `qwen3.5:9b` proposed answers and `phi4-mini:latest` reviewed them. An early prompt asked whether the evidence supported a claim. Both models sometimes chose support while correctly quoting a denial. The revised prompt asks the question directly and gives the models separate answers for yes, no and unknown. Both runs used the same 30 examples. An earlier format experiment yielded no usable proposals and prompted a simpler response contract.
 
 | Measure | Initial question | Direct question |
 |---|---:|---:|
@@ -87,7 +87,7 @@ Each row gives the discipline, expected direction, subject and two passages. Squ
 | Command after `dotnet run --project tests/Numa.Checks --` | What it checks |
 |---|---|
 | `--theme-blind` | Checks the complete set for duplicate passages, named subjects, marked evidence and balanced groups. Runs all comparisons with deliberately uncertain test responses and verifies reload. Measures text-only nomination separately. |
-| `--theme-blind $writer $reviewer` | Runs the first stratified sample using two distinct installed loopback Ollama models. |
+| `--theme-blind $writer $reviewer` | Runs the first stratified sample using two distinct registered local chat models. |
 | `--theme-blind $writer $reviewer 2` | Runs the second disjoint sample. Samples 1 through 20 cover the entire set, with smaller groups at the end. |
 | `--theme-blind $writer $reviewer 2 boundaries` | Limits a rerun to the boundaries examples in that sample. Additional discipline IDs are optional. |
 
@@ -152,7 +152,7 @@ A matching cue must be visible now. A branch, interrupted source passage, missin
 
 ## Verification
 
-Run the following groups with the existing checks executable. The audit and rehearsal take paths to the author's project and its deployment. The local trial requires two distinct installed Ollama models and sends bounded excerpts to those loopback models. Its temporary review cache is removed at completion.
+Run the following groups with the existing checks executable. The audit and rehearsal take paths to the author's project and its deployment. The local trial requires two distinct registered local chat models and sends bounded excerpts to those loopback models. Its temporary review cache is removed at completion.
 
 ```powershell
 pwsh -File scripts/Test-Isolated.ps1 -CheckGroup '--participation-rules,--wearables,--theme-study,--character-responses,--studio-review,--book-context,--current-edition'

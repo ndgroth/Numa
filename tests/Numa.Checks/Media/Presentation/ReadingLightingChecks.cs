@@ -16,11 +16,11 @@ internal static class ReadingLightingChecks
         var store = new MemoryStore();
         ReaderLibrary Reader(BookCatalog catalog) => new(catalog, store, new TestIdentity("reader-a", registered:true), writer, menus);
 
-        var catalog = new BookCatalog(Program.LatestBookPath("gold-rush"));
+        var catalog = new BookCatalog(Program.LatestBookPath(Program.NikaId));
         var reader = Reader(catalog);
-        var edition = catalog.Current("gold-rush").Book;
+        var edition = catalog.Current(Program.NikaId).Book;
         var start = edition.Scenarios.Single(s => s.Id == "as-source-narrator").StartMinute;
-        var picker = await reader.StartAsync("gold-rush");
+        var picker = await reader.StartAsync(Program.NikaId);
         Check.That(Cues(picker).Count == 0, "choose a viewpoint before applying that scene's lighting");
         var max = await reader.ChoosePersonaAsync(picker.Id, picker.Revision,
             picker.Personas.Single(p => p.Name == "Max").ActionId, picker.SubmissionId);
@@ -30,7 +30,7 @@ internal static class ReadingLightingChecks
             "opening keeps the established sky without borrowing tomorrow's forecast");
         Check.That(cues.Any(c => c.Minute == 840 && c.End == afternoon.WordStart + 2 && !c.Paced) &&
             cues[^1].PhaseLabel == "Before dawn", "afternoon and predawn arrive with the prose");
-        var sourceReading = await reader.StartAsync("gold-rush", "as-source-narrator");
+        var sourceReading = await reader.StartAsync(Program.NikaId, "as-source-narrator");
         foreach (var opening in new[] { max, sourceReading })
         {
             var phases = Cues(opening);
@@ -64,7 +64,7 @@ internal static class ReadingLightingChecks
         var restored = await reader.GetAsync(max.Id);
         Check.That(restored.Revision == max.Revision && Cues(restored).SequenceEqual(cues) &&
             restored.History.SequenceEqual(max.History), "reopening the linked chapter retains the same lighting boundaries");
-        var other = await reader.StartAsync("gold-rush");
+        var other = await reader.StartAsync(Program.NikaId);
         var karla = await reader.ChoosePersonaAsync(other.Id, other.Revision,
             other.Personas.Single(p => p.Name == "Karla").ActionId, other.SubmissionId);
         Check.That(Cues(karla).SequenceEqual(Cues(await reader.GetAsync(karla.Id))) &&

@@ -136,6 +136,22 @@ public sealed partial class StoryGeography
     // Both legs already have an independent, unconditional return.
     private IEnumerable<Footpath> ReachableWalks(BookEdition book, Scene scene, MapScene site)
     {
+        // A reviewed return walk is scoped to its exact character encounter.
+        // No other viewpoint or nearby chapter inherits this permission.
+        if (site.SceneId == scene.Id && site.WalkDestinations.Count > 0)
+        {
+            foreach (var leg in Connections.Where(c => c.From == site.PlaceId && c.Mode == "walk" &&
+                site.WalkDestinations.Contains(c.To) && c.Minutes <= 1440 && c.Metres <= 2_000_000))
+            {
+                var place = Place(leg.To)!;
+                var key = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(leg.To));
+                var label = StoryEnvironment.French(book) ? $"Aller à {place.Name} à pied" : $"Walk to {place.Name}";
+                if (label.Length > 120 || footpaths[site.PlaceId].Any(path => path.Destination.Id == leg.To)) continue;
+                var walk = new MapWalk("map-walk-atlas-" + Convert.ToHexStringLower(key[..12]), leg.To,
+                    label,leg.Minutes,leg.Metres,leg.Path);
+                yield return new(scene,site.PlaceId,place,walk,scene.Id);
+            }
+        }
         var direct = footpaths[site.PlaceId].Where(p => p.Origin.HistoryScope == scene.HistoryScope
             ? p.Origin.Chapter == scene.Chapter || p.Origin.Chapter < scene.Chapter && p.Origin.ViewpointId == scene.ViewpointId
             : scene.HistoryOrigin != null && p.Origin.HistoryScope == null && p.Origin.Id == site.SceneId)

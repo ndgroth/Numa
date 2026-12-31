@@ -40,6 +40,7 @@ public sealed record FoleyPreparationResult(IReadOnlyList<SoundPerformance> Pres
 {
     public int SemanticQueries { get; init; }
     public int SemanticMatches { get; init; }
+    public FoleyGapReport? GapReport { get; init; }
 }
 
 // The same pass serves an unpublished Studio build and a published edition.
@@ -47,8 +48,33 @@ public sealed record FoleyPreparationResult(IReadOnlyList<SoundPerformance> Pres
 public sealed class FoleyPreparation(IFoleyPreparationStore store,SoundCatalogue catalogue,
     IFoleySemanticSearch? semantic = null)
 {
+    // The source is not published yet. Never look up or migrate the book's
+    // previous edition just to assess an incoming project.
+    public static async Task<FoleyGapReport> AuditSourceAsync(ISoundEdition source,IReadOnlyList<FoleyNeed> needs,
+        IReadOnlyList<SoundPerformance> placements,ISoundCatalogueStore catalogue,CancellationToken token)
+    {
+        const int limit=4096;
+        token.ThrowIfCancellationRequested();
+        var records=await catalogue.ListClipsAsync("",true,0,limit+1,token);
+        var inventory=new FoleyInventory(records.Take(limit).ToArray(),placements,
+            new HashSet<(string,string)>(),records.Count>limit);
+        return FoleyGapReview.Assess(source,needs,inventory,new FoleyLibraryIndex(inventory.Clips),[],[],token);
+    }
+
+    // Auditing never calls semantic search, casting, generation or the writer.
+    // A verified project sheet describes the preview even before publication.
+    public async Task<FoleyGapReport> AuditAsync(ISoundEdition edition,IReadOnlyList<FoleyNeed> needs,
+        IReadOnlyList<FoleySetting> settings,CancellationToken token,SoundPerformanceSheet? sheet=null)
+    {
+        token.ThrowIfCancellationRequested();
+        sheet?.Validate(edition);
+        var inventory=await store.InventoryAsync(edition,token);
+        if (sheet!=null) inventory=inventory with { Existing=sheet.Events, Pending=new HashSet<(string,string)>() };
+        return FoleyGapReview.Assess(edition,needs,inventory,new FoleyLibraryIndex(inventory.Clips),settings,[],token);
+    }
+
     public async Task<FoleyPreparationResult> PlanAsync(ISoundEdition edition,IReadOnlyList<FoleyNeed> needs,
-        int maximumNewSounds,CancellationToken token)
+        int maximumNewSounds,CancellationToken token,IReadOnlyList<FoleySetting>? settings=null)
     {
         token.ThrowIfCancellationRequested();
         var inventory=await store.InventoryAsync(edition,token);
@@ -130,10 +156,14 @@ public sealed class FoleyPreparation(IFoleyPreparationStore store,SoundCatalogue
         if (additions.Count>0)
             new SoundPerformanceSheet(1,edition.Book.Id,edition.Book.Edition,edition.Digest,[..additions]).Validate(edition);
         return new(inventory.Existing,additions,reused,rendered,missing.Count-(additions.Count-reused),
-            unresolved,inventory.Truncated) { SemanticQueries = rankings?.Count ?? 0, SemanticMatches = semanticMatches };
+            unresolved,inventory.Truncated)
+        {
+            SemanticQueries = rankings?.Count ?? 0, SemanticMatches = semanticMatches,
+            GapReport = FoleyGapReview.Assess(edition,needs,inventory,library,settings ?? [],additions,token)
+        };
     }
 
-    private static SoundPerformance Place(FoleyNeed need,SoundClip clip)
+    public static SoundPerformance Place(FoleyNeed need,SoundClip clip)
     {
         var floor=need.Material is "wood" or "carpet" or "marble" or "stone" or "concrete" or "tile" or "gravel"
             ? need.Material : "neutral";

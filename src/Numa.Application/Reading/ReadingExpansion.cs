@@ -11,6 +11,7 @@ public sealed partial class ReaderLibrary
         cancellationToken.ThrowIfCancellationRequested();
         var owner=await OwnerAsync();
         await RequireGenerationAccountAsync(owner);
+        revision=await BeforeMutationAsync(owner,id,revision);
         await using var lease=await creditAccess!.TryLockAsync(owner,id)
             ?? throw new InvalidOperationException("Another choice is being saved for this reading. Try again shortly.");
         // Read the latest row under the same lock as turn and settings changes.
@@ -24,10 +25,13 @@ public sealed partial class ReaderLibrary
                 ? replay with {GenerationNotice=OriginalKept} : replay;
         }
         CheckRevision(row,revision);
-        if (ExpansionPresentation.Request(published,save) is not {} passage || save.Generation is not {} settings)
+        if (ExpansionPresentation.Request(published,save) is not {} passage ||
+            save.Generation is not { Model: not ReadingModelOption.LocalId } settings)
             throw new InvalidOperationException("This passage is unavailable for explicit expansion.");
-        using var approval=creditAccess.AuthorizeReading(owner,Guid.NewGuid(),settings.TurnLimitCents,
-            id,settings.ReadingLimitCents);
+        var operation=Guid.NewGuid();
+        using var work=new ReadingWork(new(owner,id,revision,published.Digest,operation),executor:creditAccess.Executor);
+        using var approval=creditAccess.AuthorizeReading(owner,operation,settings.TurnLimitCents,
+            id,settings.ReadingLimitCents,settings.Model);
         var (updated,notice)=await ExpandPassageAsync(published,save,passage,cancellationToken);
         var result=await SaveAsync(owner,published,updated,revision);
         return notice==null ? result : result with { GenerationNotice=notice };

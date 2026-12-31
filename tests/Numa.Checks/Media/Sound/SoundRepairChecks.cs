@@ -106,6 +106,9 @@ internal static class SoundRepairChecks
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Logging.SetMinimumLevel(LogLevel.Warning);
         ReaderEndpoints.AddSoundLibrary(builder.Services);
+        // Let the hosted refinement service run against an empty, read-only
+        // catalogue. The preview fixture must never open the user's database.
+        builder.Services.AddSingleton<ISoundCatalogueStore>(new EmptyCatalogue());
         builder.Services.AddSingleton(library);
         await using var app=builder.Build();
         ReaderEndpoints.MapSoundLibrary(app);
@@ -127,31 +130,72 @@ internal static class SoundRepairChecks
         finally { await app.StopAsync(); }
     }
 
+    private sealed class EmptyCatalogue : ISoundCatalogueStore
+    {
+        public Task<IReadOnlyList<SoundClip>> ListClipsAsync(string search,bool approvedOnly,int offset,int take,
+            CancellationToken token)
+        {
+            Check.That(approvedOnly && offset==0 && take is >0 and <=4096,"refinement reads a bounded approved catalogue");
+            return Task.FromResult<IReadOnlyList<SoundClip>>([]);
+        }
+
+        public Task<bool> SetKeywordsAsync(byte[] id,string keywords,CancellationToken token) => throw new NotSupportedException();
+        public Task<bool> ApproveClipAsync(byte[] id,CancellationToken token) => throw new NotSupportedException();
+        public Task<byte[]?> ApprovedAudioAsync(byte[] id,CancellationToken token) => throw new NotSupportedException();
+    }
+
     private static async Task CheckEdition(PublishedBook edition)
     {
         using var director=new SoundDirector();
         using var wire=new Transport(_=>throw new Exception("Baseline must stay local."));
         using var library=new OpenSoundLibrary(wire,atmosphereDiscovery:false);
-        int total=0,eligible=0,local=0,quiet=0;
+        int total=0,eligible=0,local=0,quiet=0,needsTake=0;
+        var fixtureTake=new SoundPart(0,0,new string('d',64),.8,1,0,0,1,1,"neutral");
+        var fixtureUrl=SoundClip.PlaybackUrl(fixtureTake.RecordingId);
         foreach (var scene in edition.Book.Scenes.Where(s=>s.ViewpointId=="source-narrator"))
         foreach (var cue in scene.PassageSounds ?? [])
         {
             if (cue.Cue!="custom" || cue.Design is null) continue;
             var words=scene.Passage.Substring(cue.Start,cue.Length);
+            var key=$"custom:{cue.Start}";
             var frame=new SoundFrame(scene.Location,scene.Title,words,null,[],[],[],null,false)
-                { Anchors=[new("custom:0","custom",0,words,cue.Design)] };
+                { Anchors=[new(key,"custom",0,words,cue.Design)] };
             var plan=await SoundPlayback.BaselineAsync(frame,director,library,default);
             total++;
-            if (plan.CanResolveRecordings) eligible++;
-            else if (plan.Layers.Any(l=>l.Key=="custom:0")) local++;
-            else
+            var lookup=LibraryCue.ForDesign(cue.Design.Description,cue.Design.Mode,cue.Design.Search);
+            if (cue.Design.Description=="ceramic clink" && words.Contains("hand flat on the stone"))
             {
-                Check.That(cue.Design.Description=="ceramic clink" && words.Contains("hand flat on the stone"),
-                    $"unresolved custom cue in chapter {scene.Chapter}: {cue.Design.Description}");
+                Check.That(!plan.CanResolveRecordings && plan.Layers.All(l=>l.Key!=key),
+                    "a hand resting on stone cannot produce a ceramic clink");
                 quiet++;
             }
+            else if (plan.CanResolveRecordings)
+            {
+                Check.That(lookup!=null,"only validated search terms can leave the local catalogue");
+                eligible++;
+            }
+            else if (plan.Layers.Any(l=>l.Key==key && l.Files.Length>0)) local++;
+            else
+            {
+                // Open-vocabulary descriptions need not be safe search terms.
+                // A fixture take tests the placement path, not live coverage.
+                Check.That(lookup==null && SoundDirector.ObjectClip(cue.Design.Description)==null,
+                    $"unresolved local or searchable cue in chapter {scene.Chapter}: {cue.Design.Description}");
+                var placed=frame with { Prepared=new Dictionary<string,SoundPerformance>
+                    { [key]=new(scene.Id,key,[fixtureTake]) } };
+                var baseline=await SoundPlayback.BaselineAsync(placed,director,library,default);
+                var audible=SoundPerformances.Apply(baseline,placed,_=>null);
+                var layer=audible.Layers.SingleOrDefault(l=>l.Key==key);
+                Check.That(!audible.CanResolveRecordings && layer?.Word==0 && (cue.Design.Mode=="continuous"
+                    ? layer is { Kind:"background", Repeat:"loop", Files:[var file] } && file==fixtureUrl
+                    : layer is { Kind:"effect", Repeat:"once", Performance:[var part] } && part.File==fixtureUrl),
+                    $"prepared custom cue in chapter {scene.Chapter} plays its assigned take at the cited word");
+                needsTake++;
+            }
         }
-        Console.WriteLine($"Nika isolated custom cues: {total} total, {eligible} lookup eligible, {local} local only, {quiet} intentionally silent.");
+        Check.That(total>0 && wire.Searches.Count==0 && wire.Downloads==0,"edition baseline stays offline");
+        Console.WriteLine($"{edition.Book.Title} isolated custom cues: {total} total, {eligible} lookup eligible, " +
+            $"{local} local only, {needsTake} verified with fixture takes, {quiet} intentionally silent.");
     }
 
     private static async Task CheckAtmospheresAsync()

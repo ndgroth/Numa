@@ -8,7 +8,7 @@ namespace Numa.Web.Services;
 internal static class ProfileEstimateImport
 {
     internal static async Task SaveAsync(PublishedBook edition, IProfileEstimateStore database,
-        IProfileEstimateStore source, OllamaProfileReader local, CancellationToken token)
+        IProfileEstimateStore source, LlamaProfileReader local, CancellationToken token)
     {
         var current = await database.LoadEstimatesAsync(edition, local.Version, token);
         var prior = await database.LoadEstimatesAsync(edition, local.Version.Replace("profile-v2-", "profile-v1-"), token);
@@ -25,7 +25,7 @@ internal static class ProfileEstimateImport
             var retained = group.SelectMany(b => b.Points)
                 .Where(p => ProfileCharacteristic.Find(p.Trait)?.Directed == (target != null))
                 .DistinctBy(p => (p.Trait, p.Minute)).ToArray();
-            var missing = OllamaProfileReader.Candidates(target).Except(retained.Select(p => p.Trait))
+            var missing = LlamaProfileReader.Candidates(target).Except(retained.Select(p => p.Trait))
                 .Take(Math.Max(0, ProfilePointValidator.EstimateLimit - retained.Length)).ToArray();
             var recent = current.Contains(group.First()) || missing.Length == 0 ? null :
                 await local.EstimateAsync(edition.Book, actor, target, chapter, missing, token);

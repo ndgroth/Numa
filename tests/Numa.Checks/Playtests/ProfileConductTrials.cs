@@ -15,7 +15,7 @@ internal static class ProfileConductTrials
 
     // Sight trials can only send a reviewed excerpt. Private trials require
     // an explicitly selected decision, never an entire scene or manuscript.
-    private sealed class SelectedOnly(Scene scene, VisibleAction sight, bool witnessed, OllamaConductReader local) : IConductReader
+    private sealed class SelectedOnly(Scene scene, VisibleAction sight, bool witnessed, LlamaConductReader local) : IConductReader
     {
         internal ConductSample? Sent { get; private set; }
 
@@ -34,8 +34,8 @@ internal static class ProfileConductTrials
     internal static async Task RunAsync(PublishedBook edition, IConfiguration config, CancellationToken token)
     {
         using var services = new ServiceCollection().AddSingleton(config).AddPersonalBookProcessing().BuildServiceProvider();
-        var local = new OllamaConductReader(services.GetRequiredService<IHttpClientFactory>(), config,
-            services.GetRequiredService<OllamaProfileReader>());
+        var local = new LlamaConductReader(services.GetRequiredService<IHttpClientFactory>(), config,
+            services.GetRequiredService<LlamaProfileReader>());
         var counts = new Dictionary<string, int>();
         var trials = edition.Book.VisibleActions.Values.ToList();
         if (Environment.GetEnvironmentVariable("NUMA_CONDUCT_ACTIONS") is { Length: > 0 and <= 4096 } selected)
@@ -68,7 +68,7 @@ internal static class ProfileConductTrials
     }
 
     private static async Task<Result> Play(PublishedBook edition, Scene scene, VisibleAction sight,
-        OllamaConductReader local, CancellationToken token)
+        LlamaConductReader local, CancellationToken token)
     {
         var book = edition.Book;
         var before = await Web.Services.ChapterReading.ReplayAsync(edition, scene.Chapter, scene.ViewpointId, token, scene.Id);

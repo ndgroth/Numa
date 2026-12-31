@@ -10,7 +10,7 @@
     <h1>Imported relationships</h1>
     <p>Each record describes one character’s attitude toward another. The reverse relationship may differ. These interpretations stay in Book Studio.</p>
 </div>
-<nav class="review-tabs" aria-label="Relationship review">
+<nav class="review-tabs numa-tabs" aria-label="Relationship review">
     <a asp-page="/Relationships" asp-route-id="@book.Id" aria-current="@(!Model.ShowFindings && !Model.ShowIdentities ? "page" : null)">Relationships (@Model.RecordCount)</a>
     @if (Model.Identities is { } review)
     {

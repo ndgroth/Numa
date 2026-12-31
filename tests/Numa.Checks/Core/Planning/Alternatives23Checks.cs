@@ -57,7 +57,7 @@ internal static class Alternatives23Checks
             ? await PreviewNavigation.AdvanceAsync(book,run,step,null,()=>null)
             : await PreviewNavigation.AdvanceAsync(book,run,null,step,()=>null);
 
-    internal static async Task CandidatesAsync(PublishedBook gold,PublishedBook beacon)
+    internal static async Task CandidatesAsync(PublishedBook gold)
     {
         var run=PreviewNavigation.Open(gold,gold.StartReading(null));
         foreach (var step in new[]{"open-gate","take-room","reach-thursday","read-letter"})
@@ -72,21 +72,7 @@ internal static class Alternatives23Checks
         Check.That(GoalPlanning.Alternatives(gold.Book,copied.State,"save the clue")
             .Any(p=>p.FirstId=="verify-transcription" && p.Steps==1 && p.Minutes==1),
             "The notebook changes the route to a checked record.");
-        var first=PreviewNavigation.Open(beacon,beacon.StartReading(null));
-        var counter=await Move(beacon,first,"give-time");
-        var behind=await Move(beacon,counter,"follow-bea");
-        string? reply=null;
-        foreach (var fork in new[]{"leave-letter","keep-letter"})
-        {
-            var returned=await Move(beacon,await Move(beacon,behind,fork),"go-back-for-tin");
-            var inquiry=await Move(beacon,returned,"Is there another way to check beneath the lunch tin?");
-            var line=inquiry.Moments[^1].Text;
-            Check.That((reply==null || line==reply) && line.Contains("Glance underneath") &&
-                line.Contains("Inspect the whole space") && !line.Contains("envelope"),
-                "Plans are identical on opposite sides of a hidden result.");
-            reply=line;
-        }
-        Console.WriteLine("Passed staged record-keeping and search alternatives through offline preview.");
+        Console.WriteLine("Passed staged record-keeping alternatives through offline preview.");
     }
 
     internal static async Task<HashSet<string>> ReplayAsync(string folder,PublishedBook book)

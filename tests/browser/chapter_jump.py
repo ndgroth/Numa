@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 from first_reader import expect_centred, open_book_menu, reach_scene, show_actions
+from reading_tools import skip_reading_intro
 
 
 def open_test_passage(page):
@@ -17,7 +18,10 @@ def open_test_passage(page):
     if confirmation.is_visible():
         expect(page.locator("[data-chapter-jump-trigger],[data-character-timeline-trigger]")).to_have_count(0)
         confirmation.get_by_role("button", name="I’m 18 or older and want to read", exact=True).click()
-        expect(notice.or_(room).first).to_be_visible(timeout=20000)
+        expect(confirmation).to_have_count(0, timeout=20000)
+        page.wait_for_url("**/read/*", timeout=20000)
+    skip_reading_intro(page)
+    expect(notice.or_(room).first).to_be_visible(timeout=20000)
     if notice.is_visible():
         notice.click()
     expect(room).to_be_visible(timeout=20000)
@@ -118,6 +122,8 @@ def check(page, base):
     dialog = page.locator("#chapter-jump")
     try:
         open_test_passage(page)
+        page.locator(".opening-lead").click()
+        expect(page.locator(".reading-room:not(.choosing-character)")).to_be_visible()
         open_jump()
         page.keyboard.press("Escape")
         expect(dialog).not_to_be_visible()
@@ -129,7 +135,6 @@ def check(page, base):
         open_jump()
         page.mouse.click(4, 4)
         expect(dialog).not_to_be_visible()
-        page.get_by_role("button", name=re.compile("^Live the story")).click()
         expect(page.locator(".chapter-number")).to_contain_text("Chapter 1 ")
         original = page.url
         revision = page.locator(".reading-room").get_attribute("data-revision")
@@ -157,7 +162,11 @@ def check(page, base):
         button("Return to reading").click()
         reach_scene(page)
         show_actions(page)
-        page.locator("#reader-choices [data-choice-key]").filter(has_text="Note when Karla left").click()
+        action = page.locator("#reader-choices [data-choice-key]").filter(has_text="Note when Karla left")
+        action.click()
+        expect(action).to_have_attribute("aria-pressed", "true")
+        expect(page.locator(".chapter-number:visible")).to_contain_text("Chapter 78 ")
+        page.locator("[data-action-next]").click()
         destination = page.locator(".chapter-number[data-destination]", has_text="Chapter 79 ")
         # A committed decision can include bounded local conduct analysis
         # and a journal write before the next chapter is rendered.

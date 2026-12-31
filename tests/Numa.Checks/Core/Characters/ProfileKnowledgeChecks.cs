@@ -9,7 +9,7 @@ internal static class ProfileKnowledgeChecks
     private const string Notice = "The red gate is open.";
     private const string Secret = "The private meeting is in Hangar Seven.";
 
-    private static BookEdition Yard()
+    private static BookEdition Yard(bool third=false)
     {
         static ScenePerson Worker(string id, string name) =>
             new() { Id = id, Name = name, CanConverse = true, HearsSpeech = false };
@@ -48,6 +48,12 @@ internal static class ProfileKnowledgeChecks
                 new() { Id = "home", Chapter = 2, Title = "Home", Location = "Home",
                     ViewpointName = "Sam", Passage = "The light goes out.", Ending = true }]
         };
+        if (third)
+        {
+            book.Characters.Add(new(){Id="eve",Name="Eve"});
+            book.Scenes[0].People.Add(Worker("eve","Eve"));
+            book.EventRules.Insert(2,Inform("v16","eve"));
+        }
         book.Validate();
         return book.WithProfileBaseline([
             new("ana", "bo", "trust", 1, 0, 25, true),
@@ -71,6 +77,17 @@ internal static class ProfileKnowledgeChecks
             ProfileTimeline.Transmissions(book, alternative, "ana") is [{ Kind: "report", RecipientId: "bo" }],
             "A sender can prefer a trusted peer for two equally eligible reports. The other reading retains the published order.");
         var onward = ProfileTimeline.Transmissions(book, after, "cy", "di");
+        var chain=ProfileTimeline.InformationPaths(book,Reload(after),"di");
+        var larger=Yard(true);
+        var three=StoryEngine.Apply(larger,StoryEngine.Apply(larger,StoryEngine.Start(larger),"walk"),"rest");
+        Check.That(ProfileTimeline.Transmissions(larger,three,"ana") is [{RecipientId:"cy"}] &&
+            !ProfileTimeline.NeedsQualification(book,after,"di","cy","Did the boat arrive?") &&
+            ProfileTimeline.Projects(book,after,"di","cy").Any(p=>p is {Goal:"resolve a question",Status:"completed"}),
+            "A character should select an eligible trusted contact, follow up a verified answer and ignore unrelated hearsay.");
+        Check.That(chain is [{Steps:[{ From:"ana",To:"cy" },{ From:"cy",To:"di" }],Status:"in use"}] &&
+            ProfileTimeline.InformationPaths(book,Advance(alternative),"di").Count==0 &&
+            !JsonSerializer.Serialize(chain).Contains(Notice,StringComparison.Ordinal),
+            "Information propagation requires every delivery and must omit private wording.");
         Check.That(onward is [{ SenderId: "cy", RecipientId: "di", Kind: "answer", Status: "in use" }] &&
             ProfileTimeline.Transmissions(book, Reload(after), "cy", "di").SequenceEqual(onward) &&
             ProfileTimeline.Knowledge(book, after, "di") is [{ SourceId: "cy", Truth: "unknown", Sources: 1 }] &&

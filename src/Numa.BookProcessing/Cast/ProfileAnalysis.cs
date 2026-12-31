@@ -26,7 +26,7 @@ public static partial class ProfileAnalysis
         token.ThrowIfCancellationRequested();
         var archive = new AuthoredReview(async (path, ct) =>
         {
-            if (path is not ("references.json" or "authoring/cast.json" or
+            if (path is not ("references.json" or "authoring/cast.json" or "authoring/" + BookProjectImporter.ReceiptName or
                 "authoring/" + CastRelationshipReport.FileName or "authoring/" + CastIdentityReview.FileName)) return null;
             var bytes = await read(path, ct);
             return bytes is { Length: <= 8 * 1024 * 1024 } ? bytes : null;

@@ -16,11 +16,12 @@ public sealed partial class SoundDirector
     internal static bool LocalActivity(string cue) => cue is "faucet" or "machine" or "washer" or "road" or "murmur";
     private static readonly Regex PartialQuote = Clue(@"[“«「『""][^“”«»「」『』""\r\n]*\z");
 
-    internal static (string[] Beds,AcousticChange[] Changes,IReadOnlyDictionary<string,SoundPath>? Positions)
+    internal static (string[] Beds,AcousticChange[] Changes,IReadOnlyDictionary<string,SoundPath>? Positions,
+        AcousticChange? SettingChange)
         Stage(string text,int start,int from,int through,
         List<(int End,PassageSound Sound)> prepared)
     {
-        if (start>=through) return ([],[],null);
+        if (start>=through) return ([],[],null,null);
         var words = PartialQuote.Replace(Literal(text[start..through]),m=>new string(' ',m.Length));
         var prior = from-start;
         var changes = new List<(int End,AcousticChange Cue)>();
@@ -33,8 +34,12 @@ public sealed partial class SoundDirector
             }
         }
         Mark(RoomEntry,m=>new(0,Room:RoomFor(m.Groups["room"].Value))
-            { Setting=SettingFor(m.Groups["room"].Value) });
-        Mark(Outside,_=>new(0,Room:"open"));
+        {
+            Setting=SettingFor(m.Groups["room"].Value),
+            Profile=AcousticSite.Classify(m.Groups["room"].Value)?.Profile,
+            Traversed=ListenerMovement.IsMatch(m.Value)
+        });
+        Mark(Outside,m=>new(0,Room:"open") { Traversed=ListenerMovement.IsMatch(m.Value) });
         Mark(Aperture,ApertureChange);
         Mark(Hush,_=>new(0,Hush:true));
         Mark(MusicCue.Urgency(),_=>new(0,Urgent:true));
@@ -44,6 +49,7 @@ public sealed partial class SoundDirector
         // speaker identities and hidden locations are never part of the plan.
         var priorRoom = (string?)null;
         string? setting = null;
+        string? profile = null;
         bool? door = null, window = null, exteriorDoor = null, hush = null, urgent = null;
         int move = 0, silence = 0;
         foreach (var (end,change) in changes)
@@ -54,6 +60,7 @@ public sealed partial class SoundDirector
                 move = end;
                 priorRoom = change.Room;
                 setting = change.Setting;
+                profile = change.Profile;
                 door = window = exteriorDoor = null;
                 hush = false;
             }
@@ -101,7 +108,7 @@ public sealed partial class SoundDirector
         }
         var result = new List<AcousticChange>();
         if (priorRoom is not null || door.HasValue || window.HasValue || exteriorDoor.HasValue || hush==true || urgent==true)
-            result.Add(new(-1,priorRoom,door,window,hush,urgent,exteriorDoor) { Setting=setting });
+            result.Add(new(-1,priorRoom,door,window,hush,urgent,exteriorDoor) { Setting=setting,Profile=profile });
         var tokens = Regex.EnumerateMatches(text.AsSpan(0,through),@"\S+");
         int word = -1;
         var more = tokens.MoveNext();
@@ -112,6 +119,24 @@ public sealed partial class SoundDirector
             result.Add(change with { Word=Math.Max(word,0) });
             if (result.Count>=128) break;
         }
-        return ([..beds],[..result],positions);
+        // A listener can board a vehicle without changing the existing room
+        // and aperture projection used by dialogue. Keep this hint local.
+        var lastRoom = changes.LastOrDefault(c=>c.Cue.Room!=null).End;
+        var moveTo = ListenerEntry.Matches(words,lastRoom).LastOrDefault(m=>AudibleOccurrence(words,m));
+        AcousticChange? settingChange = null;
+        if (moveTo != null && AcousticSite.Classify(moveTo.Groups["place"].Value) is { } place)
+        {
+            var end = moveTo.Index + moveTo.Length;
+            var onset = end <= prior ? -1 : ChoiceWindow.WordCount(text.AsSpan(0,start+end))-1;
+            var room = place.Setting is "ship" or "outdoor" or "garden" or "waterfront" ? "open" : "room";
+            settingChange = new(onset,room) { Profile=place.Profile, Traversed=onset>=0 };
+        }
+        return ([..beds],[..result],positions,settingChange);
     }
+
+    private static readonly Regex ListenerEntry = Clue(
+        @"\b(?:i|we|you) (?:boarded|entered|stepped (?:aboard|into|onto)|climbed (?:aboard|into)|got (?:into|onto)|walked (?:into|onto)) " +
+        @"(?:the |an? |our |my )?(?<place>train|carriage|ship|boat|schooner|cabin|galley|block ?house|inn|tavern|chapel|castle|forest|woods|marsh|pier|quay|wharf|station)\b");
+    private static readonly Regex ListenerMovement = Clue(
+        @"\b(?:i|we|you) (?:entered|walked|went|stepped|moved|came|crossed|returned|followed|hurried|arrived|got|ran|slipped)\b");
 }

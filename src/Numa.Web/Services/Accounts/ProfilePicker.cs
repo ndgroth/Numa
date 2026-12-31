@@ -77,10 +77,12 @@ internal static class ProfilePicker
               <title>{title} · Numa</title>
               <script src="/reader-text-size.js"></script>
               <link rel="stylesheet" href="/startup.css">
-              <link rel="stylesheet" href="/app.css">
+              <link rel="stylesheet" href="/numa.css"><link rel="stylesheet" href="/app.css">
               <link rel="stylesheet" href="/navigation.css">
+              <link rel="stylesheet" href="/reading-status.css">
               <link rel="stylesheet" href="/startup-login.css">
-              <script type="module" src="/navigation.js"></script>
+              <script type="module" src="/navigation.js"></script><script type="module" src="/button-progress.js"></script>
+              <script type="module" src="/reading-status.js"></script>
             </head><body class="startup-login">
               {Fullscreen}
               <main class="profile-picker" aria-labelledby="profiles-heading">
@@ -92,6 +94,7 @@ internal static class ProfilePicker
                 {intro}{feedback}
                 <form class="profile-grid" method="post" action="/account/{action}?next={destination}">
                   {tokenField}{tiles}
+                  <numa-reading-status data-submit-stage="{(manage ? "Removing profile…" : "Opening profile…")}"></numa-reading-status>
                 </form>
                 <footer class="profile-controls">{controls}</footer>
               </main>

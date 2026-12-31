@@ -8,7 +8,7 @@ internal static class EnsembleChecks
 {
     internal static async Task RunAsync(BookCatalog catalog)
     {
-        var edition = catalog.Current("gold-rush");
+        var edition = catalog.Current(Program.NikaId);
         var book = edition.Book;
         var scenario = PovChoices.PickerScenario(book);
         var start = edition.StartReading(scenario);

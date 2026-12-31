@@ -6,17 +6,17 @@ The strongest part of Numa is the ability to preserve a decision, leave a scene 
 
 The biggest opportunity is giving more viewpoints that depth. In the local *Nika* 3.0.7 package, 152 of 227 character routes have just one non-ending scene. Ninety-four have no scene-specific decision once navigation and memory controls are excluded. A cameo may need only one scene, and shared rules and custom actions can still add choices. Review the routes advertised as substantial reading experiences first.
 
-| What the local packages contain | Nika 3.0.7 | War and Peace 1.3.1 |
-|---|---:|---:|
-| Story scenes, excluding endings and the opening selector | 860 | 1,190 |
-| Character viewpoints | 227 | 121 |
-| Single-scene viewpoints | 152 | 55 |
-| Viewpoints without scene-specific choices | 94 | 19 |
-| Scenes using explicit character agency | 0 | 2 |
-| Rules for autonomous initiatives | 0 | 0 |
-| Characters with daily schedules | 0 | 0 |
+| Historical package measurements | Nika 3.0.7 |
+|---|---:|
+| Story scenes, excluding endings and the opening selector | 860 |
+| Character viewpoints | 227 |
+| Single-scene viewpoints | 152 |
+| Viewpoints without scene-specific choices | 94 |
+| Scenes using explicit character agency | 0 |
+| Rules for autonomous initiatives | 0 |
+| Characters with daily schedules | 0 |
 
-These are measurements of the assembled development editions. They exclude private profiles, unpublished trials and engine test fixtures. Multiple routes can represent one person. In *Nika*, 17 names appear twice in the opening selector. The existing book uses earlier forms of memory and consequences. Its two event rules and zero autonomous initiatives leave room for more independent action.
+These are measurements of the assembled development edition. They exclude private profiles, unpublished trials and engine test fixtures. Multiple routes can represent one person. In *Nika*, 17 names appear twice in the opening selector. The existing book uses earlier forms of memory and consequences. Its two event rules and zero autonomous initiatives leave room for more independent action.
 
 **Where to start next.** Use Karla's chapter 30 decision as the benchmark. In the departure lounge, send a joke about the house in one reading and ask for a picture in the other. Only the first reading offers “Read the message from the airport again” in chapter 30. Then pick one of the 94 routes without a scene-specific choice. Give the character a reason to act, a decision the reader can affect and an action the character can take while the reader is away. Play both histories through the same later encounter. The author should decide which additions fit the novel.
 
@@ -87,13 +87,13 @@ The two outstanding human evaluations in the [development plan](next-development
 
 ## How to repeat the assessment
 
-Build the x64 solution with warnings treated as errors. Run the existing checks in the normal Debug output. The book paths below refer to the external development catalogue. The gate lesson used by the legacy generation test is specific to *Nika* 2.5.9. The current character histories and walkthrough use 3.0.7.
+Build the x64 solution with warnings treated as errors. Run the existing checks in the normal Debug output. The book paths below refer to the external development catalogue. Select the current Nika publication folder for the character histories and walkthrough.
 
 ```powershell
 dotnet build Numa.slnx -warnaserror
 $checks = 'tests/Numa.Checks/bin/Debug/net11.0/Numa.Checks.dll'
-$books = '../NumaData/books'
-$gold = "$books/gold-rush/3.0.7"
+$books = '../NumaData/Books'
+$gold = "$books/Book00Nika/Publication"
 dotnet $checks --story-baseline $books
 dotnet $checks --character-responses $gold
 dotnet $checks --autonomous-world
@@ -107,7 +107,7 @@ node --test tests/browser/reader_pages.mjs
 dotnet $checks --reading-architecture $gold
 dotnet $checks --editorial-review
 dotnet $checks --import-media
-dotnet $checks --project-import '../../Prv/Nika' $gold
+dotnet $checks --project-import '../NumaData/Books/Book00Nika' $gold
 dotnet $checks --import-rehearsal
 ```
 

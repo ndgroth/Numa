@@ -9,7 +9,7 @@ namespace Numa.Web.Services;
 
 // Local, edition-wide review. Input contains coordinates, never replacement
 // prose. Rebuild each citation from the validated publication before merging.
-internal static class ProfileSurvey
+internal static partial class ProfileSurvey
 {
     private sealed record Journal(int Version, string BookId, string Edition, string Digest,
         string Model, Observation[] Points, Scope[]? Scopes = null, string[]? Withdrawn = null);
@@ -21,10 +21,6 @@ internal static class ProfileSurvey
         AllowDuplicateProperties = false, MaxDepth = 8, RespectNullableAnnotations = true,
         RespectRequiredConstructorParameters = true, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
     };
-
-    internal static string Fingerprint(ProfilePoint point) => Convert.ToHexStringLower(SHA256.HashData(
-        Encoding.UTF8.GetBytes(string.Join("\n", point.ActorId, point.TargetId, point.Trait,
-            FormattableString.Invariant($"{point.Chapter}/{point.Minute}/{point.Value}"), point.Evidence))));
 
     internal static async Task RunAsync(PublishedBook published, ProfileEditions profiles, LinkedProfileAuthors source,
         string reportPath, string[] journals, CancellationToken token)
@@ -74,7 +70,7 @@ internal static class ProfileSurvey
                 if (book.ProfileAuthors[key].Any(a => a.Chapter == p.Chapter && a.Minute == p.Minute) ||
                     book.ProfileBaseline[key].Any(a => a.SceneId == null && (a.Chapter == p.Chapter ||
                         a.Chapter < p.Chapter && a.ThroughChapter >= p.Chapter) &&
-                        a.Evidence?.StartsWith("Ollama estimate · ", StringComparison.Ordinal) != true)) continue;
+                        !LlamaProfileReader.IsEstimate(a.Evidence))) continue;
                 accepted.TryAdd((p.ActorId, p.TargetId, p.Chapter, p.Trait), p);
             }
         }
@@ -97,7 +93,7 @@ internal static class ProfileSurvey
         if (item == null || !people.TryGetValue(item.Actor, out var actor) || actor.Kind != "person" ||
             item.Target != null && (!people.ContainsKey(item.Target) || item.Target == item.Actor) ||
             ProfileCharacteristic.Find(item.Key) is not { } trait || trait.Key != item.Key ||
-            trait.Directed != (item.Target != null) || item.Model && !OllamaProfileReader.Candidates(item.Target).Contains(item.Key) ||
+            trait.Directed != (item.Target != null) || item.Model && !LlamaProfileReader.Candidates(item.Target).Contains(item.Key) ||
             book.FindScene(item.Scene) is not { } scene || scene.Chapter != item.Chapter ||
             item.Start < 0 || item.Length is < 15 or > 450 || item.Start > scene.Passage.Length - item.Length)
             throw new InvalidDataException($"Invalid survey observation for {item?.Actor}, {item?.Key}, chapter {item?.Chapter}.");
@@ -110,7 +106,7 @@ internal static class ProfileSurvey
             "low" => 15, "mild" => 35, "moderate" => 50, "strong" => 75, "extreme" => 90,
             _ => throw new InvalidDataException("Unknown evidence scale.")
         };
-        var credit = item.Model ? $"Ollama estimate · {model}" : "Editorial interpretation · cast review";
+        var credit = item.Model ? $"Llama estimate · {model}" : "Editorial interpretation · cast review";
         return new(actor.Id, who, item.Key, item.Chapter, 0, value, true,
             $"{credit} · {item.Level} · {quote}",
             scene.ViewpointId == FullBookCompiler.BaselineId ? null : scene.Id, item.Chapter);

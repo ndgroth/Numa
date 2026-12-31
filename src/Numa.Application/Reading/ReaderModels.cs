@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Numa.Core;
 
 namespace Numa.Web.Services;
@@ -26,6 +27,9 @@ public static class ReaderName
 
 public sealed record BookCard(string Id, string Title, string Author, string Description, string CoverUrl, string Edition, IReadOnlyList<ScenarioCard> Scenarios, int? MinimumAge = null, IReadOnlyList<string>? Genres = null, IReadOnlyDictionary<string, string>? CountryRatings = null, bool CatalogueOnly = false, bool Sample = false, int? PriceCents = null, string Currency = "EUR", string Tagline = "")
 {
+    public Guid? StudioProjectId { get; init; }
+    public bool IsCatalogueAuthor { get; init; }
+    public bool HasStudio => StudioProjectId.HasValue || IsCatalogueAuthor;
     public bool HasEditionTeaser { get; init; }
     public bool PreviewOnly { get; init; }
     public string? Language { get; init; }
@@ -41,7 +45,12 @@ public sealed record BookCard(string Id, string Title, string Author, string Des
     public bool Private => Personal && !Shareable;
     public bool FreeToRead => Shareable && PriceCents is not > 0;
 }
-public sealed record BookTeaser(string Text, string ImageUrl, string? VideoUrl = null);
+public sealed record BookTeaser(string Text, string ImageUrl, string? VideoUrl = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TeaserIntroMedia? Intro { get; init; }
+}
+public sealed record TeaserIntroMedia(string? VoiceoverUrl, string? ScoreUrl, string? SubtitlesUrl);
 public sealed record ScenarioCard(string Id, string Title);
 public enum PromotionRedemption { Redeemed, InvalidCode, AccountRequired, BookUnavailable }
 public sealed record RatingDisplay(string Country, int MinimumAge, string Label, string BadgeStyle);
@@ -82,11 +91,13 @@ public sealed record ChoiceCard(string Id, string Label)
 public sealed record HistoryCard(int Index, string Title, string Text, int Minute, int Chapter = 0, string? Viewpoint = null)
 {
     public int? EarlierChoiceTurn { get; init; }
+    public IReadOnlyList<int> SupportingTurns { get; init; }=[];
 }
 public sealed record BookmarkCard(int Index, string Title);
 public sealed record ChapterDeparture(int Chapter, string Title, string Location);
 public sealed record PersonaCard(string ActionId, string Name, IReadOnlyList<string> Aliases, string? PortraitUrl, int Scenes)
 {
+    public string? Depth { get; init; }
     public int BookOrder { get; init; }
     public string? RouteLabel { get; init; }
     public string DisplayName => IsManuscript ? Name :
@@ -133,13 +144,33 @@ public sealed record PassageConnection(string Heading, int EarlierChapter, strin
     public BehaviorReading? Behavior { get; init; }
 }
 
+public enum TurnDelivery { Choice, Prepared, Custom, Partial }
+
 public sealed record ReadingView(Guid Id, int Revision, string BookId, string BookTitle, string SceneTitle,
     string Location, int Chapter, int Minute, string? ImageUrl, bool Ended, IReadOnlyList<string> Paragraphs,
     IReadOnlyList<ChoiceCard> Choices, IReadOnlyList<string> KnownFacts, IReadOnlyList<HistoryCard> History,
     IReadOnlyList<BookmarkCard> Bookmarks, IReadOnlyList<string> Inventory, string? ViewpointName = null)
 {
     internal StoredRun? Snapshot { get; init; }
+    // Only the immediate response to a committed turn carries this marker.
+    // A replay, reload or unrelated storage update supplies no timing sample.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public TurnDelivery? Delivery { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool LongRequest { get; init; }
+    public ReadingAfterword? Afterword { get; init; }
+    public IReadOnlyList<ReaderObjective> Intentions { get; init; }=[];
+    public bool CanManageIntentions { get; init; }
+    internal ArrivalReview? Arrival { get; init; }
+    public bool CanReviewArrival => Arrival != null;
     internal PublishedBook? ReadingEdition { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<BookTeaser> OpeningTeasers => ReadingEdition?.PublicTeasers ?? [];
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool RequiresAgeConfirmation => AudienceAge >= 18;
+    public IReadOnlyList<string> Inherited { get; init; }=[];
+    public string? SharedEdition => ReadingEdition is { Public:true,UploadStatus:null } published &&
+        published.SharedStories.Count>0 ? published.Book.Edition : null;
     public IReadOnlyList<ContentNotice> Notices { get; init; } = [];
     public int? AudienceAge { get; init; }
     public bool ExpansionAvailable { get; init; }
@@ -193,8 +224,26 @@ public sealed record ReadingView(Guid Id, int Revision, string BookId, string Bo
     public bool CanChangeEnvironment { get; init; }
     public bool CanPlan { get; init; }
     public string Guidance { get; init; } = "standard";
+    public ReaderPreference Preference { get; init; }
+    public ReaderPattern Pattern { get; init; }=new(0,0,0,0,0);
     public bool CanRequestChapter { get; init; }
     public ReaderPlans? Plans { get; init; }
+    // Keep the saved suggestions in order. Only append public shortcuts that
+    // have already passed the same disclosure checks as the action browser.
+    public IReadOnlyList<ChoiceCard> ActionChoices(ChoicePage? page = null)
+    {
+        IReadOnlyList<ChoiceCard> choices = ActionBrowser.CanOpen(this)
+            ? [.. Choices, .. Plans!.RelatedActions] : Choices;
+        if (page == null) return choices;
+        return choices.Where((choice, index) =>
+            (page.VisibleMask is not int mask || (mask & (1 << index)) != 0) &&
+            (ChoiceWindows?.GetValueOrDefault(choice.Id) is not { } window ||
+             window.Overlaps(page.Start, page.End))).ToArray();
+    }
+
+    public DecisionHint? HintFor(ChoiceCard choice) =>
+        DecisionHints.GetValueOrDefault(choice.Id) ?? Plans?.RelatedHints?.Value.GetValueOrDefault(choice.Id);
+
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyDictionary<string, DecisionHint> DecisionHints { get; init; } = new Dictionary<string, DecisionHint>();
     public string? NextVolumeTitle { get; init; }
@@ -230,6 +279,18 @@ public sealed record Moment(string Title, string SceneId, string Location, int C
     public ExpansionReceipt? Expansion { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public WordingReceipt? Wording { get; init; }
+    // Applied to this reached passage only. The edition and the engine's turn
+    // receipt remain authoritative. The offsets preserve historical attribution.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public PassageRepair? Repair { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DirectionReceipt? Direction { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ConsequenceAssessment? Impact { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ClosingReceipt? Closing { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public CharacterEntry? Reflection { get; init; }
     public const string ReflectionSource = "reviewed AI reflection";
     public const string ComparisonSource = "passage comparison";
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -280,6 +341,10 @@ public sealed record DetourChoice(string Label, string Outcome)
 public sealed record ChapterProposal(string Objective,string Progress);
 public sealed record ReaderDetour(string Title, string Location, string Passage, List<DetourChoice> Choices)
 {
+    [System.Text.Json.Serialization.JsonInclude, System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    internal DetourReturn? ReturnAction { get; init; }
+    [System.Text.Json.Serialization.JsonInclude, System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    internal DetourGoal? Goal { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ChapterProposal? Chapter { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -312,6 +377,14 @@ public sealed record TurnSubmission(Guid Id, int Revision, string? ActionId, boo
 public sealed record SavedRun(Reading State, string EditionDigest, List<Moment> Moments, List<int> Bookmarks,
     Guid? ParentId = null, int? ParentTurn = null)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<IntentionRevision>? Objectives { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ReviewLease? ReviewFence { get; init; }
+    // Only the authority that commits a fenced local annotation sets this
+    // receipt. Bookmarks, settings and ordinary turns must not inherit it.
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? ReviewedOperation { get; init; }
     // A developer playtest starts a new history. Its return link is independent of path ancestry.
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Guid? DebugSourceId { get; init; }

@@ -53,11 +53,11 @@ internal static class StorageBenchmark
             var memory = new MemoryStore();
             var reader = new ReaderLibrary(catalog,memory,new TestIdentity(owner,registered:true),writer,menus);
             var token = limit.Token;
-            foreach (var id in new[]{"gold-rush","tom-sawyer","war-and-peace"})
+            foreach (var published in catalog.Latest.Where(b=>b.Book.Id==Program.NikaId || b.Book.Id=="tom-sawyer"))
             {
                 token.ThrowIfCancellationRequested();
-                var published = catalog.Current(id);
-                var package = StoryPackage.Load(Path.Combine(books,id,published.Book.Edition));
+                var id = published.Book.Id;
+                var package = published.Package ?? StoryPackage.Load(Program.LatestBookPath(id,books));
                 var route = (await VirtualReaders.RunAsync(package,token)).Paths.Single(p=>p.Id=="source");
                 Check.That(route.Status=="passed" && route.Steps.Count>0,"source route ready for storage check");
                 await memory.GrantBookAsync(owner,id,token);
@@ -77,7 +77,7 @@ internal static class StorageBenchmark
                 await SampleAsync(current,"source");
                 await memory.DeleteAsync(owner,current.Id);
             }
-            var longRun = await reader.StartAsync("gold-rush");
+            var longRun = await reader.StartAsync(Program.NikaId);
             foreach (var depth in Depths)
             {
                 while (longRun.Revision<depth)

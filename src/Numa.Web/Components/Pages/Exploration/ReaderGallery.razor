@@ -32,7 +32,7 @@
                     </div>
                     <button type="button" class="gallery-close" autofocus aria-label="Close gallery" @onclick="() => Close(current)">×</button>
                 </div>
-                <div class="gallery-tabs" role="group" aria-label="Gallery views">
+                <div class="gallery-tabs numa-tabs" role="group" aria-label="Gallery views">
                     <button type="button" aria-pressed="@(!current.Portraits ? "true" : "false")" disabled="@current.Loading"
                             @onclick="() => current.LoadAsync(JS, false)">Scenes</button>
                     <button type="button" aria-pressed="@(current.Portraits ? "true" : "false")" disabled="@current.Loading"

@@ -75,7 +75,7 @@ internal static partial class PerspectiveEvaluation
         var source = StudioSections.Select(imported,sections) with
             { WorldHints=null, WorldFingerprints=null, RevisionReviewKeys=null };
         using var http = LiteraryAudit.LocalClient();
-        var installed = await OllamaStoryEmbeddings.InstalledAsync(http,model);
+        var installed = await LlamaServer.InstalledAsync(http,model,default);
         var provider = new LiteraryAudit.LocalAnalysis(http,installed.Name,quiet:true);
         var temporary = Directory.CreateTempSubdirectory("numa-perspective-review-");
         try

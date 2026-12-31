@@ -34,7 +34,7 @@ internal static class TurnBudgetChecks
             Record(key,value);
         });
         listener.Start();
-        foreach (var id in new[]{"gold-rush","tom-sawyer","war-and-peace"})
+        foreach (var id in new[]{Program.NikaId,"tom-sawyer"})
         {
             if (catalog.Latest.FirstOrDefault(b=>b.Book.Id==id) is not { } book) continue;
             var scenario = book.Book.Scenarios.FirstOrDefault(s=>s.Id=="as-source-narrator")?.Id;

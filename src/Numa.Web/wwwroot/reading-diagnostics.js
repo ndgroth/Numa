@@ -18,6 +18,7 @@
     const readingId = path => path.match(/^\/(?:read|together)\/([a-f0-9-]{36})\/?$/i)?.[1];
 
     const overlays = new Map([
+        ["#book-menu", "menu"],
         ["#reading-text-size", "appearance"], ["#numa-account", "account-menu"], ["#reader-ai-options", "live-ai"],
         [".personal-notes", "notes"], [".notebook", "notebook"],
         [".reader-gallery", "gallery"], ["#reading-recap", "recap"], ["#viewpoint-profile", "viewpoint"],

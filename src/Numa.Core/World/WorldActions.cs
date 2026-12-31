@@ -9,7 +9,9 @@ public static partial class ReadingWorld
     {
         if (state.Additions.Count == 0) return [];
         scene = scene.At(state);
-        return Operations(book,scene,state).Where(a => Allows(book,scene,state,a)).ToArray();
+        return Operations(book,scene,state).Where(a =>
+            a.WorldAction is { } world && AuthorialIntegrity.AllowsWorldAction(book,scene,state,world) &&
+            Allows(book,scene,state,a)).ToArray();
     }
 
     internal static bool Allows(BookEdition book, Scene scene, Reading state, StoryAction action) =>
@@ -91,7 +93,9 @@ public static partial class ReadingWorld
         var scene = Encounter(book.ScenesById[state.SceneId],state);
         var person = scene.People.SingleOrDefault(p => p.Id == target);
         var index = person == null ? -1 : state.Additions.FindIndex(a => a.Detail.Name == person.Name);
-        if (index < 0 || Identity(index) != target) throw new InvalidOperationException("That person is elsewhere.");
+        if (index < 0 || Identity(index) != target || !AuthorialIntegrity.CanConverse(book,scene,target) ||
+            !AuthorialIntegrity.AllowsDetail(book,scene,state.Additions[index].Detail))
+            throw new InvalidOperationException("That person is unavailable.");
         var action = CharacterDialogue.LocalSpeech(scene,state,index,words,mode,null);
         return (action,StoryEngine.ApplyResolved(book,state,action));
     }

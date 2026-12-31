@@ -22,7 +22,14 @@ $lock = Enter-NumaLock -WaitSeconds 10
 try {
     $running = Get-NumaHomeProcess
     if ($Stop -or $inspect) {
-        if (!$running) { Write-Host 'No verified home reader is running.'; return }
+        if (!$running) {
+            if ($Stop -and [IO.File]::Exists($numaWebMarker)) {
+                $numaUrl = (Read-NumaWatchJson $numaWebMarker).url
+                Stop-NumaPendingReader
+            }
+            Write-Host 'No verified home reader is running.'
+            return
+        }
         if ($Stop) { Stop-NumaHomeReader $running; return }
         $record = [IO.File]::ReadAllText($numaWebMarker) | ConvertFrom-Json
         $numaUrl = $record.url
@@ -47,6 +54,7 @@ try {
                 [IO.File]::GetLastWriteTimeUtc($pairingFile) -le [DateTime]::UtcNow.AddMinutes(-90)
         }
     }
+    if (!$inspect) { Start-NumaWatch -Kind home -Reader $running }
     $record = Get-NumaWebRecord
     if ($record.hostname) {
         if (!(Test-NumaHomeHostname $record.hostname)) { throw 'Invalid hostname in the home reader process record.' }

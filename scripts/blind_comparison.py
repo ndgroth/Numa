@@ -18,6 +18,13 @@ SCALES = ("voice", "continuity", "dialogue")
 TEMPLATE = Path(__file__).resolve().parents[1] / "tests/Numa.Checks/Playtests/Pilot/Review.html"
 
 
+def review_template():
+    css = Path(__file__).resolve().parents[1] / "src/Numa.Web/wwwroot/numa.css"
+    return TEMPLATE.read_text(encoding="utf-8").replace("/*numa*/", css.read_text(encoding="utf-8"))
+
+
+
+
 def require(condition, message):
     if not condition:
         raise ValueError(message)
@@ -116,7 +123,7 @@ def assignments(groups, seed):
 
 def prepare(source, groups, output):
     key = dict(version=VERSION, digest=digest(source), seed=secrets.token_hex(32))
-    template = TEMPLATE.read_text(encoding="utf-8")
+    template = review_template()
     require(template.count("/*CARDS*/") == 1, "Missing rating template.")
     output.mkdir()
     (output / "private-key.json").write_text(json.dumps(key), encoding="utf-8")

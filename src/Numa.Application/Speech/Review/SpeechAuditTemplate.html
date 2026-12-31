@@ -6,26 +6,22 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src 'self' file:">
 <title>Speech review</title>
 <style>
-*{box-sizing:border-box}
-body{margin:0 auto;padding:2rem max(1rem,3vw);max-width:70rem;background:#fbfaf7;color:#18334d;font:1rem/1.5 "Segoe UI",sans-serif}
-h1{font:normal clamp(2rem,4vw,3rem)/1.2 Georgia,serif;margin:0 0 .4rem}
-h2{font-size:1.04rem;margin:0}
+/*numa*/
+h1{margin:0 0 .4rem}
+h2{font:var(--label);font-size:1.04rem;margin:0}
 p,details{margin:.5rem 0}summary{cursor:pointer}
-#edition,.concern{color:#8f2330;font-weight:600}
+#edition,.concern{color:var(--red-ink);font-weight:600}
 section,nav,.listen{display:flex;align-items:end;gap:.75rem;flex-wrap:wrap;margin:1rem 0}
 nav,.listen{justify-content:space-between;align-items:center}
-article{border-top:1px solid #c8d1d9;padding:1rem 0;overflow-wrap:anywhere}
-article .words{font:1.2rem/1.55 Georgia,serif}
+article{border-top:1px solid var(--line);padding:1rem 0;overflow-wrap:anywhere}
+article .words{font:1.2rem/1.55 var(--serif)}
 audio{max-width:100%}label{min-width:0}
-button,select,input{font:inherit;color:inherit;background:white;border:1px solid #697a8c;min-height:44px;border-radius:.4rem;padding:.45rem .7rem;max-width:100%}
-button{color:white;background:#18334d;cursor:pointer}button:disabled{opacity:.55}
 input,select{display:block}
-small{display:block;color:#4f6477;font-size:.94rem}
+small{display:block;color:var(--muted);font-size:.94rem}
 code{user-select:all;word-break:break-all}
-:focus-visible{outline:3px solid #a7253b;outline-offset:3px}
 </style>
 </head>
-<body>
+<body class="numa-report">
 <main>
 <h1>Speech review</h1>
 <p id="edition"></p>

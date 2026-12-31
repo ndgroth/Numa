@@ -7,6 +7,10 @@
 @inject IJSRuntime JS
 
 <ReadingStatus @ref="readingStatus" />
+@if (!ReviewQueue && Studio == "unavailable")
+{
+    <p class="feedback" role="alert">Book Studio couldn’t load the original manuscript. Your bookshelf edition is still available.</p>
+}
 <div class="page-heading upload-heading">
     <h1>@(ReviewQueue ? "Review uploads" : "My uploads")</h1>
     @if (list.Allowed && ReviewQueue && !list.RetryPending)
@@ -15,7 +19,7 @@
     }
     @if (list.Allowed && !ReviewQueue)
     {
-        <div class="upload-source" role="group" aria-label="Book source">
+        <div class="upload-source numa-tabs" role="group" aria-label="Book source">
             <button type="button" aria-pressed="@(!browsing ? "true" : "false")" @onclick="() => browsing = false">
                 <ReaderIcon Name="ReaderIconName.Upload" /> My PDF
             </button>
@@ -33,11 +37,13 @@ else if (!signedIn)
 {
     <div class="upload-sign-in">
         <p>@(ReviewQueue ? "Sign in with a Numa administrator account to review submissions." : "Sign in to upload a PDF or browse free books in English. Imports go to your private library.")</p>
-        <a class="button button-primary" href="@(ReviewQueue ? "/account/sign-in" : "/account/sign-in?next=uploads")" data-enhance-nav="false">Sign in</a>
-        @if (!ReviewQueue)
-        {
-            <a class="button button-secondary" href="/account/register?next=uploads" data-enhance-nav="false">Create an account</a>
-        }
+        <div class="numa-actions">
+            <a class="button button-primary" href="@(ReviewQueue ? "/account/sign-in" : "/account/sign-in?next=uploads")" data-enhance-nav="false">Sign in</a>
+            @if (!ReviewQueue)
+            {
+                <a class="button button-secondary" href="/account/register?next=uploads" data-enhance-nav="false">Create an account</a>
+            }
+        </div>
     </div>
 }
 else if (!list.Allowed && !list.RetryPending && error is null)
@@ -159,12 +165,13 @@ else if (!list.Allowed && !list.RetryPending && error is null)
                     }
                     @if (ready)
                     {
-                        <button type="button" class="text-link" aria-expanded="@(reportId == book.Id)"
+                        <button type="button" class="text-link" aria-expanded="@(reportId == book.Id ? "true" : "false")"
                                 @onclick="() => ShowReport(book.Id)">Import playtest</button>
                         @if (reportId == book.Id)
                         {
                             @if (playtest is {} t)
                             {
+                                <ImportReadinessPanel Report="t.Readiness" />
                                 @if (t.Literary is { Version: 1 } coverage)
                                 {
                                     <p><strong>Manuscript analysis</strong> · @coverage.ReviewedWindows of @coverage.Windows passages checked.
@@ -258,8 +265,12 @@ else if (!list.Allowed && !list.RetryPending && error is null)
                     @if (ready)
                     {
                         <button class="button button-secondary" type="button" disabled="@busy" @onclick="() => Open(book)">
-                            <ReaderIcon Name="@ReaderIconName.BookOpen" /> @(ReviewQueue ? "Preview" : "Read")
+                            <ReaderIcon Name="@ReaderIconName.BookOpen" /> @(ReviewQueue ? "Preview" : "Start reading")
                         </button>
+                        @if (!ReviewQueue)
+                        {
+                            <BookStudioButton ProjectId="book.Id" Disabled="busy" />
+                        }
                     }
                     @if (ReviewQueue)
                     {
@@ -326,6 +337,8 @@ else if (!list.Allowed && !list.RetryPending && error is null)
 }
 
 @code {
+    [SupplyParameterFromQuery(Name = "studio")] private string? Studio { get; set; }
+
     private Guid? reportId;
     private Numa.BookStudio.EditionPlaytestReport? playtest;
     private string? reportMessage;
@@ -530,9 +543,13 @@ else if (!list.Allowed && !list.RetryPending && error is null)
         error = null;
         try
         {
-            var reading = await readingStatus.RunAsync(reader =>
-                ReviewQueue ? Uploads.PreviewAsync(book.Id, reader) : reader.StartAsync(book.BookId));
-            Navigation.NavigateTo($"/read/{reading.Id:D}");
+            if (!ReviewQueue)
+            {
+                await readingStatus.StartAsync(book.BookId);
+                return;
+            }
+            var reading = await readingStatus.RunAsync(reader => Uploads.PreviewAsync(book.Id, reader));
+            Navigation.OpenInPlace($"/read/{reading.Id:D}");
         }
         catch (Exception) { error = "Could not open this book. Refresh the page and try again."; }
         finally { busy = false; }

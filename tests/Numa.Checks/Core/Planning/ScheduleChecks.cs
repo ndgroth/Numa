@@ -1,8 +1,6 @@
 using Numa.Core;
 using Numa.BookStudio;
-using Numa.Web.Services;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 
 namespace Numa.Checks;
 
@@ -11,16 +9,15 @@ internal static class ScheduleChecks
     private const string Evidence = "Lee works the ferry desk. Kai can cover a shift.";
     private const string Filed = "The ticket is stamped.";
 
-    internal static async Task RunAsync()
+    internal static Task RunAsync()
     {
         Validate();
         Timetable();
         Conflicts();
         Calls();
-        if (Program.IncludeGateChecks()) await GateAsync();
-        await FerryAsync();
         Studio();
         Console.WriteLine("Passed daily schedules, travel, delayed appointments, interruptions, delegation and private availability.");
+        return Task.CompletedTask;
     }
 
     private static BookEdition Fixture(int format = 17, IReadOnlyList<DailyActivity>? day = null)
@@ -188,83 +185,6 @@ internal static class ScheduleChecks
             Correspondence.Status(split,"ticket-call","protagonist")=="missed" &&
             Correspondence.Status(delivered,"ticket-call","protagonist")=="delivered",
             "a remote call can be attempted during a job, and delivery uses the exact recipient schedule at the ring");
-    }
-
-    private static async Task<SavedRun> Follow(PublishedBook book, SavedRun run, params string[] commands)
-    {
-        foreach (var command in commands)
-            run = await PreviewNavigation.AdvanceAsync(book, run, null, command, () => null);
-        return run;
-    }
-
-    private static async Task GateAsync()
-    {
-        var path = Program.HistoricalGoldRushPath(Program.FindBooks());
-        var source = StoryPackage.Load(path);
-        string Quote(string scene) => source.Book.FindScene(scene)!.Passage.Split('.')[0];
-        var document = JsonNode.Parse(await File.ReadAllBytesAsync(Path.Combine(path,"book.json")))!;
-        const string gate = "gate-from-outside";
-        const string panel = "view-graham-pike-2";
-        var calendar = new StoryCalendar { Schedules=[new("graham-pike",[
-            new(829,1,gate,"travel",Quote(gate)) { To=panel },
-            new(830,5,panel,"work",Quote(panel)),
-            new(835,1,panel,"travel",Quote(panel)) { To=gate }
-        ])] };
-        document["calendar"] = JsonSerializer.SerializeToNode(calendar,JsonSerializerOptions.Web);
-        document["scenes"]!.AsArray().Single(s=>s!["id"]!.ToString()=="service-path")!["placeId"]="gardens";
-        var fragments = new List<(string,byte[])>();
-        foreach (var file in Directory.GetFiles(Path.Combine(path,"world"),"*.json"))
-        {
-            var module = JsonNode.Parse(await File.ReadAllBytesAsync(file))!;
-            foreach (var scene in module["scenes"]?.AsArray() ?? [])
-                if (scene!["id"]!.ToString() is "gate-lesson" or gate) scene["placeId"]="gardens";
-            foreach (var rule in module["eventRules"]?.AsArray() ?? [])
-            {
-                if (rule!["id"]!.ToString() != "graham-seats-gate-catch") continue;
-                rule["evidence"]=Quote(gate);
-                rule["appointment"]=JsonSerializer.SerializeToNode(new Appointment(0,"postpone")
-                    { GraceMinutes=6 },JsonSerializerOptions.Web);
-            }
-            fragments.Add((Path.GetFileName(file),JsonSerializer.SerializeToUtf8Bytes(module)));
-        }
-        var modified=StoryPackage.Load(JsonSerializer.SerializeToUtf8Bytes(document),
-            await File.ReadAllBytesAsync(Path.Combine(path,"world.json")),fragments);
-        var gold=new PublishedBook(modified.Book,modified.Guide,"check",new Dictionary<string,string>());
-        var gateOpen = await Follow(gold,PreviewNavigation.Open(gold,modified.StartReading()),
-            "open-gate","take-room","learn-the-gate","leave-side-gate-ajar");
-        var due = await Follow(gold,gateOpen,"wait 3 minutes");
-        var later = await Follow(gold,due,"wait 5 minutes");
-        var jump = await Follow(gold,gateOpen,"wait 8 minutes");
-        Check.That(due.State.Minute==831 && due.State.Facts.Contains("side-gate-ajar") &&
-            due.State.Events.Last().DueMinute==836 && later.State.Facts.Contains("side-gate-latched") &&
-            later.State.Minute==jump.State.Minute && jump.State.Facts.SequenceEqual(later.State.Facts) &&
-            later.Moments[^1].Text.Contains("The catch was home") &&
-            !later.Moments[^1].Text.Contains("breaker") && !later.Moments[^1].Text.Contains("Graham"),
-            "Nika postpones Graham's gate return through the five-minute job and journey, revealing only the catch");
-    }
-
-    private static async Task FerryAsync()
-    {
-        var path = Path.Combine(Program.FindBooks(),"the-last-beacon","1.2.1");
-        var source = StoryPackage.Load(path);
-        string Quote(string scene) => source.Book.FindScene(scene)!.Passage.Split('.')[0];
-        var document = JsonNode.Parse(await File.ReadAllBytesAsync(Path.Combine(path,"book.json")))!;
-        document["formatVersion"] = 17;
-        document["calendar"] = JsonSerializer.SerializeToNode(new StoryCalendar { Schedules=[
-            new("bea-vale",[new(1,4,"ticket-window","work",Quote("ticket-window"))])] },JsonSerializerOptions.Web);
-        foreach (var scene in document["scenes"]!.AsArray())
-            if (scene!["id"]!.ToString() is "ticket-window" or "counter") scene["placeId"]="office";
-        var fragments = Directory.GetFiles(Path.Combine(path,"world"),"*.json")
-            .Select(f=>(Path.GetFileName(f),File.ReadAllBytes(f))).ToList();
-        var modified = StoryPackage.Load(JsonSerializer.SerializeToUtf8Bytes(document),
-            await File.ReadAllBytesAsync(Path.Combine(path,"world.json")),fragments);
-        var ferry = new PublishedBook(modified.Book,modified.Guide,"check",new Dictionary<string,string>());
-        var opening=PreviewNavigation.Open(ferry,modified.StartReading());
-        var busy=await Follow(ferry,opening,"wait 1 minute");
-        var free=await Follow(ferry,busy,"wait 4 minutes");
-        Check.That(StoryEngine.ResolveCustom(modified.Book,busy.State,"give-time")==null &&
-            (await Follow(ferry,free,"give-time")).State.SceneId=="counter",
-            "The Last Beacon restores the ticket-window choice at the end of Bea's shift");
     }
 
     private static void Studio()

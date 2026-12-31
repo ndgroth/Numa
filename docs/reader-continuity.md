@@ -55,4 +55,4 @@ dotnet build Numa.slnx --no-restore -warnaserror
 dotnet run --project tests/Numa.Checks --no-build -- --reader-continuity
 ```
 
-With the development books installed, use `--current-edition` for Nika, `--reader-history` for longer histories including War and Peace, `--reply-scenes` for conversational responses and `--reading-review` for commitment and correspondence visibility.
+With the development books installed, use `--current-edition` for Nika, `--reader-history` for longer histories, `--reply-scenes` for conversational responses and `--reading-review` for commitment and correspondence visibility.

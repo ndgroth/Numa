@@ -40,6 +40,16 @@ internal static class FreeBookChecks
             book.WorkKey != (book with { Title = "The Lake, Volume II" }).WorkKey,
             "normalization retains genuinely different authors and volumes");
         await CheckBrowserAsync(catalogue, first.Books);
+        var requests = wire.ArchiveRequests;
+        wire.TransientFailure = true;
+        var recovered = await catalogue.SearchAsync(search, 1, BookSources.Archive, default);
+        Check.That(recovered.Unavailable == BookSources.None && recovered.Books.Count > 0 &&
+            wire.ArchiveRequests == requests + 2, "one short catalogue outage recovers without repeating a book download");
+        wire.NoDns = true;
+        var disconnected = await catalogue.SearchAsync(search, 1, BookSources.Both, default);
+        Check.That(disconnected.Unresolved == BookSources.Both && disconnected.Unavailable == BookSources.Both &&
+            wire.ArchiveRequests == requests + 3, "DNS failures identify affected sources without retrying");
+        wire.NoDns = false;
         wire.ArchiveUnavailable = true;
         var partial = await catalogue.SearchAsync(search, 1, BookSources.Both, default);
         Check.That(partial is { Unavailable: BookSources.Archive, Books: [{ Id: "123" }] },
@@ -77,7 +87,7 @@ internal static class FreeBookChecks
         await using var services = new ServiceCollection().AddLogging().AddSingleton(catalogue)
             .AddSingleton<IComponentActivator>(new BrowserActivator(browser))
             .AddSingleton<AntiforgeryStateProvider>(new TestAntiforgery())
-            .AddSingleton<IJSRuntime>(new NoScript()).BuildServiceProvider();
+            .AddSingleton<IJSRuntime>(new StaticRenderJs()).BuildServiceProvider();
         await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
         await renderer.Dispatcher.InvokeAsync(async () =>
         {
@@ -112,26 +122,25 @@ internal static class FreeBookChecks
         public override AntiforgeryRequestToken GetAntiforgeryToken() => new("test-verification", "test-token");
     }
 
-    private sealed class NoScript : IJSRuntime
-    {
-        public ValueTask<T> InvokeAsync<T>(string identifier, object?[]? args) => throw new NotSupportedException();
-        public ValueTask<T> InvokeAsync<T>(string identifier, CancellationToken token, object?[]? args) => throw new NotSupportedException();
-    }
-
     private sealed class CatalogueFixture : HttpMessageHandler, IHttpClientFactory
     {
         internal string LastQuery = "";
         internal int ArchiveRequests, Downloads;
-        internal bool ArchiveUnavailable, Withdrawn;
+        internal bool ArchiveUnavailable, Withdrawn, TransientFailure, NoDns;
         internal CancellationTokenSource? CancelSearch;
         public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             var uri = request.RequestUri!;
+            if (uri.Host == "archive.org") ArchiveRequests++;
+            if (NoDns) throw new HttpRequestException(HttpRequestError.NameResolutionError, "unresolved");
             if (uri.Host == "archive.org")
             {
-                ArchiveRequests++;
-                if (ArchiveUnavailable) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+                if (TransientFailure || ArchiveUnavailable)
+                {
+                    TransientFailure = false;
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+                }
                 object Scan(string identifier, string title) => new
                 {
                     identifier, title, mediatype = "texts", creator = "Amelie Field", format = "DjVuTXT",

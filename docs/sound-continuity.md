@@ -106,6 +106,50 @@ For a normal import or publication, keep the same book ID and database. Publicat
 
 **Find layers** uses a bounded search of approved recordings. It can suggest separate performances for clauses such as “slow heels on marble and brisk heels on wood”. Search uses a PostgreSQL GIN full-text index over prompt text and keywords. The original prompt remains intact when tags change. Exclusions such as “no thunder” are distinguished from requested sounds. If local semantic recall is configured, Numa can rerank a shortlist of up to 16 descriptions using the shared local embedding model and PostgreSQL vector cache. Keyword ranking remains available offline. Similarity suggestions are for auditioning and cannot move an approved placement or spend generation credits.
 
+## Sound placements in an editable book
+
+The project index can point `registers.sounds` at `Sounds/index.json`. This author-only register uses schema `numa.sound-placements`, version 1 and `pathBase` of `project-root`. Supply the project’s `bookId`, the current manuscript’s `source.path` and `source.sha256`, and an `events` array. The optional `markdownView` links to the listening guide. Audio stays in the shared catalogue.
+
+Each event gives a chapter number, a unique `afterText` phrase from that chapter’s visible prose and a `parts` array using the recording and mix fields below. Each part requires a `mode` in the project register.
+
+- `once` plays the effect when the reader reaches the end of the phrase. Parts can share an onset with different track numbers or start at different times on one track.
+- `loop` starts a single atmosphere or replaces the prior one. Use track 0 at time zero. The same atmosphere can carry onto later pages of that chapter.
+- `stop` releases the current atmosphere. Supply its recording ID, track 0 and time zero. The resulting silence can continue across a page break. Independent effects and active weather remain available.
+
+The folder and ZIP importers verify the source fingerprint and anchors and snapshot the register privately. A complete-source Studio build binds the selected original chapters against their exact text, checks shared recording approval and loop compatibility, and writes an edition-specific performance sheet. This takes the place of automatic Foley preparation for that build. Legacy projects without the register keep automatic preparation. A changed or ambiguous anchor needs editorial review. The register never creates a reading or publishes a title.
+
+In ordinary reading the mixer starts at the page or resume word and follows the reader’s estimated pace. It uses 200 words per minute until the reader has a local estimate. A page turn cancels outstanding onsets. In Cinematic mode a change follows the narrated word. The mixer checks the current passage again before playing a cue. A skipped passage, unheard scene or altered phrase cannot trigger its original recording.
+
+## Choosing and learning from recordings
+
+The reader and Studio keep an index of up to 4,096 approved shared recordings. They refresh the index in the background every three minutes. The mixer checks a visible gesture against the surface, shoes, listener position and type of action. A specific playable cue supersedes an overlapping generic one. A compatible saved performance takes priority. The reader can bypass an incompatible generic take without changing the saved sheet. The original timing and cast of explicitly staged performances, chapter files and curated playback lists remain under editorial control.
+
+The reader uses the global ML.NET training queue for `FoleyPreference`. It compares up to eight compatible clips using numerical features for library rank, duration, description, surface, gesture, volume, pace and earlier uses. Repeated clips receive a penalty even before a model qualifies. A first pass uses up to 192 eligible decisions from published editorial sheets. An approved choice or a later correction can supply feedback. Automatic suggestions cannot label themselves. The training queue contains no prose, prompts, location names, clip identifiers or reading identifiers. The normal evaluation, shadow comparison, model storage and rollback rules apply. A candidate must qualify before its scores can influence a selection.
+
+## Location and viewpoint
+
+Only a location supported by the words already reached can influence the background. The sound director receives a broad place category and precision. It respects changes of room, explicit silence and weather. A position on the map never establishes a person's presence or starts the sound of an action.
+
+For a loop that may carry into a linked viewpoint, listen to the entire take before adding one comma-separated keyword such as `public-bed:ship`. Supported classes are `ship`, `waterfront`, `outdoor`, `garden`, `interior`, `clinic`, `inn` and `library`. Use a tag only if this recording can safely play anywhere in that class without disclosing a person, private activity or future event. Two conflicting tags disable carryover. A matching location, audible permission and an uninterrupted loop are required. The player never replays a prior action to fill a gap. Long backgrounds crossfade across compatible takes or vary the entry point within a single recording.
+
+Verify matching and continuity with `--sound-data`, `--audio` and `--sound-continuity`. Use `python tests/browser/reading_pace.py` to check estimated timing, interrupted play, narration and loop transitions.
+
+## Layered soundscapes
+
+A place can support one continuous base recording, two independent textures and up to three intermittent details. The reader reserves space for the story's own cues first. A visible gesture can use a matching object recording. Being in a kitchen alone cannot trigger a dropped cup. An opaque place signature gives the location a repeatable first take and tonal balance across pages. Daypart, confirmed weather, nearby known places and open or closed barriers change the mix. A neighbouring sound waits for both the location and the opening to become known. Estimates of distance set relative gain only.
+
+An authored rest takes priority. A location change, sound stop, held breath or explicit silence suppresses optional layers. The mix retains explicitly authored action cues and independent weather where required. Reviewed continuations identify a single approved source recording. The editor's original plays first, then a compatible alternate may take over. Its next switch and stop still occur at the authored words. The browser caps decoding and excludes large continuous buffers from its short-effect cache.
+
+### Production
+
+The private production folder is `local/foley/Soundscapes` under the external data root. Its listening guide links the MP3s and per-title audits. The source recipe records the origin and SHA-256 of every input, the gain and stereo position of each layer and the release duration. Keep source media and continuation files private. A release only needs the `Library` folder for installation. The reader serves approved recordings from PostgreSQL.
+
+1. To render a new reviewed recipe use `python scripts/Compose-Soundscapes.py <project> <scratch-cache> <new-output-folder> --workers 2` with FFmpeg and NumPy installed. The tool verifies each source, varies the timing and level of continuous tracks, blends the loop boundary and decodes each compressed master for signal checks. Listen for intelligible voices, anachronisms and intrusive transients before approval.
+2. With the web host in maintenance mode, pass `--install-soundscapes <folder>/index.json` for an approved release. The installer validates metadata, file bounds, MP3 headers and hashes, and commits the pack atomically. Reinstalling the same files leaves existing entries intact. An approval withdrawal or conflicting metadata causes a rollback.
+3. Use `--sound-gaps <book-id> <new-report-file>` for a local review of a published edition. This command requests no new recordings and makes no placement changes. Studio saves `sound-review-import.json` at import and a private report for the build and publication. The gap review fits two centroids from reviewed and unassigned requests within the edition. With little evidence, it uses coverage rules. An unassigned request is not a negative review.
+
+Each approved mix has a `soundscape:v1` tag and exactly one setting, layer and time. Weather, trigger and material restrict eligibility. A `continues` tag links a loop to a previously approved recording ID. It never grants access to the earlier recording. Keep these tags out of generic automatic Foley matching. Test the browser with `python tests/browser/living_soundscape.py`.
+
 ## Staging simultaneous walkers
 
 A version 1 sound sheet assigns approved Studio recordings to individual moments of one published edition. This leaves chapter and edition recordings in control where the author has supplied them. Store the sheet outside the source tree. Apply it with `dotnet run --project src/Numa.Web -- --apply-sound-sheet <path>`. The complete set replaces that edition’s previous sound assignments in one transaction. The command keeps readings and the story package unchanged. A new edition needs a new check against its text and digest.
@@ -145,4 +189,4 @@ python tests/browser/cinematic_reading.py
 
 For publication verification use an empty disposable loopback `numa_reader_test` database with the Numa role and schema. Run `Numa.Checks --foley-publication <port> <edition-folder> <sheet-path>`, then `python tests/browser/foley_review.py <Studio.dll> <port> <edition-folder>` on that same test database. These checks use the real placement IDs with bundled test audio. They never require a provider key.
 
-The sound continuity check exercises 240 weather and movement turns on three independent branches. The current *Nika* check covers the opening, other viewpoints and delayed consequences. The audio checks also cover the library fan and rain on the roof. Historical gate and arc checks use the 2.5.9 fixture that contains those routes.
+The sound continuity check exercises 240 weather and movement turns on three independent branches. The current *Nika* check covers the opening, other viewpoints and delayed consequences. The audio checks also cover the library fan and rain on the roof.

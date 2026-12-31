@@ -66,13 +66,20 @@ internal static class LinkedProfileAuthorChecks
             Check.That(await store.LoadAuthorProfilesAsync(book, default) is { Revision: 0, Points.Count: 0 } &&
                 !File.Exists(path), "A new linked profile can be inspected without creating a source file.");
             var estimate = point with { Duration = ProfileDuration.UntilNextPoint, Value = 68,
-                Evidence = "Ollama estimate · The pilot checks the tide.", ThroughChapter = 1 };
+                Evidence = "Llama estimate · The pilot checks the tide.", ThroughChapter = 1 };
             var batch = new ProfileEstimateBatch("pilot", null, 1, [estimate]);
             var winners = await Task.WhenAll(store.StoreEstimatesAsync(book, "first", batch, default),
                 Store(path).StoreEstimatesAsync(book, "later", batch with { Points = [estimate with { Value = 24 }] }, default));
             Check.That(winners[0].Points.SequenceEqual(winners[1].Points) &&
                 await store.LoadAuthorProfilesAsync(book, default) is { Revision: 0, Points.Count: 0 },
                 "Concurrent approvals keep a single winner without consuming a manual revision.");
+            var other = book with { Book = new() { Id = "port", Edition = book.Book.Edition, Scenes = book.Book.Scenes } };
+            var otherStore = new LinkedProfileAuthors(fallback, new ConfigurationBuilder().AddInMemoryCollection(
+                new Dictionary<string, string?> { ["Numa:Studio:ProfileSources:port"] = path }).Build(), host);
+            var prior = await File.ReadAllTextAsync(path);
+            Check.That((await otherStore.LoadEstimatesAsync(other, "first", default)).Count == 0 &&
+                (await store.LoadEstimatesAsync(book with { Digest = new string('B', 64) }, "first", default)).Count == 0 &&
+                await File.ReadAllTextAsync(path) == prior, "Linked approvals require the exact book ID and digest.");
             var saved = await store.SaveAuthorProfilesAsync(book, 0, [point], default);
             var directed = new ProfileEstimateBatch("pilot", "mate", 1, [estimate with { TargetId = "mate" }]);
             await Store(path).StoreEstimatesAsync(book, "new-model", directed, default);
@@ -183,7 +190,7 @@ internal static class LinkedProfileAuthorChecks
             "Cancelled analysis cannot modify the linked project.");
         Check.That(ReferenceEquals(next, await reader.LoadEstimatesAsync(edition, "model-b", default)),
             "A failed or cancelled write leaves the prior source unchanged.");
-        var estimate = Batch(514).Points[0] with { Trait = "recklessness", Evidence = "Ollama estimate · The pilot stops." };
+        var estimate = Batch(514).Points[0] with { Trait = "recklessness", Evidence = "Llama estimate · The pilot stops." };
         var fresh = new ProfileEstimateBatch("pilot", null, 514, [estimate]);
         var greed = estimate with { Trait = "greed", Value = 15, Evidence = "Editorial interpretation · The pilot refuses a bribe." };
         await writer.StoreApprovedAsync(edition, "model", [fresh], default);

@@ -11,8 +11,8 @@ internal static class BookmarkChecks
         using var http = new HttpClient(provider);
         var (writer, menus) = ProviderStub.Services(http, false);
         var store = new MemoryStore();
-        var reader = new ReaderLibrary(catalog, store, await store.BookOwnerAsync("marks", "gold-rush"), writer, menus);
-        var start = await reader.StartAsync("gold-rush", "as-karla-reich");
+        var reader = new ReaderLibrary(catalog, store, await store.BookOwnerAsync("marks", Program.NikaId), writer, menus);
+        var start = await reader.StartAsync(Program.NikaId, "as-karla-reich");
         var first = await reader.ChooseAsync(start.Id, start.Revision, "view-karla-reich-1-a", start.SubmissionId);
         Task<ReadingView> Continue() => reader.ChooseAsync(first.Id, first.Revision, "view-karla-reich-2-a", first.SubmissionId);
         var later = await Continue();

@@ -1,0 +1,47 @@
+@page "/administration/operations"
+@implements IDisposable
+@inject ServiceOperations OperationsService
+
+<PageTitle>Service operations · Numa</PageTitle>
+<section class="numa-panel service-operations">
+    <h1>Service operations</h1>
+    <p class="desk-note">A read-only snapshot of this service. Individual readings and prompts stay private.</p>
+    <button type="button" class="button button-secondary" disabled="@busy" @onclick="Refresh">Refresh snapshot</button>
+    <p role="status">@status</p>
+    @if (report is not null)
+    {
+        <OperationsSummary Report="report" />
+    }
+</section>
+@code {
+    private OperationsReport? report;
+    private readonly CancellationTokenSource lifetime=new();
+    private bool busy;
+    private string? status;
+    protected override Task OnInitializedAsync()=>Refresh();
+    private async Task Refresh()
+    {
+        if (busy) return;
+        busy=true;
+        report=null;
+        status="Checking administrator access…";
+        using var request=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        request.CancelAfter(TimeSpan.FromSeconds(15));
+        try
+        {
+            var next=await OperationsService.InspectAsync(request.Token);
+            request.Token.ThrowIfCancellationRequested();
+            report=next;
+            status=$"Updated {report.At:yyyy-MM-dd HH:mm:ss} UTC";
+        }
+        catch (UnauthorizedAccessException) { status="Sign in as an administrator to view this report."; }
+        catch (Exception ex) when (ex is OperationCanceledException or System.Data.Common.DbException or TimeoutException or InvalidOperationException or InvalidDataException)
+        { status="The snapshot is unavailable. Check the service and try again."; }
+        finally { busy=false; }
+    }
+    public void Dispose()
+    {
+        lifetime.Cancel();
+        lifetime.Dispose();
+    }
+}

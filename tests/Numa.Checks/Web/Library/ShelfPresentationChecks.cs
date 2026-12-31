@@ -12,7 +12,7 @@ internal static class ShelfPresentationChecks
 {
     internal static async Task RunAsync(BookCatalog catalog)
     {
-        var book = catalog.Current("gold-rush");
+        var book = catalog.Current(Program.NikaId);
         var saved = DateTimeOffset.UtcNow;
         var entry = new RunCard(Guid.NewGuid(), book.Book.Id, book.Book.Title, "The side gate", saved, false)
         {

@@ -13,7 +13,7 @@ from studio_sounds import host
 
 SCENE = "role.source-narrator.69"
 KEY = "heels:2156"
-BOOK = "gold-rush"
+BOOK = "nika"
 where = f"book_id='{BOOK}' AND scene_id='{SCENE}' AND event_key='{KEY}'"
 
 

@@ -1,0 +1,43 @@
+@namespace Numa.Web.Components
+@inject IJSRuntime JS
+
+<CascadingValue Value="this" IsFixed="true">
+    @ChildContent
+</CascadingValue>
+
+@* Keep both the picture and its sound alive across the change of route. *@
+<dialog class="reading-intro" aria-label="Book teasers">
+    <div class="intro-pictures"></div>
+    <div class="intro-subtitles" dir="auto"></div>
+    <TeaserSound />
+    <button type="button" class="button intro-skip" autofocus>Skip</button>
+</dialog>
+
+@code {
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
+    private Guid? confirmedReading;
+
+    internal async Task StartAsync(ReadingView reading)
+    {
+        await PlayAsync(JS, reading.OpeningTeasers);
+        confirmedReading = reading.RequiresAgeConfirmation ? reading.Id : null;
+    }
+
+    // Only the just-confirmed reading can consume this handoff. A saved URL
+    // or a new circuit still goes through the reader's own age check.
+    internal bool TakeConfirmation(Guid readingId)
+    {
+        var confirmed = confirmedReading;
+        confirmedReading = null;
+        return confirmed == readingId;
+    }
+
+    internal static async Task PlayAsync(IJSRuntime js, IReadOnlyList<BookTeaser> teasers)
+    {
+        if (teasers.Count == 0) return;
+        // Only wait until the first picture covers the outgoing page.
+        // The browser runs the rest of the sequence while the reader opens.
+        try { await js.InvokeVoidAsync("numaIntro", (object)teasers); }
+        catch (JSException) { /* Optional media must never prevent entry. */ }
+    }
+}

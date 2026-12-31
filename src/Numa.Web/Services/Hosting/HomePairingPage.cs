@@ -31,21 +31,21 @@ internal static class HomePairingPage
               <meta name="viewport" content="width=device-width, initial-scale=1">
               <title>Connect to Numa</title>
               <style>
-                * { box-sizing:border-box }
+                {{ReviewStyles.Css}}
                 body { margin:0; min-height:100vh; display:grid; place-items:center; padding:5vh 6vw;
-                  background:#f7f9fc; color:#17324f; font:clamp(18px,1.55vw,52px)/1.45 "Segoe UI",Arial,sans-serif }
+                  background:var(--paper); color:var(--navy); font:clamp(18px,1.55vw,52px)/1.45 var(--sans) }
                 main { width:min(100%,24em); text-align:center }
                 header { display:flex; align-items:center; gap:.68em; justify-content:center }
-                h1 { margin:1.15em 0 .4em; font:normal 1.9em/1.1 Georgia,serif; letter-spacing:-.025em }
+                h1 { margin:1.15em 0 .4em; font:normal 1.9em/1.1 var(--serif); letter-spacing:-.025em }
                 label { display:block; margin:0 auto 1.3em; max-width:20em }
-                input,button { display:block; width:100%; font:inherit; border-radius:.4em; padding:.6em; color:inherit }
-                input { background:white; border:2px solid #6c849d; text-align:center; font-size:1.4em;
+                input,button { display:block; width:100%; font:inherit; border-radius:var(--radius); padding:.6em; color:inherit }
+                input { background:var(--surface); border:2px solid var(--control-line); text-align:center; font-size:1.4em;
                   font-variant-numeric:tabular-nums; letter-spacing:.22em; padding-left:.82em }
-                button { margin-top:.85em; border:0; cursor:pointer; font-weight:600; color:white; background:#17324f }
-                a { display:inline-block; padding:.45em .75em; margin-bottom:1em; color:#154e8c; font-weight:600 }
-                :focus { outline:.16em solid #2273bb; outline-offset:.14em }
-                p { margin:1em 0 0; color:#993221 }
-                small { display:block; margin-top:1.15em; color:#425e7a }
+                button { margin-top:.85em; border:0; cursor:pointer; font-weight:600; color:var(--on-action); background:var(--navy) }
+                a { display:inline-block; padding:.45em .75em; margin-bottom:1em; color:var(--navy); font-weight:600 }
+                :focus { outline:.16em solid var(--focus-ring); outline-offset:.14em }
+                p { margin:1em 0 0; color:var(--red-ink) }
+                small { display:block; margin-top:1.15em; color:var(--muted) }
               </style>
             </head><body>
               <main>

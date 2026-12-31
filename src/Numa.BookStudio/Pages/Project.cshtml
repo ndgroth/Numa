@@ -13,10 +13,23 @@
         return string.Join(", ", ranges);
     }
 }
-@{ var p=Model.Book; var status=Model.Status; ViewData["Title"]=p.Title; }
+@{ var personal = HttpContext.Features.Get<PersonalStudio>() is not null; var p=Model.Book; var status=Model.Status; ViewData["Title"]=p.Title; }
+@if (Model.EditingPolicy)
+{
+    ViewData["Title"] = $"Narrative intelligence · {p.Title}";
+    <partial name="ProjectPolicy" model="Model" />
+    return;
+}
 <div class="intro"><p class="kicker">Manuscript</p><h1>@p.Title</h1><p>@if(p.Pages > 0){<text>@p.Pages.ToString("N0") pages · </text>}@p.Chapters sections <span>·</span> @p.Paragraphs.ToString("N0") source paragraphs</p></div>
 <div class="actions review-entry">
-    <a class="button secondary" asp-page="/Review" asp-route-id="@p.Id">Book Review</a>
+    @if (!personal)
+    {
+        <a class="button secondary" asp-page="/Review" asp-route-id="@p.Id">Book Review</a>
+    }
+    else if (p.Build is not null)
+    {
+        <a class="button" asp-page="/Preview" asp-route-id="@p.Id">Play draft</a>
+    }
     @if (Model.Playtest?.Editorial is { Version:1 } && p.Build == p.Draft)
     {
         <a class="button secondary" asp-page="/Review" asp-route-id="@p.Id" asp-route-tab="quality" asp-fragment="editorial">Editorial priorities</a>
@@ -27,6 +40,7 @@
     }
     @if (p.Draft != null)
     {
+        <a class="button secondary" asp-page-handler="AuthorPolicy" asp-route-id="@p.Id">Narrative intelligence</a>
         <a class="button secondary" asp-page="/Participation" asp-route-id="@p.Id">Review participation</a>
         <a class="button secondary" asp-page="/ManuscriptDialogue" asp-route-id="@p.Id">Manuscript dialogue</a>
         <a class="button secondary" asp-page="/Conversations" asp-route-id="@p.Id">Review conversations</a>
@@ -115,7 +129,30 @@ else if(p.CastDigest != null){<p class="notice">The cast ZIP is saved with this 
         </div>
     </section>
 }
-<div class="columns"><section class="paper"><h2>Edition settings</h2>
+<div class="columns">
+@if (personal)
+{
+    <section class="paper">
+        <h2>Private draft</h2>
+        <p>@p.Author · Edition @p.Edition</p>
+        <p>Edit and play your draft here. Saving leaves your Library edition, readings and catalogue submission unchanged.</p>
+        @if (Model.Draft is { } draft)
+        {
+            <div class="actions">
+                <a class="button secondary" asp-page="/Edit" asp-route-id="@p.Id" asp-route-kind="setting">Edit setting</a>
+                @if (draft.Cast.Count > 0) { <a class="button secondary" href="#studio-cast">Characters (@draft.Cast.Count)</a> }
+                @if (draft.Scenes.Count > 0) { <a class="button secondary" href="#scenes">Scenes (@draft.Scenes.Count)</a> }
+            </div>
+        }
+        else
+        {
+            <p>The original source is available. To resume editing on this device, import your saved draft below.</p>
+        }
+    </section>
+}
+else
+{
+<section class="paper"><h2>Edition settings</h2>
 <form method="post"><div class="pair"><label>Title<input name="title" value="@p.Title" maxlength="200" required/></label><label>Author<input name="author" value="@p.Author" maxlength="160" required/></label></div>
 <label>Featured characters<input name="viewpoints" value="@p.Viewpoints" maxlength="1000" placeholder="Optional names to feature first. Other characters with source-backed routes remain playable."/></label>
 <label>Setting and period<textarea name="period" maxlength="1200" placeholder="Optional. Add a date, region or material constraint the adaptation should respect.">@p.Period</textarea></label>
@@ -141,12 +178,13 @@ else if(p.CastDigest != null){<p class="notice">The cast ZIP is saved with this 
 <div class="actions"><button asp-page-handler="Complete" disabled="@status.Busy">@(Model.Revision is null ? "Generate complete illustrated book" : "Build revised edition")</button>
 @if (Model.Revision is null) { <button class="secondary" asp-page-handler="Generate" disabled="@status.Busy">Adapt selected sections</button> }
 <button class="secondary" asp-page-handler="Save" disabled="@status.Busy">Save settings</button></div></form></section>
+}
 <aside class="paper summary"><h2>Adaptation</h2><div id="progress" data-url="@Url.Page("/Project","Progress",new{id=p.Id})" data-busy="@status.Busy.ToString().ToLowerInvariant()"><strong id="stage">@status.Stage</strong><p id="detail">@status.Detail</p><small id="counts">@(status.Total>0 ? $"{status.Completed} / {status.Total}" : "")</small></div>
-@if(status.Busy){<form method="post" asp-page-handler="Pause"><button class="secondary">Pause</button></form>}
-@if(Model.ResumeToken is {} token){<form method="post" asp-page-handler="Resume"><input type="hidden" name="expected" value="@token"/><input type="hidden" name="expectedDraft" value="@p.Draft"/><button class="secondary">Resume import</button></form>}
+@if(!personal && status.Busy){<form method="post" asp-page-handler="Pause"><button class="secondary">Pause</button></form>}
+@if(!personal && Model.ResumeToken is {} token){<form method="post" asp-page-handler="Resume"><input type="hidden" name="expected" value="@token"/><input type="hidden" name="expectedDraft" value="@p.Draft"/><button class="secondary">Resume import</button></form>}
 else if(p.Draft!=null && p.Build==null && !status.Busy){<form method="post" asp-page-handler="Compile"><input type="hidden" name="expected" value="@p.Draft"/><button class="secondary">Prepare saved draft</button></form>}
-@if(p.Build!=null){<a class="button" asp-page="/Preview" asp-route-id="@p.Id">Play draft</a><div><a asp-page-handler="Export" asp-route-id="@p.Id">Download playable edition</a></div>}
-@if(p.Build!=null && p.Published!=p.Build)
+@if(p.Build!=null){@if(!personal){<a class="button" asp-page="/Preview" asp-route-id="@p.Id">Play draft</a>}<div><a asp-page-handler="Export" asp-route-id="@p.Id">Download playable edition</a></div>}
+@if(!personal && p.Build!=null && p.Published!=p.Build)
 {
     <h3>Publication review</h3>
     var review = Model.Publication;
@@ -185,7 +223,7 @@ else if(p.Draft!=null && p.Build==null && !status.Busy){<form method="post" asp-
     }
 }
 @if(p.Published!=null){<p>This project was published as edition @p.Edition.</p>}
-@if (p.Build != null && Model.Publication != null)
+@if (!personal && p.Build != null && Model.Publication != null)
 {
     @if (await Model.CanPublishAsync())
     {
@@ -247,6 +285,13 @@ else if(p.Draft!=null && p.Build==null && !status.Busy){<form method="post" asp-
 }
 @if(Model.Playtest is {} test){
 <details><summary>Import playtest</summary>
+    @if (test.Readiness is { Version: 1 } readiness)
+    {
+        <details data-import-readiness>
+            <summary>Opening choices and media</summary>
+            @foreach (var finding in readiness.Summary()) { <p>@finding</p> }
+        </details>
+    }
     @if (test.Behavior is { } behavior)
     {
         <h3>Character behaviour in this edition</h3>
@@ -477,8 +522,11 @@ else if(p.Draft!=null && p.Build==null && !status.Busy){<form method="post" asp-
 }
 <section class="paper" id="sound-files">
     <h2>Sound files</h2>
+    @if (!personal)
+    {
     <p><a asp-page="/Sounds" asp-route-id="@p.Id">Open sound library</a> to generate, review and assign recordings to this manuscript.</p>
       <p class="hint">Publication carries matching Foley placements forward. <a asp-page="/FoleyReview" asp-route-bookId="@p.BookId">Review unmatched placements</a> if a passage has changed.</p>
+    }
     @{ var recordings = Model.Recordings; }
     <link rel="stylesheet" href="~/recordings.css" asp-append-version="true" />
     <script type="module" src="~/recordings.js" asp-append-version="true"></script>
@@ -573,13 +621,13 @@ else if(p.Draft!=null && p.Build==null && !status.Busy){<form method="post" asp-
         <ul>@foreach(var item in evidence){<li>@item.Aspect · <a asp-page="/Source" asp-route-id="@p.Id" asp-route-paragraph="@item.Source.ParagraphId" asp-fragment="@item.Source.ParagraphId">Section @item.Chapter · @item.Source.ParagraphId</a></li>}</ul>
     }</details>
 }
-<a asp-page="/Edit" asp-route-id="@p.Id" asp-route-kind="setting">Edit setting and period</a><ul>@foreach(var rule in d.Setting?.Constraints ?? []){<li>@rule</li>}</ul>
+<a id="edit-setting-0" asp-page="/Edit" asp-route-id="@p.Id" asp-route-kind="setting">Edit setting and period</a><ul>@foreach(var rule in d.Setting?.Constraints ?? []){<li>@rule</li>}</ul>
 @{
     var sourceOrder = Model.Source.Chapters.SelectMany(ch => ch.Paragraphs.Select(par => (par.Id, ch.Number)))
         .Select((par, i) => (par.Id, par.Number, Order:i)).ToDictionary(par => par.Id);
     var castNames = (d.Cast ?? []).DistinctBy(c=>c.Id).ToDictionary(c=>c.Id,c=>c.Name);
 }
-<h2>Cast</h2>
+<h2 id="studio-cast">Cast</h2>
 @if (d.CastReview is { } check)
 {
     <div class="paper">
@@ -631,9 +679,9 @@ else if(p.Draft!=null && p.Build==null && !status.Busy){<form method="post" asp-
     </p>
 }
 @if(c.Phases.Count>0){<ol class="profile-timeline">@foreach(var phase in c.Phases.OrderBy(x=>x.Chapter)){<li><strong>Section @phase.Chapter</strong> @phase.Disposition
-<a asp-page="/Source" asp-route-id="@Model.Book.Id" asp-route-paragraph="@phase.Evidence.ParagraphId" asp-fragment="@phase.Evidence.ParagraphId">View source</a></li>}</ol>}<a asp-page="/Edit" asp-route-id="@p.Id" asp-route-kind="cast" asp-route-index="@d.Cast!.IndexOf(c)">Edit profile</a>@foreach(var e in c.Evidence??[]){<blockquote>@e.Quote <small><a asp-page="/Source" asp-route-id="@Model.Book.Id" asp-route-paragraph="@e.ParagraphId" asp-fragment="@e.ParagraphId">@e.ParagraphId · View source</a></small></blockquote>}</details>}</div>
+<a asp-page="/Source" asp-route-id="@Model.Book.Id" asp-route-paragraph="@phase.Evidence.ParagraphId" asp-fragment="@phase.Evidence.ParagraphId">View source</a></li>}</ol>}<a id="edit-cast-@d.Cast!.IndexOf(c)" asp-page="/Edit" asp-route-id="@p.Id" asp-route-kind="cast" asp-route-index="@d.Cast!.IndexOf(c)">Edit profile</a>@foreach(var e in c.Evidence??[]){<blockquote>@e.Quote <small><a asp-page="/Source" asp-route-id="@Model.Book.Id" asp-route-paragraph="@e.ParagraphId" asp-fragment="@e.ParagraphId">@e.ParagraphId · View source</a></small></blockquote>}</details>}</div>
 <h2 id="scenes">Scenes</h2><form method="get" action="#scenes" class="role-filter"><label>Follow a character<select name="role"><option value="">All viewpoints</option>@foreach(var role in (d.Cast??[]).Where(c=>(d.Scenes??[]).Any(s=>s.Viewpoint==c.Id))){<option value="@role.Id" selected="@(role.Id==Model.Role)">@role.Name</option>}</select></label><button class="secondary">Show scenes</button></form>
-@foreach(var s in Model.Scenes.Skip((Model.ScenePage-1)*10).Take(10)){<details class="scene"><summary>@s.Title @if(s.ReviewFindings?.Count>0){<strong> · Needs review</strong>} <small>Section @s.Chapter · @(d.Cast?.FirstOrDefault(c=>c.Id==s.Viewpoint)?.Name ?? s.Viewpoint)</small></summary><a asp-page="/Edit" asp-route-id="@p.Id" asp-route-kind="scene" asp-route-index="@d.Scenes!.IndexOf(s)">Edit scene and details</a>@foreach(var finding in s.ReviewFindings??[]){<p class="notice">@finding</p>}<p>@s.Passage</p><p>@string.Join(" · ",s.Traits??[])</p>@foreach(var detail in s.Details??[]){<p><b>@detail.Name</b> <small>@detail.Basis</small><br/>@detail.Description</p>}
+@foreach(var s in Model.Scenes.Skip((Model.ScenePage-1)*10).Take(10)){<details class="scene"><summary>@s.Title @if(s.ReviewFindings?.Count>0){<strong> · Needs review</strong>} <small>Section @s.Chapter · @(d.Cast?.FirstOrDefault(c=>c.Id==s.Viewpoint)?.Name ?? s.Viewpoint)</small></summary><a id="edit-scene-@d.Scenes!.IndexOf(s)" asp-page="/Edit" asp-route-id="@p.Id" asp-route-kind="scene" asp-route-index="@d.Scenes!.IndexOf(s)">Edit scene and details</a>@foreach(var finding in s.ReviewFindings??[]){<p class="notice">@finding</p>}<p>@s.Passage</p><p>@string.Join(" · ",s.Traits??[])</p>@foreach(var detail in s.Details??[]){<p><b>@detail.Name</b> <small>@detail.Basis</small><br/>@detail.Description</p>}
 @if(s.Capabilities is { } capability){
     <h3>What this character can do</h3>
     <ul>

@@ -145,7 +145,9 @@ internal sealed partial class BookReviewRecords
             yield return F("Instrumental music",$"{music.Theme} · {music.Mood} · tension {music.Tension:0.##}");
         static string Conditions(MediaCondition? when) => when == null ? "" : Join(
             when.Facts.Concat((when.Wearing ?? []).Select(key=>$"Wearing {key}")).Concat(when.Situations.Select(p=>$"{p.Key} = {p.Value}"))
-                .Concat(when.Items.Select(p=>$"{p.Key} = {p.Value}")).Append(when.Environment).OfType<string>());
+                .Concat(when.Items.Select(p=>$"{p.Key} = {p.Value}"))
+                .Concat((when.Vacated ?? []).Select(id=>$"Moved from its place · {id}"))
+                .Append(when.Posture).Append(when.Feeling).Append(when.Environment).OfType<string>());
         static string Position(SoundPosition p) => $"{p.Metres} m, {p.Material}, pan {p.Pan}";
         foreach (var voice in media.Voices)
             yield return F("Speech delivery",Join(new[] {voice.CharacterId, voice.Delivery,

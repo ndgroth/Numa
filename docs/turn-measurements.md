@@ -19,8 +19,6 @@ The [benchmark](../tests/Numa.Checks/Performance/TurnBudgetChecks.cs) prints med
 | Nika 1.10.0 | Typed | 0.157 | 0.102 | 0.204 | 0.138 | 8,580 |
 | Tom Sawyer 1.3.0 | Prepared | 0.720 | 0.606 | 1.211 | 0.808 | 76,291 |
 | Tom Sawyer 1.3.0 | Typed | 0.901 | 0.655 | 1.399 | 0.859 | 76,378 |
-| War and Peace 1.3.0 | Prepared | 0.830 | 0.609 | 1.362 | 0.800 | 56,182 |
-| War and Peace 1.3.0 | Typed | 0.900 | 0.602 | 1.378 | 0.845 | 56,269 |
 
 The change reused validated scene, chapter and cast indexes and the current eligible action list for typed matching. Commitment still checks the action against the actual reading. Offline requests, retries, tokens, cost and text mismatches were zero before and after. Serialized sizes were unchanged.
 

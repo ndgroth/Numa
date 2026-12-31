@@ -55,7 +55,7 @@
                 {
                     var currentVisit = checkpoint == browser.Current;
                     <li @key="(slot, checkpoint.Turn)">
-                        <button type="button" @ref="buttons[slot]" aria-current="@(currentVisit ? "step" : null)"
+                        <button type="button" class="numa-row" @ref="buttons[slot]" aria-current="@(currentVisit ? "step" : null)"
                                 @onclick="() => Revisit.InvokeAsync(checkpoint.Turn)">
                             <strong>Chapter @View.ChapterLabel(checkpoint.Chapter)@(currentVisit ? " · Current" : "")</strong>
                             <small>

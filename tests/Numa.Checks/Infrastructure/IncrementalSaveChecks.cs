@@ -19,7 +19,7 @@ internal static class IncrementalSaveChecks
         var (writer,menus)=ProviderStub.Services(http,false);
         var owner="journal-check-"+Guid.NewGuid().ToString("N");
         ReaderLibrary Reader(IReadingStore store)=>new(catalog,store,new TestIdentity(owner),writer,menus);
-        var book=catalog.Current("gold-rush");
+        var book=catalog.Current(Program.NikaId);
         var save=PreviewNavigation.Open(book,book.StartReading(null));
         var id=save.State.Id;
         await a.WriteAsync(owner,book,save,null);

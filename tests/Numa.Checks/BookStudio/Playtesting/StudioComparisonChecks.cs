@@ -63,31 +63,38 @@ internal static class StudioComparisonChecks
 
     internal static async Task GoldRushAsync(BookCatalog current)
     {
-        var edition = current.Current("gold-rush");
-        const string role = "cast-9baf3a40312f";
-        const string decision = "role." + role + ".90";
-        var targetChapter = edition.Scene(decision).Chapter;
-        var max = await MatchedHistory.SearchRouteAsync(edition, role, decision + ".choice.1", decision + ".choice.2",
-            default, chapter: targetChapter, targetScene: decision);
-        Check.That(max.Comparison is { Result: { Reloaded: true, Elapsed: { } } result } pair && pair.Chapter == targetChapter &&
-            pair.Options.Count >= 2 && pair.First.Id == decision + ".choice.1" && pair.Second.Id == decision + ".choice.2" &&
+        var edition = current.Current(Program.NikaId);
+        // Richard's penultimate scene is within the bounded Studio approach.
+        // Use the reader's actual pair. Continue and legacy memories are controls.
+        var richard = edition.Book.Characters.Single(c => c.Name == NikaPlaytest.Richard);
+        var targetChapter = edition.TotalChapters - 1;
+        var late = await MatchedHistory.SearchRouteAsync(edition, richard.Id, null, null, default, chapter: targetChapter);
+        Check.That(late.Comparison is { Result: { Reloaded: true, Elapsed: { } } result } pair && pair.Chapter == targetChapter &&
+            pair.Options.Count >= 2 && pair.First.Id != pair.Second.Id &&
+            pair.Options.Contains(pair.First) && pair.Options.Contains(pair.Second) && pair.Approach.Count > 0 &&
             result.Steps.Any(step => step.Chapter == edition.TotalChapters) && pair.Approach.All(step => step.Label.Length > 0),
-            "compare both options at Max's late decision through the final chapter");
-        var karla = await MatchedHistory.SearchRouteAsync(edition, "karla-reich", "view-karla-reich-1-a",
-            "view-karla-reich-1-b", default, targetScene: "view-karla-reich-1");
-        Check.That(karla.Comparison is { Result: { Reloaded: true, Elapsed: { } } later } &&
-            later.VerifiedChoices.Any(c => c.ActionId == "view-karla-reich-4-recall" &&
-                c.Branch == "control" && later.Steps[c.Step].Chapter == 30) &&
+            "compare both options at Richard's late decision through the final chapter");
+        var gate = edition.Book.Scenes.Single(s => s.Actions.Any(a => a.Label == "Show him how little lift it needs"));
+        var show = gate.Actions.Single(a => a.Label == "Show him how little lift it needs");
+        var feel = gate.Actions.Single(a => a.Label == "Have Max feel where the latch catches");
+        var callback = edition.Book.Scenes.Where(s => s.ViewpointId == gate.ViewpointId && s.Chapter > gate.Chapter)
+            .SelectMany(s => s.Actions.Where(a => a.Requires.Intersect(show.Add).Any()).Select(a => (Scene: s, Action: a)))
+            .Single();
+        var graham = await MatchedHistory.SearchRouteAsync(edition, gate.ViewpointId, show.Id, feel.Id,
+            default, targetScene: gate.Id);
+        Check.That(graham.Comparison is { Result: { Reloaded: true, Elapsed: { } } later } &&
+            later.VerifiedChoices.Any(c => c.ActionId == callback.Action.Id && c.Step > 0 &&
+                c.Branch == "control" && later.Steps[c.Step].Chapter == callback.Scene.Chapter) &&
             ComparisonTrace.Inspect(later.Steps).Changed > 0,
-            "verify Karla's chapter 30 callback from the same opening on two paths");
-        foreach (var route in new[] { max.Comparison!, karla.Comparison! })
+            "only Graham's demonstration at the gate makes the later roadside gesture available");
+        foreach (var route in new[] { late.Comparison!, graham.Comparison! })
         {
             var replay = await ReplayAsync(edition, route);
             Check.That(replay.Passed && replay.Checkpoints == route.Result.Steps.Count &&
                 replay.VerifiedChoices == route.Result.VerifiedChoices.Count,
                 $"Nika evidence reproduces each checkpoint and exclusive choice: {replay.Failure}");
         }
-        Console.WriteLine($"Passed Studio comparisons of Max's chapter {targetChapter} decision and Karla's chapter 30 callback.");
+        Console.WriteLine($"Passed Studio comparisons of Richard's chapter {targetChapter} decision and Graham's chapter {callback.Scene.Chapter} callback.");
     }
 
     private static async Task DetourReplayAsync()

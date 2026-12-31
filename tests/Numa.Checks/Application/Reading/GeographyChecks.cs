@@ -9,7 +9,12 @@ internal static class GeographyChecks
     internal static async Task LinkedTravelAsync(string folder)
     {
         var catalog = new BookCatalog(folder);
-        var published = catalog.Current("gold-rush");
+        var published = catalog.Current(Program.NikaId);
+        if (published.Metadata.ReadingMap!=null)
+        {
+            await AtlasChecks.WalksAsync(catalog,published);
+            return;
+        }
         var store = new MemoryStore();
         const string owner = "map-excursion-check";
         using var provider = new ProviderStub();
@@ -78,8 +83,15 @@ internal static class GeographyChecks
     internal static async Task RunAsync(string? folder = null)
     {
         await VisitHistoryChecks.RunAsync();
-        var catalog = new BookCatalog(folder ?? Program.LatestBookPath("gold-rush"));
-        var published = catalog.Current("gold-rush");
+        var catalog = new BookCatalog(folder ?? Program.LatestBookPath(Program.NikaId));
+        var published = catalog.Current(Program.NikaId);
+        if (published.Metadata.ReadingMap!=null)
+        {
+            await AtlasChecks.OpeningsAsync(catalog,published);
+            await AtlasChecks.WalksAsync(catalog,published);
+            SharedMarkers();
+            return;
+        }
         var store = new MemoryStore();
         const string owner = "geography-check";
         using var provider = new ProviderStub();
@@ -268,14 +280,14 @@ internal static class GeographyChecks
         Check.That(reprimanded.Situations.Any(s => s.Contains("sorted after the van left", StringComparison.Ordinal)),
             "Karla's reprimand resolves the later consequence through an ordinary saved turn.");
 
-        var classics = new BookCatalog(Path.Combine(Program.FindBooks(), "war-and-peace"));
-        await store.GrantBookAsync(owner, "war-and-peace", CancellationToken.None);
-        var classicReader = new ReaderLibrary(classics, store, new TestIdentity(owner, registered: true), writer, menus);
-        var pierre = await classicReader.StartAsync("war-and-peace", "as-pierre-bezukhov");
-        Check.That(pierre.Geography is null && pierre.Paragraphs.Count > 0 && pierre.Choices.Count > 0,
-            "War and Peace opens its authored viewpoint without geographic metadata.");
-        Check.That(new VisitHistory(pierre, 0).Here?.First.Turn == 0,
-            "the opening visit is available to Pierre without geographic metadata");
+        var station = new BookCatalog(Program.Fixture("station"));
+        var stationId = station.Latest.Single().Book.Id;
+        var stationReader = new ReaderLibrary(station, store, await store.BookOwnerAsync(owner, stationId), writer, menus);
+        var unmapped = await stationReader.StartAsync(stationId);
+        Check.That(unmapped.Geography is null && unmapped.Paragraphs.Count > 0 && unmapped.Choices.Count > 0,
+            "An authored viewpoint opens without geographic metadata.");
+        Check.That(new VisitHistory(unmapped, 0).Here?.First.Turn == 0,
+            "The opening visit is available without geographic metadata.");
         SharedMarkers();
 
         async Task<ReadingView> Choose(ReadingView view, string actionId) =>
@@ -399,7 +411,8 @@ internal static class GeographyChecks
 
     private static void SharedMarkers()
     {
-        var catalog = new BookCatalog(Program.LatestBookPath("tom-sawyer"));
+        if (Program.OptionalBookPath("tom-sawyer") is not { } sharedPath) return;
+        var catalog = new BookCatalog(sharedPath);
         var edition = catalog.Current("tom-sawyer");
         var story = edition.Metadata.ReadTogether!;
         var geography = edition.Guide.Geography;

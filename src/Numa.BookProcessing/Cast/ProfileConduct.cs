@@ -68,7 +68,7 @@ public static partial class ProfileConduct
                     }
                 }
                 results[key] = new(actor, target, cue.Trait, scene.Chapter, minute, cue.Value, true,
-                    "Conduct estimate · " + excerpt, route, scene.Chapter);
+                    "Conduct estimate · " + excerpt, route, scene.Chapter) { IsObservation = true };
             }
 
             int clock = 0;

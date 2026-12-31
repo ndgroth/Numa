@@ -30,11 +30,9 @@ internal sealed class EncounterIndex
                 book.FindScene(action.To) is not { Ending: false } destination ||
                 destination.ViewpointId != scene.ViewpointId) continue;
 
-            string[] Facts(string kind) => action.Add.Where(id => book.FactsById[id].Kind == kind).Take(2).ToArray();
-            if (Facts("knowledge") is not [var knowledge] || Facts("event") is not [var cue]) continue;
-            var fact = book.FactsById[knowledge];
-            if (!FactVisibility.ForViewpoint(fact, scene) || fact.Label.Length is < 3 or > 320 ||
-                !Cited(scene.Passage, fact.Label)) continue;
+            if (CitedKnowledge(book, scene, action) is not { } fact ||
+                action.Add.Where(id => book.FactsById[id].Kind == "event").Take(2).ToArray() is not [var cue]) continue;
+            var knowledge = fact.Id;
 
             var link = new Link(knowledge, cue, fact.Label, scene.Chapter, false);
             if ((ReadingControls.Memory(action) || action.Quiet) && producers[cue] == 1 &&
@@ -48,6 +46,14 @@ internal sealed class EncounterIndex
             index.observations.Add((scene.Id, action.Id), link);
         }
         return index;
+    }
+
+    internal static FactDefinition? CitedKnowledge(BookEdition book, Scene scene, StoryAction action)
+    {
+        if (action.Add.Where(id => book.FactsById[id].Kind == "knowledge").Take(2).ToArray() is not [var id]) return null;
+        var fact = book.FactsById[id];
+        return FactVisibility.ForViewpoint(fact, scene) && fact.Label.Length is >= 3 and <= 320 &&
+            Cited(scene.Passage, fact.Label) ? fact : null;
     }
 
     // A longer passage may retain a complete observation at a paragraph

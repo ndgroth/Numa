@@ -5,7 +5,7 @@
 @{ var reader = (Configuration["Numa:ReaderUrl"] ?? "http://127.0.0.1:5088").TrimEnd('/'); }
 <div class="intro"><p class="kicker">Author workspace</p><h1>Manuscripts</h1>
     <p>For a private book on your own shelf, use <a href="@(reader + "/uploads")">My uploads in Numa</a>. You can submit it for catalogue review after reading it.</p>
-    @if (Model.HasPackageReview)
+    @if (await Model.HasPackageReviewAsync())
     {
         <p><a asp-page="/PublishPackage">Review prepared edition</a> (administrator)</p>
     }
@@ -17,7 +17,8 @@
         <div>
             <p class="kicker">Primary playtest · Edition @edition.Book.Edition</p>
             <h2>@edition.Book.Title</h2>
-            <p>@(edition.Metadata.Author ?? edition.Book.Author) · @edition.Book.Scenes.Select(s => s.Chapter).Distinct().Count() chapters</p>
+            <p>@(edition.Metadata.Author ?? edition.Book.Author) · @{ var chapters = edition.Book.Scenes.Select(s => s.Chapter).Distinct().Count(); }
+                @chapters @(chapters == 1 ? "chapter" : "chapters")</p>
             <div class="actions">
                 <a class="button" asp-page="/Preview" asp-route-id="@edition.Book.Id">Play @edition.Book.Title</a>
                 <a class="button secondary" asp-page="/Review" asp-route-id="@edition.Book.Id">Book Review</a>

@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using System.Net;
 using System.Security.Claims;
 using System.Text;
@@ -214,15 +216,20 @@ internal static class ReaderStartupChecks
     private static async Task ReplicatedKeysAsync()
     {
         var directory = Directory.CreateTempSubdirectory("numa-keyring-check-");
-        WebApplication Replica(string name)
+        WebApplication Replica(string name, bool studio = false)
         {
-            var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Staging });
+            var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = studio ? Environments.Development : Environments.Staging });
             builder.Logging.ClearProviders();
             builder.Configuration.Sources.Clear();
             builder.Configuration.AddInMemoryCollection();
             builder.Configuration["Numa:Hosting:KeyRingPath"] = directory.FullName;
             builder.Configuration["Numa:ReaderCookieApplication"] = name;
-            builder.ConfigureReaderHost();
+            if (studio)
+            {
+                builder.Configuration["Numa:Studio:LocalProfile"] = "true";
+                Numa.BookStudio.StudioPublication.ConfigureReaderKeys(builder, directory.FullName);
+            }
+            else builder.ConfigureReaderHost();
             return builder.Build();
         }
 
@@ -235,11 +242,64 @@ internal static class ReaderStartupChecks
             var ticket = Ticket(first).Protect("fixture");
             await using var second = Replica("reader-fixture");
             Check.That(Ticket(second).Unprotect(ticket) == "fixture", "a new replica can open an existing reader ticket");
-            await using var distinct = Replica("other-fixture");
+            await using var studio = Replica("reader-fixture", studio: true);
+            Check.That(Ticket(studio).Unprotect(ticket) == "fixture", "Studio uses the configured reader key ring");
+            await using var distinct = Replica("other-fixture", studio: true);
             Check.Throws<System.Security.Cryptography.CryptographicException>(() => Ticket(distinct).Unprotect(ticket),
                 "tickets remain scoped to the configured reader application");
         }
         finally { directory.Delete(recursive: true); }
+    }
+
+    private sealed class InterruptedAccount(CancellationTokenSource? abort) : MemoryStore, IReadingStore
+    {
+        public int Reads { get; private set; }
+
+        Task<bool> IReadingStore.IsAccountActiveAsync(string id, int passwordVersion, CancellationToken token)
+        {
+            Reads++;
+            abort?.Cancel();
+            return Task.FromException<bool>(new TaskCanceledException("account validation"));
+        }
+    }
+
+    private static async Task AccountDisconnectAsync()
+    {
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
+        var identity = await new TestIdentity("reviewer", registered: true).GetAuthenticationStateAsync();
+        foreach (var scenario in new[] { "before", "during", "unrelated" })
+        {
+            using var abort = new CancellationTokenSource();
+            var account = new InterruptedAccount(scenario == "during" ? abort : null);
+            await using var services = new ServiceCollection().AddSingleton<IReadingStore>(account).BuildServiceProvider();
+            if (scenario == "before") abort.Cancel();
+            var http = new DefaultHttpContext { RequestServices = services, RequestAborted = abort.Token };
+            var ticket = new AuthenticationTicket(identity.User, ReaderSetup.Scheme);
+            var context = new CookieValidatePrincipalContext(http,
+                new AuthenticationScheme(ReaderSetup.Scheme, null, typeof(CookieAuthenticationHandler)),
+                new CookieAuthenticationOptions(), ticket);
+            try
+            {
+                await ReaderSetup.ValidateAccountAsync(context, builder.Environment);
+                Check.That(scenario != "unrelated" && context.Principal == null && account.Reads == (scenario == "before" ? 0 : 1),
+                    "A disconnected request cannot validate an account or sign out the next request.");
+            }
+            catch (TaskCanceledException) when (scenario == "unrelated" && !abort.IsCancellationRequested) { }
+        }
+    }
+
+    private static async Task StudioAccessAsync()
+    {
+        var store = new MemoryStore();
+        async Task<bool> Allowed(TestIdentity reader) =>
+            await Numa.BookStudio.StudioPublication.CanPublishAsync((await reader.GetAuthenticationStateAsync()).User, store);
+
+        var admin = new TestIdentity("reviewer", registered: true, passwordVersion: 0);
+        Check.That(await Allowed(admin) && !await Allowed(new("reviewer")) && !await Allowed(new("author", registered: true)),
+            "only a signed-in administrator may review a Studio publication");
+        store.PasswordVersion++;
+        Check.That(!await Allowed(admin) && await Allowed(new("reviewer", registered: true, passwordVersion: 1)),
+            "a password reset invalidates the old Studio publishing session");
     }
 
     private static async Task ProfileLaunchAsync()
@@ -327,6 +387,8 @@ internal static class ReaderStartupChecks
         await HostingAsync();
         await HomeReaderChecks.RunAsync();
         await ReplicatedKeysAsync();
+        await StudioAccessAsync();
+        await AccountDisconnectAsync();
         // Production mode prevents the test from starting a local cluster.
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Production });
         builder.Logging.ClearProviders();

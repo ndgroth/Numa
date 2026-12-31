@@ -22,9 +22,9 @@ internal static class BehaviorBaselineChecks
             CancellationToken token) => Task.FromResult<IReadOnlyList<ProfileEstimateBatch>>(
             [
                 new("f", null, 1, [new("f", null, "resourcefulness", 1, 0, 68, true,
-                    "Ollama estimate · local · 68% · Mira repaired the sail with fishing line.", "t1", 1)]),
+                    "Llama estimate · local · 68% · Mira repaired the sail with fishing line.", "t1", 1)]),
                 new("f", null, 2, [new("f", null, "attention", 2, 0, 98, true,
-                    "Ollama estimate · local · 98% · Mira counted the boxes.", "t2", 2)])
+                    "Llama estimate · local · 98% · Mira counted the boxes.", "t2", 2)])
             ]);
 
         public Task<ProfileEstimateBatch> StoreEstimatesAsync(PublishedBook book, string version,
@@ -95,7 +95,7 @@ internal static class BehaviorBaselineChecks
             pair.SpeechSamples == 3 && pair.TypicalWords == 3 && pair.QuestionPercent == 33 &&
             pair.Evidence.Any(e => e.Kind == "gesture" && e.Public && e.Evidence == "Mira nodded to Lio.") &&
             pair.Evidence.Any(e => e.Kind == "reply") && pair.Evidence.All(e => e.Chapter == 1) &&
-            !pair.Evidence.Any(e => e.Evidence.Contains("Bea") || e.Evidence.Contains("Ollama")),
+            !pair.Evidence.Any(e => e.Evidence.Contains("Bea") || e.Evidence.Contains("Llama")),
             "Only completed actions and fully read passages count. Private ratings and speech require their own attribution.");
         Check.That(ProfileTimeline.BehaviorBaseline(book, arrived, "f", "b").Typical("trust") == 20 &&
             ProfileTimeline.BehaviorBaseline(book, arrived, "o", "f").Samples == 0 &&

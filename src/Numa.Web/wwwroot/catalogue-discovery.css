@@ -45,20 +45,14 @@
 
 /* Personal imports */
 .manuscript-form[hidden] { display: none; }
-.upload-source {
-    display: flex; padding: 3px; border: 1px solid var(--line); border-radius: 7px;
-    background: var(--surface); align-self: center;
-}
-.upload-source button, .free-books-pages button, .free-book-select {
+.upload-source { align-self: center; }
+.free-books-pages button, .free-book-select {
     display: inline-flex; gap: .55rem; align-items: center; justify-content: center;
     border: 0; border-radius: 4px; background: transparent; color: var(--navy);
     min-height: 44px; padding: .5rem 1rem; font: 650 .9rem/1.3 var(--sans);
 }
-.upload-source button:hover, .free-books-pages button:enabled:hover, .free-book-row:hover .free-book-select {
+.free-books-pages button:enabled:hover, .free-book-row:hover .free-book-select {
     background: var(--tint);
-}
-.upload-source button[aria-pressed=true], .free-book-topics button[aria-pressed=true] {
-    background: var(--navy); color: var(--mud-palette-primary-text);
 }
 .free-books {
     padding: clamp(1rem, 2vw, 2rem); background: var(--surface); border: 1px solid var(--line);

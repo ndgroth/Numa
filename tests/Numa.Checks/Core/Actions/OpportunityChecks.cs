@@ -117,8 +117,7 @@ internal static partial class OpportunityChecks
             "the alternative is offered only after securing the load and freeing a grip");
         Check.That((await Submit(start, "wait")).State.Turns[^1].ActionId == "stay",
             "an authored wait alias remains an ordinary action");
-        await TestEdition(Program.LatestBookPath("gold-rush"));
-        await TestEdition(Program.LatestBookPath("the-last-beacon"));
+        await TestEdition(Program.LatestBookPath(Program.NikaId));
         Studio();
         Console.WriteLine("Passed changing opportunities and contextual responses.");
     }

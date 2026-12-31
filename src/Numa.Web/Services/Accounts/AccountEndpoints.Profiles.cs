@@ -82,8 +82,8 @@ public static partial class AccountEndpoints
               <meta name="theme-color" content="#000000"><title>{E(title)} · Numa</title>
               <script src="/reader-text-size.js"></script>
               <link rel="stylesheet" href="/startup.css">
-              <link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/navigation.css">
-              <link rel="stylesheet" href="/startup-login.css"><script type="module" src="/navigation.js"></script>
+              <link rel="stylesheet" href="/numa.css"><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/navigation.css">
+              <link rel="stylesheet" href="/startup-login.css"><script type="module" src="/navigation.js"></script><script type="module" src="/button-progress.js"></script>
             </head><body class="startup-login">
               {ProfilePicker.Fullscreen}
               <main>

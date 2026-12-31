@@ -12,7 +12,7 @@ internal static partial class EditorialTrial
     {
         var source = await ManuscriptImporter.ImportAsync(Path.GetFullPath(file), default, false);
         using var http = LiteraryAudit.LocalClient();
-        var local = await OllamaStoryEmbeddings.InstalledAsync(http,model);
+        var local = await LlamaServer.InstalledAsync(http,model,default);
         var provider = new TrialProvider(new LiteraryAudit.LocalAnalysis(http,local.Name,editorial:true));
         var cache = Directory.CreateDirectory(Path.Combine(folder,source.Sha256,"local",ManuscriptCast.Hash(local.Digest)));
         await CompareAsync(source,provider,cache.FullName,local.Name,local.Name,local.Digest);

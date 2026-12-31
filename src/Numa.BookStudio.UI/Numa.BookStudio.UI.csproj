@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AddRazorSupportForMvc>true</AddRazorSupportForMvc>
+    <StaticWebAssetBasePath>/</StaticWebAssetBasePath>
+    <RootNamespace>Numa.BookStudio</RootNamespace>
+    <StudioRoot>../Numa.BookStudio/</StudioRoot>
+  </PropertyGroup>
+  <Import Project="Manuscripts.props" />
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../Numa.BookProcessing/Numa.BookProcessing.csproj" />
+    <InternalsVisibleTo Include="Numa.BookStudio" />
+    <InternalsVisibleTo Include="Numa.Checks" />
+    <Using Include="Microsoft.AspNetCore.Http" />
+    <Using Include="Microsoft.AspNetCore.Routing" />
+    <Using Include="Microsoft.AspNetCore.Hosting" />
+    <Using Include="Microsoft.Extensions.Configuration" />
+    <Using Include="Microsoft.Extensions.Hosting" />
+    <Using Include="Microsoft.Extensions.DependencyInjection" />
+    <Using Include="Microsoft.Extensions.Logging" />
+    <Compile Include="@(ManuscriptSource)" />
+    <Content Include="@(ManuscriptView)" LinkBase="Pages" />
+  </ItemGroup>
+</Project>

@@ -49,12 +49,13 @@ def progress_sheet(output, title, edition, data):
         row += f'<p>Check production logs for chapters {failed}.</p>'
     page = f"""<!doctype html><html lang="en"><meta charset="utf-8">{reload}
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{escape(title)} · Local speech production</title>
-<style>body{{margin:8vh auto;padding:0 6vw;max-width:42rem;background:#fffaf0;color:#142738;font:1rem/1.6 system-ui}}
-h1{{font:normal clamp(2.2rem,7vw,3rem) Georgia,serif;margin:.15em 0 .75em}}
-header{{border-top:3px solid #142738;padding-top:1rem}}a{{color:#733723}}small{{font-size:.88rem}}
+<style>{(ROOT / "src/Numa.Web/wwwroot/numa.css").read_text(encoding="utf-8")}
+.numa-report{{margin:6vh auto;max-width:48rem}}
+h1{{margin:.25em 0 .75em}}
+header{{border-top:3px solid var(--red);padding-top:1rem;font:var(--label)}}
 strong{{font-size:1.55rem;font-weight:600;font-variant-numeric:tabular-nums}}
-progress{{width:100%;height:1.3rem;accent-color:#147469}}footer{{border-top:1px solid #aeb8bf;margin-top:2rem;padding-top:1rem}}
-</style><header>Numa &nbsp; / &nbsp; Local speech production &nbsp; / &nbsp; {escape(edition)}</header>
+progress{{height:1.3rem}}footer{{border-top:1px solid var(--line);margin-top:2rem;padding-top:1rem}}
+</style><body class="numa-report"><header>Numa &nbsp; / &nbsp; Local speech production &nbsp; / &nbsp; {escape(edition)}</header>
 <h1>{escape(title)}</h1><p>{data['state'].capitalize()} · {len(data['completed'])} of {data['chapters']} chapters complete</p>
 <strong>{ready:,} of {total:,} takes ready</strong>
 <progress aria-label="Prepared recordings" value="{ready}" max="{total}"></progress>

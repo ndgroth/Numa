@@ -53,7 +53,7 @@ public static partial class ProfileAnalysis
             {
                 if (points.Count < PointLimit)
                     points.Add(new(primary, target, value.Trait, chapter, 0, value.Value, true,
-                        "Introduction estimate · " + evidence, ThroughChapter: chapter));
+                        "Introduction estimate · " + evidence, ThroughChapter: chapter) { IsObservation = true });
             }
         }
 
@@ -124,7 +124,7 @@ public static partial class ProfileAnalysis
                 if (points.Count >= PointLimit) return;
                 if (roles.Resolve(name, chapter) != subject) continue;
                 points.Add(new(subject, null, trait, chapter, 0, amount, true,
-                    $"Cast estimate · {record.Actor} · Chapter {chapter} · {sentence}", ThroughChapter: chapter));
+                    $"Cast estimate · {record.Actor} · Chapter {chapter} · {sentence}", ThroughChapter: chapter) { IsObservation = true });
             }
         }
     }

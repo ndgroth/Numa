@@ -19,7 +19,7 @@ public static partial class ReasoningQuestions
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.NonBacktracking)]
     private static partial Regex ReadingSignal();
 
-    private static IEnumerable<(int Start, string Words)> Sentences(string passage)
+    internal static IEnumerable<(int Start, string Words)> Sentences(string passage)
     {
         var quotes=SpeechAttribution.QuotationRanges(passage).Select(r=>r.GetOffsetAndLength(passage.Length)).ToArray();
         int q=0,start=0;

@@ -24,6 +24,7 @@ internal static class ActionExamples
                 IntentCorpus.Prompts(french).Select(q => (french ? "fr" : "en", q.Input, q.Expected)).ToArray());
         }
 
+        // The benchmark replays the archived gate route, including its original book ID.
         var gold = catalog.Current("gold-rush");
         var arrival = gold.StartReading("opening");
         var hall = StoryEngine.Apply(gold.Book, arrival, "open-gate");
@@ -73,19 +74,6 @@ internal static class ActionExamples
             ("fr", "Me reposer en privé", "rest-in-private"),
             ("en", "Use my phone to call the house", null),
             ("fr", "Mettre le rapport dans la boîte aux lettres", null));
-
-        var war = catalog.Current("war-and-peace");
-        Add("war-and-peace", war, war.StartReading("as-pierre-bezukhov"),
-            ("en", "Cross over to Prince Andrei when I see him", "role.pierre-bezukhov.1.choice.1"),
-            ("fr", "Traverser le salon vers le prince André", "role.pierre-bezukhov.1.choice.1"),
-            ("en", "Stay by the little princess and make conversation", "role.pierre-bezukhov.1.choice.2"),
-            ("fr", "Donner la lettre à la petite princesse", null),
-            ("en", "Avoid the little princess", null));
-        Add("war-and-peace", war, war.StartReading("as-andrei-bolkonsky"),
-            ("en", "Let my rank answer for me", "role.andrei-bolkonsky.1.choice.1"),
-            ("fr", "Me tourner vers Lise quand on évoque la campagne", "role.andrei-bolkonsky.1.choice.2"),
-            ("en", "Turn towards Pierre at the mention of the country", null),
-            ("fr", "Quitter la pièce avec Lise", null));
 
         var overlapping = rows.GroupBy(row => (row.Book.Book.Id, row.Start.State.SceneId))
             .Any(group => group.Select(row => row.Split).Distinct().Count() > 1);

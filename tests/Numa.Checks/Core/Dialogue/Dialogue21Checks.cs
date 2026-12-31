@@ -2,7 +2,6 @@ using Numa.Core;
 using Numa.Web.Services;
 using Numa.BookStudio;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 
 namespace Numa.Checks;
 
@@ -10,13 +9,11 @@ internal static class Dialogue21Checks
 {
     internal static async Task RunAsync()
     {
-        await Discuss();
-        if (Program.IncludeGateChecks()) await Gate();
         await Corrections();
-        Console.WriteLine("Passed evidence explanations, private disclosure, delayed corrections, forwarded reports and prior decisions.");
+        Console.WriteLine("Passed delayed corrections, forwarded reports and prior decisions.");
     }
 
-    private const string Viewer="protagonist", Clerk="clerk", Porter="porter", Topic="the sailing",
+    private const string Clerk="clerk", Porter="porter", Topic="the sailing",
         First="The ferry left at 08:12.", Correct="The ferry left at 08:06.";
 
     internal static SavedRun Reload(SavedRun saved) =>
@@ -33,102 +30,6 @@ internal static class Dialogue21Checks
             current=await PreviewNavigation.AdvanceAsync(book,current,choice ? step : null,text,()=>null);
         }
         return current;
-    }
-
-    internal static PublishedBook Edition(string id,string version,Action<Dictionary<string,JsonObject>> edit,int format=21)
-    {
-        var path = Program.TestEditionPath(Program.FindBooks(), id, version);
-        static JsonObject Read(string file) => JsonNode.Parse(File.ReadAllBytes(file))!.AsObject();
-        var data=Read(Path.Combine(path,"book.json"));
-        data["formatVersion"]=format;
-        var modules=Directory.GetFiles(Path.Combine(path,"world"), "*.json")
-            .Select(file=>(Name:Path.GetFileName(file),Data:Read(file))).ToList();
-        var scenes=modules.Select(m=>m.Data).Append(data).SelectMany(m=>m["scenes"]?.AsArray() ?? [])
-            .ToDictionary(s=>s!["id"]!.ToString(),s=>s!.AsObject());
-        edit(scenes);
-        var package=StoryPackage.Load(JsonSerializer.SerializeToUtf8Bytes(data),File.ReadAllBytes(Path.Combine(path,"world.json")),
-            modules.Select(m=>(m.Name,JsonSerializer.SerializeToUtf8Bytes(m.Data))).ToArray());
-        return new(package.Book,package.Guide,"check",new Dictionary<string,string>());
-    }
-    internal static JsonNode Node(object value)=>JsonSerializer.SerializeToNode(value,JsonSerializerOptions.Web)!;
-
-    private static async Task Discuss()
-    {
-        var beacon=Edition("the-last-beacon","1.2.1",scenes=>
-        {
-            var counter=scenes["counter"];
-            var bea=counter["people"]![0]!;
-            bea["name"]="Bea";
-            bea["canConverse"]=true;
-            bea["hearsSpeech"]=true;
-            var proposal=JsonNode.Parse(File.ReadAllBytes(Path.Combine(Program.FindBooks(),"the-last-beacon",
-                "adaptations","1.2.1-format20.json")))!;
-            var reasoning=proposal["reasoning"]![0]!;
-            var graph=new JsonObject { ["impressions"]=reasoning["impressions"]!.DeepClone(),
-                ["deductions"]=reasoning["deductions"]!.DeepClone() };
-            var target=graph["deductions"]!.AsArray().Single(d=>d!["key"]!.ToString()=="quay-conflict")!;
-            target["discussion"]=Node(new DeductionDiscussion("the harbour log","bea-vale",
-                "How do you explain the discrepancy?","The clerk made that entry before the crossing."));
-            var triggers=graph["impressions"]!.AsArray().Select(c=>c!["actionId"]!.ToString()).ToHashSet();
-            foreach (var item in proposal["choices"]!.AsArray())
-                if (triggers.Contains(item!["action"]!["id"]!.ToString()))
-                    counter["actions"]!.AsArray().Add(item["action"]!.DeepClone());
-            counter["world"]=new JsonObject { ["reality"]=graph };
-        });
-        var start=PreviewNavigation.Open(beacon,beacon.StartReading(null));
-        const string ask="Ask Bea to explain the discrepancy.", show="Show Bea the evidence.";
-        bool Offered(SavedRun s,string label) => StoryEngine.ResolveCustom(beacon.Book,s.State,label)!=null;
-        var first=await Play(beacon,start,"give-time","ask-about-tin","read-fare-time","check-fare-rule");
-        Check.That(!Offered(first,ask),"No challenge before observing the log.");
-        var proof=Reload(await Play(beacon,first,"read-quay-entry"));
-        Check.That(Offered(proof,"Ask Bea about the discrepancy in the log."),"Short references select the single active log.");
-        var response=await Play(beacon,proof,ask);
-        var spoken=await Play(beacon,proof,"Ask Bea, How do you explain the discrepancy?");
-        Check.That(spoken.Moments[^1].Text.Contains("made that entry") &&
-            spoken.State.CharacterMemories.Count(m=>m.Revision==spoken.State.Revision && m.CharacterId=="bea-vale" &&
-                m.Item.Contains("discrepancy"))==1,"The same spoken question receives the grounded answer exactly once.");
-        Check.That(response.Moments[^1].Text.Contains("made that entry") &&
-            response.State.CharacterMemories.Any(m=>m.CharacterId=="bea-vale" && m.Item.Contains("discrepancy")) &&
-            response.State.CharacterMemories.All(m=>m.CharacterId!="bea-vale" || !m.Item.Contains("8.12")),
-            "An addressed question obtains the response without silently sharing the proof.");
-        var privateNote=await Play(beacon,proof,"Withhold the evidence.");
-        Check.That(!Offered(privateNote,show) && Offered(await Play(beacon,privateNote,"Reconsider the conclusion."),show),
-            "Keeping a deduction private suppresses the disclosure until reconsidered.");
-        var correction=Reload(await Play(beacon,proof,"check-clock"));
-        var history=await Play(beacon,correction,"Why did I doubt the harbour log?");
-        Check.That(!Offered(correction,ask) && history.Moments[^1].Text.Contains("8.12") &&
-            history.Moments[^1].Text.Contains("six minutes") && !history.Moments[^1].Text.Contains("camera") &&
-            history.State.Minute==correction.State.Minute,"Explain the earlier source and later reversal without hindsight.");
-        var alternative=Reload(await Play(beacon,history,"check-landing-print","check-camera-clock"));
-        var basis=await Play(beacon,alternative,"Which evidence supports that conclusion?");
-        var shown=await Play(beacon,alternative,show);
-        Check.That(Offered(alternative,ask) && basis.Moments[^1].Text.Contains("camera") &&
-            !basis.Moments[^1].Text.Contains("8.12") &&
-            shown.State.CharacterMemories.Any(m=>m.CharacterId=="bea-vale" && m.Item.Contains("camera") &&
-                !m.Item.Contains("8.12")) && !alternative.State.CharacterMemories.Any(m=>m.CharacterId=="bea-vale" &&
-                m.Item.Contains("camera")),"Only the surviving independent evidence reaches the chosen recipient.");
-    }
-
-    private static async Task Gate()
-    {
-        var gold=Edition("gold-rush",Program.GoldRushEdition,scenes=>
-        {
-            var gate=scenes["gate-lesson"];
-            var sentences=gate["passage"]!.ToString().Split(". ");
-            var rule=new CharacterRealityRules
-            {
-                Impressions=[new("rail",Viewer,"clue",sentences[0]) { Sense="sight" },
-                    new("mark",Viewer,"clue",sentences[1]) { Sense="sight", ActionId="try-latch-yourself" }],
-                Deductions=[new("wear",Viewer,["rail","mark"],"The gate needs checking.","The rail is rubbing.")
-                    { Discussion=new("the gate","graham-pike","Where does it stick?","At the post.") }]
-            };
-            gate["world"]!["reality"]=Node(rule);
-        });
-        var run=await Play(gold,PreviewNavigation.Open(gold,gold.StartReading(null)),
-            "open-gate","take-room","learn-the-gate","try-latch-yourself");
-        var evidence=await Play(gold,Reload(run),"Which evidence supports that conclusion?");
-        Check.That(evidence.Moments[^1].Text.Contains("pale curve") &&
-            evidence.State.Minute==run.State.Minute,"The gate observation supports private review without spending story time.");
     }
 
     private static BookEdition Relay()

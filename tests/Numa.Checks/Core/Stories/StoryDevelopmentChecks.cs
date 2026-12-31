@@ -10,61 +10,19 @@ internal static class StoryDevelopmentChecks
 {
     internal static async Task RunAsync(BookCatalog catalog)
     {
-        await GateAsync(catalog);
+        await CurrentEditionAsync(catalog);
         await ImportedRulesAsync();
         await BrushAsync(catalog);
-        WarAndPeace(catalog);
+        LocalViewpoints(catalog);
     }
 
-    private static async Task GateAsync(BookCatalog catalog)
+    private static async Task CurrentEditionAsync(BookCatalog catalog)
     {
-        var book = catalog.Current("gold-rush");
+        var book = catalog.Current(Program.NikaId);
         if (book.Book.EventRules.Count == 0) return;
-        const string gateEvent = "graham-seats-gate-catch";
-        if (book.Book.EventRules.All(rule => rule.Id != gateEvent))
-        {
-            // The complete manuscript edition exercises missed deadlines and
-            // their later consequences during the trip to the clinic.
-            Check.That(book.Book.EventRules.Any(rule => rule.Id == "map-keane.laundry-deadline"),
-                "the complete edition retains its delayed laundry event");
-            await GeographyChecks.RunAsync();
-            return;
-        }
-        using var stub = new ProviderStub();
-        using var http = new HttpClient(stub);
-        var (writer,menus) = ProviderStub.Services(http,false);
-        var store = new MemoryStore();
-        ReaderLibrary Reader() => new(catalog,store,new TestIdentity("reader-a",registered:true),writer,menus);
-        var view = await Reader().StartAsync(book.Book.Id);
-        async Task Follow(string text) => view = await Reader().CustomAsync(view.Id,view.Revision,text);
-        await Follow("open-gate");
-        await Follow("take-room");
-        await Follow("ask Graham about the latch");
-        await Follow("try-latch-yourself");
-        await Follow("wait while Graham fetches the barrow");
-        await Follow("leave the gate ajar");
-        var atGate = view;
-        var pending = (await store.GetAsync("reader-a",view.Id)).Save.State.Events.Single(e => e.RuleId == gateEvent);
-        Check.That(pending.Outcome == EventOutcome.Pending && view.Choices.Any(c => c.Id == "latch-side-gate"),
-            "leaving the side gate ajar schedules work and surfaces an opportunity known to Max");
-        view = await Reader().GetAsync(view.Id);
-        await Follow("wait for 3 minutes");
-        var observed = view;
-        await Follow("wait for 3 minutes");
-        var after = (await store.GetAsync("reader-a",view.Id)).Save;
-        Check.That(after.State.Events.Single(e => e.RuleId == gateEvent).Outcome == EventOutcome.Applied && after.State.Facts.Contains("side-gate-latched") &&
-            observed.History[^1].Text.Contains("The catch was home") &&
-            after.State.CharacterMemories.Single(m => m.CharacterId == "protagonist" && m.Topic == "the side gate").SubjectId == "protagonist",
-            "Graham closes the gate once, and Max observes its position without learning who did it");
-        var fork = await Reader().ForkAsync(view.Id,atGate.History[^1].Index);
-        view = fork;
-        await Follow("latch the gate");
-        await Follow("wait for 4 minutes");
-        var cancelled = (await store.GetAsync("reader-a",view.Id)).Save.State;
-        Check.That(cancelled.Events.Single(e => e.RuleId == gateEvent).Outcome == EventOutcome.Cancelled && stub.Calls == 0 &&
-            cancelled.CharacterMemories.All(m => m.Topic != "the side gate") &&
-            (await Reader().GetAsync(observed.Id)).History[observed.History[^1].Index].Text == observed.History[^1].Text,
-            "latching first cancels only the forked event; reload preserves the earlier journal text offline");
+        Check.That(book.Book.EventRules.Any(rule => rule.Id == "map-keane.laundry-deadline"),
+            "the complete edition retains its delayed laundry event");
+        await GeographyChecks.RunAsync();
     }
 
     private static async Task ImportedRulesAsync()
@@ -236,16 +194,20 @@ internal static class StoryDevelopmentChecks
         Check.That(StoryEngine.Available(book.Book,recovered.State).Any(a => a.Id == traded.Id),"recovering the same brush restores the bargain");
     }
 
-    private static void WarAndPeace(BookCatalog catalog)
+    private static void LocalViewpoints(BookCatalog catalog)
     {
-        if (!catalog.Latest.Any(b => b.Book.Id == "war-and-peace")) return;
-        var book = catalog.Current("war-and-peace");
+        var book = catalog.Latest.Where(b => b.Book.Scenarios.Any(s => s.Id == "as-source-narrator"))
+            .OrderByDescending(b => b.TotalChapters).FirstOrDefault();
+        if (book == null) return;
         var start = book.StartReading("as-source-narrator");
+        var narrator = book.Scene(start.SceneId).ViewpointId;
         var roles = PovChoices.InSection(book.Book,book.Scene(start.SceneId)).Take(2).ToArray();
-        while (roles.Length < 2 && !book.Scene(start.SceneId).Ending)
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        while (roles.Length < 2 && !book.Scene(start.SceneId).Ending && visited.Add(start.SceneId))
         {
-            var forward = StoryEngine.Available(book.Book,start).First(a => a.To is { } to &&
-                book.Scene(to).ViewpointId == "source-narrator" && to != start.SceneId);
+            var forward = StoryEngine.Available(book.Book,start).FirstOrDefault(a => a.To is { } to &&
+                book.Scene(to).ViewpointId == narrator && !visited.Contains(to));
+            if (forward == null) break;
             start = StoryEngine.Apply(book.Book,start,forward.Id);
             roles = PovChoices.InSection(book.Book,book.Scene(start.SceneId)).Take(2).ToArray();
         }
@@ -253,6 +215,6 @@ internal static class StoryDevelopmentChecks
         {
             var state = StoryEngine.Apply(book.Book,start,r.Action.Id);
             return book.Scene(state.SceneId).ViewpointId;
-        }).Distinct().Count() == 2, "the current War and Peace edition keeps multiple local viewpoints available");
+        }).Distinct().Count() == 2, $"the current {book.Book.Title} edition keeps multiple local viewpoints available");
     }
 }

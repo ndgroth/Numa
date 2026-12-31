@@ -45,7 +45,7 @@ internal sealed class GutenbergCatalogue(BookDownloads downloads)
 
     private async Task<BookPage> FetchPageAsync(string uri, CancellationToken token)
     {
-        var data = await downloads.FetchAsync(uri, BookDownloads.MetadataLimit, TimeSpan.FromSeconds(15), token);
+        var data = await downloads.MetadataAsync(uri, token);
         var page = JsonSerializer.Deserialize<SearchResponse>(data, JsonSerializerOptions.Web);
         if (page?.Results is not { Length: <= 32 } items || page.Count < 0)
             throw new InvalidDataException("Unexpected catalogue response.");

@@ -2,7 +2,6 @@
 import os
 import re
 from urllib.parse import urlparse
-from uuid import uuid4
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -18,16 +17,9 @@ def credentials(page, email, password):
     page.get_by_label("Password", exact=True).fill(password)
 
 
-def register_reader(page, base, purpose):
+def register_reader(page, base, purpose, readers):
     """Create an isolated account on the disposable integration server."""
-    page.goto(base + "/account/register")
-    email = f"{purpose.lower()}-{uuid4().hex}@example.test"
-    password = uuid4().hex
-    page.get_by_label("First and last name").fill(purpose + " Reader")
-    credentials(page, email, password)
-    page.get_by_label("Confirm password").fill(password)
-    page.get_by_label("Country").select_option("FR")
-    page.get_by_role("button", name="Create your account", exact=True).click()
+    email, password = readers.register(page, base, purpose)
     expect(page.get_by_role("button", name="Manage account", exact=True)).to_be_visible()
     if code := os.getenv("NUMA_TEST_PROMOTION_CODE") or os.getenv("NUMA_THEME_TEST_PROMOTION_CODE"):
         page.goto(base + "/catalogue")
@@ -66,13 +58,14 @@ def expect_centred(layer):
 
 def expect_light(page):
     expect(page.locator("html")).to_have_css("color-scheme", "light")
-    expect(page.locator("body")).to_have_css("background-color", "rgb(247, 249, 252)")
+    expect(page.locator("body")).to_have_css("background-color", "rgb(247, 246, 242)")
     expect(page.locator("html[data-theme], html[data-account-theme]")).to_have_count(0)
 
 
 def open_book_menu(page):
     menu = page.locator("#book-menu")
     if not menu.is_visible():
+        page.mouse.move(100, 1)
         page.locator("[data-book-menu]").click()
     expect(menu).to_be_visible()
     return menu
@@ -118,9 +111,8 @@ def show_cast(page):
 def show_actions(page):
     sheet = page.locator(".scene-decisions")
     expect(sheet).to_be_visible()
-    if sheet.get_attribute("data-actions-open") is None:
-        page.locator("[data-show-choices]").click()
-    expect(sheet.locator("[data-close-choices]")).to_be_visible()
+    expect(sheet.locator("#custom-action")).to_be_visible()
+    expect(sheet.locator("[data-show-choices], [data-close-choices]")).to_have_count(0)
     return sheet
 
 

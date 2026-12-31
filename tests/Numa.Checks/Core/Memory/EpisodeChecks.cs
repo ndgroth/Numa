@@ -17,59 +17,20 @@ internal static class EpisodeChecks
         return start;
     }
 
-    private static async Task GateAsync(string root)
-    {
-        var original = StoryPackage.Load(Program.HistoricalGoldRushPath(root));
-        var gold = new PublishedBook(original.Book,original.Guide,"test",new Dictionary<string,string>());
-        var opening = PreviewNavigation.Open(gold,original.StartReading());
-        var table = await Follow(gold, opening, "open-gate","take-room","reach-thursday","read-letter");
-        var picture = Reload(await Follow(gold, table, "photograph-letter"));
-        var moment = await Follow(gold, picture, "recall: photograph of the letter");
-        var label = gold.Scene("letter").Actions.Single(a => a.Id == "photograph-letter").Label;
-        Check.That(moment.Moments[^1].Text.Contains(label) && moment.Moments[^1].Text.Contains("Library table") &&
-            moment.State.Minute == picture.State.Minute && moment.State.Facts.SequenceEqual(picture.State.Facts),
-            "the photograph is an experienced action in the current edition");
-        var sent = Reload(await Follow(gold, picture, "turn-globe","send-note-photo"));
-        var history = EpisodeMemory.Find(gold.Book,sent.State,"letter photo");
-        Check.That(history.Any(e => e.Action == label) &&
-            history.Any(e => e.Consequences.Contains("Karla has seen the letter photograph")) &&
-            !EpisodeMemory.Find(gold.Book,picture.State,"letter photo").Any(e => e.Action.Contains("Send")) &&
-            !EpisodeMemory.Find(gold.Book,table.State,"letter photo").Any(e => e.Action == label),
-            "private and delivered copies have different histories and no future event reaches the parent");
-        var other = await Follow(gold, opening, "open-gate","take-room","learn-the-gate","try-latch-yourself","switch to Graham");
-        Check.That(!EpisodeMemory.Find(gold.Book,other.State,"latch").Any(e => e.Action.Contains("let you work")),
-            "a witness has their own evidence, without the actor's private episode");
-    }
-
     internal static async Task RunAsync()
     {
-        var root = Program.FindBooks();
-        if (Program.IncludeGateChecks()) await GateAsync(root);
-        var path = Path.Combine(root,"the-last-beacon","1.2.1");
-        var copy = Directory.CreateTempSubdirectory("numa-episode-");
-        try
-        {
-            var result = await EditionUpgrade.CreateAsync(path,copy.FullName,"2.2.0",reanalyse:true);
-            var upgraded = new BookCatalog(result.Directory).Current("the-last-beacon");
-            var chapter = PreviewNavigation.Open(upgraded,upgraded.StartReading(null));
-            var kit = Reload(await Follow(upgraded,chapter,"give-time","ask-about-tin"));
-            var recalled = await Follow(upgraded,kit,"recall: inside the tin");
-            var bea = await Follow(upgraded,kit,"follow-bea");
-            var action = upgraded.Scene("counter").Actions.Single(a => a.Id == "ask-about-tin");
-            Check.That(upgraded.Book.FormatVersion == 16 && recalled.Moments[^1].Text.Contains(action.Passage) &&
-                !EpisodeMemory.Find(upgraded.Book,bea.State,"inside the tin").Any(e => e.Action == action.Label),
-                "Kit can recall the tin after reload while Bea keeps her own perspective");
-            var report = JsonSerializer.Deserialize<JsonElement>(await File.ReadAllTextAsync(
-                Path.Combine(result.Directory,"authoring","reanalysis.json")));
-            Check.That(report.GetProperty("comparisons").EnumerateArray().Any(p =>
-                p.GetProperty("action").GetString() == "press-for-name" && p.GetProperty("result").GetString() == "same route"),
-                "the offline upgrade compares an evidenced speech request with its original route");
-            await Check.ThrowsAsync<InvalidDataException>(() => EditionUpgrade.CreateAsync(path,copy.FullName,"2.2.1",
-                reanalyse:true,proposalsFile:Path.Combine(root,"gold-rush","adaptations","2.5.4-format22.json")),
-                "proposals cannot cross editions or source digests");
-        }
-        finally { copy.Delete(true); }
-        Console.WriteLine("Passed personal episodes, old readings, causal recall, branch privacy and cross-genre reanalysis.");
+        var edition=ExperienceChecks.Mail();
+        edition.Scenes[0].Actions.Add(new() { Id="concert", Label="Take the stage",
+            Passage="They called my name twice.", Episode=new("Collect the award","called my name") { Importance=3 } });
+        var book=ProviderAccountingChecks.CreateCatalog(JsonSerializer.SerializeToUtf8Bytes(edition,JsonSerializerOptions.Web))
+            .Latest.Single();
+        var opening=PreviewNavigation.Open(book,book.StartReading(null));
+        var first=Reload(await Follow(book,opening,"Take the stage"));
+        var other=await Follow(book,first,"Visit office");
+        Check.That(EpisodeMemory.Find(book.Book,first.State,"stage").Any(e=>e.Outcome.Contains("twice")) &&
+            !EpisodeMemory.Find(book.Book,other.State,"stage").Any(e=>e.Outcome.Contains("twice")),
+            "An episode survives a reload and stays private to its observer.");
+        Console.WriteLine("Passed personal recall after reload and viewpoint privacy.");
     }
 
     internal static async Task CandidateAsync(BookCatalog catalog)

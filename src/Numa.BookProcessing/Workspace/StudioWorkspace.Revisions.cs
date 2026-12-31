@@ -136,6 +136,7 @@ public sealed partial class StudioWorkspace
     {
         var previous = baseline.Project;
         project = project with { RevisionCache = previous.RevisionCache ?? previous.Id,
+            InheritedAuthorPolicy = baseline.Draft?.AuthorPolicy ?? previous.InheritedAuthorPolicy,
             RevisionCacheSourceHash = previous.RevisionCacheSourceHash ?? baseline.Source.Sha256,
             BookId = previous.BookId, Edition = NextEdition(Version.Parse(previous.Edition)), Title = previous.Title,
             Author = previous.Author, Period = previous.Period, Viewpoints = previous.Viewpoints,

@@ -239,7 +239,11 @@ public static partial class EditionCompiler
             Calendar = draft.Calendar,
             Responses = ResponseReview.Compile(draft),
             ConversationVoices=ReviewedVoice.Compile(draft),
-            FormatVersion = draft.ConversationVoices is {Count:>0} || draft.Exchanges?.Any(x=>x.FollowThrough?.Steps!=null)==true ? BookEdition.DeliberationFormat :
+            AuthorPolicy = draft.AuthorPolicy,
+            FormatVersion = draft.Volumes?.Legacies!=null ? BookEdition.LegacyFormat :
+                draft.AuthorPolicy!=null ? BookEdition.AuthorPolicyFormat :
+                draft.Scenes.Any(s=>s.Media?.RequiresMediaState()==true) ? BookEdition.MediaStateFormat :
+                draft.ConversationVoices is {Count:>0} || draft.Exchanges?.Any(x=>x.FollowThrough?.Steps!=null)==true ? BookEdition.DeliberationFormat :
                 draft.Exchanges is {Count:>0} ? BookEdition.ExchangeFormat :
                 requiresAdaptation ? BookEdition.AdaptationFormat :
                 requiresAttention ? BookEdition.AttentionFormat :
@@ -330,6 +334,7 @@ public static partial class EditionCompiler
             if (response.DevelopmentPlan is { } development) book.EventRules.AddRange(development.Plans(response));
         var guide = new WorldGuide();
         var mapAnchors = new List<MapScene>();
+        var mapEvidence = new Dictionary<string,string>(StringComparer.Ordinal);
         var mapPlaces = new Dictionary<string, MapPlace>(StringComparer.Ordinal);
         var possessions = PossessionAnalysis.Find(draft);
         var tendencies = SpecialistPlay.Index(draft,source);
@@ -348,9 +353,11 @@ public static partial class EditionCompiler
             AddRoute(book, guide, person, route, cast, possessions, places, communication, tendencies, expansions,treatments,decisions,exchanges);
             for (var index = 0; index < route.Length; index++)
             {
-                if (route[index].MapPlace?.Place is not { } place) continue;
+                if (route[index].MapPlace is not { Place: { } place } mapped) continue;
                 mapPlaces.TryAdd(place.Id, place);
-                mapAnchors.Add(new(RouteSceneId(person.Id, index), place.Id));
+                var sceneId = RouteSceneId(person.Id,index);
+                mapAnchors.Add(new(sceneId, place.Id));
+                mapEvidence.Add(sceneId,mapped.Evidence.Quote);
             }
         }
         if (draft.IncludesCompleteSource)
@@ -380,9 +387,25 @@ public static partial class EditionCompiler
             if (scene.SourceEntryOffset is not null || scene.Interventions.Count != 0)
                 scene.CharacterDetails = null;
         }
+        if (mapAnchors.Count>0)
+        {
+            var sites=book.Scenes.ToDictionary(s=>s.Id,StringComparer.Ordinal);
+            mapAnchors.RemoveAll(a=>sites[a.SceneId].Ending);
+            for (int i=0;i<mapAnchors.Count;i++)
+            {
+                var anchor=mapAnchors[i];
+                var scene=sites[anchor.SceneId];
+                // A reviewed alternate has its own wording. Delay its marker
+                // until the alternate passage itself has been read.
+                var quote=mapEvidence.GetValueOrDefault(anchor.SceneId);
+                if (quote==null || !scene.Passage.Contains(quote,StringComparison.Ordinal))
+                    quote=scene.Passage;
+                mapAnchors[i]=MapScene.Cited(scene,anchor.PlaceId,quote);
+            }
+        }
         var geography = mapAnchors.Count == 0 ? null : new StoryGeography
         {
-            Version = 1, Credit = ManuscriptGeography.Credit, Places = mapPlaces.Values.ToArray(), Scenes = mapAnchors
+            Version = 3, Credit = ManuscriptGeography.Credit, Places = mapPlaces.Values.ToArray(), Scenes = mapAnchors
         };
         return (book, guide, geography);
     }

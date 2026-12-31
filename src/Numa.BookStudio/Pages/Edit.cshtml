@@ -2,8 +2,9 @@
 @model EditModel
 @{ViewData["Title"]="Edit draft";}
 <div class="intro"><a asp-page="/Project" asp-route-id="@Model.Book.Id">← Back to manuscript</a><p class="kicker">@Model.Book.Title</p><h1>@(Model.Kind=="setting"?"Edit setting":Model.Kind=="cast"?"Edit character":"Edit scene")</h1></div>
-@if(Model.Error!=null){<p class="error" role="alert">@Model.Error</p>}
-<form method="post" class="paper"><input type="hidden" name="expected" value="@Model.Book.Draft"/>
+<p id="editor-error" class="error" role="alert" hidden="@(Model.Error is null)" tabindex="-1">@Model.Error</p>
+<script type="module" src="~/draft-editor.js" asp-append-version="true"></script>
+<form method="post" class="paper" data-draft-editor><input type="hidden" name="expected" value="@Model.Book.Draft"/>
 @if(Model.Kind=="setting"){var s=Model.Draft.Setting;<div class="pair"><label>Period<input name="period" value="@s.Period" required/></label><label>Place<input name="place" value="@s.Place" required/></label></div>
 <label>Historical and cultural constraints, one per line<textarea name="constraints">@string.Join("\n",s.Constraints)</textarea></label><label>Excluded terms, one per line<textarea name="excluded">@string.Join("\n",s.ExcludedTerms)</textarea></label>}
 else if(Model.Kind=="cast"){var c=Model.Draft.Cast[Model.Index];<h2>@c.Name</h2>
@@ -159,4 +160,4 @@ var earlierPartners=Model.Draft.Scenes.Where(p=>p.Viewpoint==s.Viewpoint && p.Or
     <button type="button" class="secondary" id="add-participation">Add participation choice</button>
     <script src="~/participation-choices.js" asp-append-version="true" defer></script>
 }}
-<div class="actions"><button>Save and validate</button>@if(Model.Kind=="scene" && !ExchangeEdit.Affects(Model.Draft,Model.Draft.Scenes[Model.Index])){<button name="review" value="ai" class="secondary">Save and recheck with OpenRouter</button>}</div></form>
+<div class="actions editor-actions"><span role="status"></span><button>Save and validate</button>@if(HttpContext.Features.Get<PersonalStudio>() is null && Model.Kind=="scene" && !ExchangeEdit.Affects(Model.Draft,Model.Draft.Scenes[Model.Index])){<button name="review" value="ai" class="secondary">Save and recheck with OpenRouter</button>}</div></form>

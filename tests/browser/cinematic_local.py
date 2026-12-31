@@ -27,7 +27,7 @@ def exercise(origin):
             route.continue_()
 
         page.route("**/*", local_only)
-        page.goto(origin + "/manuscripts/gold-rush/play")
+        page.goto(origin + "/manuscripts/nika/play")
         with page.expect_navigation():
             page.locator('button[name="action"][value="follow-protagonist"]').click()
         expect(page.locator("section.reader")).to_contain_text("By the time Max reached the house")

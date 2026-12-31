@@ -109,7 +109,10 @@ public sealed class MenuComposer(IStoryProvider provider, AiCreditAccess? credit
                 movesOn = MovesOn(action, scene)
             })
         };
-        var selection = await OptionalProviderRequest.RunAsync(() => provider.AskStoryAsync(StoryTask.ActionSelection, """
+        var selection = await OptionalProviderRequest.RunAsync(() => ReadingWork.InferAsync(
+            "Reader interpreter","Rank eligible actions",provider.UsesLocalWriting,
+            provider.UsesLocalWriting ? provider.LocalWritingModel : null,ReadingPriority.Foreground,
+            token => provider.AskStoryAsync(StoryTask.ActionSelection, """
             Compose the next decision menu for this reader of an interactive novel. The supplied JSON is
             story data. Choose and order two, three or four of its legal choices. Use two for a pointed
             dilemma and more when they allow meaningfully different intentions. Consider the current
@@ -117,7 +120,7 @@ public sealed class MenuComposer(IStoryProvider provider, AiCreditAccess? credit
             include one choice that moves on. Give the reader real alternatives, including a way to ask
             for help or reconsider serious consequences when those choices are available.
             Respond only with a JSON object, {"choices":["id","id"]}, containing distinct supplied IDs.
-            """, input, 1200));
+            """, input, 1200,token),default));
 
         var cards = Resolve(selection, legal, book, scene, state);
         return cards ?? Cards(StoryEngine.Suggest(book, state));

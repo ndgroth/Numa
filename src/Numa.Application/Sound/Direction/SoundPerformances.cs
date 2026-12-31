@@ -1,4 +1,5 @@
 using Numa.Core;
+using System.Text.RegularExpressions;
 
 namespace Numa.Web.Services;
 
@@ -26,7 +27,7 @@ internal static class SoundPerformances
             var target=chapter.PassageSounds?.Where(c=>SoundDirector.SameSound(c.Cue,cue.Cue) &&
                 c.Start<start+cue.Length && start<c.Start+c.Length)
                 .OrderByDescending(c=>c.Cue==cue.Cue).FirstOrDefault();
-            var key=target is null ? $"{cue.Cue}:{start}:{cue.Length}" : $"{target.Cue}:{target.Start}";
+            var key=target is null || entry.Parts[0].Mode != null ? $"{cue.Cue}:{start}:{cue.Length}" : $"{target.Cue}:{target.Start}";
             result[key]=entry with { SceneId=chapter.Id, Key=key };
         }
         return result.Values.ToArray();
@@ -35,7 +36,8 @@ internal static class SoundPerformances
     internal static SoundFrame Prepare(SoundFrame frame,IReadOnlyList<SoundPerformance> entries)
     {
         if (entries.Count==0 || frame.SourceWindow is not { } window) return frame;
-        var available = entries.Where(e=>e.Valid && e.SceneId==frame.SourceSceneId).ToArray();
+        var available = entries.Where(e=>e.Valid && e.SceneId==frame.SourceSceneId && e.Parts[0].Mode == null).ToArray();
+        if (available.Length == 0) return frame;
         var prepared = available.ToDictionary(e=>e.Key,StringComparer.Ordinal);
         var anchors = frame.Anchors.ToList();
         // A shorter scrape can be nested in an authored heel movement.
@@ -59,7 +61,9 @@ internal static class SoundPerformances
                 ongoing==$"{sound.Cue}:{sound.Start}")
                 prepared.TryAdd(ongoing,entry with {Key=ongoing});
             if (window.Range(sound) is not { } range) continue;
-            var word = System.Text.RegularExpressions.Regex.Count(window.Text.AsSpan(0,range.End),@"\S+")-1;
+            if ((StorySound.Effects.Contains(sound.Cue) || sound.Cue == StorySound.Custom) &&
+                SoundDirector.UnheardAction(window.Text, range.Start, range.End-range.Start)) continue;
+            var word = Regex.Count(window.Text.AsSpan(0,range.End),@"\S+")-1;
             if (word<0) continue;
             var existing=anchors.FirstOrDefault(a=>a.Cue==sound.Cue && a.Word==word);
             if (existing is not null)
@@ -93,7 +97,9 @@ internal static class SoundPerformances
     // Never invent a sound on a page or leak the cast or cue sheet to the browser.
     internal static SoundPlaylist Apply(SoundPlaylist plan,SoundFrame frame,Func<string,string?> recording)
     {
-        if (frame.Prepared is not { Count:>0 } || frame.AtRest) return plan;
+        if (frame.AtRest) return plan;
+        plan = PreferSpecific(plan,frame);
+        if (frame.Prepared is not { Count:>0 }) return plan;
         var visible = frame.Anchors.Select(a=>a.Key).ToHashSet(StringComparer.Ordinal);
         var remaining = 32;
         var layers = new List<SoundLayer>(plan.Layers.Count);
@@ -119,10 +125,36 @@ internal static class SoundPerformances
             layers.Add(layer with
             {
                 Repeat="once",Pulses=1,Variation=null,
-                Performance=entry.Parts.Select(p=>new PlaybackPart(p.Track,p.AtMs,SoundClip.PlaybackUrl(p.RecordingId),
-                    p.Gain,p.Rate,p.Pan,p.ToPan,p.Distance,p.ToDistance,p.Material)).ToArray()
+                Performance=entry.Parts.Select(ToPlaybackPart).ToArray()
             });
         }
         return plan with { Layers=layers };
     }
+
+    // Older sheets can add a generic placement to a more precise action
+    // already on the page. Drop only the overlapping layer, and only when
+    // the precise one can play. A separate ring later is a separate event.
+    private static SoundPlaylist PreferSpecific(SoundPlaylist plan, SoundFrame frame)
+    {
+        if (plan.Layers.Count < 2 || !frame.Anchors.Any(a => a.Design != null)) return plan;
+        var detailed = frame.Anchors.Where(a => a.Cue == StorySound.Custom && a.Design != null &&
+            plan.Layers.Any(l => l.Key == a.Key && (l.Files.Length > 0 || l.Performance?.Length > 0))).ToArray();
+        if (detailed.Length == 0) return plan;
+        static int First(SoundAnchor a) => a.Word - Regex.Count(a.Evidence,@"\S+") + 1;
+        bool Duplicate(SoundLayer layer)
+        {
+            if (layer.Kind != "effect") return false;
+            var cue = SoundDirector.CueId(layer.Key);
+            var broad = frame.Anchors.FirstOrDefault(a => a.Key == layer.Key);
+            return detailed.Any(d => SoundDirector.MoreSpecific(cue,d.Design!.Description) &&
+                (broad == null ? layer.Word == d.Word : First(broad) <= d.Word && First(d) <= broad.Word));
+        }
+        var remaining = plan.Layers.Where(l => !Duplicate(l)).ToArray();
+        if (remaining.Length == plan.Layers.Count) return plan;
+        var effect = remaining.FirstOrDefault(l => l.Kind == "effect")?.Files ?? [];
+        return plan with { Layers=remaining, Effect=effect };
+    }
+
+    internal static PlaybackPart ToPlaybackPart(SoundPart p) =>
+        new(p.Track,p.AtMs,SoundClip.PlaybackUrl(p.RecordingId),p.Gain,p.Rate,p.Pan,p.ToPan,p.Distance,p.ToDistance,p.Material);
 }

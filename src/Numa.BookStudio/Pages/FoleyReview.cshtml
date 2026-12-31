@@ -37,7 +37,7 @@
             @foreach (var placement in Model.Pending)
             {
                 var previous = placement.Review.Event;
-                <a class="foley-item" asp-page="/FoleyReview" asp-all-route-data="@Model.Address(placement)"
+                <a class="foley-item numa-row" asp-page="/FoleyReview" asp-all-route-data="@Model.Address(placement)"
                    asp-fragment="placement" aria-current="@(placement == Model.Selected ? "true" : null)">
                     <strong>@previous.Key.Split(':')[0] · Edition @placement.OriginEdition</strong>
                     <small>@previous.SceneId</small>
@@ -115,7 +115,7 @@
                         }
                         @foreach (var scene in Model.Matches)
                         {
-                            <a class="foley-item" asp-page="/FoleyReview" asp-all-route-data="@Model.Address(item)"
+                            <a class="foley-item numa-row" asp-page="/FoleyReview" asp-all-route-data="@Model.Address(item)"
                                asp-route-targetScene="@scene.Id" asp-fragment="destination">
                                 <strong>@scene.Title</strong>
                                 <small>Chapter @scene.Chapter · @(scene.ViewpointName ?? scene.ViewpointId) · @scene.Id</small>

@@ -5,6 +5,7 @@ using System.Text.Json;
 using Npgsql;
 using NpgsqlTypes;
 using Numa.Core;
+using Microsoft.Extensions.Configuration;
 
 namespace Numa.Web.Services;
 
@@ -337,9 +338,21 @@ public sealed partial class PostgresReadingStore
             ? attached : null;
     }
 
-    public async Task<StoredRun> WriteAsync(string owner,PublishedBook book,SavedRun save,int? expected, CancellationToken token = default)
+    public async Task<StoredRun> WriteAsync(string owner,PublishedBook book,SavedRun save,int? expected,
+        CancellationToken token=default) =>
+        (await WriteHeadAsync(owner,book,save,expected,null,token)).Row;
+
+    private async Task<(StoredRun Row,bool Enqueued)> WriteHeadAsync(string owner,PublishedBook book,SavedRun save,
+        int? expected,ReviewRequest? offer,CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
+        var fence=save.ReviewFence;
+        if (fence!=null)
+        {
+            CheckReviewWrite(fence,owner,save,expected);
+            save=save with {ReviewFence=null,ReviewedOperation=fence.Request.Key.Operation};
+        }
+        else if (save.ReviewedOperation!=null) save=save with {ReviewedOperation=null};
         var state=save.State;
         var scene=book.Scene(state.SceneId);
         if(state.BookId!=book.Book.Id || state.Edition!=book.Book.Edition || save.EditionDigest!=book.Digest ||
@@ -393,22 +406,28 @@ public sealed partial class PostgresReadingStore
             RETURNING id,updated
             """;
         // An optimistic update that lost the race produces no rows for the
-        // append. A failed append rolls back the entire statement, including
-        // the shelf metadata, last submission receipt and revision.
+        // append or recovery marker. Both changes roll back with the head.
+        var chapterWork = ChapterPlanning.Eligible(book.Book,save)
+            ? QueueChapterWork(modelConfig?.GetValue<bool>(ChapterExecutionOptions.ExternalKey)==true)
+            : ClearChapterWork;
         var sql=$"""
             WITH saved AS ({(expected.HasValue ? update : insert)}),
             appended AS (
                 INSERT INTO numa_reader.reading_journal(reading_id,turn_no,entry)
                 SELECT saved.id,$9+part.ordinal::int,part.value
                 FROM saved CROSS JOIN unnest($10::bytea[]) WITH ORDINALITY AS part(value,ordinal)
-            )
+            ),
+            chapter_work AS ({chapterWork})
             SELECT updated FROM saved
             """;
         await using var connection=await OpenAsync(token);
         await EnsureAccountsAsync(connection, token);
         if (!expected.HasValue) await EnsureCatalogAsync(connection, token);
-        await using var transaction = expected.HasValue ? null : await connection.BeginTransactionAsync(token);
-        if (transaction is not null) await CheckReadingEditionAsync(connection, transaction, book, token);
+        await using var transaction = expected.HasValue && fence==null && offer==null ? null :
+            await connection.BeginTransactionAsync(token);
+        if (fence!=null) await LockReviewAsync(connection,transaction!,fence,token);
+        else if (offer!=null) await LockReviewAdmissionAsync(connection,transaction!,token);
+        else if (transaction is not null) await CheckReadingEditionAsync(connection, transaction, book, token);
         await using var command=new NpgsqlCommand(sql,connection,transaction);
         var detour=save.Moments[^1].Detour;
         command.Parameters.AddWithValue(state.Id);
@@ -430,8 +449,15 @@ public sealed partial class PostgresReadingStore
                 throw new InvalidOperationException("This reading changed in another tab. Refresh it before choosing again.");
             updated=result.GetFieldValue<DateTimeOffset>(0);
         }
+        if (fence!=null) await ConsumeReviewAsync(connection,transaction!,fence,token);
+        // The row above passed the existing optimistic update, including the
+        // sealed journal prefix. The admission query now sees the new head in
+        // this transaction. Either both records commit or neither is visible.
+        // A full queue is an explicit decline, not a failed reading turn.
+        bool enqueued=offer!=null && await OfferInTransactionAsync(connection,transaction!,offer,token);
         if (transaction is not null) await transaction.CommitAsync(token);
+        if (enqueued) Volatile.Write(ref reviewTableReady,true);
         if(segmented) Attach(save,revision,history);
-        return new(save,revision,updated);
+        return (new StoredRun(save,revision,updated),enqueued);
     }
 }

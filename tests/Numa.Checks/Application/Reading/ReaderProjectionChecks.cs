@@ -38,31 +38,28 @@ internal static class ReaderProjectionChecks
 
         Check.That(run.Viewpoint == null && ReaderSubjects.For(run, 0).Count == 0 && Notes().Visits.Count == 0,
             "The character picker reveals no notebook or passage links.");
-        var role = run.Personas.Single(p => p.Name == "Max");
+        var role = run.Personas.Single(p => p.Name == NikaPlaytest.Max);
         await Follow(role.ActionId, persona: true);
         var arrival = Turn();
         var face = run.Viewpoint!.PortraitUrl;
         var encounter = Current();
         var opening = ReaderSubjects.For(run, 0);
         var focus = run.Choices.Single(c => c.Label == "Let the offer hang for a moment");
-        Check.That(run.Viewpoint is { Name: "Max", PortraitUrl: not null } && run.OpensChapter &&
+        Check.That(run.Viewpoint is { Name: NikaPlaytest.Max, PortraitUrl: not null } && run.OpensChapter &&
             Notes().PlayableChapters == role.Coverage.Count && Notes().PlayableChapters > 80 &&
             Notes().Visits.Single().Turn == arrival && run.Artwork!.Page([], 0, null).Count == 0,
             "Max opens with his portrait and only his first visit. The gallery starts empty.");
-        Check.That(opening.Values.Any(subject => subject.Choices.Contains(focus)) &&
+        Check.That(opening["drink"].Choices.Any(c => c.Label.Contains("coffee", StringComparison.OrdinalIgnoreCase)) &&
             opening.Values.All(subject => subject.Choices.Count <= StoryEngine.MaximumSuggestions) &&
             PassageLayout.VisibleText(book, preview) == encounter.Passage,
             "A visible word links to the choice about the drink. The character's evidence stays local to the encounter.");
         await Follow(focus.Id);
-        Check.That(run.Choices.Any(c => c.Id == "follow-" + focus.Id) && run.Choices.All(c => c.Id != focus.Id),
+        Check.That(run.Choices.Any(c => c.Label == "Let the offer of drink pass") && run.Choices.All(c => c.Id != focus.Id),
             "Pausing at the offer reveals the specific follow-up once.");
-        var decision = encounter.Actions.Single(action => "focus-" + action.Id == focus.Id);
-        if (!ReadingControls.Memory(decision))
-        {
-            Check.That(!run.KnownFacts.Contains(encounter.Passage) && !Notes().Discoveries.Any(n => n.Text == encounter.Passage),
-                "A pause alone cannot earn the authored decision's private knowledge.");
-            await Follow(decision.Id);
-        }
+        Check.That(!run.KnownFacts.Contains(encounter.Passage) && !Notes().Discoveries.Any(n => n.Text == encounter.Passage),
+            "A pause alone cannot earn the authored decision's private knowledge.");
+        var decision = encounter.Actions.Single(a => a.Add.Any(id => book.Book.FactsById[id].Label == encounter.Passage));
+        await Follow(run.Choices.Single(c => c.Id == decision.Id).Id);
         var observation = Turn();
         var review = new DiscoveryHistory(run, 0, int.MaxValue);
         var observed = review.Search(encounter.Passage, DiscoveryKind.Learned).Single();
@@ -74,7 +71,7 @@ internal static class ReaderProjectionChecks
         var gallery = run.Artwork!.Page([new(arrival, "actor", 0), new(Turn() + 1, "scene", 0),
             new(0, "actor", 0), new(arrival, "speaker", int.MaxValue)], 0, null);
         var saved = (await store.GetAsync(owner, run.Id)).Save;
-        Check.That(gallery.Count == 1 && gallery[0].Person == "Max" && gallery[0].Url == $"{face}?turn={arrival}" &&
+        Check.That(gallery.Count == 1 && gallery[0].Person == role.Name && gallery[0].Url == $"{face}?turn={arrival}" &&
             PassageLayout.AllowsArt(book, saved, encounter.ViewpointPortrait!, arrival, 0),
             "The earlier portrait is authorized at Max's opening. The picker and future turns expose no art.");
         await GalleryBrowserChecks.RunAsync(run, gallery[0]);
@@ -85,7 +82,7 @@ internal static class ReaderProjectionChecks
             var next = run.ContinueReading ?? run.Choices.First(c => Current().Actions.Any(a => a.Id == c.Id &&
                 a.To != null && book.Scene(a.To).ViewpointId == encounter.ViewpointId));
             await Follow(next.Id);
-            Check.That(run.Chapter == chapter + 1 && run.Viewpoint?.Name == "Max",
+            Check.That(run.Chapter == chapter + 1 && run.Viewpoint?.Name == role.Name,
                 "The next chapter preserves the selected character.");
         }
 
@@ -105,7 +102,7 @@ internal static class ReaderProjectionChecks
             !run.KnownFacts.Contains(encounter.Passage) && Notes().Discoveries.All(n => n.Text != encounter.Passage) &&
             !sound.VisibleFacts.Contains(encounter.Passage) && sound.Outcome == null && sound.Recent.Length == 0,
             "The new viewpoint's first visit, notebook and sound start without Max's private observation.");
-        await Follow(run.SectionPersonas.Single(p => p.Name == "Max").ActionId, persona: true);
+        await Follow(run.SectionPersonas.Single(p => p.Name == role.Name).ActionId, persona: true);
         var returned = new DiscoveryHistory(run, 0, int.MaxValue);
         var previous = returned.Search(encounter.Passage, DiscoveryKind.Learned).Single();
         var search = new PassageSearch(run, 0, int.MaxValue, true);
@@ -121,17 +118,24 @@ internal static class ReaderProjectionChecks
             Notes().Discoveries.Any(n => n.Text == encounter.Passage && n.Turn == observation),
             "Returning to Max restores his discoveries and visit history without the intervening visit.");
 
-        while (run.Chapter < appointmentChapter) await AdvanceAsMax();
-        var appointment = Turn();
-        var responses = Current().Actions.SelectMany(a => book.Book.Facts
-            .Where(f => a.Add.Contains(f.Id) && f.Relationship?.From == encounter.ViewpointId)
-            .Select(f => (Action: a, Fact: f))).ToArray();
-        var direct = responses.Single(r => r.Fact.Label == "dependent");
-        var careful = responses.Single(r => r.Fact.Label == "cautious");
-        Check.That(direct.Fact.Relationship!.To == careful.Fact.Relationship!.To &&
-            run.Choices.Any(c => c.Id == direct.Action.Id) && run.Choices.Any(c => c.Id == careful.Action.Id) &&
+        // Follow Richard from his own opening to the paired stances toward Karla.
+        var richard = NikaPlaytest.Opening(book, NikaPlaytest.Richard);
+        run = await reader.StartAsync(book.Book.Id, richard.Id);
+        preview = PreviewNavigation.Open(book, book.StartReading(richard.Id));
+        var target = book.Scene(richard.Scene).ViewpointId;
+        var karla = book.Scene(NikaPlaytest.Opening(book, NikaPlaytest.Karla).Scene).ViewpointId;
+        var stances = book.Book.Facts.Where(f => f.Relationship?.From == target && f.Relationship.To == karla)
+            .ToDictionary(f => f.Id);
+        for (var step = 0; step < 32 && !Current().Actions.Any(a => a.Add.Any(stances.ContainsKey)); step++)
+            await Follow(run.ContinueReading?.Id ?? throw new InvalidOperationException($"Richard stopped at chapter {run.Chapter}."));
+        var responses = Current().Actions.SelectMany(a => a.Add.Where(stances.ContainsKey)
+            .Select(id => (Action: a, Fact: stances[id]))).ToArray();
+        var direct = responses.Single(r => r.Fact.Label == "insistent, attentive");
+        var careful = responses.Single(r => r.Fact.Label == "measured, permissive");
+        Check.That(run.Choices.Any(c => c.Id == direct.Action.Id) && run.Choices.Any(c => c.Id == careful.Action.Id) &&
             Notes().Relationships.All(n => n.Text != direct.Fact.Label && n.Text != careful.Fact.Label),
-            "Two approaches to Dr. Rook are available before either relationship has been established.");
+            "Richard can ask Karla or wait, before either stance has been established.");
+        var appointment = Turn();
         await Follow(direct.Action.Id);
         var firstReading = run.Id;
         CheckRelationship(run, direct.Fact.Label, careful.Fact.Label);
@@ -143,10 +147,10 @@ internal static class ReaderProjectionChecks
         Check.That(run.Viewpoint == null && run.Relationships.Count == 0 &&
             Notes().Relationships.All(n => n.Text != direct.Fact.Label) &&
             !SoundFrame.FromReading(book, preview).VisibleFacts.Contains(direct.Fact.Label),
-            "Returning to the complete book excludes Max's private assessment of the appointment.");
+            "Returning to the complete book excludes Richard's private assessment.");
 
         await CheckInterventionAsync(reader, book);
-        await CheckLibraryOutcomeAsync(reader, book, store, owner);
+        await CheckChapterOutcomeAsync(reader, book, store, owner);
         Check.That(provider.Calls == 0, "Character navigation, discovery and source interventions work offline.");
         Console.WriteLine("Passed Nika prose links, visible art, viewpoints, relationships and source interventions.");
 
@@ -157,35 +161,34 @@ internal static class ReaderProjectionChecks
                 notes.Relationships.Any(note => note.Text == own && note.Turn == view.History.Count - 1) &&
                 notes.Relationships.All(note => note.Text != alternative) &&
                 notes.Discoveries.All(note => note.Text != own && note.Text != alternative),
-                $"The appointment records only the {own} stance on this route, separately from discoveries.");
+                $"The conversation records only the {own} stance on this route, separately from discoveries.");
         }
     }
 
-    private static async Task CheckLibraryOutcomeAsync(ReaderLibrary reader, PublishedBook book,
+    private static async Task CheckChapterOutcomeAsync(ReaderLibrary reader, PublishedBook book,
         MemoryStore store, string owner)
     {
-        var view = await reader.StartAsync(book.Book.Id, "as-cast-9baf3a40312f");
-        for (int step = 0; step < 11; step++)
-        {
-            var scene = book.Scene((await store.GetAsync(owner, view.Id)).Save.State.SceneId);
-            var choice = scene.Actions.Single(a => a.Id == scene.Id + ".choice.1");
-            var prior = view;
-            view = view.ContinueReading?.Id == choice.Id || view.Choices.Any(c => c.Id == choice.Id)
-                ? await reader.ChooseAsync(view.Id, view.Revision, choice.Id, view.SubmissionId)
-                : await reader.CustomAsync(view.Id, view.Revision, choice.Id, view.SubmissionId);
-            if (choice.Label != "Check the library") continue;
-            var restored = await reader.GetAsync(view.Id);
-            var blocks = restored.SourceSegments.FirstOrDefault()?.Blocks ?? restored.Passage;
-            var outcome = blocks.TakeWhile(block => !block.BeginsArrival).ToArray();
-            Check.That(prior.Chapter == 11 && restored.Chapter == 12 && restored.OpensChapter &&
-                restored.Departure == new ChapterDeparture(prior.Chapter, prior.SceneTitle, prior.Location) &&
-                restored.Revision == prior.Revision + 1 && restored.Revision == view.Revision &&
-                outcome.Any(block => block.Text.Contains("library", StringComparison.OrdinalIgnoreCase)) &&
-                outcome.Length < blocks.Count,
-                "Checking the library keeps Max's chapter 11 outcome and heading before the chapter 12 opening, even on reload.");
-            return;
-        }
-        throw new InvalidOperationException("Max's route did not reach Check the library.");
+        var opening = NikaPlaytest.Opening(book, NikaPlaytest.Max);
+        var view = await reader.StartAsync(book.Book.Id, opening.Id);
+        var scene = book.Scene((await store.GetAsync(owner, view.Id)).Save.State.SceneId);
+        var choice = scene.Actions.Single(a => a.Label == "Let Karla come around before you move");
+        var alternatives = view.Choices.Where(c => c.Id != choice.Id).Select(c => c.Label).ToArray();
+        var preview = PreviewNavigation.Open(book, book.StartReading(opening.Id));
+        preview = await PreviewNavigation.AdvanceAsync(book, preview, choice.Id, null, () => null);
+        var log = PlaytestTurn.Recent(book, preview).Single();
+        Check.That(log.Number == 1 && log.Minutes == preview.Moments[1].Minute - preview.Moments[0].Minute &&
+            alternatives.Length > 0 && log.OtherSuggestions.SequenceEqual(alternatives),
+            "Studio preserves the actual opening suggestions in order without the chosen action.");
+        var next = await reader.ChooseAsync(view.Id, view.Revision, choice.Id, view.SubmissionId);
+        var restored = await reader.GetAsync(view.Id);
+        var blocks = restored.SourceSegments.FirstOrDefault()?.Blocks ?? restored.Passage;
+        var outcome = blocks.TakeWhile(block => !block.BeginsArrival).ToArray();
+        Check.That(restored.Chapter == book.Scene(choice.To!).Chapter && restored.Chapter > view.Chapter && restored.OpensChapter &&
+            restored.Departure == new ChapterDeparture(view.Chapter, view.SceneTitle, view.Location) &&
+            restored.Revision == view.Revision + 1 && restored.Revision == next.Revision &&
+            outcome.Any(block => block.Text.Contains("lapel height", StringComparison.Ordinal)) &&
+            outcome.Length < blocks.Count,
+            "Max's decision and original heading precede the next chapter's opening, even on reload.");
     }
 
     private static async Task CheckInterventionAsync(ReaderLibrary reader, PublishedBook book)
@@ -194,7 +197,7 @@ internal static class ReaderProjectionChecks
         var manuscript = await reader.StartAsync(book.Book.Id, scenario);
         var preview = PreviewNavigation.Open(book, book.StartReading(scenario));
         var plate = manuscript.ImageUrl;
-        for (var chapter = 1; chapter < 3; chapter++)
+        for (var chapter = 1; chapter < 13; chapter++)
         {
             var next = manuscript.ContinueReading!;
             manuscript = await reader.ChooseAsync(manuscript.Id, manuscript.Revision, next.Id, manuscript.SubmissionId);
@@ -205,21 +208,22 @@ internal static class ReaderProjectionChecks
         var early = ReaderSubjects.For(manuscript, 0);
         var first = manuscript.SourceSegments[0];
         var unseen = manuscript.SourceSegments[^1].Blocks.First(b => b.Speaker != null);
-        var intervention = first.Choices.Single(c => c.Id == "consider-source-3");
+        var link = early.Values.First(subject => subject.Choices.Count > 0);
+        var intervention = link.Choices.First();
         Check.That(!new DiscoveryHistory(manuscript, 0, int.MaxValue).Search("").Any() &&
             !new PassageSearch(manuscript, 0, int.MaxValue, true).Find(unseen.Text, 0, "", 0, 1).Any(),
             "Neither search can cross an unresolved source intervention.");
-        Check.That(manuscript.Chapter == 3 && manuscript.Viewpoint == null && manuscript.SourceSegments.Count > 1 &&
-            early.TryGetValue("rain", out var rain) && rain.Choices.Contains(intervention) &&
+        Check.That(manuscript.Chapter == 13 && manuscript.Viewpoint == null && manuscript.SourceSegments.Count > 1 &&
+            first.Choices.Contains(intervention) &&
             early.Values.All(s => s.Section == null && s.Choices.Count > 0 && s.Choices.All(first.Choices.Contains)),
-            "Only actions from the visible portion of the chapter can be linked before the rain intervention.");
+            "Only actions from the visible portion of the chapter can be linked before the intervention.");
         var gallery = manuscript.Artwork!.Page([new(0, "scene", 0), new(turn, "scene", 0),
             new(turn, "speaker", unseen.WordStart)], 0, null);
         Check.That(plate != null && gallery.Count == 1 && gallery[0].Url == $"{plate}?plate=true&turn=0" &&
             !PassageLayout.AllowsArt(book, preview, scene.Image!, turn, 0, plate: true),
             "The first chapter plate remains available while unread art and speech stay hidden.");
         var overlap = manuscript with { Choices = [new("later", intervention.Label)] };
-        Check.That(ReaderSubjects.For(overlap, 0)["rain"].Choices.SequenceEqual([intervention]) &&
+        Check.That(ReaderSubjects.For(overlap, 0)[link.Text].Choices.SequenceEqual(link.Choices) &&
             ReaderSubjects.For(manuscript, -1).Count == 0 &&
             ReaderSubjects.For(manuscript, manuscript.SourceSegments.Count).Count == 0,
             "An identical later label or an invalid segment cannot expose an end-of-chapter action.");

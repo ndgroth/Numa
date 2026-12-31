@@ -61,6 +61,7 @@ def check(page, base):
         show_actions(page)
         start = room.get_attribute("data-revision")
         page.locator("#reader-choices [data-choice-key]").filter(has_text=label).click()
+        page.locator("[data-action-next]").click()
         changed = page.locator(f'.reading-room:not([data-revision="{start}"])')
         expect(button("Confirm decision").or_(changed)).to_be_attached()
         if button("Confirm decision").is_visible():
@@ -204,6 +205,7 @@ def check(page, base):
         show_actions(page)
         prior = room.get_attribute("data-revision")
         page.locator("#reader-choices [data-choice-key]").filter(has_text="Call him Max").click()
+        page.locator("[data-action-next]").click()
         changed = page.locator(f'.reading-room:not([data-revision="{prior}"])')
         expect(button("Confirm decision").or_(changed)).to_be_attached()
         if button("Confirm decision").is_visible():

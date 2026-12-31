@@ -115,7 +115,7 @@ function New-NumaPairingCode([string]$Path) {
     }
 }
 
-function Get-NumaHomeCertificate([string]$Address, [string]$Path, [string]$Password) {
+function Get-NumaHomeCertificate([string]$Address, [string]$Path, [string]$Password, [switch]$ReuseOnly) {
     # Store only in the user-private home directory. Never install a root or
     # change the system's trust store. Issue a new certificate on IP changes.
     Assert-NumaPath $Path
@@ -123,11 +123,13 @@ function Get-NumaHomeCertificate([string]$Address, [string]$Path, [string]$Passw
         $flags = [Security.Cryptography.X509Certificates.X509KeyStorageFlags]::EphemeralKeySet
         $existing = [Security.Cryptography.X509Certificates.X509Certificate2]::new($Path, $Password, $flags)
         try {
-            if ($existing.Subject -eq "CN=$Address" -and $existing.NotAfter -gt (Get-Date).AddDays(7)) {
+            $requiredUntil = if ($ReuseOnly) { Get-Date } else { (Get-Date).AddDays(7) }
+            if ($existing.Subject -eq "CN=$Address" -and $existing.NotBefore -le (Get-Date) -and $existing.NotAfter -gt $requiredUntil -and $existing.HasPrivateKey) {
                 return $existing.Thumbprint
             }
         } finally { $existing.Dispose() }
     }
+    if ($ReuseOnly) { throw 'The verified home certificate is unavailable.' }
     $key = [Security.Cryptography.RSACng]::new(2048)
     try {
         $request = [Security.Cryptography.X509Certificates.CertificateRequest]::new(
@@ -164,14 +166,11 @@ function Wait-NumaHomeReady($Process, [string]$Address) {
     throw 'The home reader did not become ready in time.'
 }
 
-function Start-NumaHomeReader([string]$Address, [string]$Password, $Previous) {
-    $slot = if ($Previous -and ([IO.File]::ReadAllText($numaWebMarker) | ConvertFrom-Json).slot -eq 'a') { 'b' } else { 'a' }
-    Build-NumaReader
-    $dll = Copy-NumaReaderRuntime -Slot $slot
+function New-NumaHomeLaunch([string]$Dll, [string]$Address, [string]$Password, [switch]$Recovery) {
     $trusted = Get-NumaTrustedCertificate
     $certPath = Join-Path $numaHome 'tv.pfx'
-    $secret = Get-NumaPassword 'tv-pfx.txt' -Create
-    $thumbprint = Get-NumaHomeCertificate $Address $certPath $secret
+    $secret = Get-NumaPassword 'tv-pfx.txt' -Create:(!$Recovery)
+    $thumbprint = Get-NumaHomeCertificate $Address $certPath $secret -ReuseOnly:$Recovery
     $vars = @{
         'ASPNETCORE_ENVIRONMENT' = 'Home'
         'DOTNET_ENVIRONMENT' = 'Home'
@@ -224,6 +223,17 @@ function Start-NumaHomeReader([string]$Address, [string]$Password, $Previous) {
         }
     }
     foreach ($key in $vars.Keys) { $info.EnvironmentVariables[$key] = $vars[$key] }
+    return @{ Info=$info; Trusted=$trusted; Thumbprint=$thumbprint }
+}
+
+function Start-NumaHomeReader([string]$Address, [string]$Password, $Previous) {
+    $slot = if ($Previous -and ([IO.File]::ReadAllText($numaWebMarker) | ConvertFrom-Json).slot -eq 'a') { 'b' } else { 'a' }
+    Build-NumaReader
+    $dll = Copy-NumaReaderRuntime -Slot $slot
+    $launch = New-NumaHomeLaunch $dll $Address $Password
+    $info = $launch.Info
+    $trusted = $launch.Trusted
+    $thumbprint = $launch.Thumbprint
     if ($Previous) {
         if ((Get-NumaHomeProcess).Id -ne $Previous.Id) { throw 'The home reader changed during the build.' }
         Stop-NumaHomeReader $Previous -Replacing

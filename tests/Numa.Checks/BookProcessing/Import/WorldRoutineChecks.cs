@@ -84,7 +84,7 @@ internal static class WorldRoutineChecks
         }
     }
 
-    private static BookEdition Edition(bool receive = false, string sense = "sight", int format = BookEdition.SimulationFormat)
+    internal static BookEdition Edition(bool receive = false, string sense = "sight", int format = BookEdition.SimulationFormat)
     {
         Scene At(string id, string name, params StoryAction[] actions) => new()
         {

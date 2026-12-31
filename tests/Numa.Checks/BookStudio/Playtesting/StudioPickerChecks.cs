@@ -93,7 +93,7 @@ internal static class StudioPickerChecks
 
     internal static void GoldRush(BookCatalog current)
     {
-        var edition = current.Current("gold-rush");
+        var edition = current.Current(Program.NikaId);
         var book = edition.Book;
         var roles = PovChoices.ForOpening(book, book.Scenes.Single(s => PovChoices.IsPicker(book, s))).ToArray();
         var picker = StudioPicker.Browse(edition, roles, order: "coverage");
@@ -103,9 +103,9 @@ internal static class StudioPickerChecks
         foreach (var group in roles.GroupBy(r => r.Person.Name, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
             Check.That(group.Select(r => picker.Names[r.Person.Id]).Distinct().Count() == group.Count(),
                 "Nika same-name routes have distinct public presentation");
-        foreach (var name in new[] { "Max", "Karla" })
+        foreach (var name in new[] { NikaPlaytest.Max, NikaPlaytest.Karla })
         {
-            var role = roles.First(r => r.Person.Name == name);
+            var role = roles.Single(r => r.Person.Name == name);
             var chapter = edition.Coverage(role.Person.Id).Runs.Last().Last;
             Check.That(StudioPicker.Browse(edition, roles, name, chapter).Choices.Any(r => r.Action.Id == role.Action.Id),
                 "the last covered chapter still selects the correct Nika opening for " + name);

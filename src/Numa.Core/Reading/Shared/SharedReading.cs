@@ -5,13 +5,16 @@ using System.Text.Json.Serialization;
 namespace Numa.Core;
 
 // Version 1 uses the two-role matrix. Version 2 uses ordered group rules.
+// Version 3 also records elapsed story time and role-specific observations.
 public sealed partial record PairedStory(int Version, string Title, string Source, string[] Roles, SharedSection[] Sections)
 {
     public const int MaximumRoles = 12;
+    private const int MaximumPages = 32;
+    private const int MaximumPageLength = 8000;
     private int groupJointDecisions;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string[]? GroupFacts { get; init; }
     [JsonIgnore] public string Fingerprint { get; private set; } = "";
-    [JsonIgnore] public int JointDecisions => Version == 2 ? groupJointDecisions : Sections.Count(section => section.Next.Length > 1 &&
+    [JsonIgnore] public int JointDecisions => Version >= 2 ? groupJointDecisions : Sections.Count(section => section.Next.Length > 1 &&
         section.Next.Any(row => row.Distinct().Count() > 1) &&
         section.Next.Skip(1).Any(row => !row.SequenceEqual(section.Next[0])));
     [JsonIgnore] public bool HasJointDecision => JointDecisions > 0;
@@ -20,7 +23,7 @@ public sealed partial record PairedStory(int Version, string Title, string Sourc
 
     private void Validate(BookEdition book, string? chapterDigest)
     {
-        if (Version is not (1 or 2) || string.IsNullOrWhiteSpace(Title) || string.IsNullOrWhiteSpace(Source) ||
+        if (Version is not (1 or 2 or 3) || string.IsNullOrWhiteSpace(Title) || string.IsNullOrWhiteSpace(Source) ||
             Roles is not { Length: >= 2 and <= MaximumRoles } || Version == 1 && (Roles.Length != 2 || GroupFacts is not null) ||
             Roles.Distinct(StringComparer.Ordinal).Count() != Roles.Length ||
             Roles.Any(id => !book.Characters.Any(c => c.Id == id)) ||
@@ -40,8 +43,8 @@ public sealed partial record PairedStory(int Version, string Title, string Sourc
                 throw new BookValidationException($"Invalid or unreachable shared section {index}.");
             foreach (var view in section.Views)
             {
-                if (view is null || view.Pages is not { Length: >= 1 and <= 32 } ||
-                    view.Pages.Any(p => string.IsNullOrWhiteSpace(p) || p.Length > 8000) ||
+                if (view is null || view.Pages is not { Length: >= 1 and <= MaximumPages } ||
+                    view.Pages.Any(p => string.IsNullOrWhiteSpace(p) || p.Length > MaximumPageLength) ||
                     section.Ending && view.Pages.Length != 1 ||
                     view.Choices is null || view.Choices.Length > StoryEngine.MaximumSuggestions ||
                     view.Choices.Any(c => string.IsNullOrWhiteSpace(c) || c.Length > 200) ||
@@ -56,7 +59,8 @@ public sealed partial record PairedStory(int Version, string Title, string Sourc
                 section.Next.Length != section.Views[0].Choices.Length ||
                 section.Next.Any(row => row is null || row.Length != section.Views[1].Choices.Length)))
                 throw new BookValidationException($"Invalid paired outcomes in shared section {index}.");
-            if (Version == 2) ValidateGroupSection(section, index, known);
+            if (Version >= 2) ValidateGroupSection(section, index, known);
+            ValidateWorld(section,index);
             foreach (var next in Version == 1 ? section.Next.SelectMany(row => row) : (section.Rules ?? []).Select(rule => rule.To))
             {
                 if (next <= index || next >= Sections.Length)
@@ -71,7 +75,7 @@ public sealed partial record PairedStory(int Version, string Title, string Sourc
                 new { Layout = "shared-chapters-v1", chapterDigest, Roles })));
             return;
         }
-        if (Version == 2) groupJointDecisions = SharedOutcomeValidation.Check(this);
+        if (Version >= 2) groupJointDecisions = SharedOutcomeValidation.Check(this);
         Fingerprint = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(this)));
     }
 
@@ -113,6 +117,7 @@ public sealed record SharedSection(string Title, RolePassage[] Views, int[][] Ne
     // Derived only from the complete-book path. Not part of an authored route or its fingerprint.
     [JsonIgnore] public string? ChapterSceneId { get; internal init; }
     [JsonIgnore] public int? ChapterMinute { get; internal init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int? DurationMinutes { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SharedRule[]? Rules { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int[][]? Conversations { get; init; }
     [JsonIgnore] public bool Ending => Next.Length == 0 && Rules is not { Length: > 0 };
@@ -127,6 +132,7 @@ public sealed record SharedSection(string Title, RolePassage[] Views, int[][] Ne
 public sealed record SharedChoiceCondition(int Seat, int Choice);
 public sealed record SharedRule(int To)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SharedObservation[]? Observations { get; init; }
     public SharedChoiceCondition[]? Choices { get; init; }
     public string[]? Requires { get; init; }
     public string[]? Forbids { get; init; }
@@ -169,6 +175,7 @@ public sealed record SharedMapPosition(string PlaceId)
 public sealed record ReadingPosition(int Page = 0, bool Ready = false, int? Choice = null);
 public sealed record SharedDecision(int Section, int First, int Second)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SharedResolution? Outcome { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int?[]? Choices { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int[]? UnclaimedSeats { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int[]? Readers { get; init; }
@@ -179,14 +186,29 @@ public sealed record SharedDecision(int Section, int First, int Second)
 public sealed record SharedLine(Guid Id, int Section, int Seat, bool InCharacter, string Text)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int[]? Readers { get; init; }
+    // A seat claimed later must not retroactively receive private dialogue.
+    // Older saves have no occupancy record and retain their existing audience.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int[]? AbsentSeats { get; init; }
     public int SeatFor(int reader) => Readers is null ? reader : Array.IndexOf(Readers, reader);
+    public bool VisibleTo(PairedStory story,int reader)
+    {
+        if (!InCharacter) return true;
+        int listener=SeatFor(reader);
+        return (uint)Section<story.Sections.Length && (uint)Seat<story.Roles.Length &&
+            (uint)listener<story.Roles.Length && AbsentSeats?.Contains(listener)!=true &&
+            (listener==Seat || story.Sections[Section].CanHear(listener,Seat));
+    }
     public bool Confirms(SharedCommand command, int reader, int seat) =>
         command.Move == SharedMove.Message && Id == command.MessageId && Section == command.Section &&
         Seat == seat && SeatFor(reader) == seat && InCharacter == command.InCharacter && Text == command.Text?.Trim();
 }
 public sealed record SharedPageMark(int Reader, int Seat, int Section, int Page);
 public sealed record SharedPage(int Seat, int Section, int Page);
-public enum SharedMove { Next, Choose, Withdraw, Message, Remember, Forget }
+public enum SharedMove
+{
+    Next, Choose, Withdraw, Message, Remember, Forget,
+    SetObjective, GrantMove, RevokeMove, UseGrant, ReadOn, JoinReview, LeaveReview
+}
 public sealed record SharedCommand(SharedMove Move, int Section, int Page, int? Choice = null,
     string? Text = null, bool InCharacter = false, Guid MessageId = default)
 {
@@ -194,9 +216,12 @@ public sealed record SharedCommand(SharedMove Move, int Section, int Page, int? 
     public int? ExpectedSeatVersion { get; init; }
     public SharedPage? TargetPage { get; init; }
     public int? ExpectedMarkVersion { get; init; }
+    public int? OtherSeat { get; init; }
+    public int? OtherVersion { get; init; }
+    public Guid? GrantId { get; init; }
 }
 
-public sealed record SharedReading(bool Synchronized)
+public sealed partial record SharedReading(bool Synchronized)
 {
     public const int MaximumMarksPerReader = 200;
     public int Section { get; init; }
@@ -238,6 +263,7 @@ public sealed record SharedReading(bool Synchronized)
 
     private string? SwitchRestriction(PairedStory story, int seat, int target, IReadOnlyCollection<int> openSeats)
     {
+        if (CatchingUp) return "Wait for everyone to reach the next section before changing roles.";
         if ((uint)seat >= Positions.Length || (uint)target >= Positions.Length ||
             story.Roles.Length != Positions.Length || InvalidOpenSeats(openSeats) || openSeats.Contains(seat) || !openSeats.Contains(target) ||
             story.Sections[Section].Ending || Positions[seat].Ready)
@@ -251,6 +277,7 @@ public sealed record SharedReading(bool Synchronized)
 
     public SharedReading SwitchRole(PairedStory story, int seat, int target, IReadOnlyCollection<int> openSeats)
     {
+        RequireWorld(story);
         if (SwitchRestriction(story, seat, target, openSeats) is { } problem)
             throw new InvalidOperationException(problem);
         var readers = Readers?.ToArray() ?? Enumerable.Range(0, Positions.Length).ToArray();
@@ -258,11 +285,12 @@ public sealed record SharedReading(bool Synchronized)
         var positions = Positions.ToArray();
         positions[target] = new(positions[seat].Page);
         positions[seat] = new(Synchronized ? positions[target].Page : 0);
-        return UpdatePositions(positions, seat, target) with { Readers = readers };
+        return ClearGrants(UpdatePositions(positions, seat, target) with { Readers = readers },seat,target);
     }
 
     public static SharedReading Start(PairedStory story, bool synchronized) =>
-        new(synchronized) { Positions = StartPositions(story.Roles.Length) };
+        new(synchronized) { Positions = StartPositions(story.Roles.Length),
+            WorldFingerprint = story.Version == 3 ? story.Fingerprint : null };
 
     private static ReadingPosition[] StartPositions(int count) => Enumerable.Repeat(new ReadingPosition(), count).ToArray();
 
@@ -308,14 +336,30 @@ public sealed record SharedReading(bool Synchronized)
         };
     }
 
-    public SharedReading Apply(PairedStory story, int seat, SharedCommand command, IReadOnlyCollection<int>? openSeats = null)
+    public SharedReading Apply(PairedStory story, int seat, SharedCommand command, IReadOnlyCollection<int>? openSeats = null,
+        IReadOnlyCollection<int>? absentSeats=null)
     {
+        RequireWorld(story);
         openSeats ??= [];
-        if (seat < 0 || seat >= Positions.Length || Positions.Length != story.Roles.Length || command.Section != Section ||
+        if (seat < 0 || seat >= Positions.Length || Positions.Length != story.Roles.Length ||
             InvalidOpenSeats(openSeats) || openSeats.Contains(seat) ||
             command.ExpectedSeat is int expected && expected != seat ||
             command.ExpectedSeatVersion is int version && version != SeatVersion(seat))
             throw new InvalidOperationException("The shared scene has changed.");
+        if (ProgressFor(seat) is {} prior) return CatchUp(story,seat,command,prior);
+        if (command.Section!=Section) throw new InvalidOperationException("The shared scene has changed.");
+        if (command.Move is SharedMove.SetObjective or SharedMove.GrantMove or SharedMove.RevokeMove or
+            SharedMove.UseGrant or SharedMove.ReadOn or SharedMove.JoinReview or SharedMove.LeaveReview)
+            return Coordinate(story,seat,command,openSeats,absentSeats);
+        if (CatchingUp && command is {Move:SharedMove.Message,InCharacter:true})
+            throw new InvalidOperationException("Wait for the other readers to reach this section.");
+        var next=MoveCurrent(story,seat,command,openSeats);
+        return command.Move is SharedMove.Next or SharedMove.Choose or SharedMove.Withdraw
+            ? ClearGrants(next,seat) : next;
+    }
+
+    private SharedReading MoveCurrent(PairedStory story,int seat,SharedCommand command,IReadOnlyCollection<int> openSeats)
+    {
         var section = story.Sections[Section];
         var view = section.Views[seat];
         var current = Positions[seat];
@@ -335,7 +379,11 @@ public sealed record SharedReading(bool Synchronized)
                     throw new InvalidOperationException(unavailable);
                 return this;
             }
-            var line = new SharedLine(command.MessageId, Section, seat, command.InCharacter, text) { Readers = Readers };
+            var line = new SharedLine(command.MessageId, Section, seat, command.InCharacter, text)
+            {
+                Readers=Readers,
+                AbsentSeats=command.InCharacter && openSeats.Count>0 ? openSeats.Order().ToArray() : null
+            };
             return this with { Lines = [.. Lines.TakeLast(99), line] };
         }
 
@@ -367,15 +415,14 @@ public sealed record SharedReading(bool Synchronized)
         var choices = positions.Select((position, index) =>
             section.Views[index].ResolveChoice(position, openSeats.Contains(index))).ToArray();
         var unclaimed = openSeats.Count > 0 ? openSeats.Order().ToArray() : null;
-        if (story.Version == 2)
+        if (story.Version >= 2)
         {
             var facts = (Facts ?? []).ToHashSet(StringComparer.Ordinal);
-            var rule = section.Rules!.First(candidate => candidate.Matches(choices, facts));
-            facts.ExceptWith(rule.Remove ?? []);
-            facts.UnionWith(rule.Add ?? []);
+            var (rule,outcome) = Resolve(section,choices,unclaimed,facts,Minute);
             return this with { Section = rule.To, Positions = StartPositions(positions.Length), SeatVersions = null,
                 Facts = facts.Order(StringComparer.Ordinal).ToArray(),
-                Journal = [.. Journal, new SharedDecision(Section, 0, 0) { Choices = choices, UnclaimedSeats = unclaimed, Readers = Readers }] };
+                Journal = [.. Journal, new SharedDecision(Section, 0, 0)
+                    { Choices = choices, UnclaimedSeats = unclaimed, Readers = Readers, Outcome = outcome }] };
         }
 
         int first = choices[0]!.Value;

@@ -13,7 +13,12 @@ public interface ISoundEdition
 public sealed record SoundPart(int Track, int AtMs, string RecordingId, double Gain, double Rate,
     double Pan, double ToPan, double Distance, double ToDistance, string Material)
 {
+    // Omitted on older performances whose behavior is set by the source cue.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Mode { get; init; }
+
     internal bool Valid => Track is >= 0 and <= 2 && AtMs is >= 0 and <= 120000 &&
+        Mode is null or "once" or "loop" or "stop" &&
         RecordingId is { Length:64 } && RecordingId.All(c => char.IsAsciiHexDigitLower(c)) &&
         Gain is >= .1 and <= 1 && Rate is >= .7 and <= 1.3 && Pan is >= -.85 and <= .85 &&
         ToPan is >= -.85 and <= .85 && Distance is >= .3 and <= 20 && ToDistance is >= .3 and <= 20 &&
@@ -24,7 +29,10 @@ public sealed record SoundPerformance(string SceneId,string Key,SoundPart[] Part
 {
     [JsonIgnore]
     public bool Valid => Parts is { Length: >= 1 and <= SoundPerformanceSheet.MaximumParts } &&
-        Parts.All(p => p is { Valid:true }) && Parts.Select(p => (p.Track,p.AtMs)).Distinct().Count()==Parts.Length;
+        Parts.All(p => p is { Valid:true } && p.Mode == Parts[0].Mode) &&
+        Parts.Select(p => (p.Track,p.AtMs)).Distinct().Count()==Parts.Length &&
+        (Parts[0].Mode is null || AdditionalSound() is { Cue:StorySound.Custom } &&
+            (Parts[0].Mode == "once" || Parts is [{Track:0,AtMs:0}]));
 
     // An editor can time an additional sound to an exact span of an existing
     // edition. Both its source range and the edition digest must match.

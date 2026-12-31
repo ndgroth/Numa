@@ -28,7 +28,7 @@
 </div>
 @if (Model.Paths.Count > 1)
 {
-    <nav class="review-tabs" aria-label="Alternative histories">
+    <nav class="review-tabs numa-tabs" aria-label="Alternative histories">
         @foreach (var history in Model.Paths)
         {
             <a asp-page="/Histories" asp-route-id="@project.Id" asp-route-revision="@project.Draft"

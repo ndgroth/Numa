@@ -27,4 +27,4 @@ The **Proposed outcome treatment** filter finds private alternatives supplied in
 
 ## Verification
 
-Run `dotnet run --project tests/Numa.Checks -- --literary-map`. The independent fixture exercises two authored treatments, a conflicting age, protected text, attribution, material recurrence, filters and a real Studio request. The publication check reads the latest configured playtest title and the matching private rehearsal in the Studio development settings, then checks the latest local *War and Peace* publication. It verifies citations and chapter coverage and samples four character passages per title. These samples do not establish exhaustive route coverage.
+Run `dotnet run --project tests/Numa.Checks -- --literary-map`. The independent fixture exercises two authored treatments, a conflicting age, protected text, attribution, material recurrence, filters and a real Studio request. The publication check reads the latest configured playtest title and the matching private rehearsal in the Studio development settings. It verifies citations and chapter coverage and samples four character passages. These samples do not establish exhaustive route coverage.

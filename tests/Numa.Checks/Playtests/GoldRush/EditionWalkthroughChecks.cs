@@ -13,8 +13,8 @@ internal static class EditionWalkthroughChecks
         var store = new MemoryStore();
         var identity = new TestIdentity("reader-a", registered: true);
         var reader = new ReaderLibrary(catalog, store, identity, writer, menus);
-        var run = await reader.StartAsync("gold-rush");
-        var book = catalog.Current("gold-rush");
+        var run = await reader.StartAsync(Program.NikaId);
+        var book = catalog.Current(Program.NikaId);
         if (book.Book.FindScene("charts") is null)
         {
             await CharacterOpeningsAsync(reader, store, book);
@@ -88,7 +88,7 @@ internal static class EditionWalkthroughChecks
                 bookCopy = (await store.GetAsync("reader-a", run.Id)).Save.State.PersonalItems.Single().Id;
             }
         }
-        var labels = catalog.Current("gold-rush").Metadata.ChapterLabels!;
+        var labels = catalog.Current(Program.NikaId).Metadata.ChapterLabels!;
         // Edition revisions kept the original action and scene IDs when
         // optional episodes acquired their own printed chapter numbers.
         var inserts = new Dictionary<string,(string Enter,string Exit)>
@@ -256,7 +256,7 @@ internal static class EditionWalkthroughChecks
             return restored;
         }
 
-        var departure = await reader.StartAsync("gold-rush", "as-karla-reich");
+        var departure = await reader.StartAsync(Program.NikaId, "as-karla-reich");
         Check.That(departure.ImageUrl is null, "Karla's separately written airport scene does not inherit the house illustration");
         var joke = await Return(departure, "view-karla-reich-1-a");
         var alternative = await reader.ForkAsync(joke.Id, 0);
@@ -285,17 +285,19 @@ internal static class EditionWalkthroughChecks
         Console.WriteLine("Passed Karla's departure fork, chapter 30 callback, rejection and replay.");
     }
 
-    private static void AuditCharacterRoute(PublishedBook book, string role)
+    private static void AuditCharacterRoute(PublishedBook book, Scenario scenario)
     {
-        var state = book.StartReading("as-" + role);
+        var state = book.StartReading(scenario.Id);
+        var role = book.Scene(state.SceneId).ViewpointId;
         int scenes = 0, enriched = 0, decisions = 0;
         while (!book.Scene(state.SceneId).Ending && scenes < book.Book.Scenes.Count)
         {
             var scene = book.Scene(state.SceneId);
             var menu = StoryEngine.Suggest(book.Book, state);
-            Check.That(menu.Count <= 4 && menu.All(a => !ReadingControls.Utility(a)), "story menu contains decisions only");
+            Check.That(menu.Count <= StoryEngine.MaximumSuggestions && menu.All(a => !ReadingControls.Utility(a)),
+                "story menu contains decisions only");
             if (menu.Count > 0) decisions++;
-            if (menu.Any(a => a.Id.StartsWith("focus-role.", StringComparison.Ordinal))) enriched++;
+            if (menu.Any(EncounterChoices.IsResponse)) enriched++;
             var available = StoryEngine.Available(book.Book, state);
             var onward = available.FirstOrDefault(ReadingControls.Continue) ??
                 menu.FirstOrDefault(a => a.To != null && book.Scene(a.To).ViewpointId == role);
@@ -324,23 +326,28 @@ internal static class EditionWalkthroughChecks
             Check.Throws<InvalidOperationException>(() => switched.Apply(shared, 2,
                 new(SharedMove.Next, 0, 0) { ExpectedSeat = 0 }, [0]), "a stale tab cannot act for a new character");
         }
-        foreach (var name in new[] { "Max", "Karla" })
+        foreach (var name in new[] { NikaPlaytest.Max, NikaPlaytest.Karla })
         {
             var picker = await reader.StartAsync(book.Book.Id);
             var role = picker.Personas.Single(p => p.Name == name);
             var selected = await reader.ChoosePersonaAsync(picker.Id, picker.Revision, role.ActionId, picker.SubmissionId);
             var save = (await store.GetAsync("reader-a", selected.Id)).Save;
             var scene = book.Scene(save.State.SceneId);
-            var first = chapter.Passage.IndexOf(name, StringComparison.Ordinal);
+            var first = role.Aliases.Prepend(name).Select(n => chapter.Passage.IndexOf(n, StringComparison.Ordinal))
+                .Where(i => i >= 0).Min();
             var split = chapter.Passage.LastIndexOf("\n\n", first, StringComparison.Ordinal);
             var start = split < 0 ? 0 : split + 2;
-            var expected = chapter.Passage[start..];
+            // Shared reading follows the uninterrupted manuscript. A solo opening
+            // stops at the next reviewed intervention, including its art boundary.
+            var end = chapter.Interventions.Where(c => c.Offset > scene.SourceEntryOffset)
+                .Select(c => c.Offset).DefaultIfEmpty(chapter.Passage.Length).Min();
+            var expected = chapter.Passage[start..end];
             var seat = Array.IndexOf(shared.Roles, scene.ViewpointId);
             Check.That(seat >= 0, $"{name} can claim a shared role");
             var view = shared.Sections[0].Views[seat];
             var lines = view.Pages.SelectMany((text, page) => view.PageSpeech![page]
                 .Select(line => text.Substring(line.Start, line.Length)));
-            Check.That(string.Join("\n\n", view.Pages) == expected &&
+            Check.That(string.Join("\n\n", view.Pages) == chapter.Passage[start..] &&
                 lines.SequenceEqual(chapter.Speech.Where(line => line.CharacterId == scene.ViewpointId && line.Start >= start)
                     .Select(line => chapter.Passage.Substring(line.Start, line.Length))),
                 $"{name} gets the original opening and only their own dialogue across shared pages");
@@ -360,19 +367,12 @@ internal static class EditionWalkthroughChecks
                 reopened.Choices.SequenceEqual(selected.Choices), "the opening survives replay and is shared by Studio");
             var plate = chapter.Image ?? throw new InvalidOperationException("The opening chapter needs a plate.");
             var turn = save.Moments.Count - 1;
-            Check.That(selected.ImageUrl == book.AssetUrl(plate, selected.Id) && reopened.ImageUrl == selected.ImageUrl &&
-                PassageLayout.CurrentIllustration(book, preview) == plate &&
-                PassageLayout.AllowsArt(book, save, plate, turn, 0, plate: true),
-                $"{name} sees the same linked chapter plate in the reader, on reload and in Studio");
-            if (scene.ViewpointPortrait is { } portrait)
-            {
-                var gallery = reopened.Artwork!.Page([new(turn, "scene", 0), new(turn, "actor", 0)], 0, null);
-                Check.That(reopened.Viewpoint?.PortraitUrl == book.AssetUrl(portrait, reopened.Id) &&
-                    gallery.Count == 2 && gallery[0].Url == $"{reopened.ImageUrl}?plate=true&turn={turn}" &&
-                    gallery[1].Person == name && gallery[1].Url == reopened.Viewpoint!.PortraitUrl,
-                    $"{name}'s portrait and the chapter plate occupy separate gallery entries");
-            }
-            if (name != "Max") continue;
+            var complete = end == chapter.Passage.Length;
+            Check.That(selected.ImageUrl == (complete ? book.AssetUrl(plate, selected.Id) : null) &&
+                reopened.ImageUrl == selected.ImageUrl && PassageLayout.CurrentIllustration(book, preview) == (complete ? plate : null) &&
+                PassageLayout.AllowsArt(book, save, plate, turn, 0, plate: true) == complete,
+                $"{name}'s chapter plate stays hidden at a partial opening in the reader, on reload and in Studio");
+            if (name != NikaPlaytest.Max) continue;
             Check.That(reopened.ContinueReading?.Label == "Read chapter 2" && reopened.RejoinBook != null &&
                 reopened.Choices.All(c => c.Id != reopened.ContinueReading.Id && c.Id != reopened.RejoinBook.Id) &&
                 !reopened.Choices.Any(c => c.Label is "Commit this moment to memory" or "Recall the earlier encounter"),
@@ -380,57 +380,10 @@ internal static class EditionWalkthroughChecks
             var mark = new PersonalMark(Guid.NewGuid(), reopened.History.Count - 1, 3, 7, PersonalMarkKind.Bookmark, "", "");
             Check.That(AnnotationText.Quote(reopened, mark, 0, 7) == "Max reached the house," &&
                 AnnotationText.Quote(reopened, mark, 0, 5) == "Max reached", "remember only visible words from this page");
-            var other = reopened.SectionPersonas.Single(p => p.Name == "Karla");
-            var switchStart = await reader.StartAsync(book.Book.Id, "as-" + scene.ViewpointId);
-            var switchView = await reader.ChoosePersonaAsync(switchStart.Id, switchStart.Revision, other.ActionId, switchStart.SubmissionId);
-            Check.That(switchView.Chapter == 1 && switchView.Viewpoint?.Name == "Karla" &&
-                switchView.Passage.Count > 10 && switchView.SectionPersonas.Any(p => p.Name == "Max"),
-                "switch directly from Max to Karla in the same chapter and offer the return route");
-            var switched = (await store.GetAsync("reader-a", switchView.Id)).Save;
-            Check.That(switchView.ImageUrl == switchStart.ImageUrl &&
-                PassageLayout.AllowsArt(book, switched, plate, 0, 0, plate: true) &&
-                switchView.Artwork!.Page([new(0, "scene", 0)], 0, null).Single().Url == $"{switchStart.ImageUrl}?plate=true&turn=0",
-                "Max's opened chapter plate remains available on his original turn after switching viewpoint");
-            if (scene.Passage.Contains("another drink", StringComparison.OrdinalIgnoreCase))
-            {
-                var focus = reopened.Choices.Single(c => c.Label == "Let the offer hang for a moment");
-                var coffee = reopened.Choices.Single(c => c.Label == "Decline the drink and stick to coffee");
-                var oldMenu = await reader.StartAsync(book.Book.Id, "as-" + scene.ViewpointId);
-                var row = await store.GetAsync("reader-a", oldMenu.Id);
-                var controls = scene.Actions.Where(ReadingControls.Utility).Select(a => new ChoiceCard(a.Id, a.Label)).ToList();
-                var moments = row.Save.Moments.ToList();
-                moments[^1] = moments[^1] with { Menu = controls };
-                await store.WriteAsync("reader-a", book, row.Save with { Moments = moments }, row.Revision);
-                var refreshed = await reader.GetAsync(oldMenu.Id);
-                Check.That(refreshed.Choices.Contains(coffee) && refreshed.Choices.Contains(focus) &&
-                    !refreshed.Choices.Intersect(controls).Any(), "an existing save refills every utility slot with ranked decisions");
-                var declined = await reader.ChooseAsync(refreshed.Id, refreshed.Revision, coffee.Id, refreshed.SubmissionId);
-                Check.That(declined.Chapter == 1 && declined.ContinueReading != null &&
-                    declined.Choices.All(c => c.Id != coffee.Id && c.Id != focus.Id && c.Id != "follow-" + focus.Id) &&
-                    (await reader.GetAsync(declined.Id)).Paragraphs.SequenceEqual(declined.Paragraphs),
-                    "declining closes the offer immediately and replay cannot reopen the refusal");
-                var fork = await reader.StartAsync(book.Book.Id, "as-" + scene.ViewpointId);
-                var crowded = await store.GetAsync("reader-a", fork.Id);
-                var inspections = StoryEngine.Available(book.Book, crowded.Save.State)
-                    .Where(a => book.Book.Inspections.ContainsKey(a.Id)).Take(3).Select(a => new ChoiceCard(a.Id, a.Label)).ToList();
-                var crowdedMoments = crowded.Save.Moments.ToList();
-                crowdedMoments[^1] = crowdedMoments[^1] with { Menu = inspections };
-                await store.WriteAsync("reader-a", book, crowded.Save with { Moments = crowdedMoments }, crowded.Revision);
-                fork = await reader.GetAsync(fork.Id);
-                Check.That(inspections.Count == 3 && fork.Choices.Contains(coffee) && fork.Choices.Contains(focus) &&
-                    fork.Choices.Count <= StoryEngine.MaximumSuggestions, "an inspection-heavy save also offers both responses");
-                var paused = await reader.ChooseAsync(fork.Id, fork.Revision, focus.Id, fork.SubmissionId);
-                Check.That(paused.Chapter == 1 && paused.Choices.All(c => c.Id != focus.Id) &&
-                    (!scene.Actions.Any(ReadingControls.Memory) || paused.KnownFacts.Contains(scene.Passage)) &&
-                    paused.ContinueReading != null,
-                    "an optional, non-repeating beat establishes a specific observation and leaves the route open");
-                var reply = paused.Choices.Single(c => c.Id == "follow-" + focus.Id);
-                var answered = await reader.ChooseAsync(paused.Id, paused.Revision, reply.Id, paused.SubmissionId);
-                Check.That(answered.ContinueReading != null && !answered.Choices.Any(c => c.Id == reply.Id),
-                    "a specific follow-up lasts only for the corresponding encounter");
-                AuditCharacterRoute(book, scene.ViewpointId);
-
-            }
+            var scenario = NikaPlaytest.Opening(book, name);
+            await CheckChapterSwitchesAsync(reader, store, book, scenario);
+            await CheckOpeningOfferAsync(reader, store, book, scenario, reopened);
+            AuditCharacterRoute(book, scenario);
             var forward = reopened.ContinueReading!;
             var second = await reader.ChooseAsync(selected.Id, reopened.Revision, forward.Id, reopened.SubmissionId);
             Check.That(second.Viewpoint?.Name == name && second.Chapter == 2 && second.Passage.Count > 4 &&
@@ -440,38 +393,137 @@ internal static class EditionWalkthroughChecks
         Console.WriteLine("Passed Max and Karla manuscript openings, preserved viewpoint, media, resume and chapter navigation.");
     }
 
+    private static async Task CheckOpeningOfferAsync(ReaderLibrary reader, MemoryStore store, PublishedBook book,
+        Scenario scenario, ReadingView reopened)
+    {
+        var scene = book.Scene(scenario.Scene);
+        Check.That(scene.Passage.Contains("another drink", StringComparison.OrdinalIgnoreCase),
+            "Max's encounter includes the offer");
+        var focus = reopened.Choices.Single(c => c.Label == "Let the offer hang for a moment");
+        var coffee = reopened.Choices.Single(c => c.Label == "Decline the drink and stick to coffee");
+        var oldMenu = await reader.StartAsync(book.Book.Id, scenario.Id);
+        var row = await store.GetAsync("reader-a", oldMenu.Id);
+        var controls = scene.Actions.Where(ReadingControls.Utility).Select(a => new ChoiceCard(a.Id, a.Label)).ToList();
+        var moments = row.Save.Moments.ToList();
+        moments[^1] = moments[^1] with { Menu = controls };
+        await store.WriteAsync("reader-a", book, row.Save with { Moments = moments }, row.Revision);
+        var refreshed = await reader.GetAsync(oldMenu.Id);
+        Check.That(refreshed.Choices.Contains(coffee) && refreshed.Choices.Contains(focus) &&
+            !refreshed.Choices.Intersect(controls).Any(), "an existing save refills every utility slot with ranked decisions");
+        var declined = await reader.ChooseAsync(refreshed.Id, refreshed.Revision, coffee.Id, refreshed.SubmissionId);
+        Check.That(declined.Chapter == 1 && declined.ContinueReading != null &&
+            declined.Choices.All(c => c.Id != coffee.Id && c.Id != focus.Id && c.Label != "Let the offer of drink pass") &&
+            (await reader.GetAsync(declined.Id)).Paragraphs.SequenceEqual(declined.Paragraphs),
+            "declining closes the offer immediately and replay cannot reopen the refusal");
+        var fork = await reader.StartAsync(book.Book.Id, scenario.Id);
+        var crowded = await store.GetAsync("reader-a", fork.Id);
+        var inspections = StoryEngine.Available(book.Book, crowded.Save.State)
+            .Where(a => book.Book.Inspections.ContainsKey(a.Id)).Take(3).Select(a => new ChoiceCard(a.Id, a.Label)).ToList();
+        Check.That(inspections.Count > 0, "the current encounter has an inspection");
+        // A saved menu may contain inspections that are no longer available.
+        var stale = book.Book.Inspections.Where(pair => inspections.All(c => c.Id != pair.Key))
+            .Take(3 - inspections.Count).Select(pair => new ChoiceCard(pair.Key, "Examine " + pair.Value.Topic)).ToList();
+        var crowdedMoments = crowded.Save.Moments.ToList();
+        crowdedMoments[^1] = crowdedMoments[^1] with { Menu = [.. inspections, .. stale] };
+        await store.WriteAsync("reader-a", book, crowded.Save with { Moments = crowdedMoments }, crowded.Revision);
+        fork = await reader.GetAsync(fork.Id);
+        Check.That(inspections.Count + stale.Count == 3 && !fork.Choices.Select(c => c.Id).Intersect(stale.Select(c => c.Id)).Any() &&
+            fork.Choices.Contains(coffee) && fork.Choices.Contains(focus) &&
+            fork.Choices.Count <= StoryEngine.MaximumSuggestions, "an inspection-heavy save also offers both responses");
+        var paused = await reader.ChooseAsync(fork.Id, fork.Revision, focus.Id, fork.SubmissionId);
+        Check.That(paused.Chapter == 1 && paused.Choices.All(c => c.Id != focus.Id) &&
+            !paused.KnownFacts.Contains(scene.Passage) &&
+            paused.ContinueReading != null,
+            "pausing leaves the route open without granting the unchosen observation");
+        var reply = paused.Choices.Single(c => c.Label == "Let the offer of drink pass");
+        var answered = await reader.ChooseAsync(paused.Id, paused.Revision, reply.Id, paused.SubmissionId);
+        Check.That(answered.ContinueReading != null && !answered.Choices.Any(c => c.Id == reply.Id),
+            "a specific follow-up lasts only for the corresponding encounter");
+    }
+
+    private static async Task CheckChapterSwitchesAsync(ReaderLibrary reader, MemoryStore store, PublishedBook book, Scenario scenario)
+    {
+        var current = await reader.StartAsync(book.Book.Id, scenario.Id);
+        var preview = PreviewNavigation.Open(book, book.StartReading(scenario.Id));
+        bool switchedToKarla = false, checkedGallery = false;
+        // The opening is cut short by an intervention. Test the switch and the
+        // historical gallery at complete encounters that offer those controls.
+        for (int step = 0; step < 12 && !(switchedToKarla && checkedGallery); step++)
+        {
+            var scene = book.Scene(preview.State.SceneId);
+            var next = current.ContinueReading ?? current.Choices.First(c => scene.Actions.Any(a => a.Id == c.Id &&
+                a.To is { } to && to != scene.Id && book.Scene(to).ViewpointId == scene.ViewpointId));
+            current = await reader.ChooseAsync(current.Id, current.Revision, next.Id, current.SubmissionId);
+            preview = await PreviewNavigation.AdvanceAsync(book, preview, next.Id, null, () => null);
+            if (!switchedToKarla && current.SectionPersonas.FirstOrDefault(p => p.Name == NikaPlaytest.Karla) is { } karla)
+            {
+                var fork = await reader.ForkAsync(current.Id, current.Revision);
+                var other = await reader.ChoosePersonaAsync(fork.Id, fork.Revision, karla.ActionId, fork.SubmissionId);
+                Check.That(other.Chapter == current.Chapter && other.Viewpoint?.Name == NikaPlaytest.Karla &&
+                    other.Passage.Count > 10 && other.SectionPersonas.Any(p => p.Name == NikaPlaytest.Max),
+                    "switch directly from Max to Karla in the same chapter and offer the return route");
+                switchedToKarla = true;
+            }
+            if (checkedGallery || current.ImageUrl == null || current.SectionPersonas.Count == 0 || !current.UsesChapterNarration ||
+                book.Scene(preview.State.SceneId).ViewpointPortrait is not { } portrait) continue;
+            var reopened = await reader.GetAsync(current.Id);
+            var save = (await store.GetAsync("reader-a", current.Id)).Save;
+            var turn = save.Moments.Count - 1;
+            var plate = book.Scene(save.Moments[^1].Narration!.SceneId).Image
+                ?? throw new InvalidOperationException("The linked chapter needs its plate.");
+            var gallery = reopened.Artwork!.Page([new(turn, "scene", 0), new(turn, "actor", 0)], 0, null);
+            Check.That(current.ImageUrl == book.AssetUrl(plate, current.Id) && reopened.ImageUrl == current.ImageUrl &&
+                PassageLayout.CurrentIllustration(book, preview) == plate &&
+                PassageLayout.AllowsArt(book, save, plate, turn, 0, plate: true) &&
+                reopened.Viewpoint?.PortraitUrl == book.AssetUrl(portrait, reopened.Id) &&
+                gallery.Count == 2 && gallery[0].Url == $"{current.ImageUrl}?plate=true&turn={turn}" &&
+                gallery[1].Person == NikaPlaytest.Max && gallery[1].Url == reopened.Viewpoint!.PortraitUrl,
+                "Max's linked plate and portrait remain distinct after reload, and the plate agrees with Studio");
+            var branch = await reader.ForkAsync(current.Id, current.Revision);
+            var switched = await reader.ChoosePersonaAsync(branch.Id, branch.Revision,
+                branch.SectionPersonas.First().ActionId, branch.SubmissionId);
+            var after = (await store.GetAsync("reader-a", switched.Id)).Save;
+            Check.That(switched.ImageUrl == branch.ImageUrl && PassageLayout.AllowsArt(book, after, plate, turn, 0, plate: true) &&
+                switched.Artwork!.Page([new(turn, "scene", 0)], 0, null).Single().Url == $"{branch.ImageUrl}?plate=true&turn={turn}",
+                "Max's opened chapter plate remains available on his original turn after switching viewpoint");
+            checkedGallery = true;
+        }
+        Check.That(switchedToKarla && checkedGallery, "the route includes Karla and a shared illustrated chapter");
+    }
+
     private static async Task CompleteGoldRushAsync(ReaderLibrary reader, MemoryStore store, PublishedBook book)
     {
         const string baseline = FullBookCompiler.BaselineId;
         const string owner = "reader-a";
-        var source = await reader.StartAsync(book.Book.Id, "as-" + baseline);
+        var scenario = book.Book.Scenarios.Single(s => book.Scene(s.Scene).ViewpointId == baseline);
+        var source = await reader.StartAsync(book.Book.Id, scenario.Id);
         Check.That(source.Chapter == 1 && source.Insets.Count > 0 && source.Choices.Count <= 4,
             "The complete opening shows its attached illustrations and bounded suggestions.");
         var opening = (await store.GetAsync(owner, source.Id)).Save.State;
-        var other = PovChoices.InSection(book.Book, book.Scene(opening.SceneId))
-            .First(choice => choice.Person.Name == "Max");
-        var changed = await reader.ChoosePersonaAsync(source.Id, source.Revision, other.Action.Id, source.SubmissionId);
-        Check.That(changed.Viewpoint?.Name == other.Person.Name && changed.Chapter == 1,
+        var other = source.SectionPersonas.Single(p => p.Name == NikaPlaytest.Max);
+        var changed = await reader.ChoosePersonaAsync(source.Id, source.Revision, other.ActionId, source.SubmissionId);
+        Check.That(changed.Viewpoint?.Name == other.Name && changed.Chapter == 1,
             "The reader can enter a chapter-specific viewpoint through the picker.");
         var alternative = (await store.GetAsync(owner, source.Id)).Save.State;
-        var rejoin = StoryEngine.Available(book.Book, alternative).Single(action => action.Id.StartsWith("rejoin-", StringComparison.Ordinal));
+        var rejoin = StoryEngine.Available(book.Book, alternative).Single(ReadingControls.Rejoin);
         var preview = PreviewNavigation.Open(book, opening);
-        preview = await PreviewNavigation.AdvanceAsync(book, preview, other.Action.Id, null, () => null);
+        preview = await PreviewNavigation.AdvanceAsync(book, preview, other.ActionId, null, () => null);
         Check.That(preview.State.SceneId == alternative.SceneId, "Studio can enter the same alternate opening as the reader.");
         preview = await PreviewNavigation.AdvanceAsync(book, preview, rejoin.Id, null, () => null);
         source = await reader.ChooseAsync(changed.Id, changed.Revision, rejoin.Id, changed.SubmissionId);
         Check.That(source.Chapter == 2 && book.Scene(preview.State.SceneId).Chapter == 2,
             "Rejoining returns to the next chapter on both reading surfaces.");
-        var check = await reader.StartAsync(book.Book.Id, "as-" + baseline);
-        check = await reader.ChooseAsync(check.Id, check.Revision, "role.source-narrator.1.choice.1", check.SubmissionId);
-        const string recall = "role.source-narrator.1.choice.2.recall";
+        var check = await reader.StartAsync(book.Book.Id, scenario.Id);
+        check = await reader.ChooseAsync(check.Id, check.Revision, check.ContinueReading!.Id, check.SubmissionId);
+        var memory = StoryEngine.Available(book.Book, opening).Single(a => ReadingControls.Memory(a) && a.To != null);
+        var recall = book.Scene(memory.To!).Actions.Single(a => ReadingControls.Memory(a) && a.Requires.Intersect(memory.Add).Any());
         var control = (await store.GetAsync(owner, check.Id)).Save.State;
-        Check.That(!StoryEngine.Available(book.Book, control).Any(action => action.Id == recall),
+        Check.That(!StoryEngine.Available(book.Book, control).Any(action => action.Id == recall.Id),
             "A later recall requires the earlier decision.");
         // Historic saves can still carry the original observations. They no longer
         // consume story suggestion slots or force a turn to inspect a memory.
-        var legacy = StoryEngine.Apply(book.Book, opening, "role.source-narrator.1.choice.2");
-        Check.That(StoryEngine.Available(book.Book, legacy).Any(a => a.Id == recall) &&
+        var legacy = StoryEngine.Apply(book.Book, opening, memory.Id);
+        Check.That(StoryEngine.Available(book.Book, legacy).Any(a => a.Id == recall.Id) &&
             StoryEngine.MenuPool(book.Book, legacy).All(a => !ReadingControls.Utility(a)),
             "older saved consequences remain valid outside the story menu");
         var chapterCount = book.Book.Scenes.Count(scene => scene.ViewpointId == baseline && !scene.Ending);
@@ -559,22 +611,5 @@ internal static class EditionWalkthroughChecks
             preview.Moments[^1].Text.EndsWith(ending.Passage, StringComparison.Ordinal) && provider.Calls == 0,
             "both surfaces display the final manuscript paragraph at the ending without a provider call");
         Console.WriteLine($"Passed the complete {chapterCount}-chapter manuscript in the reader and Studio, including the late map recall.");
-    }
-
-    public static void LastBeacon(PublishedBook edition)
-    {
-        Reading Walk(params string[] actions)
-        {
-            var state = edition.StartReading(null);
-            foreach (var action in actions) state = StoryEngine.Apply(edition.Book, state, action);
-            return state;
-        }
-        var bench = Walk("examine-route-board", "step-outside", "follow-route", "take-seat");
-        var letter = Walk("give-time", "follow-bea", "leave-letter", "go-back-for-tin");
-        var boat = Walk("press-for-name", "go-to-landing", "wait-boat");
-        Check.That(new[] { bench, letter, boat }.All(s => edition.Scene(s.SceneId).Ending) &&
-            new[] { bench.SceneId, letter.SceneId, boat.SceneId }.Distinct().Count() == 3, "the route board, Bea's decision and the direct crossing lead to distinct endings");
-        Check.Throws<InvalidOperationException>(() => Walk("press-for-name", "follow-bea", "leave-letter"),
-            "Bea's decision depends on how Kit approached her");
     }
 }

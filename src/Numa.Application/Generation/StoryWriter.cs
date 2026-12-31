@@ -8,10 +8,71 @@ public sealed partial class StoryWriter(IStoryProvider provider, Action<ReadingS
 {
     public bool Enabled => provider.Enabled;
     internal bool UsesLocalWriting => provider.UsesLocalWriting;
+    internal bool DefaultWritingIsLocal=>provider.DefaultWritingIsLocal;
+    internal string? LocalWritingModel => provider.LocalWritingModel;
+    internal Task<IReadOnlyList<ReadingModelOption>> ReadingModelsAsync() => provider.ReadingModelsAsync();
     public StoryWriter WithProgress(Action<ReadingStage> report) => new(provider, report,diagnostics,memoryRanker);
 
-    private Task<JsonElement?> AskWritingAsync(StoryTask task, string instruction, object input, int maxTokens) =>
-        OptionalProviderRequest.RunAsync(() => provider.AskStoryAsync(task, instruction, input, maxTokens));
+    private PreparedNarration? Preparation { get; init; }
+    private CancellationToken PreparationToken { get; init; }
+
+    internal StoryWriter ForPreparation(PreparedNarration? answers, CancellationToken token) =>
+        new(provider, token.CanBeCanceled ? null : progress, diagnostics, memoryRanker)
+        { Preparation = answers, PreparationToken = token, Direction = Direction };
+
+    private Task<JsonElement?> AskWritingAsync(StoryTask task, string instruction, object input, int maxTokens,
+        [System.Runtime.CompilerServices.CallerMemberName] string caller="",bool classify=false)
+    {
+        // Only a bounded post-turn assessment can leave the writer queue.
+        // A speculative draft and its review stay on the selected reader.
+        PreparationToken.ThrowIfCancellationRequested();
+        var classifier=classify && task==StoryTask.Reasoning && Preparation==null && PreparationToken.CanBeCanceled &&
+            UsesLocalWriting && provider is ILocalClassifier route && route.ClassifierModel is {} candidate &&
+            LocalWritingModel is {} reader && input is JsonElement {ValueKind:JsonValueKind.Object} data &&
+            WritingContract.Classification(instruction,data,maxTokens) && ReadingWork.Current?.UseClassifier(
+                caller==nameof(ReviewConnectionAsync) ? AgentRole.Memory : AgentRole.Characters,
+                reader,candidate,maxTokens)==true ? candidate : null;
+        Task<JsonElement?> Request(CancellationToken token) =>
+            classifier!=null ? ((ILocalClassifier)provider).ClassifyAsync(classifier,instruction,(JsonElement)input,maxTokens,token) :
+                provider.AskStoryAsync(task,instruction,input,maxTokens,token);
+        Task<JsonElement?> Send() => OptionalProviderRequest.RunAsync(async () =>
+        {
+            var priority = !PreparationToken.CanBeCanceled ? ReadingPriority.Foreground :
+                Preparation != null ? ReadingPriority.Speculative : ReadingPriority.Committed;
+            var local=UsesLocalWriting;
+            if (!local && priority==ReadingPriority.Speculative) return null;
+            var (agent,label)=caller switch
+            {
+                nameof(InterpretAsync)=>("Reader interpreter","Interpret request"),
+                nameof(IsPlausiblePickupAsync)=>("World simulation","Check possession"),
+                nameof(ReadCommittedProfileAsync)=>(AgentNames.Display(AgentRole.Characters),"Assess interaction"),
+                nameof(ReviewConnectionAsync)=>("Memory","Check connection"),
+                nameof(ReconcileAsync)=>("Continuity editor",task==StoryTask.Prose?"Propose correction":"Review correction"),
+                nameof(AgentAsync)=>("Literary director",task==StoryTask.Prose?"Draft passage":"Review evidence"),
+                _ when task==StoryTask.Prose=>("Prose writer","Draft prose"),
+                _ when task==StoryTask.ActionSelection=>("Reader interpreter","Match action"),
+                _=>("Narrative reviewer","Check consistency")
+            };
+            try
+            {
+                return await ReadingWork.InferAsync(agent,label,local,local ? classifier??LocalWritingModel : null,
+                    priority,Request,PreparationToken,localWriter:local && classifier==null,classification:classifier!=null,
+                    selection:priority==ReadingPriority.Speculative ? Preparation?.Priority : null,maxTokens:maxTokens);
+            }
+            catch (OperationCanceledException) when (priority==ReadingPriority.Speculative &&
+                !PreparationToken.IsCancellationRequested)
+            {
+                // The monitor cancelled this draft only. Keep the rest of the batch.
+                return null;
+            }
+        });
+        if (task==StoryTask.Reasoning && UsesLocalWriting && (classifier??LocalWritingModel) is {Length:>0} model &&
+            ReadingWork.Current is {} work && Preparation==null && AgentBus.Current is {} issuer)
+            return work.Optimizer.ResolveAsync(model,caller+"/"+issuer.Role,instruction,input,maxTokens,Send,PreparationToken,
+                hit=>work.CacheResult(issuer.Role,hit));
+        return Preparation == null ? Send() :
+            Preparation.ResolveAsync(task, instruction, input, maxTokens, Send, PreparationToken);
+    }
 
     // The writer needs the public technique profile. Receipt templates for
     // other possible actions belong to the edition and stay out of the prompt.
@@ -123,10 +184,13 @@ public sealed partial class StoryWriter(IStoryProvider provider, Action<ReadingS
         if(message!=null)throw new ClarificationNeeded([option.Label],message);
     }
 
+    internal static bool CanInterpret(IReadOnlyList<StoryAction> allowed,string input) =>
+        allowed.Count is >0 and <=64 && input.Length is >0 and <=600;
+
     public async Task<string?> InterpretAsync(Scene scene, IReadOnlyList<StoryAction> allowed, string input,
         IReadOnlyList<string>? context = null, string? passage = null,bool offerAlternatives=false)
     {
-        if (!Enabled || allowed.Count is 0 or >64 || input.Length is 0 or >600) return null;
+        if (!Enabled || !CanInterpret(allowed,input)) return null;
         progress?.Invoke(ReadingStage.Understanding);
         var choices = allowed.Select((action, index) => new { Id = $"choice-{index + 1}", action.Label }).ToArray();
         var response = await AskWritingAsync(StoryTask.Reasoning,"""

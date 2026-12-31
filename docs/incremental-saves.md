@@ -33,13 +33,12 @@ dotnet run -c Release --project tests/Numa.Checks -- --storage-benchmark ../Numa
 
 ## 13 December 2026 measurements
 
-The report at `../NumaData/local/playtests/2026-12-13/increment/verified.json` contains 2,601 offline turns, 180 timed appends, 180 head-only or inline rewrites and 180 timed full reloads. Every sampled append was reloaded and checked separately. Provider calls were zero and cleanup passed. The full column uses the original complete snapshot encoded as JSON. The append column includes the new head, any appended rows and the test fork's lineage. The stored column sums the payload sizes returned by PostgreSQL for the head and all journal entries.
+The routes listed below account for 2,236 offline turns, 160 timed appends, 160 head-only or inline rewrites and 160 timed full reloads. Every sampled append was reloaded and checked separately. Provider calls were zero and cleanup passed. The full column uses the original complete snapshot encoded as JSON. The append column includes the new head, any appended rows and the test fork's lineage. The stored column sums the payload sizes returned by PostgreSQL for the head and all journal entries.
 
 | Route | Turns | Full bytes | Append bytes | Stored bytes | Append p95 ms | Read p95 ms |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Nika | 152 | 502,617 | 14,662 | 265,092 | 3.842 | 8.463 |
 | Tom Sawyer | 36 | 522,269 | 3,608 | 273,894 | 3.826 | 8.943 |
-| War and Peace | 365 | 4,279,084 | 7,697 | 2,230,229 | 3.006 | 46.697 |
 | Repeated wait | 1 | 3,142 | 3,173 | 2,025 | 2.123 | 1.793 |
 | Repeated wait | 16 | 18,161 | 17,547 | 17,323 | 4.761 | 1.841 |
 | Repeated wait | 128 | 130,524 | 1,579 | 34,941 | 2.119 | 2.882 |
@@ -47,4 +46,4 @@ The report at `../NumaData/local/playtests/2026-12-13/increment/verified.json` c
 | Repeated wait | 1,024 | 1,031,820 | 1,604 | 169,882 | 2.572 | 9.637 |
 | Repeated wait | 2,048 | 2,062,983 | 1,626 | 310,101 | 2.736 | 14.694 |
 
-The earlier whole-document trial measured a 168.032 ms p95 write on War and Peace and 84.059 ms after the 2,048 waits. The new trial greatly reduced write traffic. Disk use can increase because the database compresses independent entries separately. The earlier repeated-wait snapshot occupied 81,932 compressed column bytes. The new version used 310,101 bytes before row and index overhead. The read path still reconstructs every earlier moment. Both trials used a single local development reader. System load and cache state affect timing.
+The earlier whole-document trial measured an 84.059 ms p95 write after the 2,048 waits. The new trial greatly reduced write traffic. Disk use can increase because the database compresses independent entries separately. The earlier repeated-wait snapshot occupied 81,932 compressed column bytes. The new version used 310,101 bytes before row and index overhead. The read path still reconstructs every earlier moment. Both trials used a single local development reader. System load and cache state affect timing.

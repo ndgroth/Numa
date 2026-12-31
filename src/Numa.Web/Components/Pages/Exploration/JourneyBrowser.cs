@@ -60,6 +60,7 @@ internal sealed class JourneyBrowser
     public ReadingMapJourney[] Options { get; private set; } = [];
     public ReadingMapJourney? Selected { get; private set; }
     public string Name(ReadingMapJourney trip) => byId[trip.PlaceId].Name;
+    public string Name(string id) => byId[id].Name;
     public int Page { get; private set; }
     public int PageCount => Math.Max(1, (Ranked.Length + StoryEngine.MaximumSuggestions - 1) / StoryEngine.MaximumSuggestions);
     public IEnumerable<ReadingMapJourney> Comparison => Ranked.Skip(Page * StoryEngine.MaximumSuggestions)
@@ -74,13 +75,16 @@ internal sealed class JourneyBrowser
     // Shared readings can refresh the reader markers without changing the map.
     public bool SameMap(ReadingMap next, bool travel) => travel == Travel && (ReferenceEquals(map, next) ||
         map.Here == next.Here && map.Places.SequenceEqual(next.Places) &&
-        map.Journeys.SequenceEqual(next.Journeys) && map.UnknownPoints.SequenceEqual(next.UnknownPoints));
+        map.Journeys.SequenceEqual(next.Journeys) && map.UnknownPoints.SequenceEqual(next.UnknownPoints) &&
+        map.Connections.SequenceEqual(next.Connections) && map.LastSeen.SequenceEqual(next.LastSeen) &&
+        map.PeopleHere.SequenceEqual(next.PeopleHere));
 
     public void Filter()
     {
         Page = 0;
         var matches = places.Where(p => (Visits == VisitStatus.All || p.Visited == (Visits == VisitStatus.Visited)) &&
-            (Kind.Length == 0 || p.Kind == Kind) && ReaderDiscovery.Contains(p.Name, Query)).ToArray();
+            (Kind.Length == 0 || p.Kind == Kind) && (ReaderDiscovery.Contains(p.Name, Query) ||
+                p.Hierarchy.Any(name => ReaderDiscovery.Contains(name, Query)))).ToArray();
         var named = matches.Select(p => p.Id).ToHashSet(StringComparer.Ordinal);
         var minutes = Minutes;
         var metres = Metres;

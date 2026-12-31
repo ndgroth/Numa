@@ -31,6 +31,7 @@ public sealed record LightingCue(int End, int? Minute = null, string? Light = nu
 internal sealed partial class ReadingLighting
 {
     private readonly SavedRun reading;
+    private readonly BookEdition book;
     private readonly SceneLighting? opening;
     private readonly StoryCalendar? calendar;
     private readonly int? startMinute;
@@ -40,6 +41,7 @@ internal sealed partial class ReadingLighting
     internal ReadingLighting(PublishedBook edition, SavedRun reading, WeatherOutlook weather, int? startMinute)
     {
         this.reading = reading;
+        book = edition.Book;
         var state = reading.State;
         if (reading.Moments[^1].Detour == null)
             opening = edition.Metadata.LightingByScene?.GetValueOrDefault(state.SceneId);
@@ -80,15 +82,18 @@ internal sealed partial class ReadingLighting
         var first = reading.Moments.Count - 1;
         while (first > 0 && first > reading.Moments.Count - 7 &&
             reading.Moments[first - 1] is { ReadThrough: null } prior &&
-            prior.SceneId == now.SceneId && prior.Location == now.Location &&
+            prior.SceneId == now.SceneId && prior.Location == now.Location && prior.ViewpointId == now.ViewpointId &&
             (prior.Detour == null) == (now.Detour == null)) first--;
         var firstMinute = reading.Moments[first].Minute;
         var elapsed = opening?.Phase == null ? 0 : firstMinute - (reading.SceneArrivalMinute() ?? firstMinute);
         var origin = startMinute - (now.Minute - firstMinute);
         var initial = new LightingCue(0, Minute(opening?.Phase, elapsed) ?? ClockMinute(calendar, origin),
-            opening?.Light ?? (Clinical().IsMatch(now.Location) ? "cool" : null), sky,
+            opening?.Light ?? RoomContinuity.Light(book,reading,first) ?? (Clinical().IsMatch(now.Location) ? "cool" : null), sky,
             StoryEnvironment.Sheltered(now.Location), state.Environment is { Kind: "dark", IsValid: true });
         var timeline = new PassageTimeline(initial, calendar, origin, weatherOverride, elapsedBefore: relative ? firstMinute : 0);
+        var dayLength = calendar?.MinutesPerDay ?? 1440;
+        var lastEnvironment = reading.Moments.FindLastIndex(reading.Moments.Count-1,reading.Moments.Count-first,
+            m=>m.Source=="environment");
         for (var index = first; index < reading.Moments.Count - 1; index++)
         {
             var prior = reading.Moments[index];
@@ -96,7 +101,8 @@ internal sealed partial class ReadingLighting
             {
                 var text = prior.Text;
                 var start = text.Length <= 4096 ? 0 : text.IndexOf('\n', text.Length - 4096);
-                if (start >= 0) timeline.Restore(text[start..]);
+                if (start >= 0) timeline.Restore(text[start..],
+                    sameWeather:index > lastEnvironment && prior.Minute/dayLength==now.Minute/dayLength);
             }
             timeline.Advance(reading.Moments[index + 1].Minute - prior.Minute);
         }

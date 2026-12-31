@@ -3,32 +3,17 @@ using Numa.Core;
 
 namespace Numa.Web.Services;
 
-public enum GenerationMode { Authored, Hybrid, FullyDynamic }
-
-public sealed record GenerationSettings(GenerationMode Mode, int TurnLimitCents, int ReadingLimitCents)
+internal static class ReadingPermissions
 {
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
-    public bool Explicit { get; init; }
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
-    public bool DiscoverActions { get; init; }
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
-    public bool ReviewMemories { get; init; }
-    public const int MaximumReadingLimitCents = 10_000;
-    public static GenerationSettings Authored { get; } = new(GenerationMode.Authored, AiCreditAccess.PromptLimitCents, 500);
-
-    internal bool Valid() => Enum.IsDefined(Mode) && (!(Explicit || DiscoverActions || ReviewMemories) || Mode == GenerationMode.FullyDynamic) &&
-        TurnLimitCents is > 0 and <= AiCreditAccess.PromptLimitCents &&
-        ReadingLimitCents is > 0 and <= MaximumReadingLimitCents;
-
     // Permission to attempt a turn. The resolver still checks the exact
     // action, visible passage and speaker before asking for any writing.
-    internal bool Allows(Reading state, TurnSubmission submission, string? request)
+    internal static bool Allows(this GenerationSettings settings, Reading state, TurnSubmission submission, string? request)
     {
-        if (Mode == GenerationMode.Authored || !Valid() || submission.ChoosingPersona ||
+        if (settings.Mode == GenerationMode.Authored || !settings.Valid() || submission.ChoosingPersona ||
             submission.Intervention != null || ReaderIntentions.Freedom(state) == NarrativeFreedom.Faithful)
             return false;
         if (request is null)
-            return Mode == GenerationMode.FullyDynamic && submission.ActionId is not null and not ReaderDetours.ContinueChapter;
+            return settings.Mode == GenerationMode.FullyDynamic && submission.ActionId is not null and not ReaderDetours.ContinueChapter;
         if (submission.ChangeEnvironment) return request != EnvironmentPrompt.Reset;
         return submission.DialogueTarget != null || ReaderActions.IsStoryPrompt(request) ||
             request.StartsWith("direct:", StringComparison.OrdinalIgnoreCase);
@@ -37,15 +22,24 @@ public sealed record GenerationSettings(GenerationMode Mode, int TurnLimitCents,
 
 public sealed partial class ReaderLibrary
 {
-    public bool UsesLocalWriting => writer.UsesLocalWriting;
+    public bool UsesLocalWriting => writer.DefaultWritingIsLocal;
+    public bool IsLocalWriting(GenerationSettings settings) =>
+        settings.Model == null ? UsesLocalWriting : settings.Model == ReadingModelOption.LocalId;
+
+    public async Task<IReadOnlyList<ReadingModelOption>> ReadingModelsAsync()
+    {
+        await RequireGenerationAccountAsync(await OwnerAsync());
+        return await writer.ReadingModelsAsync();
+    }
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "BL0013", Justification = "Check the current account before authorizing automatic charges.")]
-    private async Task RequireGenerationAccountAsync(string owner)
+    private async Task<int> RequireGenerationAccountAsync(string owner)
     {
         var principal = (await identity.GetAuthenticationStateAsync()).User;
         if (creditAccess is null || !principal.HasClaim("numa.account", "true") ||
             principal.FindFirstValue(ClaimTypes.NameIdentifier) != owner)
             throw new AiCreditsException("Sign in to manage Live AI for this reading.");
+        return ReaderSession.PasswordVersion(principal);
     }
 
     public async Task<long> ReadingSpendAsync(Guid id)
@@ -61,6 +55,7 @@ public sealed partial class ReaderLibrary
         if (!settings.Valid()) throw new InvalidOperationException("Choose a valid mode and spending limits.");
         var owner = await OwnerAsync();
         await RequireGenerationAccountAsync(owner);
+        revision=await BeforeMutationAsync(owner,id,revision);
         // Serialize a change of consent with the entire paid operation, including
         // calls made before its final optimistic write.
         await using var lease = await creditAccess!.TryLockAsync(owner, id)
@@ -71,6 +66,9 @@ public sealed partial class ReaderLibrary
             (row.Save.Generation ?? GenerationSettings.Authored) == settings)
             return View(published, row);
         CheckRevision(row, revision);
+        if (settings.Model is { } model &&
+            !(await writer.ReadingModelsAsync()).Any(option => option.Id == model))
+            throw new InvalidOperationException("This model is unavailable. Choose another model or use the default.");
         if (settings.Explicit && row.Save.Generation?.Explicit!=true)
         {
             if (!ExpansionPresentation.Available(published))
@@ -81,14 +79,16 @@ public sealed partial class ReaderLibrary
         return await SaveAsync(owner, published, row.Save with { Generation = settings }, revision);
     }
 
-    private async Task<(SavedRun Save, string? Notice)> ResolveTurnAsync(string owner, PublishedBook book, SavedRun save,
-        TurnSubmission submission, string? request, bool oneShot, Action<string> stage)
+    private async Task<(SavedRun Save, string? Notice, bool Reused)> ResolveTurnAsync(string owner, PublishedBook book, SavedRun save,
+        TurnSubmission submission, string? request, bool oneShot, Action<string> stage, Action<ArrivalWork,int> defer)
     {
         var settings = save.Generation ?? GenerationSettings.Authored;
         if (oneShot && settings.Mode != GenerationMode.Authored)
             throw new AiCreditsException("A single paid prompt is only available in Authored mode.");
         var automatic = creditAccess != null && settings.Allows(save.State, submission, request);
-        if (automatic || oneShot) await RequireGenerationAccountAsync(owner);
+        var accountVersion=automatic || oneShot ? await RequireGenerationAccountAsync(owner) : -1;
+        void DeferReview(ArrivalWork work) => defer(work,accountVersion);
+        var canDefer=KnownRun != null || arrivals != null;
         if (automatic && submission.Id == Guid.Empty)
             throw new AiCreditsException("Reload the reading before using automatic Live AI.");
 
@@ -107,7 +107,11 @@ public sealed partial class ReaderLibrary
                 return input == null ? active : RequestWriter();
             }
             var turn = new ReaderTurn(RequestWriter, ChoicesAsync, DetourWriter, store as IWorldSearch, localInterpreter,
-                stage, exchangeReader, conductReader);
+                stage, exchangeReader, conductReader)
+            {
+                DeferReview = canDefer && settings.Model != null && mode == GenerationMode.FullyDynamic
+                    ? DeferReview : null
+            };
             return turn.AdvanceAsync(book, save, submission, request, mode, DisplayPage, livePrompt: oneShot);
         }
 
@@ -116,18 +120,33 @@ public sealed partial class ReaderLibrary
             using var approval = oneShot ? creditAccess!.Authorize(owner, submission.Id, AiCreditAccess.PromptLimitCents) : null;
             if (oneShot && !writer.Enabled)
                 throw new AiCreditsException("Live AI is currently unavailable. Try a prepared choice or submit without live AI.");
-            return (await Advance(creditAccess == null || oneShot ? writer : null), null);
+            return (await Advance(creditAccess == null || oneShot ? writer : null), null, false);
         }
 
         try
         {
             using var approval = creditAccess!.AuthorizeReading(owner, submission.Id, settings.TurnLimitCents,
-                save.State.Id, settings.ReadingLimitCents);
-            var resolved=await Advance(writer, settings.Mode);
+                save.State.Id, settings.ReadingLimitCents, settings.Model);
+            if (settings.Model == ReadingModelOption.LocalId && !writer.UsesLocalWriting)
+                throw new AiCreditsException("Local writing is unavailable.");
+            var prepared = Preparation != null && settings is { PrepareChoices:true, Model:ReadingModelOption.LocalId } && request == null
+                ? await Preparation.TakeAsync(new(owner,save.State.Id,submission.Revision,book.Digest,settings,
+                    writer.LocalWritingModel,submission.SourcePart,DisplayPage == null ? null : (DisplayPage.Start,DisplayPage.End)),
+                    submission.ActionId,() =>
+                    {
+                        if (ReadingWork.Current is { } job) job.WaitedForDraft=true;
+                        Progress?.Invoke(ReadingStage.FinishingPassage);
+                    }) : null;
+            var active = writer.ForReading(book,save);
+            var resolved=await Advance(prepared == null ? active : active.ForPreparation(prepared,default), settings.Mode);
             if (settings.Explicit && !SuppressExpansion && submission is { Intervention:null,ChoosingPersona:false,ChangeEnvironment:false,DialogueTarget:null } &&
                 ExpansionPresentation.OnTurn(book,save,resolved) is {} passage)
-                return await ExpandPassageAsync(book,resolved,passage);
-            return (resolved,null);
+            {
+                var (expanded,notice) = await ExpandPassageAsync(book,resolved,passage);
+                return (expanded,notice,prepared?.Reused==true);
+            }
+            resolved = await ReadingIntelligence.OnChoiceAsync(writer,book,save,resolved,submission,canDefer,DeferReview);
+            return (resolved,null,prepared?.Reused==true);
         }
         catch (AiCreditsException failure)
         {
@@ -137,7 +156,7 @@ public sealed partial class ReaderLibrary
             if (ReaderDetours.WantsChapter(save, submission.ActionId, request)) throw;
             try
             {
-                return (await Advance(null), $"{failure.Message} Used the book’s local response for this turn.");
+                return (await Advance(null), $"{failure.Message} Used the book’s local response for this turn.", false);
             }
             catch (InvalidOperationException error) when (error is not ClarificationNeeded)
             {

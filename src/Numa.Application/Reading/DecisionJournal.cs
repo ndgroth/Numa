@@ -21,7 +21,8 @@ public sealed record PastDecision(int Turn, string Title, int Chapter, string? V
 public sealed partial class DecisionJournal
 {
     private const int BatchSize = 64;
-    private readonly ReadingView view;
+    private readonly ReadingView? display;
+    private ReadingView view=>display ?? throw new InvalidOperationException("No display for a knowledge projection.");
     private readonly PublishedBook published;
     private readonly BookEdition book;
     private readonly SavedRun save;
@@ -35,12 +36,16 @@ public sealed partial class DecisionJournal
     public IReadOnlyCollection<int> Chapters => chapters;
     public IReadOnlyCollection<string> Viewpoints => viewpoints;
 
-    internal DecisionJournal(ReadingView view, PublishedBook published, SavedRun save)
+    private DecisionJournal(PublishedBook published,SavedRun save)
     {
-        this.view = view;
         this.published = published;
         this.book = published.Book;
         this.save = save;
+    }
+
+    internal DecisionJournal(ReadingView view, PublishedBook published, SavedRun save) : this(published,save)
+    {
+        display=view;
         next = view.History.Count - 1;
         LoadOlder();
     }

@@ -9,22 +9,24 @@ internal static class ActionDiscoveryChecks
     internal static async Task GoldRushAsync(PublishedBook published)
     {
         const string label = "Test the barrow’s balance";
-        var registered = published.Book.Scenes.Single(s => s.Chapter == 14 && s.ViewpointName == "Graham" &&
-            s.Possessions.Any(item => item.Name == "barrow"));
-        var actual = published.StartReading("as-" + registered.ViewpointId);
-        static Reading AtWork(BookEdition book, Reading state, Scene scene)
+        var book = published.Book;
+        var registered = book.Scenes.Single(s => s.Possessions.Any(item => item.Name == "barrow" &&
+            item.HolderId == s.ViewpointId) && s.ItemUses?.Any(u => u.Label == label) == true);
+        Reading AtWork(Scene scene)
         {
-            for (int i = 0; i < 6 && state.SceneId != scene.Id; i++)
+            var scenario = NikaPlaytest.Opening(published, scene.ViewpointName!);
+            var state = published.StartReading(scenario.Id);
+            for (int i = 0; i < published.TotalChapters && state.SceneId != scene.Id; i++)
             {
-                var moves = StoryEngine.Available(book, state);
-                var onward = moves.FirstOrDefault(ReadingControls.Continue) ??
-                    moves.First(a => a.To != null && book.FindScene(a.To)?.ViewpointId == scene.ViewpointId);
+                var onward = StoryEngine.Available(book, state).FirstOrDefault(ReadingControls.Continue) ??
+                    StoryEngine.Suggest(book, state).First(a => a.To is { } to && to != state.SceneId &&
+                        published.Scene(to).ViewpointId == scene.ViewpointId);
                 state = StoryEngine.Apply(book, state, onward.Id);
             }
-            Check.That(state.SceneId == scene.Id, "reach the active character in the chapter");
+            Check.That(state.SceneId == scene.Id, $"reach {scene.ViewpointName} in chapter {scene.Chapter}");
             return state;
         }
-        var original = AtWork(published.Book, actual, registered);
+        var original = AtWork(registered);
         var authored = StoryEngine.Available(published.Book, original).Single(a => a.Label == label);
         Check.That(authored.SourceUse is { Discovered: false }, "an existing method stays authoritative and occurs once");
 
@@ -37,6 +39,8 @@ internal static class ActionDiscoveryChecks
             Possessions = [..registered.Possessions],
             Actions = [new() { Id = "onward", Label = "Continue", Passage = "Onward.", To = "end" }]
         });
+        // The text uses the actor's short name, while the viewpoint uses their full name.
+        sample.Characters.Add(book.Characters.Single(c => c.Id == registered.ViewpointId));
         var at = StoryEngine.Start(sample);
         var automatic = StoryEngine.Suggest(sample, at).Single(a => a.Label == label);
         Check.That(automatic.SourceUse is { Discovered: true } && automatic.SourceUse.ItemId == authored.SourceUse!.ItemId &&
@@ -48,15 +52,19 @@ internal static class ActionDiscoveryChecks
             !StoryEngine.Available(sample, tried).Any(a => a.Id == automatic.Id) &&
             StoryEngine.Available(sample, at).Any(a => a.Id == automatic.Id), "local observations persist only on the chosen branch");
 
-        var wheel = published.Book.Scenes.Single(s => !s.Ending && s.Chapter == 11 &&
-            s.Possessions.Any(p => p.Name == "pram" && p.HolderId == s.ViewpointId));
-        var state = published.StartReading("as-" + wheel.ViewpointId);
-        var method = StoryEngine.Suggest(published.Book, state).Single(a => a.SourceUse?.Discovered == true);
+        var room = book.Scenes.Single(s => s.ViewpointName == NikaPlaytest.Karla &&
+            s.InitialPlacements.Any(p => p.Surface == "dressing table"));
+        var state = AtWork(room);
+        var method = StoryEngine.Suggest(book, state).Single(a => a.SourceUse?.Discovered == true);
+        var placed = room.InitialPlacements.Single(p => p.Id == method.SourceUse!.ItemId);
         var view = PreviewNavigation.Open(published, state);
         var local = await PreviewNavigation.AdvanceAsync(published, view, null, method.Label, () => null);
-        Check.That(method.Label.Contains("front wheel") && local.State.Turns[^1].ActionId == method.Id &&
-            local.State.PersonalItems.SequenceEqual(state.PersonalItems) &&
-            StoryEngine.ResolveCustom(published.Book, original, method.Label) == null, "an unconfigured actor can inspect the particular part she felt catch");
+        var inspected = local.State.PersonalItems.Single(i => i.SourceId == placed.Id);
+        Check.That(method.Label.Contains(placed.Surface, StringComparison.Ordinal) && local.State.Turns[^1].ActionId == method.Id &&
+            inspected.HolderId == null && inspected.Placement?.Surface == placed.Surface &&
+            local.State.PersonalItems.Where(i => i.SourceId != placed.Id).SequenceEqual(state.PersonalItems) &&
+            StoryEngine.ResolveCustom(book, original, method.Label) == null,
+            "Karla can inspect the placed item without picking it up, and Graham cannot use her method");
         Console.WriteLine("Passed Nika discovery from Graham’s unconfigured scene, authored precedence and a second live viewpoint.");
     }
 
@@ -100,6 +108,18 @@ internal static class ActionDiscoveryChecks
                 "the same check can establish different source observations without consulting a model");
         }
         var held = state.PersonalItems.Single();
+        var wheel = Book(new Scene
+        {
+            Id = "lane", Title = "The crossing", Location = "Lane", ViewpointId = "nora", ViewpointName = "Nora",
+            Passage = "Nora pushed the pram and felt its front wheel catch.", Possessions = [new("carriage", "pram", "nora")],
+            Actions = [new() { Id = "cross", Label = "Cross the lane", Passage = "Across.", To = "end" }]
+        });
+        var lane = StoryEngine.Start(wheel);
+        var check = StoryEngine.Suggest(wheel, lane).Single(a => a.SourceUse?.Discovered == true);
+        Check.That(check.Label.Contains("front wheel", StringComparison.Ordinal) &&
+            StoryEngine.ResolveCustom(wheel, lane, "Check the front wheel of the pram") == check.Id &&
+            StoryEngine.Apply(wheel, lane, check.Id).PersonalItems.SequenceEqual(lane.PersonalItems),
+            "a felt obstruction identifies the particular part of a held object without changing custody");
         foreach (var unavailable in new[] {
             state with { PersonalItems = [] }, state with { PersonalItems = [held with { HolderId = "someone" }] },
             state with { PersonalItems = [held with { Container = "pack" }] },

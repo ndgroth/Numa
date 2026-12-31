@@ -39,7 +39,7 @@ public sealed partial class PostgresReadingStore
             await using var command = new NpgsqlCommand("""
                 DO $$ BEGIN
                   IF EXISTS (SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
-                    WHERE n.nspname='numa_reader' AND c.relname IN ('accounts','account_books','sample_purchases','personal_uploads','catalog_revision','checkout_orders','ai_credit_calls','ai_credit_payment_blocks','generated_images','upload_inputs','generated_sound_prompts','generated_sounds','generated_sound_plans','sound_budget','foley_pack_sources')
+                    WHERE n.nspname='numa_reader' AND c.relname IN ('accounts','account_books','catalogue_authors','sample_purchases','personal_uploads','catalog_revision','checkout_orders','ai_credit_calls','ai_credit_payment_blocks','generated_images','upload_inputs','generated_sound_prompts','generated_sounds','generated_sound_plans','sound_budget','foley_pack_sources')
                     AND (c.relkind <> 'r' OR c.relpersistence <> 'p' OR c.relowner <> (SELECT oid FROM pg_catalog.pg_roles WHERE rolname=current_user)))
                   THEN RAISE EXCEPTION 'Unexpected account table ownership or type'; END IF;
                 END $$;
@@ -77,6 +77,10 @@ public sealed partial class PostgresReadingStore
                     book_id text NOT NULL, PRIMARY KEY(owner, book_id)
                 );
                 CREATE INDEX IF NOT EXISTS account_books_by_book ON numa_reader.account_books(book_id);
+                CREATE TABLE IF NOT EXISTS numa_reader.catalogue_authors (
+                    owner text NOT NULL, book_id text NOT NULL, PRIMARY KEY(owner, book_id),
+                    FOREIGN KEY (owner, book_id) REFERENCES numa_reader.account_books(owner, book_id) ON DELETE CASCADE
+                );
                 CREATE TABLE IF NOT EXISTS numa_reader.sample_purchases (
                     owner text NOT NULL REFERENCES numa_reader.accounts(id) ON DELETE CASCADE,
                     book_id text NOT NULL, title text NOT NULL,
@@ -241,8 +245,8 @@ public sealed partial class PostgresReadingStore
         if (prices.Any(p => p.PriceCents < 0 || p.Currency.Length != 3 || !p.Currency.All(char.IsAsciiLetterUpper)))
             throw new ArgumentException("Invalid sample catalogue price.");
         var people = new[] { "Camille Laurent", "Alex Morgan", "Marie Dubois", "Sam Taylor", "Léa Martin", "Jordan Reed", "Thomas Petit", "Sarah Bennett", "Chloé Bernard" };
-        var secondBooks = new[] { "the-red-glove", "the-last-beacon", "the-red-glove", "war-and-peace", "the-bookshop-by-the-sea", "the-last-beacon", "tom-sawyer", "war-and-peace", "the-bookshop-by-the-sea" };
-        var extraBooks = new string?[] { "the-last-beacon", "war-and-peace", null, "the-red-glove", null, "the-bookshop-by-the-sea", null, "tom-sawyer", null };
+        var secondBooks = new string?[] { "the-red-glove", null, "the-red-glove", null, "the-bookshop-by-the-sea", null, "tom-sawyer", null, "the-bookshop-by-the-sea" };
+        var extraBooks = new string?[] { null, null, null, "the-red-glove", null, "the-bookshop-by-the-sea", null, "tom-sawyer", null };
         await using var connection = await OpenAsync();
         await EnsureAccountsAsync(connection);
         await using var tx = await connection.BeginTransactionAsync();
@@ -256,9 +260,9 @@ public sealed partial class PostgresReadingStore
             await using var verify = new NpgsqlCommand("SELECT EXISTS(SELECT 1 FROM numa_reader.accounts WHERE id=$1 AND email=$2)", connection, tx);
             verify.Parameters.AddWithValue(id); verify.Parameters.AddWithValue(email);
             if (!(bool)(await verify.ExecuteScalarAsync())!) throw new InvalidOperationException("A demo reader identifier is already in use.");
-            await AddBookOwnershipAsync(connection, id, "gold-rush", tx);
-            if (byId.TryGetValue("gold-rush", out var goldRush)) await AddSamplePurchase(connection, tx, id, goldRush, i + 20);
-            if (byId.TryGetValue(secondBooks[i], out var price))
+            await AddBookOwnershipAsync(connection, id, "nika", tx);
+            if (byId.TryGetValue("nika", out var nika)) await AddSamplePurchase(connection, tx, id, nika, i + 20);
+            if (secondBooks[i] is string second && byId.TryGetValue(second, out var price))
             {
                 await AddBookOwnershipAsync(connection, id, price.BookId, tx);
                 await AddSamplePurchase(connection, tx, id, price, i + 1);
@@ -277,11 +281,8 @@ public sealed partial class PostgresReadingStore
         }
         if (currentOwner is not null)
         {
-            foreach (var bookId in new[] { "the-last-beacon", "the-red-glove" })
-            {
-                if (!byId.TryGetValue(bookId, out var price)) continue;
-                await AddBookOwnershipAsync(connection, currentOwner, bookId, tx);
-            }
+            if (byId.ContainsKey("the-red-glove"))
+                await AddBookOwnershipAsync(connection, currentOwner, "the-red-glove", tx);
             await using var owned = new NpgsqlCommand("SELECT book_id FROM numa_reader.account_books WHERE owner=$1", connection, tx);
             owned.Parameters.AddWithValue(currentOwner);
             var bookIds = new List<string>();

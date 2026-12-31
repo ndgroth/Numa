@@ -43,6 +43,15 @@ public sealed partial class ReaderLibrary
         var origin = save.Moments[Math.Max(0, index - 1)];
         var scene = book.FindScene(origin.SceneId);
         var card = new HistoryCard(turn, moment.Title, moment.JournalText, moment.Minute, origin.Chapter, scene?.ViewpointName);
+        if (moment.Direction is {Version:1,Technique:"return" or "pattern",EarlierTurn:int callback} direction &&
+            direction.Revision==turn && direction.Actor==moment.ViewpointId && direction.Scene==moment.SceneId &&
+            moment.Repair?.Revision==turn && callback>0 && callback<turn)
+        {
+            if (direction.SupportingTurns is {Length:>=2 and <=32} turns && turns[0]==callback &&
+                turns.All(n=>n>0 && n<turn) && turns.Distinct().Order().SequenceEqual(turns))
+                return card with { EarlierChoiceTurn=callback,SupportingTurns=turns };
+            if (direction.Technique=="return") return card with { EarlierChoiceTurn=callback };
+        }
         if (turn < 2 || scene == null || scene.ViewpointId == "source-narrator" || moment.ViewpointId != scene.ViewpointId ||
             moment.Source != "authored" || moment.Detour != null ||
             book.FindScene(moment.SceneId) is not { } destination || destination.ViewpointId != scene.ViewpointId ||

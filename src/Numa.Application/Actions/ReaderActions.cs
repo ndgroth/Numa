@@ -68,6 +68,8 @@ public static class ReaderActions
             moment.Menu?.Count>StoryEngine.MaximumSuggestions)
             throw new InvalidOperationException("The saved passage does not match the proposed turn.");
         var state=StoryAudit.Check(book.Book,before,candidate.State,moment.Detour!=null);
+        CreativePermission.Validate(book.Book,before,state);
+        state=ProfileTimeline.SealObservation(before,state);
         if (moment.Request!=null)
         {
             var turns=state.Turns.ToList();
@@ -109,6 +111,8 @@ public static class ReaderActions
         var scene = book.Scene(save.State.SceneId).At(save.State);
         target = CharacterReality.Contact(scene,target);
         var channel = CharacterDialogue.ResolveMode(scene,target,mode);
+        if (!CreativePermission.Dialogue(book.Book,scene,target))
+            return CharacterDialogue.Speak(book.Book,save.State,target,words,null,channel.Id,false,reported);
         var reviewed = false;
         if (channel.Signal && !CharacterDialogue.EstablishedSignal(scene,words))
         {
@@ -406,7 +410,7 @@ public static class ReaderActions
         {
             if (sourceThrough==null && PhysicalItems.Wait(book.Book,save.State,request) is { } wait)
                 return (wait.Action,wait.State,null);
-            await SuggestLocalActionAsync(localInterpreter,visibleChoices,request,() => PassageLayout.VisibleText(book,save));
+            await SuggestLocalActionAsync(book,save.State,localInterpreter,visibleChoices,request,() => PassageLayout.VisibleText(book,save));
             throw new InvalidOperationException("Choose a prepared action, or switch to Guided or Free.");
         }
         // An explicit request for help needs only a local, reversible choice.
@@ -479,7 +483,7 @@ public static class ReaderActions
             writerForRequest() is { Enabled:true } writer)
         {
             var visible = PassageLayout.VisibleText(book,save);
-            (narration,speech) = await writer.NarrateWithSpeakersAsync(book,save.State,action,next,visible);
+            (narration,speech) = await writer.NarrateWithSpeakersAsync(book,save.State,action,next,visible,save.Moments[^1],save);
         }
         var outcome = narration ?? turn.Passage;
         if (next.Environment != null && action.Id != "speak-to-character" && action.Interaction == null)
@@ -545,7 +549,8 @@ public static class ReaderActions
             var details = string.Join(" ", IncidentalActions.VisiblePlacements(destination, next, target, SceneObservation.LooksInside(request ?? turn.Label)));
             return new("",details.Length == 0 ? "" : $"\n\n{details}",[..discoveries]);
         }
-        var opening=SceneContinuity.Passage(destination,next);
+        var opening=ReadingWork.Current?.Chapters?.Open(book,destination,next) ??
+            SceneContinuity.Passage(destination,next);
         discoveries.AddRange(WorldRules.Observations(destination,next));
         var (prefix,separator) = PassageLayout.Transition(origin,destination);
         var following = separator + opening;
@@ -564,27 +569,98 @@ public static class ReaderActions
             .Concat(EvidenceHistory.VerifiedHere(destination, state))
             .Concat(Correspondence.Discoveries(destination, state)).Distinct();
 
-    private static InvalidOperationException SuggestedInterpretation(IReadOnlyList<StoryAction> visible,string id)
+    private static InvalidOperationException SuggestedInterpretation(IReadOnlyList<StoryAction> visible,string id,
+        Action<bool>? evidence=null)
     {
         var proposed=visible.FirstOrDefault(a=>a.Id==id);
         if (proposed==null || proposed.Label.Length>600 || StoryEngine.MatchAction(visible,proposed.Label)!=id)
             return new InvalidOperationException("Choose a visible action or give a more specific request.");
-        return new ClarificationNeeded([proposed.Label],"Did you mean this action? Choose it to proceed, or revise your request.");
+        var offer=new ClarificationNeeded([proposed.Label],"Did you mean this action? Choose it to proceed, or revise your request.");
+        if (evidence!=null && ReadingWork.Current is {} work)
+            InterpretationConfirmation.Attach(offer,work.Identity,id,evidence);
+        return offer;
     }
 
-    private static async Task SuggestLocalActionAsync(ILocalActionInterpreter? interpreter,IReadOnlyList<StoryAction> choices,
-        string request,Func<string> visiblePassage)
+    private sealed record MatchRequest(string Words) : IAgentQuestion<string?>;
+    private sealed record CompatiblePhrases(string Words) : IAgentQuestion<MenuPhrases>;
+    private sealed record MenuPhrases(string Words,string[] Labels);
+    private sealed record InterpretRequest(string Words) : IAgentQuestion<Interpretation>;
+    private sealed record Interpretation(string? ActionId,ClarificationNeeded? Alternative=null);
+    private sealed record VisibleConditions(string Words) : IAgentQuestion<IReadOnlyList<string>>;
+
+    private static AgentBus InterpretationBus(PublishedBook book,Reading state)
+    {
+        var work=ReadingWork.Current;
+        if (work!=null && (work.Identity.ReadingId!=state.Id || work.Identity.EditionDigest!=book.Digest))
+            throw new AgentDeclinedException("The request does not belong to the active reading.");
+        return work?.OpenAgents() ?? AgentBus.Offline();
+    }
+
+    private static async Task SuggestLocalActionAsync(PublishedBook book,Reading state,ILocalActionInterpreter? interpreter,
+        IReadOnlyList<StoryAction> choices,string request,Func<string> visiblePassage)
     {
         if (interpreter is not { Enabled:true } || choices.Count is 0 or >24 || request.Length > 240 ||
             ReaderIntentions.IsControl(request) || ReaderIntentions.IsGoalQuestion(request) ||
             CharacterDialogue.IsDirectUtterance(request)) return;
-        request = RepairTransposedLetters(request,choices);
-        var candidates = choices.Where(choice => choice.Label.Length is >0 and <=240 &&
-            StoryEngine.MatchAction(choices,choice.Label)==choice.Id && ReaderIntentions.CompatibleActionGoal(request,choice.Label)).ToArray();
-        if (candidates.Length == 0) return;
-        var index = await interpreter.SuggestAsync(request,visiblePassage(),candidates.Select(choice=>choice.Label).ToArray());
-        if (index is int selected && selected>=0 && selected<candidates.Length)
-            throw SuggestedInterpretation(choices,candidates[selected].Id);
+        using var bus=InterpretationBus(book,state);
+        // The current visible pool is the whole vocabulary. A spelling repair
+        // can narrow it, but cannot fetch another action or authorize a turn.
+        var visible=choices.ToArray();
+        bus.Handle<CompatiblePhrases,MenuPhrases>(AgentDirectory.CompatiblePhrases,
+            (_,question,_) =>
+            {
+                var words=RepairTransposedLetters(question.Words,visible);
+                var labels=visible.Where(c=>c.Label.Length is >0 and <=240 && StoryEngine.MatchAction(visible,c.Label)==c.Id &&
+                    ReaderIntentions.CompatibleActionGoal(words,c.Label)).Select(c=>c.Label).ToArray();
+                return ValueTask.FromResult(new MenuPhrases(words,labels));
+            });
+        Action<bool>? evidence=null;
+        bus.Handle<MatchRequest,string?>(AgentDirectory.MatchRequest,
+            async (reader,question,token) =>
+            {
+                var (words,labels)=await reader.AskAsync(new CompatiblePhrases(question.Words),token);
+                if (labels.Length==0) return null;
+                var index=await ReadingWork.InferAsync("Reader interpreter","Match action",true,null,ReadingPriority.Foreground,
+                    _=>interpreter.SuggestAsync(words,visiblePassage(),Array.AsReadOnly(labels)),default);
+                evidence=ReadingWork.Current?.Quality(AgentRole.ReaderInterpreter,"Match action");
+                return index is int selected && selected>=0 && selected<labels.Length
+                    ? StoryEngine.MatchAction(visible,labels[selected]) : null;
+            });
+        bus.AllowInference<MatchRequest>(1);
+        var chapter=book.Scene(state.SceneId).Chapter;
+        var suggestion=await bus.AskAsync(AgentRole.Orchestrator,new MatchRequest(request),chapter:chapter>0 ? chapter : null);
+        if (suggestion!=null) throw SuggestedInterpretation(choices,suggestion,evidence);
+    }
+
+    private static async Task SuggestSceneActionAsync(PublishedBook book,Scene scene,Reading state,StoryWriter writer,
+        IReadOnlyList<StoryAction> choices,string request,string? visiblePassage,SemanticGraph graph,IWorldSearch? search)
+    {
+        using var bus=InterpretationBus(book,state);
+        // A source cut has no access to the full scene's observations.
+        if (visiblePassage==null)
+            bus.Handle<VisibleConditions,IReadOnlyList<string>>(AgentDirectory.VisibleConditions,
+                async (_,question,_)=>await FindObservationsAsync(book,scene,state,question.Words,search));
+        Action<bool>? evidence=null;
+        bus.Handle<InterpretRequest,Interpretation>(AgentDirectory.InterpretRequest,
+            async (reader,question,token) =>
+            {
+                IReadOnlyList<string> context=visiblePassage==null
+                    ? await reader.AskAsync(new VisibleConditions(question.Words),token) : [];
+                if (state.Environment is { } active) context=[active.Summary,..context];
+                context=[..context,..graph.Context(question.Words,4)];
+                try
+                {
+                    var id=await writer.InterpretAsync(scene,choices,question.Words,context,
+                        visiblePassage ?? SceneContinuity.Passage(scene,state),offerAlternatives:true);
+                    evidence=ReadingWork.Current?.Quality(AgentRole.ReaderInterpreter,"Interpret request");
+                    return new(id);
+                }
+                catch (ClarificationNeeded alternative) { return new(null,alternative); }
+            });
+        bus.AllowInference<InterpretRequest>(1);
+        var answer=await bus.AskAsync(AgentRole.Orchestrator,new InterpretRequest(request),chapter:scene.Chapter>0 ? scene.Chapter : null);
+        if (answer.Alternative!=null) throw answer.Alternative;
+        if (answer.ActionId!=null) throw SuggestedInterpretation(choices,answer.ActionId,evidence);
     }
 
     // A one-swap spelling correction is a hint only when the entire repaired
@@ -693,16 +769,11 @@ public static class ReaderActions
             }
             if (GoalPlanning.ReturnToKnownPlace(book,state,request,visibleChoices ?? available) is {} returnPlan)
                 throw new ClarificationNeeded([returnPlan.NextStep],returnPlan.Reason);
-            await SuggestLocalActionAsync(localInterpreter,visibleChoices ?? available,request,() => observedText ?? "");
-            if (interpretWithModel && !StoryWriter.ChecksAgency(scene) && writerForRequest() is { Enabled:true } writer)
-            {
-                var context = visiblePassage is null ? await FindObservationsAsync(published,scene,state,request,search) : [];
-                if (state.Environment is { } active) context = [active.Summary, ..context];
-                context=[..context,..graph.Context(request,4)];
-                var offered=visibleChoices ?? available;
-                var suggestion=await writer.InterpretAsync(scene,offered,request,context,visiblePassage ?? SceneContinuity.Passage(scene,state),offerAlternatives:true);
-                if (suggestion!=null) throw SuggestedInterpretation(offered,suggestion);
-            }
+            var offered=visibleChoices ?? available;
+            await SuggestLocalActionAsync(published,state,localInterpreter,offered,request,() => observedText ?? "");
+            if (interpretWithModel && !StoryWriter.ChecksAgency(scene) && StoryWriter.CanInterpret(offered,request) &&
+                writerForRequest() is { Enabled:true } writer)
+                await SuggestSceneActionAsync(published,scene,state,writer,offered,request,visiblePassage,graph,search);
         }
         if (id is null) return null;
         return ApplyChoice(book, state, available, id, sourceThrough);

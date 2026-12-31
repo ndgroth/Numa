@@ -41,7 +41,7 @@ internal static class PerspectiveChecks
     {
         var source = Manuscript();
         using var http = LiteraryAudit.LocalClient();
-        var installed = await OllamaStoryEmbeddings.InstalledAsync(http,model);
+        var installed = await LlamaStoryEmbeddings.InstalledAsync(http,model);
         var provider = new StudyAudit(new LiteraryAudit.LocalAnalysis(http,installed.Name));
         var root = Directory.CreateTempSubdirectory("numa-perspective-study-");
         try

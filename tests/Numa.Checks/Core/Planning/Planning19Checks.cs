@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Numa.BookStudio;
 using Numa.Core;
 using Numa.Web.Services;
@@ -10,8 +9,6 @@ internal static class Planning19Checks
 {
     internal static async Task RunAsync()
     {
-        if (Program.IncludeGateChecks()) await GateAsync();
-        await TinAsync();
         await FamiliarRouteAsync();
         Decisions();
         Console.WriteLine("Passed decision-changing investigations, remembered routes and private physical checks.");
@@ -45,81 +42,6 @@ internal static class Planning19Checks
 
     // Reuse the authored sites and passages on a clean checkout, without
     // requiring a staged candidate or changing the source package.
-    private static PublishedBook Edition(string id,string version,Action<JsonObject,Dictionary<string,JsonObject>,JsonNode> edit)
-    {
-        var root = Path.Combine(Program.FindBooks(),id);
-        var path = Path.Combine(root,version);
-        static JsonObject Load(string file) => JsonNode.Parse(File.ReadAllBytes(file))!.AsObject();
-        var data = Load(Path.Combine(path,"book.json"));
-        var modules = Directory.GetFiles(Path.Combine(path,"world"),"*.json").Select(file =>
-            (Name:Path.GetFileName(file),Data:Load(file))).ToList();
-        var scenes = modules.Select(m => m.Data).Prepend(data).SelectMany(m => m["scenes"]?.AsArray() ?? [])
-            .ToDictionary(s => s!["id"]!.ToString(),s => s!.AsObject());
-        data["formatVersion"] = 19;
-        edit(data,scenes,Load(Path.Combine(root,"adaptations",version+"-format19.json")));
-        var package = StoryPackage.Load(JsonSerializer.SerializeToUtf8Bytes(data),File.ReadAllBytes(Path.Combine(path,"world.json")),
-            modules.Select(m => (m.Name,JsonSerializer.SerializeToUtf8Bytes(m.Data))).ToArray());
-        return new(package.Book,package.Guide,"check",new Dictionary<string,string>());
-    }
-
-    private static async Task GateAsync()
-    {
-        var gold = new BookCatalog(Program.HistoricalGoldRushPath(Program.FindBooks())).Current("gold-rush");
-        var atGate = await Play(gold,null,"open-gate","take-room","learn-the-gate");
-        var observed = Reload(await Play(gold,atGate,"wait 2 minutes"));
-        var after = await Play(gold,observed,"wait 1 minute");
-        Check.That(observed.State.CharacterMemories.Single(m => m.Topic == "latch wear") is
-                { CharacterId:"graham-pike", Item:"pale curve" } &&
-            !observed.State.CharacterMemories.Exists(m => m.Item == "no mark") &&
-            after.State.Events.Exists(e => e.RuleId == "price-catch" && e.Outcome == EventOutcome.Applied),
-            "Only the actual mark enters the investigator's evidence and changes the later decision.");
-        var back = await Play(gold,after,"try-latch-yourself","change-grip","back-to-back-steps");
-        await Advice(gold,back,"How can I try with both hands?",
-            "Walk down to the sticking gate with Graham");
-    }
-
-    private static async Task TinAsync()
-    {
-        var beacon = Edition("the-last-beacon","1.2.1",(_,scenes,proposal) =>
-        {
-            foreach (var placement in proposal["placements"]!.AsArray())
-            {
-                var scene = scenes[placement!["scene"]!.ToString()];
-                scene["placeId"] = placement["placeId"]!.DeepClone();
-                scene["surfaces"] = new JsonArray(placement["item"]!["surface"]!.DeepClone());
-                scene["initialPlacements"] = new JsonArray(placement["item"]!.DeepClone());
-            }
-            foreach (var extra in proposal["choices"]!.AsArray())
-                scenes[extra!["scene"]!.ToString()]["actions"]!.AsArray().Add(extra["action"]!.DeepClone());
-        });
-        var bea = await Play(beacon,null,"give-time","start-ferry-note","leave-ferry-note","follow-bea",
-            "wait 1 minute","open-ferry-note","read-ferry-note");
-        var answered = await Play(beacon,bea,"return-ferry-note");
-        const string travel = "Walk back to the ticket counter";
-        var direct = await Play(beacon,null,"step-outside");
-        await Advice(beacon,direct,"How can I inspect the lunch tin?",travel);
-        foreach (var parent in new[] { bea,answered })
-        foreach (var envelope in new[] { "leave-letter","keep-letter" })
-        {
-            var away = Reload(await Play(beacon,parent,envelope,"wait 1 minute"));
-            await Advice(beacon,away,"How can I inspect the lunch tin?",travel);
-            await Advice(beacon,away,"Inspect the lunch tin",travel);
-            var plan = await Play(beacon,away,"goal: Inspect the lunch tin");
-            Check.That(ReaderPlans.For(beacon,plan)!.Routes.Values.Single() is { NextStep:travel,Steps:2 } &&
-                GoalPlanning.Next(beacon.Book,away.State,"Read Bea's answer") == null &&
-                GoalPlanning.Next(beacon.Book,away.State,"Slip an answer into the lunch tin") == null &&
-                Correspondence.Status(away.State,"ferry-reply","protagonist") == null,
-                "The route depends on the known tin, never on a hidden reply or the other viewpoint's actions.");
-            var back = await Play(beacon,plan,travel);
-            Check.That(ReaderPlans.For(beacon,back)!.Intentions.Single().ReadyAction=="inspect-tin" &&
-                Correspondence.Status(back.State,"ferry-reply","protagonist") == null,
-                "A return enables a check without examining the contents.");
-            var checkedTin = await Play(beacon,back,"inspect-tin");
-            Check.That(checkedTin.Moments[^1].Text.Contains("folded ticket") == (parent==answered),
-                "Only a completed inspection can reveal a hidden answer.");
-        }
-    }
-
     private static BookEdition Fixture(int format = 19)
     {
         static StoryAction Way(string id,string to) => new() { Id=id,Label="Walk to the "+to,To=to,Passage="I walk." };

@@ -53,9 +53,9 @@ internal readonly partial record struct MenuReference(Index Position, bool Frenc
 
     // Resolve against the visible page, marker or clarification, never the
     // full action pool. The last row of a short page need not be row four.
-    internal T? Select<T>(IReadOnlyList<T>? displayed) where T : class
+    internal T? Select<T>(IReadOnlyList<T>? displayed, int limit = StoryEngine.MaximumSuggestions) where T : class
     {
-        if (displayed is not { Count: > 0 and <= StoryEngine.MaximumSuggestions } || Only && displayed.Count != 1)
+        if (displayed is not { Count: > 0 } || displayed.Count > limit || Only && displayed.Count != 1)
             return null;
         var offset = Position.GetOffset(displayed.Count);
         return offset >= 0 && offset < displayed.Count ? displayed[offset] : null;

@@ -180,8 +180,7 @@ public sealed partial class PostgresReadingStore : IEditionEditorialFiles
         {
             try
             {
-                await RefreshDevelopmentPackageAsync(book.Book.Id);
-                if (retired != null) await retired.RemoveVerifiedFilesAsync();
+                await RefreshDevelopmentPackageAsync(book.Book.Id, retired, CancellationToken.None);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or
                 InvalidDataException or FormatException or System.Text.Json.JsonException or NpgsqlException or BookValidationException)
@@ -210,7 +209,7 @@ public sealed partial class PostgresReadingStore : IEditionEditorialFiles
         var metaPath = Path.Combine(folder, "catalog.json");
         var metadata = File.Exists(metaPath) ? await File.ReadAllBytesAsync(metaPath, token) : "{}"u8.ToArray();
         var files = new List<(string Kind, string Name, string Path)>();
-        var moduleDir = Path.Combine(folder, "world");
+        var moduleDir = StoryPackage.ContentDirectory(folder, "world");
         if (Directory.Exists(moduleDir))
             foreach (var path in Directory.GetFiles(moduleDir, "*.json").Order(StringComparer.Ordinal))
                 files.Add(("world", Path.GetFileName(path), path));
@@ -221,12 +220,12 @@ public sealed partial class PostgresReadingStore : IEditionEditorialFiles
             var path = Path.Combine(folder,name);
             if (File.Exists(path)) files.Add(("editorial",name,path));
         }
-        var authoring = Path.Combine(folder,"authoring");
+        var authoring = StoryPackage.ContentDirectory(folder,"authoring");
         if (Directory.Exists(authoring))
             foreach (var path in Directory.EnumerateFiles(authoring,"*",SearchOption.TopDirectoryOnly)
                 .Where(path => Path.GetExtension(path) is ".json" or ".md"))
                 files.Add(("editorial","authoring/" + Path.GetFileName(path),path));
-        var castDirectory = Path.Combine(authoring, "cast");
+        var castDirectory = StoryPackage.ContentDirectory(authoring, "cast");
         if (Directory.Exists(castDirectory))
             foreach (var path in Directory.EnumerateFiles(castDirectory, "*", SearchOption.TopDirectoryOnly)
                 .Where(path => Path.GetExtension(path) is ".md" or ".jpg" or ".png" or ".jpeg"))
@@ -239,7 +238,7 @@ public sealed partial class PostgresReadingStore : IEditionEditorialFiles
         {
             await LockBookPublicationAsync(connection, tx, book.Book.Id, token);
             await using var editions = new NpgsqlCommand("""
-                SELECT edition,digest FROM numa_reader.book_editions WHERE book_id=$1
+                SELECT edition,digest,metadata_bytes FROM numa_reader.book_editions WHERE book_id=$1
                 ORDER BY string_to_array(edition,'.')::integer[] DESC, edition LIMIT 1
                 """, connection, tx);
             editions.Parameters.AddWithValue(book.Book.Id);
@@ -247,6 +246,11 @@ public sealed partial class PostgresReadingStore : IEditionEditorialFiles
             var found = await rows.ReadAsync(token);
             var current = found ? rows.GetString(0) : null;
             reviewed?.Verify(current, found ? rows.GetString(1) : null);
+            if (found)
+            {
+                var existingMap=CatalogMetadata.Parse(rows.GetFieldValue<byte[]>(2)).ReadingMap;
+                GeographyCoverage.RequireRetention(existingMap,book.Geography,current==book.Book.Edition);
+            }
             if (current != null && current != book.Book.Edition && Version.Parse(current) >= Version.Parse(book.Book.Edition))
                 throw new InvalidOperationException("Publish an edition newer than the current catalogue edition.");
             if (current != book.Book.Edition) previousEdition = current;
@@ -299,14 +303,14 @@ public sealed partial class PostgresReadingStore : IEditionEditorialFiles
                 throw new InvalidOperationException("Publish a new edition for changed character introductions.");
             await stored.CloseAsync();
             if (book.Teaser is { } updated)
-                await StoreTeasersAsync(connection, tx, Path.Combine(folder, TeaserSequence.DirectoryName), updated, token);
+                await StoreTeasersAsync(connection, tx, StoryPackage.ContentDirectory(folder, TeaserSequence.DirectoryName), updated, token);
             await RetainCurrentEditionAsync(connection, tx, book, token);
             await AdvanceCatalogRevisionAsync(connection, tx);
             await tx.CommitAsync(token);
             return null;
         }
         if (book.Teaser is { } teaser)
-            await StoreTeasersAsync(connection, tx, Path.Combine(folder, TeaserSequence.DirectoryName), teaser, token);
+            await StoreTeasersAsync(connection, tx, StoryPackage.ContentDirectory(folder, TeaserSequence.DirectoryName), teaser, token);
         if (sceneStorage is not null)
             await StoreScenesAsync(connection, tx, book, sceneStorage.Scenes);
         foreach (var file in files)
@@ -316,7 +320,7 @@ public sealed partial class PostgresReadingStore : IEditionEditorialFiles
                 await PublishFileAsync(connection, tx, book, file.Kind, file.Name, file.Path);
                 continue;
             }
-            var content = file.Kind == "editorial" ? await ReadEditorialInputAsync(file.Path,token)
+            var content = file.Kind == "editorial" ? await ReadEditorialInputAsync(file.Path,token,file.Name)
                 ?? throw new FileNotFoundException("An editorial file disappeared during publication.",file.Path)
                 : await File.ReadAllBytesAsync(file.Path, token);
             await StoreEditionFileAsync(connection,tx,book,file.Kind,file.Name,content);
@@ -397,6 +401,9 @@ public sealed partial class PostgresReadingStore : IEditionEditorialFiles
             DELETE FROM numa_reader.book_editions WHERE book_id=@book AND edition<>@edition;
             {PruneUnusedPayloads}
             """, connection, tx);
+        // Retiring a media-heavy edition cascades through its stored files and
+        // their payloads. Keep the cleanup inside the publication transaction.
+        if (prune.CommandTimeout is > 0 and < 420) prune.CommandTimeout = 420;
         prune.Parameters.AddWithValue("book", book.Book.Id);
         prune.Parameters.AddWithValue("edition", book.Book.Edition);
         await prune.ExecuteNonQueryAsync(token);
@@ -426,7 +433,7 @@ public sealed partial class PostgresReadingStore : IEditionEditorialFiles
         string kind, string name, string path)
     {
         var info = new FileInfo(path);
-        if (kind == "editorial") CheckEditorialInput(info);
+        if (kind == "editorial") CheckEditorialInput(info,name);
         await using var input = info.OpenRead();
         var hash = await SHA256.HashDataAsync(input);
         await using var reuse = new NpgsqlCommand("""

@@ -5,7 +5,7 @@ namespace Numa.Web.Services;
 
 public sealed partial class SoundDirector
 {
-    private const string Conditional = @"if|unless|perhaps|in case|wish(?:ed)?|wonder(?:ed|ing) whether";
+    private const string Conditional = @"if|unless|perhaps|in case|suppose|supposing|imagine|imagined|wish(?:ed)?|wonder(?:ed|ing) whether";
     private const string NegativeAuxiliary =
         @"(?:has|had|have|was|were|did|does|do|is|are|should|would|could|must|might)(?: not|n['’]t)|can(?: ?not|['’]t)|will not|won['’]t";
     private static readonly Regex UnrealizedPrefix = Clue(
@@ -47,7 +47,8 @@ public sealed partial class SoundDirector
 
     // An acoustic anchor represents something that happened in the current
     // prose. Dialogue and memories are already masked without changing offsets.
-    private static bool AudibleOccurrence(string text, Match match) => AudibleOccurrence(text,match.Index);
+    private static bool AudibleOccurrence(string text, Match match) =>
+        AudibleOccurrence(text,match.Index) && !UnheardAction(text,match.Index,match.Length);
 
     private static int ClauseStart(string text, int start, int lookback)
     {
@@ -124,12 +125,14 @@ public sealed partial class SoundDirector
     {
         var audible = describeUnmatched || feminineNames is { Count:>0 } ? AudibleText(passage) : "";
         var sounds = new List<PassageSound>();
+        var onsets = new HashSet<(string Cue,int End)>();
         foreach (var cue in authored ?? [])
         {
             if (describeUnmatched && !FitsPhysicalEvent(passage,audible,cue,feminineNames,rules)) continue;
-            // A reviewed strike and the shorter automatic match inside it
-            // are the same impact. Separate taps retain separate onsets.
+            // A short automatic match nested in a reviewed phrase can name
+            // the same onset. Custom layers may describe distinct sounds.
             if (cue.Cue=="heeltap" && sounds.Any(s=>s.Cue==cue.Cue && Overlaps(s,cue))) continue;
+            if (cue.Cue!=StorySound.Custom && !onsets.Add((cue.Cue,cue.Start+cue.Length))) continue;
             sounds.Add(cue);
         }
         var inferred=SourceSoundCues(passage,rules);
@@ -148,8 +151,8 @@ public sealed partial class SoundDirector
             foreach (var sound in rules.ObjectSounds(audible))
             {
                 if (sounds.Count>=StorySound.MaximumPassageSounds) break;
-                if (!sounds.Any(c=>Overlaps(c,sound) &&
-                    c.Cue is not ("room" or "ventilation"))) sounds.Add(sound);
+                if (!sounds.Any(c=>Overlaps(c,sound) && c.Cue is not ("room" or "ventilation") &&
+                    !MoreSpecific(c.Cue,sound.Design?.Description))) sounds.Add(sound);
             }
             foreach (Match phrase in HeardEvidence.Matches(audible))
             {
@@ -168,7 +171,7 @@ public sealed partial class SoundDirector
                 });
             }
         }
-        return sounds.OrderBy(cue => cue.Start).ToArray();
+        return (describeUnmatched ? DistinctActions(sounds) : sounds).OrderBy(cue => cue.Start).ToArray();
     }
 
     internal static IReadOnlyList<PassageSound> SourceScore(Scene scene,IReadOnlySet<string> feminineNames,

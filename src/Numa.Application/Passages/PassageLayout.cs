@@ -75,7 +75,7 @@ public static partial class PassageLayout
             ReadingWorld.Position(state) is var position && position>=0 &&
             state.Additions[position].Detail.Route?.MapWalk is { } walk &&
             edition.Book.WalkStops.TryGetValue(walk.Destination,out var stop) &&
-            edition.Guide.Geography?.Place(walk.Destination)?.Name==moment.Location &&
+            edition.Geography?.Place(walk.Destination)?.Name==moment.Location &&
             CanSee(edition.Scene(state.SceneId).At(state)) && state.Environment is null or {Kind:"quiet"})
             return stop.Image;
         if (moment.SceneId != state.SceneId || moment.Detour != null || moment.ReadThrough != null) return null;
@@ -86,20 +86,16 @@ public static partial class PassageLayout
             state.Branch is null && state.Environment is null && CanSee(scene) &&
             !CharacterReality.CastChanged(scene,state) && UnchangedSetting(scene,state) &&
             (moment.Text.EndsWith(scene.Passage,StringComparison.Ordinal) ||
+                PassageRepairs.Project(edition.Book,scene,moment,state.Revision) != null ||
                 moment.Source == "authored" && moment.Text.StartsWith(scene.Passage,StringComparison.Ordinal) &&
                 moment.Text.AsSpan(scene.Passage.Length).StartsWith("\n\n",StringComparison.Ordinal)))
             return reviewed;
-        if (moment.Narration is not { } link || HasPlate(scene))
+        if (moment.Narration == null || HasPlate(scene))
             return moment.Image is { } own && own == Illustration(scene,state) ? own : null;
 
         // Earlier saves recorded the link and words but no chapter image.
         // Re-establish the exact authorized excerpt before using it as a source.
-        if (!CharacterReading.CanLinkChapter(moment) || moment.ArrivalIndex != null || moment.ChangedClaims is { Count: > 0 } ||
-            PovChoices.ChapterOpening(edition.Book,scene) is not { } entry ||
-            link.SceneId != entry.Chapter.Id || moment.SourceOffset != entry.Start ||
-            link.PrefixLength < 0 || link.PrefixLength > moment.Text.Length ||
-            !moment.Text.AsSpan(link.PrefixLength).SequenceEqual(entry.Chapter.Passage.AsSpan(entry.Start,entry.End-entry.Start)))
-            return null;
+        if (PassageRepairs.LinkedOpening(edition.Book,scene,moment,state.Revision) is not { } entry) return null;
         var plate = ChapterIllustration(scene,entry.Chapter,entry.Start,entry.End,state);
         return moment.Image is null || moment.Image == plate ? plate : null;
     }
@@ -126,15 +122,17 @@ public static partial class PassageLayout
             WorldRules.HasVisibleItemCondition(scene, reading.State) ||
             reading.State.Environment is { Kind: not "quiet" }) return [];
         var parts = Parts(edition.Book, reading, reading.Moments.Count - 1);
-        if (parts.ArrivalStart is not int arrival || parts.Opening.Passage != scene.Passage) return [];
+        if (parts.ArrivalStart is not int arrival || !parts.Repaired && parts.Opening.Passage != scene.Passage) return [];
         var result = new List<ReadingInset>();
         var scanned = 0;
         var words = 0;
         foreach (var (photo, start) in photos.Select(p => (p, scene.Passage.IndexOf(p.AfterText, StringComparison.Ordinal)))
                      .Where(pair => pair.Item2 >= parts.OpeningOffset).OrderBy(pair => pair.Item2 + pair.p.AfterText.Length))
         {
-            var end = arrival + start - parts.OpeningOffset + photo.AfterText.Length;
+            var end = arrival + parts.Opening.Position(start + photo.AfterText.Length) - parts.OpeningOffset;
             if (end > moment.Text.Length) break;
+            if (end < arrival + photo.AfterText.Length ||
+                !moment.Text.AsSpan(end - photo.AfterText.Length, photo.AfterText.Length).SequenceEqual(photo.AfterText)) continue;
             while (scanned < end)
             {
                 if (!char.IsWhiteSpace(moment.Text[scanned]) && (scanned == 0 || char.IsWhiteSpace(moment.Text[scanned - 1]))) words++;
@@ -212,6 +210,8 @@ public static partial class PassageLayout
         // story provider can act only on the encounter authored for that role.
         // A private comparison with a prior choice is never evidence of a new
         // object, person or condition in the current scene.
+        if (moment.Narration is not null && moment.Repair?.Revision == reading.State.Revision &&
+            PassageRepairs.RolePassage(book.Scene(moment.SceneId),moment) is { } role) return role;
         if (moment.Narration is not null || moment.Source is Moment.ReflectionSource or Moment.ComparisonSource)
             return SceneContinuity.Passage(book.Scene(moment.SceneId), reading.State);
         var parts = Parts(book.Book,reading,reading.Moments.Count-1);
@@ -223,6 +223,7 @@ public static partial class PassageLayout
         int OutcomeStart, int OutcomeEnd, int? ArrivalStart, int OpeningOffset, int VisibleStart)
     {
         internal SpokenSpan? ArrivalSpeech { get; init; }
+        internal bool Repaired { get; init; }
     }
 
     internal static (string Prefix, string Separator) Transition(Scene origin, Scene destination) =>
@@ -249,6 +250,15 @@ public static partial class PassageLayout
         var revision = lastTurn - (reading.Moments.Count - 1 - index);
         var turn = IncomingTurn(reading.State, revision, lastTurn);
         var origin = turn is null || turn.FromSceneId == scene.Id ? scene : book.Scenes.First(s => s.Id == turn.FromSceneId);
+        if (moment.Repair is { } repair && turn?.Revision == revision && turn.SceneId == scene.Id &&
+            origin.Id != scene.Id && origin.ViewpointId == scene.ViewpointId &&
+            PassageRepairs.Project(book,scene,moment,revision) is { } repaired)
+        {
+            var link = moment.Narration;
+            var at = link?.PrefixLength ?? repair.RoleStart;
+            return new(origin, link == null ? scene : book.FindScene(link.SceneId)!, turn, repaired,
+                0, link == null ? Math.Max(0,at - 2) : at, at, moment.SourceOffset ?? 0, 0) { Repaired = true };
+        }
         if (moment.Narration is { } excerpt && moment.SourceOffset is int start &&
             book.FindScene(excerpt.SceneId) is { ViewpointId: "source-narrator" } chapter &&
             chapter.Chapter == scene.Chapter && excerpt.PrefixLength >= 0 && excerpt.PrefixLength < text.Length &&
@@ -364,12 +374,16 @@ public static partial class PassageLayout
     {
         var state = reading.State;
         var revision = lastTurn - (reading.Moments.Count-1-index);
-        if (revision == state.Revision || !arrivalSpeech && scene.Media is null && scene.World?.Social is null &&
-            state.ExperienceHistory.Count==0) return state;
+        if (revision == state.Revision) return state;
         var moment = reading.Moments[index];
+        if (!arrivalSpeech && scene.Media is null && scene.World?.Social is null &&
+            state.ExperienceHistory.Count==0 && state.BodyHistory.Count==0 && state.CharacterMemories.Count==0)
+            return state with { Revision=revision, Minute=moment.Minute, SceneId=scene.Id };
         return state with
         {
             Revision=revision, Minute=moment.Minute, SceneId=scene.Id, Facts=moment.Facts, PersonalItems=moment.PersonalItems ?? [],
+            BodyHistory=[..state.BodyHistory.TakeWhile(s=>s.Revision<=revision)],
+            CharacterMemories=moment.CharacterMemories ?? [..state.CharacterMemories.Where(m=>m.Revision<=revision)],
             ItemConditions=WorldRules.ConditionsAt(state,revision), Environment=StoryEnvironment.At(state,revision),
             SituationHistory=[..state.SituationHistory.TakeWhile(s => s.Revision <= revision)],
             DevelopmentHistory=[..state.DevelopmentHistory.TakeWhile(s => s.Revision <= revision)],
@@ -394,6 +408,7 @@ public static partial class PassageLayout
         }
         var spans = Merge(assigned,inferred);
         var hearing = WorldRules.CanSense(scene,scene.ViewpointId,"hearing");
+        Dictionary<string,string?>? directions = null;
         foreach (var span in spans)
         {
             if (span.Start<0 || span.Length<=0 || span.Start>text.Length-span.Length ||
@@ -405,6 +420,12 @@ public static partial class PassageLayout
                     arrival.Opening.Position(s.Start)-arrival.OpeningOffset == span.Start)?.Start;
             var delivery = ReadingVoice.ValidDelivery(span.Delivery) ? span.Delivery :
                 scene.Media?.Delivery(scene,state,speaker.Id,lineStart) ?? LineDelivery.FromTag(text,span,cuts);
+            if (delivery==null && cuts==null && !CharacterReality.Masked(scene,state,speaker.Id))
+            {
+                directions ??= new(StringComparer.Ordinal);
+                if (!directions.TryGetValue(speaker.Id,out delivery))
+                    directions[speaker.Id] = delivery = LineDelivery.FromReading(book,scene,state,speaker.Id);
+            }
             if (CharacterReality.Masked(scene,state,speaker.Id))
                 speaker = speaker with { Id=$"masked:{scene.ViewpointId}:{speaker.Name}",Portrait=null };
             lines.Add(new(offset+span.Start,span.Length,speaker,delivery,scene.PresentationChapter,span.Take));

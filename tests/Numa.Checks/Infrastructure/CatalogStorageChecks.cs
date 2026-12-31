@@ -88,6 +88,12 @@ internal static class CatalogStorageChecks
         Console.WriteLine("Passed database edition reconstruction and saved-reading digests.");
     }
 
+    internal static Task CheckAuthorAccessAsync()
+    {
+        var root = Program.Fixture("station");
+        return CheckPersonalBookAsync(ReadPackages(root, new BookCatalog(root)).Single());
+    }
+
     private static async Task CheckPersonalBookAsync(StoredEdition row)
     {
         var catalog = new BookCatalog();
@@ -101,12 +107,22 @@ internal static class CatalogStorageChecks
         var stranger = Library("someone-else");
         var buyer = Library("buyer");
         var guest = Library("guest",false);
+        catalog.Replace([row with { Metadata = """{"includedWithAccount":true}"""u8.ToArray() }]);
+        store.AuthoredTitle = row.Id;
+        Check.That((await author.BooksForReaderAsync()).Single() is { IsCatalogueAuthor: true, StudioProjectId: null } &&
+            (await author.CatalogueForReaderAsync()).Single().HasStudio &&
+            !(await moderator.BooksForReaderAsync()).Single().HasStudio &&
+            !(await stranger.CatalogueForReaderAsync()).Single().HasStudio &&
+            !(await guest.CatalogueForReaderAsync()).Single().HasStudio,
+            "only explicitly linked authors can review a published catalogue title in Studio");
+        store.AuthoredTitle = null;
         // Even a package normally included with every account must stay private until approved.
         var upload = row with { Metadata = """{"includedWithAccount":true}"""u8.ToArray() };
         foreach (var status in new[] {"private","pending","declined"})
         {
             catalog.Replace([upload with { UploadStatus=status }]);
-            Check.That((await author.BooksForReaderAsync()).Single() is { Private: true, FreeToRead: false } &&
+            Check.That((await author.BooksForReaderAsync()).Single() is { Private: true, FreeToRead: false } card &&
+                card.StudioProjectId == store.ProjectId &&
                 (await author.CatalogueForReaderAsync()).Count == 0, "private ownership cannot publish a title");
             Check.That((await stranger.BooksForReaderAsync()).Count==0 && (await guest.BooksForReaderAsync()).Count==0 &&
                 (await moderator.BooksForReaderAsync()).Count==0, "a review does not grant ownership");
@@ -122,9 +138,15 @@ internal static class CatalogStorageChecks
         await Check.ThrowsAsync<InvalidOperationException>(() => buyer.StartAsync(row.Id), "listing a paid upload does not unlock it");
         await store.GrantBookAsync("buyer", row.Id, CancellationToken.None);
         await buyer.StartAsync(row.Id);
+        Check.That((await buyer.BooksForReaderAsync()).Single().StudioProjectId is null &&
+            (await buyer.CatalogueForReaderAsync()).Single().StudioProjectId is null &&
+            (await author.CatalogueForReaderAsync()).Single().StudioProjectId == store.ProjectId,
+            "a purchase never transfers the importer’s Studio access");
         catalog.Replace([upload with { UploadStatus="approved" }]);
         Check.That((await guest.CatalogueForReaderAsync()).Single() is { FreeToRead: true, Private: false } &&
-            (await stranger.BooksForReaderAsync()).Single().Id == row.Id &&
+            (await stranger.BooksForReaderAsync()).Single() is { StudioProjectId: null } other && other.Id == row.Id &&
+            (await guest.CatalogueForReaderAsync()).Single().StudioProjectId is null &&
+            (await author.BooksForReaderAsync()).Single().StudioProjectId == store.ProjectId &&
             (await author.GetAsync(reading.Id)).Id==reading.Id,"approval enables sharing while preserving the original private save");
     }
 

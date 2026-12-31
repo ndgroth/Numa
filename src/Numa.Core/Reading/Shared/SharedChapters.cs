@@ -41,7 +41,9 @@ public sealed partial record PairedStory
         // the opening page, using exactly the same entry points as solo play.
         var speakers = chapters.SelectMany(c => c.Scene.Speech).Select(line => line.CharacterId).ToHashSet(StringComparer.Ordinal);
         var cast = new List<(string Id, int Start)>();
-        var openingEnd = PageEnd(first.Passage, 0);
+        var openingPages = ChapterPages(first);
+        if (openingPages == null) return null;
+        var openingEnd = openingPages[0].End;
         foreach (var (person, action) in openings)
         {
             if (!speakers.Contains(person.Id) || action.To is not { } id ||
@@ -57,27 +59,18 @@ public sealed partial record PairedStory
         foreach (var (chapter, minute) in chapters)
         {
             var text = chapter.Passage;
-            var offsets = new List<int>();
-            var pages = new List<string>();
-            for (int startAt = 0; startAt < text.Length;)
-            {
-                var end = chapter.Ending ? text.Length : PageEnd(text, startAt);
-                if (end - startAt > 8000 || pages.Count >= 32) return null;
-                offsets.Add(startAt);
-                pages.Add(text[startAt..end]);
-                startAt = end + 2;
-            }
-            if (pages.Count == 0 || pages.Any(string.IsNullOrWhiteSpace)) return null;
-            var common = pages.ToArray();
+            var pages = chapter == first ? openingPages : ChapterPages(chapter);
+            if (pages == null) return null;
+            var common = pages.Select(page => text[page.Start..page.End]).ToArray();
             var views = cast.Select(member =>
             {
                 var own = common;
                 var entry = sections.Count == 0 ? member.Start : 0;
                 if (entry > 0) own = [common[0][entry..], .. common.Skip(1)];
                 var lines = chapter.Speech.Where(line => line.CharacterId == member.Id).ToArray();
-                var cues = offsets.Select((offset, index) =>
+                var cues = pages.Select((page, index) =>
                 {
-                    if (index == 0) offset = entry;
+                    var offset = index == 0 ? entry : page.Start;
                     return lines.Where(line => line.Start >= offset && line.Start + line.Length <= offset + own[index].Length)
                         .Select(line => line with { Start = line.Start - offset }).ToArray();
                 }).ToArray();
@@ -96,9 +89,34 @@ public sealed partial record PairedStory
         return story;
     }
 
-    private static int PageEnd(string text, int start)
+    private const int UsualPageLength = 1800;
+
+    private static List<(int Start, int End)>? ChapterPages(Scene chapter)
     {
-        const int target = 1800;
+        var text = chapter.Passage;
+        // Keep the original breaks for existing invitations and saved page positions.
+        // Only retry a chapter that could not fit in the shared section.
+        var pages = Split(UsualPageLength);
+        if (pages != null || chapter.Ending || text.Length <= UsualPageLength * MaximumPages) return pages;
+        return Split((text.Length - 1) / MaximumPages + 1);
+
+        List<(int Start, int End)>? Split(int target)
+        {
+            List<(int Start, int End)> result = [];
+            for (int start = 0; start < text.Length;)
+            {
+                var end = chapter.Ending ? text.Length : PageEnd(text, start, target);
+                if (end - start > MaximumPageLength || result.Count == MaximumPages ||
+                    text.AsSpan(start, end - start).IsWhiteSpace()) return null;
+                result.Add((start, end));
+                start = end + 2;
+            }
+            return result.Count == 0 ? null : result;
+        }
+    }
+
+    private static int PageEnd(string text, int start, int target)
+    {
         if (text.Length - start <= target) return text.Length;
         var end = text.IndexOf("\n\n", start + target, StringComparison.Ordinal);
         return end < 0 ? text.Length : end;

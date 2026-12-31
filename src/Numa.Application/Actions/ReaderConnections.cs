@@ -35,12 +35,20 @@ internal static class ReaderConnections
 
     // One opt-in discovery opportunity per arrival. A connection review
     // uses this opportunity instead of adding a second discovery request.
-    internal static async Task<SavedRun> DiscoverAsync(PublishedBook book,SavedRun save,Func<StoryWriter?> writerForRequest)
+    internal static async Task<SavedRun> DiscoverAsync(PublishedBook book,SavedRun save,Func<StoryWriter?> writerForRequest,
+        Action? deferMemoryReview = null)
     {
         var state = save.State;
         var moment = save.Moments[^1];
         var scene = book.Scene(state.SceneId).At(state);
         var discover = save.Generation?.DiscoverActions == true;
+        // Only action discovery needs to choose between a menu change and
+        // a memory before saving. Otherwise retrieve candidates in the worker.
+        if (!discover && deferMemoryReview!=null)
+        {
+            if (moment.Connections==null && LiteraryArrival.CanReview(book,save,scene)) deferMemoryReview();
+            return save;
+        }
         if (discover && moment.Menu is { Count: < StoryEngine.MaximumSuggestions } menu &&
             state.Directives.Exists(d => d.Intention != null && d.ActorId == scene.ViewpointId) &&
             ReaderPlans.CompletePassage(book,save) is { Length: <= MemoryMatch.PassageLimit } passage)
@@ -60,8 +68,15 @@ internal static class ReaderConnections
         }
         if (save.Generation?.ReviewMemories == true && moment.Connections == null &&
             LiteraryArrival.ForReview(book,save,scene) is { Count: > 0 } candidatesForReview)
+        {
+            if (deferMemoryReview != null)
+            {
+                deferMemoryReview();
+                return save;
+            }
             return writerForRequest() is { Enabled:true } reviewer
                 ? await LiteraryArrival.ReviewAsync(book,save,scene,reviewer,candidatesForReview) : save;
+        }
         return discover && StoryWriter.CanDiscover(book,save) && writerForRequest() is { Enabled:true } discovery
             ? await discovery.DiscoverArrivalAsync(book,save) : save;
     }

@@ -8,36 +8,42 @@
             aria-label="Live AI options" title="Live AI and credits" aria-pressed="@(Automatic || OneShot ? "true" : "false")"
             disabled="@Busy" @onclick="Open"><span aria-hidden="true">AI</span><span class="tool-label">Live AI options</span></button>
 </SectionContent>
+<SectionContent SectionName="reading-ai-settings">
+    <section class="settings-section" aria-labelledby="reading-ai-heading">
+        <h3 id="reading-ai-heading">This reading</h3>
+        <button type="button" class="button button-secondary" disabled="@Busy" @onclick="Open"
+                popovertarget="reader-ai-options" popovertargetaction="show" aria-haspopup="dialog">
+            Live AI options
+        </button>
+        <p class="desk-note">@Name(Current.Mode) · @(Automatic ? RouteLabel : "Prepared passages")</p>
+    </section>
+</SectionContent>
 @if (Automatic)
 {
     <button type="button" class="generation-active" popovertarget="reader-ai-options" disabled="@Busy" @onclick="Open">
-        @Name(Current.Mode) · up to @Euro(Current.TurnLimitCents) per turn
+        @Name(Current.Mode) · @RouteLabel
         @if (Current.Explicit && SupportsExpansion && !Brief)
         {
             <span> · Explicit on</span>
         }
     </button>
 }
-<div popover class="tool-panel generation-panel" id="reader-ai-options" role="group" aria-label="Live AI and credits">
+<div popover data-centered class="tool-panel generation-panel" id="reader-ai-options" role="dialog" aria-label="Live AI and credits">
     <div class="mode-heading">
         <strong>Live AI and credits</strong>
         <button type="button" class="tool-close" aria-label="Close Live AI options"
                 popovertarget="reader-ai-options" popovertargetaction="hide">×</button>
     </div>
     <div class="generation-mode">
-        @if (Library.UsesLocalWriting)
-        {
-            <p>Ollama writes and checks ordinary story turns locally without using credits. A failed local request stays local. Separately approved hosted features can still use credits.</p>
-        }
         <label class="mode-picker">This reading
-            <select id="generation-mode" @bind="mode" @bind:after="ModeChanged" disabled="@Busy" aria-describedby="generation-help">
+            <select id="generation-mode" @bind:get="draft.Mode" @bind:set="SetMode" disabled="@Busy" aria-describedby="generation-help">
                 <option value="@GenerationMode.Authored">Authored</option>
                 <option value="@GenerationMode.Hybrid">Hybrid</option>
                 <option value="@GenerationMode.FullyDynamic">Fully dynamic</option>
             </select>
         </label>
         <p id="generation-help" aria-live="polite">
-            @switch (mode)
+            @switch (draft.Mode)
             {
                 case GenerationMode.Authored:
                     <text>Use prepared passages and local rules. No automatic AI charges.</text>
@@ -50,15 +56,22 @@
                     break;
             }
         </p>
-        @if (mode != GenerationMode.Authored)
+        @if (draft.Mode != GenerationMode.Authored)
         {
             var proposed = Proposed;
-            @if (mode == GenerationMode.FullyDynamic)
+            <ReadingModelPicker Value="draft" ValueChanged="ChangeDraft" Models="models" Busy="Busy"
+                                Loading="loadingModels" LocalDefault="Library.UsesLocalWriting" />
+            @if (modelError)
             {
-                @if (ConfirmedAdult && View.AudienceAge >= 18)
+                <p class="generation-error" role="alert">Couldn’t load the model list. Reopen this panel to try again.</p>
+            }
+            @if (draft.Mode == GenerationMode.FullyDynamic)
+            {
+                @if (draft.Model != ReadingModelOption.LocalId && ConfirmedAdult && View.AudienceAge >= 18)
                 {
                     <label class="generation-once expansion-setting">
-                        <input type="checkbox" role="switch" id="generation-explicit" @bind="explicitEnabled"
+                        <input type="checkbox" role="switch" id="generation-explicit"
+                               @bind:get="draft.Explicit" @bind:set="(bool value) => draft = draft with { Explicit = value }"
                                aria-describedby="expansion-help" disabled="@(Busy || !SupportsExpansion || Brief)" />
                         Explicit
                     </label>
@@ -78,60 +91,60 @@
                     </p>
                 }
                 <label class="generation-once">
-                    <input type="checkbox" @bind="discoverActions" disabled="@Busy" />
+                    <input type="checkbox" @bind:get="draft.DiscoverActions" disabled="@Busy"
+                           @bind:set="(bool value) => draft = draft with { DiscoverActions = value }" />
                     Discover extra actions automatically
                 </label>
                 <p>In Free mode, entering a new scene can prompt a connection to a saved phrase, an action or a question. Choosing a conversation can trigger writing and review of the reply.</p>
-                <label class="generation-once">
-                    <input type="checkbox" @bind="reviewMemories" disabled="@Busy" />
-                    Review earlier details automatically
-                </label>
-                <p>In Free mode, Live AI can compare a new passage with earlier details this character saw, even if you marked nothing. Connections prepared during import are free to read.</p>
             }
-            <div class="generation-limits">
-                <label>Per turn (€)
-                    <input type="number" inputmode="decimal" min="0.01" max="@Amount(AiCreditAccess.PromptLimitCents)" step="0.01"
-                           @bind="turnLimit" @bind:event="oninput" disabled="@Busy" required />
-                </label>
-                <label>Whole reading (€)
-                    <input type="number" inputmode="decimal" min="0.01" max="@Amount(GenerationSettings.MaximumReadingLimitCents)" step="0.01"
-                           @bind="readingLimit" @bind:event="oninput" disabled="@Busy" required />
-                </label>
-            </div>
-            @if (proposed is null)
+            @if (draft.Model != ReadingModelOption.LocalId)
             {
-                <p class="generation-error" role="alert">Enter at least €0.01 in whole cents, up to @Euro(AiCreditAccess.PromptLimitCents) per turn and @Euro(GenerationSettings.MaximumReadingLimitCents) per reading.</p>
-            }
-            <p class="generation-spend" role="status">
-                @if (spend is long used)
+                <div class="generation-limits">
+                    <label>Per turn (€)
+                        <input type="number" inputmode="decimal" min="0.01" max="@Amount(AiCreditAccess.PromptLimitCents)" step="0.01"
+                               @bind="turnLimit" @bind:event="oninput" disabled="@Busy" required />
+                    </label>
+                    <label>Whole reading (€)
+                        <input type="number" inputmode="decimal" min="0.01" max="@Amount(GenerationSettings.MaximumReadingLimitCents)" step="0.01"
+                               @bind="readingLimit" @bind:event="oninput" disabled="@Busy" required />
+                    </label>
+                </div>
+                @if (proposed is null)
                 {
-                    <text>@Euro(used) spent or reserved for automatic AI.</text>
-                    @if (proposed is not null && used >= proposed.ReadingLimitCents)
+                    <p class="generation-error" role="alert">Enter at least €0.01 in whole cents, up to @Euro(AiCreditAccess.PromptLimitCents) per turn and @Euro(GenerationSettings.MaximumReadingLimitCents) per reading.</p>
+                }
+                <p class="generation-spend" role="status">
+                    @if (spend is long used)
                     {
-                        <strong>This limit leaves no credit for automatic AI.</strong>
+                        <text>@Euro(used) spent or reserved for automatic AI.</text>
+                        @if (proposed is not null && used >= proposed.ReadingLimitCents)
+                        {
+                            <strong>This limit leaves no credit for automatic AI.</strong>
+                        }
                     }
-                }
-                else if (checking)
-                {
-                    <text>Checking this reading’s spending…</text>
-                }
-                else
-                {
-                    <text>Couldn’t load spending. Reopen this panel to try again.</text>
-                }
-            </p>
+                    else if (loadingModels || checking)
+                    {
+                        <text>Checking this reading’s spending…</text>
+                    }
+                    else
+                    {
+                        <text>Couldn’t load spending. Reopen this panel to try again.</text>
+                    }
+                </p>
+                <p class="generation-consent">
+                    Eligible hosted requests use credits without asking again, even after reopening this reading. Hosted checks can cost credits even when you see the prepared text.
+                </p>
+            }
             @if (View.Plans?.Freedom == Numa.Core.NarrativeFreedom.Faithful)
             {
-            <p>Faithful follows prepared routes. To allow new prose, open Explore → Wait and plan and choose Guided or Free.</p>
+                <p>Faithful follows prepared routes. To allow new prose, open Explore → Wait and plan and choose Guided or Free.</p>
             }
-            <p class="generation-consent">
-                Eligible hosted requests use credits without asking again, even after reopening this reading. Hosted checks can cost credits even when you see the prepared text.
-            </p>
-            <button type="button" class="button button-primary" disabled="@(Busy || spend is null || proposed is null || proposed == Current)"
+            <button type="button" class="button button-primary" disabled="@(!CanSave(proposed))"
                     popovertarget="reader-ai-options" popovertargetaction="hide" @onclick="SaveMode">
                 @(proposed?.Explicit==true && !Current.Explicit ? "Enable Explicit with these limits" :
-                    mode != Current.Mode ? $"Enable {Name(mode)}" :
-                    proposed?.Explicit==false && Current.Explicit ? "Turn off Explicit and save" : "Save spending limits")
+                    draft.Mode != Current.Mode ? $"Enable {Name(draft.Mode)}" :
+                    proposed?.Explicit==false && Current.Explicit ? "Turn off Explicit and save" :
+                    draft == Current && draft.Model != ReadingModelOption.LocalId ? "Save spending limits" : "Save Live AI settings")
             </button>
         }
         @if (Automatic)
@@ -146,7 +159,7 @@
             <button type="button" class="button button-secondary" disabled="@Busy" popovertarget="reader-ai-options"
                     popovertargetaction="hide" @onclick="Disable">Switch to Authored</button>
         }
-        else if (mode == GenerationMode.Authored && !AtCut)
+        else if (draft.Mode == GenerationMode.Authored && !AtCut)
         {
             <label class="generation-once">
                 <input type="checkbox" @bind:get="OneShot" @bind:set="(bool value) => OneShotChanged.InvokeAsync(value)" disabled="@Busy" />
@@ -177,10 +190,11 @@
     private GenerationSettings Current => View.Generation;
     private bool Automatic => Current.Mode != GenerationMode.Authored;
     private bool SupportsExpansion => ConfirmedAdult && View.AudienceAge>=18 && View.ExpansionAvailable;
-    private GenerationMode mode;
-    private bool explicitEnabled;
-    private bool discoverActions;
-    private bool reviewMemories;
+    private string RouteLabel => Current.Model == ReadingModelOption.LocalId ? "Local · no credits" :
+        $"up to {Euro(Current.TurnLimitCents)} per turn" + (Library.IsLocalWriting(Current) ? " · local writing" : " · hosted");
+    private GenerationSettings draft = GenerationSettings.Authored;
+    private IReadOnlyList<ReadingModelOption> models = [];
+    private bool loadedModels, loadingModels, modelError;
     private string turnLimit = "", readingLimit = "";
     private long? spend;
     private bool checking;
@@ -194,37 +208,54 @@
         value >= .01m && value <= limit / 100m && decimal.Round(value, 2) == value ? (int)(value * 100m) : null;
 
     private GenerationSettings? Proposed =>
+        draft.Model == ReadingModelOption.LocalId ? draft :
         Cents(turnLimit, AiCreditAccess.PromptLimitCents) is int turn &&
         Cents(readingLimit, GenerationSettings.MaximumReadingLimitCents) is int reading
-            ? new GenerationSettings(mode, turn, reading)
-                {
-                    Explicit = mode == GenerationMode.FullyDynamic && SupportsExpansion &&
-                        (Brief ? Current.Explicit : explicitEnabled),
-                    DiscoverActions = mode == GenerationMode.FullyDynamic && discoverActions,
-                    ReviewMemories = mode == GenerationMode.FullyDynamic && reviewMemories
-                } : null;
+            ? draft with { TurnLimitCents = turn, ReadingLimitCents = reading } : null;
 
     private Task Open()
     {
-        mode = Current.Mode;
-        explicitEnabled = Current.Explicit && SupportsExpansion;
-        discoverActions = Current.DiscoverActions;
-        reviewMemories = Current.ReviewMemories;
+        draft = Current with { Explicit = Current.Explicit && SupportsExpansion };
         turnLimit = Amount(Current.TurnLimitCents);
         readingLimit = Amount(Current.ReadingLimitCents);
         spend = null;
-        return CheckSpend();
+        loadedModels = false;
+        return CheckOptions();
     }
 
-    private Task ModeChanged()
+    private Task SetMode(GenerationMode mode)
     {
-        if (mode != GenerationMode.FullyDynamic) explicitEnabled=false;
-        return CheckSpend();
+        if (draft.Mode == mode) return Task.CompletedTask;
+        return ChangeDraft(draft with
+        {
+            Mode = mode, Explicit = false, ReviewMemories = false, DiscoverActions = false,
+            ReviewProfiles = false, ReconcilePassages = false, LiteraryDirector = false, CharacterJournal = false,
+            PrepareChoices = mode == GenerationMode.FullyDynamic && draft.Model == ReadingModelOption.LocalId
+        });
     }
 
-    private async Task CheckSpend()
+    private Task ChangeDraft(GenerationSettings settings)
     {
-        if (checking || spend.HasValue || mode == GenerationMode.Authored) return;
+        draft = settings;
+        return CheckOptions();
+    }
+
+    private async Task CheckOptions()
+    {
+        if (draft.Mode == GenerationMode.Authored || loadingModels) return;
+        if (!loadedModels)
+        {
+            loadingModels = true;
+            modelError = false;
+            try { models = await Library.ReadingModelsAsync(); }
+            catch (Exception ex) when (ReadingFailure.IsInterruption(ex) || ex is AiCreditsException or InvalidOperationException or KeyNotFoundException)
+            {
+                models = [];
+                modelError = true;
+            }
+            finally { loadingModels = false; loadedModels = true; }
+        }
+        if (checking || spend.HasValue || draft.Mode == GenerationMode.Authored || draft.Model == ReadingModelOption.LocalId) return;
         checking = true;
         try { spend = await Library.ReadingSpendAsync(View.Id); }
         catch (Exception ex) when (ReadingFailure.IsInterruption(ex) || ex is AiCreditsException or InvalidOperationException or KeyNotFoundException)
@@ -234,11 +265,17 @@
         finally { checking = false; }
     }
 
-    private Task SaveMode() => !Busy && spend.HasValue && mode != GenerationMode.Authored && Proposed is { } settings && settings != Current
+    private bool CanSave(GenerationSettings? settings) =>
+        !Busy && !loadingModels && settings is { Mode: not GenerationMode.Authored } && settings != Current &&
+        (settings.Model is null || models.Any(m => m.Id == settings.Model)) &&
+        (settings.Model == ReadingModelOption.LocalId || spend.HasValue);
+
+    private Task SaveMode() => Proposed is { } settings && CanSave(settings)
         ? Save.InvokeAsync(settings) : Task.CompletedTask;
 
     private Task Disable() => !Busy && Automatic
-        ? Save.InvokeAsync(Current with { Mode = GenerationMode.Authored, DiscoverActions = false, ReviewMemories = false, Explicit = false }) : Task.CompletedTask;
+        ? Save.InvokeAsync(GenerationSettings.Authored with { TurnLimitCents = Current.TurnLimitCents, ReadingLimitCents = Current.ReadingLimitCents })
+        : Task.CompletedTask;
 
     private Task DisableExplicit() => !Busy && Current.Explicit
         ? Save.InvokeAsync(Current with { Explicit = false }) : Task.CompletedTask;

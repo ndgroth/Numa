@@ -97,10 +97,9 @@ internal static class MailFollowUpChecks
 
     private static async Task ReadBack()
     {
-        var book = Dialogue22Checks.Beacon();
+        var book = Dialogue22Checks.Office();
         var opening = PreviewNavigation.Open(book,book.StartReading(null));
-        var sent = await Play(book,opening,"give-time","ask-about-tin","read-fare-time","check-fare-rule",
-            "read-quay-entry","check-clock","clock-note","follow-bea","read-clock-note","understand-clock-note");
+        var sent = await Play(book,opening,"clock-note","to-desk","read-clock-note","understand-clock-note");
         var opened = await Play(book,sent,"echo","return-counter","read-echo");
         const string question = "Were my messages understood?";
         const string replies = "What replies have I received?";
@@ -112,7 +111,7 @@ internal static class MailFollowUpChecks
         Check.That(pair.Contains("In reply to") && pair.Contains("08:06") && pair.Contains("08:16") &&
             (await Ask(book,heard,question)).Contains("Repeated back differently"),
             "The reply is linked to the sent wording without conflating the two interpretations.");
-        var repaired = await Play(book,heard,"clarification","follow-bea","read-clarification","understand-clarification");
+        var repaired = await Play(book,heard,"clarification","to-desk","read-clarification","understand-clarification");
         var corrected = await Ask(book,repaired,"Which messages were corrected?");
         Check.That(corrected.Contains("Since corrected") && corrected.Contains("08:16") &&
             !(await Ask(book,sent,"Which messages were corrected?")).Contains("08:16"),
@@ -122,7 +121,7 @@ internal static class MailFollowUpChecks
         Check.That(known.Contains("Understanding clarified") && known.Contains("Repeated back accurately") &&
             !known.Contains("Repeated back differently") && !known.Contains("Since corrected"),
             "An accurate confirmation repairs a mistaken interpretation without rewriting the original statement.");
-        Check.That(!Correspondence.Review(book.Book,book.Scene("under-counter"),confirmed.State).Any(),
+        Check.That(!Correspondence.Review(book.Book,book.Scene("desk"),confirmed.State).Any(),
             "A caller cannot use a different character's scene to review their correspondence.");
     }
 

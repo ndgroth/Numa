@@ -11,7 +11,7 @@ internal static partial class EditorialTrial
     {
         var source = await ManuscriptImporter.ImportAsync(Path.GetFullPath(file), default, false);
         using var http = LiteraryAudit.LocalClient();
-        var installed = await OllamaStoryEmbeddings.InstalledAsync(http, model);
+        var installed = await LlamaServer.InstalledAsync(http, model,default);
         IStoryProvider provider = new TrialProvider(new LiteraryAudit.LocalAnalysis(http, installed.Name,editorial:true));
         var folder = Directory.CreateDirectory(Path.Combine(cache, ManuscriptCast.Hash(new { installed.Digest, source.Sha256, protocol=2 }))).FullName;
         Console.WriteLine($"{source.FileName} · {source.Chapters.Count} chapters · {installed.Name} · {installed.Digest}");
@@ -24,7 +24,7 @@ internal static partial class EditorialTrial
         var criticName = installed.Name;
         if (criticModel != null)
         {
-            var reviewer = await OllamaStoryEmbeddings.InstalledAsync(http,criticModel);
+            var reviewer = await LlamaServer.InstalledAsync(http,criticModel,default);
             if (reviewer.Digest == installed.Digest) throw new InvalidDataException("Choose a distinct critic.");
             criticName = reviewer.Name;
             provider = new EditorialModels(provider,new TrialProvider(new LiteraryAudit.LocalAnalysis(http,reviewer.Name,editorial:true)));

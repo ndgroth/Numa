@@ -153,6 +153,10 @@ internal static partial class CharacterDeliberation
         if (prior.Pressure >= limit || Withdrawn(book,state,actor,other)) return SocialDecision.Withdraw;
         if (prior.Pressure == limit-1 || aim == "distance") return SocialDecision.Decline;
         if (aim == "protect" && KnowledgeHistory.InCompany(scene,state,actor,other)) return SocialDecision.Defer;
+        if (topic==null && ProfileTimeline.AssessRequest(book,scene,state,partner,words) is {} assessment &&
+            (assessment.Decision is SocialDecision.Decline or SocialDecision.Defer ||
+             profile?.Outlook is not (SocialDecision.Decline or SocialDecision.Defer) && !prior.Repeated &&
+             aim is null or "support")) return assessment.Decision;
         if (topic == null && !words.EndsWith('?')) return SocialDecision.None;
 
         SocialDecision? outlook = profile?.Outlook;

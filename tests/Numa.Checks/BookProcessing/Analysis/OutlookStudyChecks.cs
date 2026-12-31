@@ -56,7 +56,7 @@ internal static partial class OutlookStudyChecks
     internal static async Task LocalAsync(string model,bool discover)
     {
         using var http = LiteraryAudit.LocalClient();
-        var installed = await OllamaStoryEmbeddings.InstalledAsync(http,model);
+        var installed = await LlamaServer.InstalledAsync(http,model,default);
         var local = new LiteraryAudit.LocalAnalysis(http,installed.Name);
         var options = discover ? new[] { Crossing } : new[] { Crossing,Quarry,Council };
         int found = 0, expected = 0, extras = 0, negatives = 0, incorrect = 0;

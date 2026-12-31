@@ -4,29 +4,28 @@
 @inject IJSRuntime JS
 @implements IDisposable
 
-<span hidden data-chapter-jump-trigger="@(Busy ? null : "")" @onclick="Open"></span>
+<span hidden aria-keyshortcuts="Control+Shift+J" data-chapter-jump-trigger="@(Busy ? null : "")" @onclick="Open"></span>
 @if (View.DebugSourceId is Guid original)
 {
     <span class="debug-reading">
-        Debug · <a href="@($"/read/{original:D}")" @onclick:preventDefault="Busy">Return to original</a>
+        Debug · <a href="@(Busy ? null : $"/read/{original:D}")">Return to original</a>
     </span>
 }
-<dialog @ref="dialog" id="chapter-jump" class="chapter-jump" aria-labelledby="jump-heading"
+<dialog @ref="dialog" id="chapter-jump" class="chapter-jump reader-tool-dialog navigation-panel" aria-labelledby="jump-heading"
         aria-describedby="jump-description" @onclose="Closed" @oncancel:preventDefault="Discarding"
         closedby="@(Discarding ? "none" : "any")">
     @if (session is not null)
     {
-        <p class="edition">Developer tools · @View.BookTitle</p>
-        @if (confirmDiscard)
-        {
-            <h2 id="jump-heading">Discard debug reading?</h2>
-            <p id="jump-description">This permanently deletes this debug reading and returns you to the original.</p>
-        }
-        else
-        {
-            <h2 id="jump-heading">Jump to chapter</h2>
-            <p id="jump-description">Numa starts a separate reading and plays through earlier choices. You can review them in the Journal. Your current progress stays saved.</p>
-        }
+        <header class="reader-tool-heading">
+            <div>
+                <p class="eyebrow">Developer tools · @View.BookTitle</p>
+                <h2 id="jump-heading">@(confirmDiscard ? "Discard debug reading?" : "Jump to chapter")</h2>
+            </div>
+            <button type="button" class="icon-button" aria-label="Close chapter jump" disabled="@Discarding" @onclick="Close">×</button>
+        </header>
+        <p id="jump-description">@(confirmDiscard
+            ? "This permanently deletes this debug reading and returns you to the original."
+            : "Numa starts a separate reading and plays through earlier choices. You can review them in the Journal. Your current progress stays saved.")</p>
         <form @onsubmit="Start" @onsubmit:preventDefault>
             @if (!confirmDiscard && chapters.Count > 0)
             {
@@ -73,7 +72,7 @@
             {
                 <p role="alert">@error</p>
             }
-            <div class="jump-actions">
+            <div class="numa-actions jump-actions">
                 <button type="button" class="button button-secondary" @ref="cancel" disabled="@Discarding" @onclick="Close">Cancel</button>
                 @if (confirmDiscard)
                 {
@@ -165,7 +164,7 @@
                 ? await Jump.DiscardAsync(View.Id, token)
                 : await Jump.StartAsync(View.Id, chapter!.Number, viewpoint!, token);
             if (!token.IsCancellationRequested)
-                Navigation.NavigateTo(destination is Guid id ? $"/read/{id:D}" : "/bookshelf");
+                Navigation.OpenInPlace(destination is Guid id ? $"/read/{id:D}" : "/bookshelf");
         }
         catch (Exception ex)
         {

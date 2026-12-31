@@ -16,7 +16,7 @@ internal static class ExchangeReaderChecks
 
     private sealed class Model : HttpMessageHandler, IHttpClientFactory
     {
-        internal Uri Address = new("http://127.0.0.1:11434/");
+        internal Uri Address = new("http://127.0.0.1:18180/");
         internal string Output = """{"scores":[]}""";
         internal string Reason = "stop";
         internal int Calls;
@@ -29,6 +29,10 @@ internal static class ExchangeReaderChecks
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
+            if (request.Method == HttpMethod.Get && request.RequestUri?.AbsolutePath == "/v1/models")
+                return new() { Content = JsonContent.Create(LlamaFixture.Catalog("reader-small")) };
+            Check.That(request.Method == HttpMethod.Post && request.RequestUri?.AbsolutePath == "/v1/chat/completions",
+                "The local model receives only a chat request after model discovery.");
             Calls++;
             Endpoint = request.RequestUri;
             Request = await request.Content!.ReadFromJsonAsync<JsonElement>(token);
@@ -40,7 +44,7 @@ internal static class ExchangeReaderChecks
             if (Unavailable) return new(HttpStatusCode.ServiceUnavailable);
             return new(HttpStatusCode.OK)
             {
-                Content = JsonContent.Create(new { done = true, done_reason = Reason, response = Output, eval_count = 45 })
+                Content = JsonContent.Create(LlamaFixture.Completion("reader-small", Output, Reason, new { completion_tokens = 45 }))
             };
         }
     }
@@ -48,11 +52,11 @@ internal static class ExchangeReaderChecks
     internal static async Task RunAsync()
     {
         using var model = new Model();
-        OllamaExchangeReader Reader(string key = "Model", string value = "reader:small")
+        LlamaExchangeReader Reader(string key = "Model", string value = "reader-small")
         {
             var settings = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
                 { ["Numa:Ai:LocalProfiles:" + key] = value }).Build();
-            return new(model, settings, new OllamaProfileReader(model, settings));
+            return new(model, settings, new LlamaProfileReader(model, settings));
         }
         var local = Reader();
         Check.That(await Reader("ExchangeAnalysis", "false").ReadAsync(Opening, Reply, default) == null &&
@@ -63,20 +67,20 @@ internal static class ExchangeReaderChecks
         model.Address = new("https://remote.invalid/");
         Check.That(await local.ReadAsync(Opening, Reply, default) == null && model.Calls == 0,
             "The two lines cannot be sent off the local machine.");
-        model.Address = new("http://127.0.0.1:11434/");
+        model.Address = new("http://127.0.0.1:18180/");
         Check.That(await local.ReadAsync("Could you help?", "Sorry, I can’t.", default) is { Count: 0 },
             "A model abstention is a valid observation without a rating for refusal.");
         static string Scores(string items) => "{\"scores\":[" + items + "]}";
         model.Output = Scores(First + "," + Second);
         var result = await local.ReadAsync(Opening, Reply, default);
         var request = model.Request;
-        var prompt = JsonSerializer.Deserialize<JsonElement>(request.GetProperty("prompt").GetString()!);
-        var instruction = request.GetProperty("system").GetString()!;
-        var schema = request.GetProperty("format").GetProperty("properties").GetProperty("scores");
+        var prompt = JsonSerializer.Deserialize<JsonElement>(request.GetProperty("messages")[1].GetProperty("content").GetString()!);
+        var instruction = request.GetProperty("messages")[0].GetProperty("content").GetString()!;
+        var schema = request.GetProperty("response_format").GetProperty("json_schema").GetProperty("schema").GetProperty("properties").GetProperty("scores");
         Check.That(result is [{ Trait: "trust", Value: 79, Confidence: 87, IsReply: false },
                 { Trait: "trust", Value: 62, Evidence: "yo confío en ti", IsReply: true }] &&
-            model.Endpoint?.AbsoluteUri == "http://127.0.0.1:11434/api/generate" &&
-            request.GetProperty("model").GetString() == "reader:small" && !request.GetProperty("stream").GetBoolean() &&
+            model.Endpoint?.AbsoluteUri == "http://127.0.0.1:18180/v1/chat/completions" &&
+            request.GetProperty("model").GetString() == "reader-small" && !request.GetProperty("stream").GetBoolean() &&
             prompt.EnumerateObject().Count() == 2 && prompt.GetProperty("opening").GetString() == Opening &&
             prompt.GetProperty("reply").GetString() == Reply && schema.GetProperty("maxItems").GetInt32() == 4 &&
             ProfileCharacteristic.Defaults.All(t => instruction.Contains(

@@ -7,7 +7,7 @@
     float: left;
     margin: .07em .105em 0 0;
     color: var(--red-ink);
-    font: 400 calc(1.75em * var(--leading, 1.64))/.89 "Old English Text MT", "UnifrakturMaguntia", var(--serif);
+    font: 400 calc(1.75em * var(--leading, 1.64))/.89 var(--serif);
 }
 @supports (initial-letter: 2) or (-webkit-initial-letter: 2) {
     .reading-room .scene-text p.chapter-start:not(.document-line, .correspondence)::first-letter,
@@ -99,7 +99,7 @@
     letter-spacing: .02em;
 }
 .reading-room .scene-text p.document-line + p.document-line { margin-top: 0; border-top: 0; }
-.reading-room .page-controls [data-page-position] { white-space: nowrap; text-align: center; }
+.reading-room .page-controls [data-page-position] { text-align: center; }
 .scene-grid[data-resizing-art] { user-select: none; cursor: col-resize; }
 .reading-room .scene-plate a { position: relative; }
 .reading-room .scene-plate canvas {
@@ -192,8 +192,8 @@ dialog.reader-gallery {
 .gallery-heading, .gallery-tabs, .gallery-navigation { display: flex; align-items: center; gap: .75rem; }
 .gallery-heading { justify-content: space-between; }
 .gallery-heading h2 { margin: .25rem 0 0; font-size: clamp(1.7rem, 4vw, 2.8rem); line-height: 1.1; }
-.gallery-tabs { margin-block: 1.35rem; gap: 1.3rem; border-bottom: 1px solid var(--line); }
-.reader-gallery :is(.gallery-close,.gallery-tabs button) {
+.gallery-tabs { margin-block: 1.35rem; gap: .25rem; border-bottom: 1px solid var(--line); }
+.reader-gallery .gallery-close {
     color: var(--navy);
     background: transparent;
     border: none;
@@ -205,7 +205,7 @@ dialog.reader-gallery {
     font-size: .95rem;
 }
 .reader-gallery .gallery-close { font-size: 1.8rem; }
-.reader-gallery .gallery-tabs button[aria-pressed=true] { border-bottom-color: var(--red-ink); color: var(--red-ink); }
+.gallery-tabs button { min-height: max(44px, var(--control)); }
 .gallery-filters {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));

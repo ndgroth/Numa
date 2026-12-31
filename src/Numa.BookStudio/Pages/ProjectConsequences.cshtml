@@ -1,0 +1,194 @@
+@model ProjectModel
+@{
+    var atlas=Model.Atlas!;
+    var id=Model.Book.Id;
+    var expected=Model.ExpectedDraft!;
+    var size=ProjectModel.ReviewPageSize;
+    var more=Model.WeakRoutes.Count>size || Model.Connections.Count>size;
+    string? Review(int page,int? row=null)=>Url.Page("/Project","Consequences",new {
+        id,expected,dimension=Model.Dimension,depth=Model.Depth,find=Model.Find,reviewPage=page,rehearse=row });
+}
+<section class="paper" data-consequence-map aria-labelledby="map-title">
+    <h2 id="map-title">Follow an earlier decision</h2>
+    <p>These connections come from the compiled revision. Each rehearsal uses the ordinary Studio reader without a model, publication or saved reading.</p>
+    <p class="hint">@atlas.Connections.Count connections · @atlas.Issues.Count review examples.
+        Evidence scores reflect the strength of the source match. Only a rehearsal can show the reader’s experience.</p>
+    @if (atlas.Narrative is {Arcs:>0} arcs)
+    {
+        <p class="hint">@arcs.ContinuingArcs of @arcs.Arcs manuscript arcs continue through a later chapter in the same role.
+            Private arcs contribute only to these totals.</p>
+    }
+    @if (atlas.Narrative is {Setups:>0} setups)
+    {
+        <p class="hint">@setups.LinkedSetups of @setups.Setups explicit setups have a later resolution, abandonment or ending rule.</p>
+    }
+    @if (atlas.Coverage.Single(c=>c.Category=="Causal") is {Covered:>0} causal)
+    {
+        <p class="hint">@causal.Covered decision scenes have a structured dependency in a later chapter.
+            A unique passage quotation supports @atlas.CitedOrigins of them. A condition alone cannot authorize an edit.</p>
+    }
+    @foreach (var limit in atlas.Limits)
+    {
+        <p class="notice">@limit</p>
+    }
+    <form method="get" asp-page="/Project" asp-route-id="@id" role="search">
+        <input type="hidden" name="handler" value="Consequences" />
+        <input type="hidden" name="expected" value="@expected" />
+        <div class="cards">
+            <label>Evidence dimension
+                <select name="dimension">
+                    <option value="">All dimensions</option>
+                    @foreach (var metric in atlas.Coverage)
+                    {
+                        <option value="@metric.Category" selected="@(metric.Category==Model.Dimension)">@metric.Category</option>
+                    }
+                </select>
+            </label>
+            <label>Role depth
+                <select name="depth">
+                    <option value="">All roles</option>
+                    @foreach (var depth in new[]{"Principal","Supporting","Cameo"})
+                    {
+                        <option value="@depth" selected="@(depth==Model.Depth)">@depth</option>
+                    }
+                </select>
+            </label>
+            <label>Character, scene or decision
+                <input type="search" maxlength="100" name="find" value="@Model.Find" />
+            </label>
+        </div>
+        <div class="actions">
+            <button type="submit">Filter evidence</button>
+            <a asp-page-handler="Consequences" asp-route-id="@id" asp-route-expected="@expected">Clear filters</a>
+        </div>
+    </form>
+</section>
+@if (Model.Reviewing is {} selected && Model.Rehearsal is {} trial)
+{
+    <section class="paper" aria-labelledby="trial" data-consequence-trial>
+        <p class="kicker">@selected.Viewpoint · @selected.Category · @selected.Basis</p>
+        <h2 id="trial" tabindex="-1">@selected.Decision</h2>
+        <p role="status"><strong>@trial.Status</strong> · @trial.Explanation</p>
+        <p>From chapter @selected.SourceChapter to chapter @selected.DestinationChapter.
+            @if (trial.Divergence is int turn)
+            {
+                <span>The first different choice is on turn @turn.</span>
+                <span>@(trial.SameContinuation ? "The paths share the later sequence of choices." : "A matching continuation was not confirmed.")</span>
+            }
+        </p>
+        <p class="hint">The search attempted @trial.Attempts of up to 256 moves. Paths stop at 96 turns. Unreachable means the authored graph has no route from the tested starting point. Untested means the search could not confirm one within its limits.</p>
+        <div class="pair">
+            @foreach (var path in new[]{trial.Chosen,trial.Alternative})
+            {
+                <section data-consequence-path>
+                    <h3>@(ReferenceEquals(path,trial.Chosen) ? "Chosen path" : "Alternative path")</h3>
+                    <p><strong>@path.Status</strong> · @path.Steps.Count recorded turns</p>
+                    @if (path.Passage is {} excerpt)
+                    {
+                        <blockquote>@excerpt</blockquote>
+                    }
+                    @if (path.Effect!=null) { <p>@path.Effect</p> }
+                    @if (path.Impact is {} impact)
+                    {
+                        <details>
+                            <summary>Impact at the decision</summary>
+                            <dl>
+                                <dt>Direct changes</dt><dd>@impact.DirectChanges</dd>
+                                <dt>Secondary changes</dt><dd>@impact.SecondaryChanges</dd>
+                                <dt>Irreversible effects</dt><dd>@impact.Irreversible</dd>
+                                <dt>Alternatives</dt><dd>@impact.Alternatives</dd>
+                                <dt>Invalidated</dt><dd>@impact.Invalidated</dd>
+                                <dt>Unaffected</dt><dd>@impact.Unaffected</dd>
+                            </dl>
+                            @if (impact.AffectedChapters.Count>0)
+                            {
+                                <p class="hint">Chapters to check · @string.Join(", ",impact.AffectedChapters)</p>
+                            }
+                            @if (impact.Truncated) { <p class="hint">The impact scan reached its limit.</p> }
+                        </details>
+                    }
+                    @if (path.Steps.Count>0)
+                    {
+                        <details>
+                            <summary>Playthrough steps</summary>
+                            <ol>
+                                @foreach (var step in path.Steps)
+                                {
+                                    <li>
+                                        @if (step.Turn==trial.Divergence) { <strong>First difference · </strong> }
+                                        @step.Label
+                                        <span class="hint"> · Chapter @step.Chapter · @step.Method · Story minute @step.Minute</span>
+                                    </li>
+                                }
+                            </ol>
+                        </details>
+                    }
+                </section>
+            }
+        </div>
+        @if (Model.ApprovalKey is {} key)
+        {
+            <p><a asp-page-handler="AuthorPolicy" asp-route-id="@id" asp-route-candidate="@key"
+                  asp-fragment="@("candidate-"+key)">Review this connection for approval</a></p>
+            <p class="hint">Return to the existing editor if it has unsaved changes. Only checked connections enter the draft when you save.</p>
+        }
+        else if (selected.Approved)
+        {
+            <p class="notice">This link is already approved in the compiled draft.</p>
+        }
+        <a href="@(Review(Model.ReviewPage)+"#review-links")">Return to the filtered list</a>
+    </section>
+}
+<section class="paper" aria-labelledby="review-sites">
+    <h2 id="review-sites">Routes to review</h2>
+    <p class="hint">Each row shows one example for a role and dimension. A single-scene cameo can be intentional. The review avoids asking cameos to support major branches.</p>
+    @if (Model.WeakRoutes.Count==0)
+    {
+        <p>No examples match this page of the review.</p>
+    }
+    @foreach (var issue in Model.WeakRoutes.Take(size))
+    {
+        <details data-route-issue>
+            <summary>@issue.Viewpoint · @issue.Depth · Chapter @issue.Chapter · @issue.Category</summary>
+            <p><strong>@issue.Title</strong> · @issue.Reason</p>
+            <p class="hint">Evidence coverage for this role in this dimension · @(issue.Score)%</p>
+            @if (issue.Evidence!=null) { <blockquote>@issue.Evidence</blockquote> }
+        </details>
+    }
+</section>
+<section class="paper" aria-labelledby="review-links">
+    <h2 id="review-links">Connections</h2>
+    @if (Model.Connections.Count==0)
+    {
+        <p role="status">No connections match these filters on this page.</p>
+    }
+    @foreach (int index in Model.Connections.Take(size))
+    {
+        var link=atlas.Connections[index];
+        <details data-atlas-connection>
+            <summary>@link.Viewpoint · Chapters @link.SourceChapter and @link.DestinationChapter · @link.Decision</summary>
+            <p>@link.Category · @link.Basis · @link.Status · Evidence score @link.Confidence/100</p>
+            <p class="hint">@link.Reason</p>
+            <div class="pair">
+                <section>
+                    <h3>@link.SourceTitle</h3>
+                    <blockquote>@link.Outcome</blockquote>
+                </section>
+                <section>
+                    <h3>@link.DestinationTitle</h3>
+                    @if (link.Anchored) { <blockquote>@link.Quote</blockquote> }
+                    else { <p class="hint">No unique sentence confirmed. Check this scene in the manuscript.</p> }
+                </section>
+            </div>
+            <div class="actions">
+                <a class="button secondary" href="@(Review(Model.ReviewPage,index)+"#trial")">Rehearse both paths</a>
+                <span>@(link.Approved ? "Approved dependency" : link.CanPropose ? "For editorial review" : "Advisory only")</span>
+            </div>
+        </details>
+    }
+    <nav class="actions" aria-label="Connection pages">
+        @if (Model.ReviewPage>1) { <a href="@Review(Model.ReviewPage-1)">Previous page</a> }
+        <span>Page @Model.ReviewPage</span>
+        @if (more) { <a href="@Review(Model.ReviewPage+1)">Next page</a> }
+    </nav>
+</section>

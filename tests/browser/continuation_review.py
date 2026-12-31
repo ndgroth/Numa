@@ -38,7 +38,7 @@ def check_browser(forms):
                                                  request="Close it.", approved="It closes.", candidate="It shuts.",
                                                  options=["Open", "Close"])])
         pilot = forms / "pilot.html"
-        pilot.write_text(trial.TEMPLATE.read_text(encoding="utf-8").replace("/*CARDS*/", json.dumps(original)),
+        pilot.write_text(trial.review_template().replace("/*CARDS*/", json.dumps(original)),
                          encoding="utf-8")
         page = browser.new_page(offline=True)
         page.goto(pilot.as_uri())

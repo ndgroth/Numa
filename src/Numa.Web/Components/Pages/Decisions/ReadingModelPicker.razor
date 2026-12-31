@@ -1,0 +1,171 @@
+@namespace Numa.Web.Components.Pages
+
+<label class="generation-model" for="generation-model">Writing model</label>
+@* When the catalog changes, reapply the saved selection after inserting or
+   removing its disabled option. A native select otherwise falls back to Default. *@
+<select @key="Unavailable" id="generation-model" @bind:get="@(Value.Model ?? string.Empty)" @bind:set="SelectModel"
+        disabled="@(Busy || Loading)" aria-describedby="generation-model-help">
+    <option value="">Default · @(LocalDefault ? "local writing" : "hosted writing")</option>
+    @if (Unavailable)
+    {
+        <option value="@Value.Model" disabled>@Value.Model · unavailable</option>
+    }
+    @foreach (var model in Models)
+    {
+        <option value="@model.Id">@(model.Local ? "Local" : "Hosted") · @model.Label</option>
+    }
+</select>
+<p id="generation-model-help" role="status">
+    @if (Loading)
+    {
+        <text>Checking available models…</text>
+    }
+    else if (Unavailable)
+    {
+        <text>The saved model is unavailable. Choose another model or switch to Authored.</text>
+    }
+    else if (Value.Model == ReadingModelOption.LocalId)
+    {
+        <text>Writing and checks run locally without credits. If the model is unavailable, you’ll see the prepared text. Hosted features stay off.</text>
+    }
+    else if (UsesLocalWriting)
+    {
+        <text>The default writes and checks turns locally. Separately approved hosted features can use credits.</text>
+    }
+    else
+    {
+        <text>Hosted writing and checks send the relevant passage and character context to the provider and can use credits.</text>
+    }
+</p>
+@if (Value.Mode == GenerationMode.FullyDynamic && !Unavailable)
+{
+    @if (Value.Model == ReadingModelOption.LocalId)
+    {
+        <label class="generation-once">
+            <input id="generation-prepare" type="checkbox" disabled="@Busy" aria-describedby="generation-prepare-help"
+                   @bind:get="Value.PrepareChoices" @bind:set="(bool value) => ValueChanged.InvokeAsync(Value with { PrepareChoices = value })" />
+            Prepare choices while I read
+        </label>
+        <p id="generation-prepare-help">The local model can work ahead on available choices. Nothing changes in the story until you choose.</p>
+    }
+    <label class="generation-once">
+        <input id="generation-review" type="checkbox" disabled="@Busy" aria-describedby="generation-review-help"
+               @bind:get="Value.ReviewMemories" @bind:set="(bool value) => ValueChanged.InvokeAsync(Value with { ReviewMemories = value })" />
+        @(Value.Model is null ? "Review earlier details automatically" : "Review earlier details in the background")
+    </label>
+    <p id="generation-review-help">
+        @if (Value.Model is null)
+        {
+            <text>In Free mode, the default model can check for connections to earlier details as you enter a new scene.</text>
+        }
+        else
+        {
+            <text>In Free mode, after a choice is saved, the model can connect the new passage to earlier events this character witnessed.</text>
+        }
+        @if (UsesLocalWriting)
+        {
+            <text>This review runs locally without credits.</text>
+        }
+        else
+        {
+            <text>Each hosted review can use credits within your limits. Unchosen alternatives are never sent for review.</text>
+        }
+    </p>
+    @if (Value.Model is not null)
+    {
+        <label class="generation-once">
+            <input id="generation-profiles" type="checkbox" disabled="@Busy"
+                   aria-describedby="generation-profiles-help generation-profiles-cost"
+                   @bind:get="Value.ReviewProfiles" @bind:set="(bool value) => ValueChanged.InvokeAsync(Value with { ReviewProfiles = value })" />
+            Update character profiles while I read
+        </label>
+        <p id="generation-profiles-help">After a saved choice, the model can use confirmed exchanges and observed behaviour to update profiles for this reading only.</p>
+        <p class="generation-consent" id="generation-profiles-cost">
+            @if (UsesLocalWriting)
+            {
+                <text>Profile reviews run locally without credits.</text>
+            }
+            else
+            {
+                <text>Each hosted profile review can use credits within your limits, even if a result is rejected. Only saved choices are reviewed.</text>
+            }
+        </p>
+        <label class="generation-once">
+            <input id="generation-reconcile" type="checkbox" disabled="@Busy"
+                   aria-describedby="generation-reconcile-help generation-reconcile-cost"
+                   @bind:get="Value.ReconcilePassages" @bind:set="(bool value) => ValueChanged.InvokeAsync(Value with { ReconcilePassages = value })" />
+            Keep later passages consistent
+        </label>
+        <p id="generation-reconcile-help">While you read, Numa prepares later chapters for this reading. Each choice updates earlier edits. When you reach a passage, the model can correct a contradiction or add a missing consequence before you see it.</p>
+        <p class="generation-consent" id="generation-reconcile-cost">
+            @if (UsesLocalWriting)
+            {
+                <text>Preparation and model checks run locally without credits.</text>
+            }
+            else
+            {
+                <text>Preparation uses no credits. Hosted checks run only on passages you reach, share your turn and reading limits and can use credits even when the passage stays unchanged.</text>
+            }
+        </p>
+        <label class="generation-once">
+            <input id="generation-director" type="checkbox" disabled="@Busy"
+                   aria-describedby="generation-director-help generation-director-cost"
+                   @bind:get="Value.LiteraryDirector" @bind:set="(bool value) => ValueChanged.InvokeAsync(Value with { LiteraryDirector = value })" />
+            AI literary director
+        </label>
+        <p id="generation-director-help">The director can adjust pacing, draw out a theme or leave a feeling unspoken. It can occasionally echo an earlier choice or foreshadow a consequence through clues your character has seen.</p>
+        <p class="generation-consent" id="generation-director-cost">
+            @if (UsesLocalWriting)
+            {
+                <text>Direction and review run locally without credits.</text>
+            }
+            else
+            {
+                <text>Hosted direction and review can use credits within your turn and reading limits, even when the passage stays unchanged.</text>
+            }
+        </p>
+        <label class="generation-once">
+            <input id="generation-journal" type="checkbox" disabled="@Busy"
+                   aria-describedby="generation-journal-help generation-journal-cost"
+                   @bind:get="Value.CharacterJournal" @bind:set="(bool value) => ValueChanged.InvokeAsync(Value with { CharacterJournal = value })" />
+            Character journal
+        </label>
+        <p id="generation-journal-help">After you confirm a decision, the model can write a first-person reflection in your character’s voice. Find these entries in Journal → Reflections. Your own notes stay separate.</p>
+        <p class="generation-consent" id="generation-journal-cost">
+            @if (UsesLocalWriting)
+            {
+                <text>Journal entries are written and checked locally without credits.</text>
+            }
+            else
+            {
+                <text>Hosted journal writing and review can use credits within your turn and reading limits, even when no entry is saved.</text>
+            }
+        </p>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public GenerationSettings Value { get; set; } = GenerationSettings.Authored;
+    [Parameter] public EventCallback<GenerationSettings> ValueChanged { get; set; }
+    [Parameter, EditorRequired] public IReadOnlyList<ReadingModelOption> Models { get; set; } = [];
+    [Parameter] public bool LocalDefault { get; set; }
+    [Parameter] public bool Loading { get; set; }
+    [Parameter] public bool Busy { get; set; }
+
+    private bool UsesLocalWriting => Value.Model == ReadingModelOption.LocalId || (Value.Model is null && LocalDefault);
+    private bool Unavailable => Value.Model is { } id && !Models.Any(model => model.Id == id);
+
+    private Task SelectModel(string? id)
+    {
+        if (string.IsNullOrEmpty(id)) id = null;
+        if (Busy || Loading || Value.Model == id || (id != null && !Models.Any(model => model.Id == id)))
+            return Task.CompletedTask;
+        // A change of model must not carry permission for automatic requests to another provider.
+        return ValueChanged.InvokeAsync(Value with
+        {
+            Model = id, ReviewMemories = false, ReviewProfiles = false, ReconcilePassages = false,
+            LiteraryDirector = false, CharacterJournal = false, DiscoverActions = false, Explicit = false,
+            PrepareChoices = id == ReadingModelOption.LocalId && Value.Mode == GenerationMode.FullyDynamic
+        });
+    }
+}

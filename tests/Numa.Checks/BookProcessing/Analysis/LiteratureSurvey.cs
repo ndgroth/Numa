@@ -94,8 +94,8 @@ internal static partial class LiteratureSurvey
         if (models.Length>0)
         {
             using var http=LiteraryAudit.LocalClient();
-            var writer=await OllamaStoryEmbeddings.InstalledAsync(http,models[1]);
-            var critic=await OllamaStoryEmbeddings.InstalledAsync(http,models[2]);
+            var writer=await LlamaServer.InstalledAsync(http,models[1],default);
+            var critic=await LlamaServer.InstalledAsync(http,models[2],default);
             if (writer.Digest==critic.Digest) throw new InvalidDataException("Independent models must have different digests.");
             identity=$"{writer.Name} {writer.Digest} / {critic.Name} {critic.Digest}";
             var provider=new EditorialModels(new LiteraryAudit.LocalAnalysis(http,writer.Name,editorial:true),

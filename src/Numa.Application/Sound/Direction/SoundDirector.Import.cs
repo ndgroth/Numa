@@ -94,7 +94,8 @@ public sealed partial class SoundDirector
             {
                 if (scene.OmittedSounds?.Contains((sound.Cue,sound.Start))==true ||
                     results.Count >= limit || sound.Length is < 1 or > StorySound.MaximumSoundEvidenceLength ||
-                    sound.Start < 0 || sound.Start > audible.Length-sound.Length || !AudibleOccurrence(audible,sound.Start)) return;
+                    sound.Start < 0 || sound.Start > audible.Length-sound.Length || !AudibleOccurrence(audible,sound.Start) ||
+                    UnheardAction(audible,sound.Start,sound.Length)) return;
                 var span = audible.Substring(sound.Start,sound.Length);
                 if (string.IsNullOrWhiteSpace(span) || Unrealized.IsMatch(span) || QuietSetting().IsMatch(span)) return;
                 var context = Clause(audible,sound.Start,sound.Length,out _);
@@ -301,7 +302,7 @@ public sealed partial class SoundDirector
                 "drawer" when span.Contains("shut",StringComparison.OrdinalIgnoreCase) ||
                     span.Contains("clos",StringComparison.OrdinalIgnoreCase) => Effect("drawer","drawer sliding closed"),
                 "fabric" => Effect("fabric","brief soft fabric rustle"),
-                "bell" => Effect("bell","single bell chime"),
+                "bell" => Effect("bell", BellDescription(span)),
                 "pour" when PourDrink.IsMatch(context) => Effect("pour","liquid pouring into a cup"),
                 _ => null
             };
@@ -359,13 +360,13 @@ public sealed partial class SoundDirector
                 voice,style,CanGenerate:style!="inhale" && (voice is "female" or "male" || voice=="group" && source=="laugh"),Gain:.48);
         }
 
-        private static FoleyNeed Steps(string id,string key,string cue,string context)
+        internal static FoleyNeed Steps(string id,string key,string cue,string context)
         {
             var step = FootworkDetails(cue, context);
             var style = step.Scuff ? "scuff" : step.Tap ? null : step.Pace;
             var sound = step.Scuff ? "one shoe scuff" : step.Tap ? "one heel tap" :
                 step.Source == "heels" ? "high heels walking" : "walking footsteps";
-            var description = (style is "slow" or "brisk" ? style+" " : "") + sound +
+            var description = (style is "slow" or "brisk" ? style+" " : "") + StepDescription(sound,context) +
                 (step.Material == null ? "" : " on "+step.Material);
             var seconds = step.Tap || step.Scuff ? 1 : step.Pace switch { "slow" => 6, "brisk" => 3, _ => 4 };
             return new(id, key, step.Source, description, seconds, false, Style:style, Material:step.Material,

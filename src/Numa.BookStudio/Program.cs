@@ -1,5 +1,4 @@
 using System.Net;
-using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http.Features;
 using Numa.BookStudio;
 using Numa.Web.Services;
@@ -18,19 +17,7 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 // Both local hosts run under the same Windows account. Read the reader's existing
 // ticket for catalogue administration. Only the reader issues or refreshes it.
 var solution = NumaLocalConnection.FindSolutionRoot(builder.Environment.ContentRootPath);
-var readerRoot = solution is null ? Path.GetFullPath(Path.Combine(builder.Environment.ContentRootPath, "..", "Numa.Web"))
-    : Path.Combine(solution,"src","Numa.Web");
-var protection = builder.Services.AddDataProtection().SetApplicationName(builder.Configuration["Numa:ReaderCookieApplication"] is { Length: > 0 } readerCookieApplication
-    ? readerCookieApplication
-    : Path.TrimEndingDirectorySeparator(readerRoot) + Path.DirectorySeparatorChar);
-// A restricted Windows development process may lack a writable user profile.
-// Keep its Studio sessions separate from the normal reader's key ring.
-if (OperatingSystem.IsWindows() && builder.Environment.IsDevelopment() && solution != null &&
-    builder.Configuration.GetValue<bool>("Numa:Studio:LocalProfile"))
-{
-    protection.PersistKeysToFileSystem(Directory.CreateDirectory(Path.Combine(solution, "local", "studio-profile")))
-        .ProtectKeysWithDpapi();
-}
+StudioPublication.ConfigureReaderKeys(builder, solution);
 builder.Services.AddAntiforgery(options => options.Cookie.Name = "numa.studio.antiforgery");
 builder.Services.AddAuthentication("Numa.Reader").AddCookie("Numa.Reader", options =>
 {
@@ -119,6 +106,7 @@ app.Use(async (ctx, next) =>
 app.UseStaticFiles();
 app.UseAuthentication();
 app.UseApplicationImages();
+app.MapGet("/numa.css", () => Results.File(Path.Combine(AppContext.BaseDirectory, "wwwroot", "numa.css"), "text/css"));
 app.MapGet("/dialogue.css", () => Results.File(Path.Combine(AppContext.BaseDirectory, "wwwroot", "dialogue.css"), "text/css"));
 app.MapGet("/cinematic.css", () => Results.File(Path.Combine(AppContext.BaseDirectory, "wwwroot", "cinematic.css"), "text/css"));
 app.MapGet("/coverage.css", () => Results.File(Path.Combine(AppContext.BaseDirectory, "wwwroot", "coverage.css"), "text/css"));
@@ -126,6 +114,7 @@ app.MapGet("/dialogs.js", () => Results.File(Path.Combine(AppContext.BaseDirecto
 app.MapGet("/character-profile.js", () => Results.File(Path.Combine(AppContext.BaseDirectory, "wwwroot", "character-profile.js"), "text/javascript"));
 app.MapGet("/reading-status.css", () => Results.File(Path.Combine(AppContext.BaseDirectory, "wwwroot", "reading-status.css"), "text/css"));
 app.MapGet("/reading-status.js", () => Results.File(Path.Combine(AppContext.BaseDirectory, "wwwroot", "reading-status.js"), "text/javascript"));
+app.MapGet("/button-progress.js", () => Results.File(Path.Combine(AppContext.BaseDirectory, "wwwroot", "button-progress.js"), "text/javascript"));
 app.UseSession();
 app.Use(async (ctx,next) =>
 {

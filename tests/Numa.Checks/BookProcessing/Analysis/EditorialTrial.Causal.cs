@@ -37,8 +37,8 @@ internal static partial class EditorialTrial
         var exchange = model=="--exchange";
         if (exchange && critic!=null) throw new InvalidDataException("The exchange handles both editorial roles.");
         using var http = exchange ? null : LiteraryAudit.LocalClient();
-        var writer = http==null ? null : await OllamaStoryEmbeddings.InstalledAsync(http,model);
-        var reviewer = http==null || critic==null ? null : await OllamaStoryEmbeddings.InstalledAsync(http,critic);
+        var writer = http==null ? null : await LlamaServer.InstalledAsync(http,model,default);
+        var reviewer = http==null || critic==null ? null : await LlamaServer.InstalledAsync(http,critic,default);
         if (reviewer!=null && reviewer.Digest==writer?.Digest) throw new InvalidDataException("Choose a distinct critic.");
         var name = writer?.Name ?? "Independent editorial exchange";
         var digest = writer?.Digest ?? "causal-exchange-v1";

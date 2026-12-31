@@ -40,7 +40,7 @@ internal static partial class InfluenceStudyChecks
         Check.That(LiteraryAnalysis.Problems(reading,source).Count == 0,"valid delayed social study input");
 
         using var http = LiteraryAudit.LocalClient();
-        var installed = await OllamaStoryEmbeddings.InstalledAsync(http,model);
+        var installed = await LlamaServer.InstalledAsync(http,model,default);
         var first = passages[0];
         var provider = new SocialAudit(new LiteraryAudit.LocalAnalysis(http,installed.Name),
             new(first.Observer,first.Text,"","","lying"),topic);

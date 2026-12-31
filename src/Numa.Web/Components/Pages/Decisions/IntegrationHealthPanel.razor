@@ -1,0 +1,206 @@
+@namespace Numa.Web.Components.Pages
+@using System.Globalization
+
+<details class="ai-exchanges ai-observatory" data-inspect-health>
+    <summary>
+        <strong>Integration health</strong>
+        <span>@Items.Count(item=>item.Status=="Active") active · @Items.Count total</span>
+        @if (Reading.Alerts.Count>0)
+        {
+            <span>@Reading.Alerts.Count @(Reading.Alerts.Count==1 ? "alert" : "alerts")</span>
+        }
+    </summary>
+    <div data-health-alerts>
+        @if (Reading.Alerts.Count==0)
+        {
+            <p class="desk-note">No operational alerts in this snapshot.</p>
+        }
+        else
+        {
+            <ul class="ai-job-list" aria-label="Operational alerts">
+                @foreach (var alert in Reading.Alerts)
+                {
+                    <li>
+                        <strong>@alert.Severity · @alert.Area</strong>
+                        <p>@alert.Detail</p>
+                    </li>
+                }
+            </ul>
+        }
+    </div>
+    <AgentContactsPanel Contacts="Reading.Contacts" />
+    <details class="ai-person-detail" data-health-checkpoints>
+        <summary><strong>Agent checkpoints</strong><span>@Reading.Checkpoints.Count handoffs</span></summary>
+        @if (Reading.Checkpoints.Count==0)
+        {
+            <p class="desk-note">No saved handoffs for this viewpoint.</p>
+        }
+        else
+        {
+            <p class="desk-note">Reconstructed from confirmed turns for the current viewpoint. A checkpoint records the purpose of a handoff without exposing prompts or private messages.</p>
+            <ol class="ai-job-list">
+                @foreach (var item in Reading.Checkpoints)
+                {
+                    <li>
+                        <strong>@item.From → @item.To</strong>
+                        <p>Turn @item.Turn · Chapter @item.Chapter · @item.Purpose</p>
+                    </li>
+                }
+            </ol>
+        }
+    </details>
+    <details class="ai-person-detail" data-health-reconciliation>
+        <summary><strong>Hosted credit reconciliation</strong>
+            @if (Reading.Reconciliation is { } reconciliation)
+            {
+                <span>@reconciliation.Reserved open · @reconciliation.Expired expired</span>
+            }
+        </summary>
+        @if (Reading.Reconciliation is { } ledger)
+        {
+            <dl class="ai-job-metrics">
+                <div><dt>Settled calls</dt><dd>@ledger.Settled</dd></div>
+                <div><dt>Open reservations</dt><dd>@ledger.Reserved</dd></div>
+                <div><dt>Expired holds</dt><dd>@ledger.Expired</dd></div>
+                <div><dt>Settled credits</dt><dd>€@((ledger.SettledCents/100m).ToString("0.00",CultureInfo.InvariantCulture))</dd></div>
+            </dl>
+            <p class="desk-note">Numa’s ledger includes only calls linked to this reading. Settled calls include zero-cost releases. The provider’s own invoice is separate.</p>
+            @if (ledger.Expired>0)
+            {
+                <p class="desk-note">Expired holds have no recorded settlement. Provider charges for those calls remain unverified.</p>
+            }
+        }
+        else { <p class="desk-note">No hosted ledger summary is available for this reading.</p> }
+    </details>
+    <details class="ai-person-detail" data-health-edition>
+        <summary><strong>Edition coverage</strong><span>@Reading.EditionSignals.Count measures</span></summary>
+        @if (Reading.EditionSignals.Count==0)
+        {
+            <p class="desk-note">No edition measurements available.</p>
+        }
+        else
+        {
+            <p class="desk-note">These counts describe the authored edition. The current viewpoint, story state and permissions determine what is available during play.</p>
+            <ul class="ai-job-list">
+                @foreach (var signal in Reading.EditionSignals)
+                {
+                    <li>
+                        <strong>@signal.Name</strong>
+                        @if (signal.Total>0)
+                        {
+                            <span> · @signal.Covered of @signal.Total · @(signal.Score)%</span>
+                        }
+                        else { <span> · Not applicable</span> }
+                        <p>@signal.Detail</p>
+                    </li>
+                }
+            </ul>
+        }
+    </details>
+    @if (Items.Count==0)
+    {
+        <p class="desk-note">No integration details available for this reading.</p>
+    }
+    else
+    {
+        var matches=Items.Where(Matches).ToArray();
+        var first=page*PageSize;
+        var last=Math.Min(first+PageSize,matches.Length);
+        <p class="desk-note">This snapshot separates what Numa can run from what the edition allows and the reader has enabled. Recent events include agent exchanges and model tasks without a matching exchange. A feature with no recent events may have run earlier.</p>
+        <div class="action-filters" role="group" aria-label="Integration filters">
+            <label>Application availability
+                <select @bind="available" @bind:after="Restart">
+                    <option value="">All</option><option value="yes">Available</option><option value="no">Unavailable</option>
+                </select>
+            </label>
+            <label>Book support
+                <select @bind="supported" @bind:after="Restart">
+                    <option value="">All</option><option value="yes">Supported</option><option value="no">Unsupported</option>
+                </select>
+            </label>
+            <label>Author permission
+                <select @bind="author" @bind:after="Restart">
+                    <option value="">All</option><option value="yes">Allowed</option><option value="no">Restricted</option>
+                </select>
+            </label>
+            <label>Reader setting
+                <select @bind="reader" @bind:after="Restart">
+                    <option value="">All</option><option value="yes">Enabled</option><option value="no">Disabled</option>
+                </select>
+            </label>
+            <label>Runtime status
+                <select @bind="status" @bind:after="Restart">
+                    <option value="">All</option>
+                    @foreach (var value in Items.Select(i=>i.Status).Distinct().Order(StringComparer.Ordinal))
+                    {
+                        <option value="@value">@value</option>
+                    }
+                </select>
+            </label>
+            <label>Recent evidence
+                <select @bind="observed" @bind:after="Restart">
+                    <option value="">All</option><option value="yes">Observed</option><option value="no">No recent events</option>
+                </select>
+            </label>
+            <label>Depends on
+                <select @bind="dependency" @bind:after="Restart">
+                    <option value="">All</option>
+                    @foreach (var name in Items.SelectMany(i=>i.Dependencies).Distinct().Order(StringComparer.Ordinal))
+                    {
+                        <option value="@name">@name</option>
+                    }
+                </select>
+            </label>
+        </div>
+        <div class="ai-inspection-tools">
+            <p class="desk-note" role="status">@(matches.Length==0 ? "No integrations match these filters." :
+                $"Showing {first+1}–{last} of {matches.Length} matching integrations.")</p>
+            <button type="button" class="button button-secondary" @onclick="Clear">Clear filters</button>
+        </div>
+        @if (matches.Length>PageSize)
+        {
+            <div class="numa-actions" role="group" aria-label="Integration pages">
+                <button type="button" class="button button-secondary" disabled="@(first==0)" @onclick="()=>page=Math.Max(0,page-1)">Previous</button>
+                <button type="button" class="button button-secondary" disabled="@(last>=matches.Length)" @onclick="()=>page=Math.Min((matches.Length-1)/PageSize,page+1)">Next</button>
+            </div>
+        }
+        <ul class="ai-job-list" aria-label="Matching integrations">
+            @foreach (var item in matches.Skip(first).Take(PageSize))
+            {
+                <li data-health-item data-status="@item.Status">
+                    <div class="ai-job-heading"><strong>@item.Name</strong><span class="ai-job-status">@item.Status</span></div>
+                    <p>@item.Detail</p>
+                    <dl class="ai-job-metrics">
+                        <div><dt>Application</dt><dd>@(item.Available ? "Available" : "Unavailable")</dd></div>
+                        <div><dt>Book</dt><dd>@(item.Supported ? "Supported" : "Unsupported")</dd></div>
+                        <div><dt>Author</dt><dd>@(item.AuthorAllowed ? "Allowed" : "Restricted")</dd></div>
+                        <div><dt>Reader</dt><dd>@(item.ReaderEnabled ? "Enabled" : "Disabled")</dd></div>
+                        <div><dt>Recent events</dt><dd>@item.Observed</dd></div>
+                    </dl>
+                    <p>Depends on @(item.Dependencies.Count==0 ? "no other listed features" : string.Join(", ",item.Dependencies)).</p>
+                </li>
+            }
+        </ul>
+    }
+</details>
+
+@code {
+    [Parameter,EditorRequired] public ReadingInspection Reading { get; set; }=null!;
+    private IReadOnlyList<CapabilityHealth> Items=>Reading.IntegrationHealth;
+    private const int PageSize=8;
+    private int page;
+    private string available="",supported="",author="",reader="",status="",observed="",dependency="";
+
+    private static bool Accept(string filter,bool value)=>filter=="" || filter==(value ? "yes" : "no");
+    private bool Matches(CapabilityHealth item)=>
+        Accept(available,item.Available) && Accept(supported,item.Supported) && Accept(author,item.AuthorAllowed) &&
+        Accept(reader,item.ReaderEnabled) && Accept(observed,item.Observed>0) &&
+        (status=="" || status==item.Status) && (dependency=="" || item.Dependencies.Contains(dependency));
+
+    private void Restart()=>page=0;
+    private void Clear()
+    {
+        available=supported=author=reader=status=observed=dependency="";
+        Restart();
+    }
+}

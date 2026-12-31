@@ -38,7 +38,7 @@ internal static class BehaviorTrial
     internal static async Task LocalAsync(string model)
     {
         using var http = LiteraryAudit.LocalClient();
-        var installed = await OllamaStoryEmbeddings.InstalledAsync(http,model);
+        var installed = await LlamaServer.InstalledAsync(http,model,default);
         var writer = new StoryWriter(new LiteraryAudit.LocalAnalysis(http,installed.Name));
         int correct=0, matched=0;
         foreach (var sample in Cases)
@@ -82,7 +82,7 @@ internal static class BehaviorTrial
             new(later.Number,new(b.Id,b.Text),"event","source","A later exchange.",[],null,3)
         ]);
         using var http = LiteraryAudit.LocalClient();
-        var installed = await OllamaStoryEmbeddings.InstalledAsync(http,model);
+        var installed = await LlamaServer.InstalledAsync(http,model,default);
         var cache = Directory.CreateTempSubdirectory("numa-behavior-audit-");
         try
         {

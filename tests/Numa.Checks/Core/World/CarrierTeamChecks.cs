@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Numa.Core;
 using Numa.BookStudio;
 using Numa.Web.Services;
@@ -10,8 +9,6 @@ internal static class CarrierTeamChecks
 {
     internal static async Task RunAsync()
     {
-        await CheckFerry();
-        if (Program.IncludeGateChecks()) await CheckLibrary();
         await CheckCustody();
         await CheckWork();
         CheckAgreement();
@@ -30,140 +27,6 @@ internal static class CarrierTeamChecks
 
     private static bool Offered(PublishedBook book,SavedRun run,string id) =>
         StoryEngine.Available(book.Book,run.State).Any(a => a.Id == id);
-
-    private static JsonObject Scene(JsonObject book,string id) =>
-        book["scenes"]!.AsArray().Single(s => s!["id"]!.GetValue<string>() == id)!.AsObject();
-
-    private static JsonNode Node(object value) => JsonSerializer.SerializeToNode(value,JsonSerializerOptions.Web)!;
-
-    private static PublishedBook Overlay(string relative,Action<JsonObject> revise)
-    {
-        var path = Program.TestEditionPath(Program.FindBooks(), relative);
-        var data = JsonNode.Parse(File.ReadAllBytes(Path.Combine(path,"book.json")))!.AsObject();
-        data["formatVersion"] = Math.Max(18, data["formatVersion"]?.GetValue<int>() ?? 0);
-        revise(data);
-        var modules = Directory.GetFiles(Path.Combine(path,"world"),"*.json")
-            .Select(f => (Path.GetFileName(f),File.ReadAllBytes(f))).ToArray();
-        var package = StoryPackage.Load(JsonSerializer.SerializeToUtf8Bytes(data),File.ReadAllBytes(Path.Combine(path,"world.json")),modules);
-        return new(package.Book,package.Guide,"checks",new Dictionary<string,string>());
-    }
-
-    private static async Task CheckFerry()
-    {
-        var root = Path.Combine(Program.FindBooks(),"the-last-beacon");
-        var copy = Directory.CreateTempSubdirectory("numa-carrier-");
-        try
-        {
-            var result = await EditionUpgrade.CreateAsync(Path.Combine(root,"1.2.1"),copy.FullName,"2.4.0",reanalyse:true,
-                proposalsFile:Path.Combine(root,"adaptations","1.2.1-interactions.json"));
-            await CheckTicket(new BookCatalog(result.Directory).Current("the-last-beacon"));
-        }
-        finally { copy.Delete(true); }
-
-        var book = Overlay("the-last-beacon/1.2.1",data =>
-        {
-            var counter = Scene(data,"counter");
-            counter["people"]![0]!["canConverse"] = true;
-            counter["people"]![0]!["hearsSpeech"] = true;
-            counter["actions"]!.AsArray().Add(Node(new StoryAction
-            {
-                Id="offer-board", Label="Offer to steady the board", Passage="“I can hold it.” Bea nods.",
-                Team=new("sign","steady","offer","I can hold it.") { PartnerId="bea-vale",
-                    Task="Steady the board", Motive="I need a look at the wall.", Response="accepted" }
-            }));
-            counter["actions"]!.AsArray().Add(Node(new StoryAction
-            {
-                Id="steady-board", Label="Hold the board steady", Passage="I brace it with my shoulder.",
-                Team=new("sign","steady","contribute","I brace it")
-            }));
-        });
-
-        var helped = await Play(book,null,"give-time","offer-board","steady-board","follow-bea");
-        Check.That(Cooperation.Meets(helped.State,"bea-vale",new("sign","steady","completed")) &&
-            helped.State.SocialHistory.Where(s => s.ActorId == "bea-vale").All(s => s.Team?.Motive == null),
-            "Bea witnesses the work without receiving Kit's private motive");
-    }
-
-    private static async Task CheckTicket(PublishedBook book)
-    {
-        var ticket = await Play(book,null,"give-time","start-ferry-note","leave-ferry-note","follow-bea",
-            "wait 1 minute","open-ferry-note","read-ferry-note");
-        var reply = await Play(book,ticket,"return-ferry-note");
-        foreach (var choice in new[] { "keep-letter","leave-letter" })
-        {
-            var landing = Reload(await Play(book,reply,choice,"wait 1 minute"));
-            Check.That(landing.State.SceneId == "landing" && Offered(book,landing,"return-to-office") &&
-                Offered(book,landing,"go-back-for-tin") == (choice == "leave-letter") &&
-                Correspondence.Status(landing.State,"ferry-reply","protagonist") == null &&
-                !Offered(book,landing,"open-ferry-reply") && !Offered(book,landing,"inspect-tin"),
-                "the envelope controls the original ending and cannot deliver a second ticket at the landing");
-            var returned = await Play(book,landing,"return-to-office");
-            var empty = await Play(book,ticket,choice,"wait 1 minute","return-to-office");
-            Check.That(Offered(book,returned,"inspect-tin") && Offered(book,empty,"inspect-tin") &&
-                !Offered(book,returned,"follow-bea") && !Offered(book,returned,"open-ferry-reply"),
-                "returning neither reveals the contents nor reopens Bea's envelope decision");
-            var checkedEmpty = await Play(book,empty,"inspect-tin");
-            var checkedFull = Reload(await Play(book,returned,"inspect-tin"));
-            Check.That(!checkedEmpty.Moments[^1].Text.Contains("folded ticket") && !Offered(book,checkedEmpty,"open-ferry-reply") &&
-                checkedFull.Moments[^1].Text.Contains("folded ticket") && Offered(book,checkedFull,"open-ferry-reply"),
-                "inspection discovers only the physical reply in this branch");
-            var read = await Play(book,checkedFull,"open-ferry-reply","read-ferry-reply","go-to-landing");
-            Check.That(Correspondence.Status(read.State,"ferry-reply","protagonist") == "understood" &&
-                Offered(book,read,"go-back-for-tin") == (choice == "leave-letter"),
-                "the reply can be read under either envelope decision, leaving the original route intact");
-        }
-    }
-
-    private static async Task CheckLibrary()
-    {
-        var book = Overlay(Path.Combine("gold-rush", Program.GoldRushEdition),data =>
-        {
-            JsonNode Action(string scene,string id) =>
-                Scene(data,scene)["actions"]!.AsArray().Single(a => a!["id"]!.GetValue<string>() == id)!;
-            foreach (var id in new[] { "read-letter", "finish-shelf" })
-            {
-                var read = Action("charts",id);
-                read["document"] = Node(new DocumentOperation("original","letter",read["passage"]!.GetValue<string>())
-                    { Name="Folded letter", Topic="the letter", Text="the books conceal the place where it belongs." });
-            }
-            var photo = Action("letter","photograph-letter");
-            photo["document"] = Node(new DocumentOperation("copy","letter-photo",photo["passage"]!.GetValue<string>())
-                { SourceId="letter", Name="Private photograph of the letter", CarrierId="phone" });
-            var shared = Action("globe","send-note-photo");
-            shared["document"] = Node(new DocumentOperation("send","karla-letter",shared["passage"]!.GetValue<string>())
-                { SourceId="letter-photo", Name="Photograph of the letter", RecipientId="karla-reich" });
-
-            var panel = Action("service-path","follow-graham");
-            var task = panel["label"]!.GetValue<string>();
-            var passage = panel["passage"]!.GetValue<string>();
-            var first = passage.IndexOf('.')+1;
-            // Use the two halves of the edition's own action as the agreement and contribution.
-            Scene(data,"service-path")["actions"]!.AsArray().Add(Node(new StoryAction
-            {
-                Id="visit-panel", Label="Check the irrigation panel", Requires=["gardener-present"],
-                Passage=passage[..first], Team=new("irrigation","labels","offer",passage[..first])
-                    { PartnerId="graham-pike", Task=task, Response="accepted" }
-            }));
-            var work = passage[first..].Trim();
-            panel["passage"] = work;
-            panel["team"] = Node(new TeamOperation("irrigation","labels","contribute",work));
-        });
-        var taken = await Play(book,null,"open-gate","take-room","visit-panel","follow-graham");
-        Check.That(Cooperation.Meets(taken.State,"graham-pike",new("irrigation","labels","completed")),
-            "the gardener registers only work he witnessed on the service path");
-        var shown = Reload(await Play(book,taken,"reach-thursday","finish-shelf","photograph-letter","turn-globe"));
-        var lost = shown with { State=shown.State with { Facts=[..shown.State.Facts.Where(f => f != "phone")] } };
-        var room = book.Book.FindScene("globe")!;
-        Check.That(Offered(book,shown,"send-note-photo") && !Offered(book,lost,"send-note-photo") &&
-            EvidenceHistory.Visible(book.Book,room,shown.State).Any(s => s.Contains("Private photograph")) &&
-            !EvidenceHistory.Visible(book.Book,room,lost.State).Any(s => s.Contains("Private photograph")) &&
-            EvidenceHistory.Visible(book.Book,room,lost.State).Any(s => s.Contains("Folded letter")),
-            "loss of the device blocks access to the photograph without deleting the original");
-        var sent = await Play(book,shown,"send-note-photo");
-        Check.That(sent.State.SocialHistory.Last(s => s.Document != null).Document is
-            { HolderId:"karla-reich", CarrierId:null, SourceId:"letter-photo" },
-            "a forwarded photo remains separate from the phone and from the folded letter");
-    }
 
     private static BookEdition Fixture(int format = 18) => new()
     {

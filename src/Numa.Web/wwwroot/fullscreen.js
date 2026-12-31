@@ -1,5 +1,8 @@
 const browserFullscreen = window.matchMedia("(display-mode: fullscreen)");
 
+// The browser can still show its own controls at the edge of the screen.
+const enterFullscreen = () => document.documentElement.requestFullscreen({navigationUI:"hide"});
+
 function updateFullscreenControl() {
     const active = Boolean(document.fullscreenElement);
     for (const button of document.querySelectorAll("[data-fullscreen-toggle]")) {
@@ -20,7 +23,7 @@ async function enterFullscreenOnLaunch() {
     if (!document.fullscreenEnabled || document.fullscreenElement || browserFullscreen.matches) return;
 
     try {
-        await document.documentElement.requestFullscreen();
+        await enterFullscreen();
     } catch {
         // Browsers that require a gesture leave the header control available.
     }
@@ -32,7 +35,7 @@ document.addEventListener("click", async event => {
     const status = document.querySelector("[data-fullscreen-status]");
     try {
         if (document.fullscreenElement) await document.exitFullscreen();
-        else await document.documentElement.requestFullscreen();
+        else await enterFullscreen();
         if (status) status.textContent = "";
     } catch {
         if (status) status.textContent = "Full screen is unavailable. Try your browser's full-screen control.";

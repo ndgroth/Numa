@@ -62,7 +62,7 @@ Open **Journal → Timeline → Chapter checkpoints**. Each return to a chapter 
 
 ## Offline checks
 
-Run these checks from the solution directory with the development editions available and Playwright Chromium installed. The combined audio check uses Nika 2.5.9 for its two original chapter 48 branches and the current edition for reader playback.
+Run these checks from the solution directory with the development editions available and Playwright Chromium installed. The audio checks cover reader playback and the shared sound mixer.
 
 ```powershell
 dotnet build Numa.slnx --disable-build-servers --no-restore -warnaserror -m:1

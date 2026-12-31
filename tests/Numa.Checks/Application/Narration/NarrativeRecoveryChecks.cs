@@ -23,7 +23,7 @@ internal static class NarrativeRecoveryChecks
         await CheckReplyLoopsAsync(harbour);
         await CheckSideSceneAsync(harbour);
         await CheckPaidReplayAsync(new BookCatalog(Program.Fixture()));
-        await CheckLinkedReturnAsync(new BookCatalog(Program.LatestBookPath("gold-rush")));
+        await CheckLinkedReturnAsync(new BookCatalog(Program.LatestBookPath(Program.NikaId)));
         Console.WriteLine("Passed bounded narration, speaker reactions, private motives, timeouts, paid replay and linked chapter recovery.");
     }
 
@@ -411,7 +411,7 @@ internal static class NarrativeRecoveryChecks
 
     private static async Task CheckLinkedReturnAsync(BookCatalog catalog)
     {
-        var book = catalog.Current("gold-rush");
+        var book = catalog.Current(Program.NikaId);
         var store = new MemoryStore();
         var provider = new Script((_, _) => throw new InvalidOperationException("A saved return must stay local."));
         var reader = new ReaderLibrary(catalog, store, new TestIdentity(Owner, registered: true),

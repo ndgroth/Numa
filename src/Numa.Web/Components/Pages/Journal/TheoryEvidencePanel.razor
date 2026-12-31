@@ -1,0 +1,85 @@
+@namespace Numa.Web.Components.Pages
+
+<section class="personal-editor" data-theory-review aria-label="My theory and evidence">
+    @if (Ended)
+    {
+        <h3>Looking back</h3>
+        <p class="desk-note">Your first idea and the evidence you chose along the way.</p>
+        <blockquote>@(Review.Earlier.FirstOrDefault() ?? Review.Idea)</blockquote>
+    }
+    <h3>Evidence · @Review.Evidence.Count</h3>
+    <p class="desk-note">Only you can see these links. You decide what each passage means.</p>
+    @foreach (var entry in Review.Evidence)
+    {
+        <article class="personal-mark" @key="entry.Id" data-theory-link>
+            <strong>@(entry.Supports ? "Supports" : "Challenges") · @(entry.Excerpt.Turn==0 ? "Opening" : $"Turn {entry.Excerpt.Turn}")</strong>
+            <blockquote>@entry.Excerpt.Text</blockquote>
+            <div class="personal-actions">
+                <button type="button" disabled="@Busy" @onclick="()=>Apply(new(TheoryChange.Reverse,entry.Id))">@(entry.Supports ? "Mark as challenging" : "Mark as supporting")</button>
+                @if (removing==entry.Id)
+                {
+                    <button type="button" disabled="@Busy" @onclick="()=>Apply(new(TheoryChange.Unlink,entry.Id))">Confirm removal</button>
+                    <button type="button" @onclick="()=>removing=null">Keep link</button>
+                }
+                else
+                {
+                    <button type="button" disabled="@Busy" @onclick="()=>removing=entry.Id">Remove link</button>
+                }
+            </div>
+        </article>
+    }
+    @if (Anchors.Count>0 && Review.Evidence.Count<ReaderLibrary.MaximumTheoryLinks)
+    {
+        <label>Link a visible passage
+            <select @bind="selected" disabled="@Busy">
+                @for (int i=0;i<Anchors.Count;i++)
+                {
+                    var text=Anchors[i].Text;
+                    <option value="@i">@(text.Length>76 ? text[..75]+"…" : text)</option>
+                }
+            </select>
+        </label>
+        <blockquote>@Anchors[selected].Text</blockquote>
+        <div class="personal-actions">
+            <button type="button" disabled="@Busy" @onclick="()=>Apply(new(TheoryChange.Supports,Index:selected))">Supports my theory</button>
+            <button type="button" disabled="@Busy" @onclick="()=>Apply(new(TheoryChange.Challenges,Index:selected))">Challenges my theory</button>
+        </div>
+    }
+    @if (!Ended)
+    {
+        <label class="inline"><input type="checkbox" checked="@Review.Remind" disabled="@Busy"
+            @onchange="()=>Apply(new(TheoryChange.Reminders))" /> Remind me in personal notes when details return</label>
+    }
+    @if (Review.Earlier.Count>0)
+    {
+        <details data-theory-history>
+            <summary>Earlier versions · @Review.Earlier.Count</summary>
+            @for (int i=Review.Earlier.Count-1;i>=0;i--)
+            {
+                var index=i;
+                <p class="personal-body">@Review.Earlier[index]</p>
+                <button type="button" class="button button-secondary" disabled="@Busy"
+                    @onclick="()=>Apply(new(TheoryChange.Restore,Index:index))">Restore this version</button>
+            }
+        </details>
+    }
+</section>
+
+@code {
+    [Parameter,EditorRequired] public TheoryReview Review { get; set; }=null!;
+    [Parameter,EditorRequired] public IReadOnlyList<ReadingExcerpt> Anchors { get; set; }=[];
+    [Parameter,EditorRequired] public EventCallback<TheoryEdit> Edit { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public bool Ended { get; set; }
+    private int selected;
+    private Guid? removing;
+    protected override void OnParametersSet()
+    {
+        if (selected>=Anchors.Count) selected=0;
+    }
+    private Task Apply(TheoryEdit edit)
+    {
+        removing=null;
+        return Edit.InvokeAsync(edit);
+    }
+}

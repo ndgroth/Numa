@@ -63,26 +63,23 @@ public sealed partial class StudioWorkspace
         // Only the current, locally authored package is a source of story rules.
         // The uploaded project cannot select a path or supply executable actions.
         var data = NumaDataPaths.Root(AppContext.BaseDirectory, services.GetRequiredService<IConfiguration>());
-        var editions = Path.Combine(data, "books", project.BookId);
-        if (!Directory.Exists(editions)) return;
-        var current = new DirectoryInfo(editions).EnumerateDirectories()
-            .Where(d => Version.TryParse(d.Name, out _) && File.Exists(Path.Combine(d.FullName, "book.json")))
-            .MaxBy(d => Version.Parse(d.Name));
+        var current = NumaDataPaths.FindPublication(NumaDataPaths.Books(data), project.BookId);
         if (current == null) return;
-        var reference = Path.Combine(current.FullName, "references.json");
+        var reference = Path.Combine(current.Folder, "references.json");
+        if (new FileInfo(reference).LinkTarget != null) return;
         if (!File.Exists(reference) || new FileInfo(reference).Length > 1024 * 1024) return;
         var link = JsonNode.Parse(await File.ReadAllBytesAsync(reference, token));
-        if (link?["bookId"]?.ToString() != project.BookId || link["edition"]?.ToString() != current.Name ||
+        if (link?["bookId"]?.ToString() != project.BookId || link["edition"]?.ToString() != current.Edition ||
             !source.Sha256.Equals(link["manuscript"]?["sha256"]?.ToString(), StringComparison.OrdinalIgnoreCase)) return;
         await ApprovedArtwork.RestoreRoutesAsync(FileIn(project.Id, ApprovedArtwork.InputName), directory,
-            current.FullName, source, evidence.Passages, token);
+            current.Folder, source, evidence.Passages, token, current.Edition);
     }
 }
 
 public static partial class ApprovedArtwork
 {
     internal static async Task RestoreRoutesAsync(string input, string directory, string authored, ImportedBook source,
-        IReadOnlyDictionary<string, IllustratedPassage> passages, CancellationToken token)
+        IReadOnlyDictionary<string, IllustratedPassage> passages, CancellationToken token, string? expectedEdition = null)
     {
         using var archive = ZipFile.OpenRead(input);
         var (manifest, _) = await OpenAsync(archive, token);
@@ -92,7 +89,7 @@ public static partial class ApprovedArtwork
         var target = JsonNode.Parse(await File.ReadAllBytesAsync(path, token))!.AsObject();
         var package = StoryPackage.Load(authored);
         var story = package.Book;
-        if (story.Id != Field(target, "id") || story.Edition != Path.GetFileName(authored)) return;
+        if (story.Id != Field(target, "id") || story.Edition != (expectedEdition ?? Path.GetFileName(authored))) return;
         var chapters = source.Chapters.Select(c => c.Number).ToHashSet();
         var names = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var picture in requests)

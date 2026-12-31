@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../Numa.Application/Numa.Application.csproj" />
+    <ProjectReference Include="../Numa.Learning/Numa.Learning.csproj" />
+    <ProjectReference Include="../Numa.Infrastructure/Numa.Infrastructure.csproj" />
+    <ProjectReference Include="../Numa.BookProcessing/Numa.BookProcessing.csproj" />
+    <Using Include="Microsoft.AspNetCore.Hosting" />
+    <Using Include="Microsoft.Extensions.Configuration" />
+    <Using Include="Microsoft.Extensions.DependencyInjection" />
+    <Using Include="Microsoft.Extensions.Hosting" />
+    <Using Include="Microsoft.Extensions.Logging" />
+  </ItemGroup>
+  <!-- Share the generic host and the reader's verified profile projection.
+       No reader assembly, routes, Razor components or static assets are loaded. -->
+  <ItemGroup>
+    <Compile Include="../Numa.Web/Services/Hosting/ChapterWorkerHost.cs" Link="Hosting/ChapterWorkerHost.cs" />
+    <Compile Include="../Numa.Web/Services/Hosting/ReaderPolling.cs" Link="Hosting/ReaderPolling.cs" />
+    <Compile Include="../Numa.Web/Services/Library/CatalogRefreshService.cs" Link="Library/CatalogRefreshService.cs" />
+    <Compile Include="../Numa.Web/Services/Reading/LinkedProfileAuthors.cs" Link="Reading/LinkedProfileAuthors.cs" />
+    <Compile Include="../Numa.Web/Services/Reading/ProfileEditions.cs" Link="Reading/ProfileEditions.cs" />
+    <Compile Include="../Numa.Web/Services/Reading/ProfileSurvey.Fingerprint.cs" Link="Reading/ProfileSurvey.Fingerprint.cs" />
+  </ItemGroup>
+</Project>

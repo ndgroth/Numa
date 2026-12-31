@@ -19,6 +19,20 @@
             }
         }
     </p>
+    @if (!Saved && Reading.StoryMinute is int minute)
+    {
+        <details class="shared-observations" data-shared-observations>
+            <summary>What I’ve learned · @minute story minutes elapsed</summary>
+            @if (Reading.Observations.Count==0)
+            {
+                <p class="desk-note">No new observations for this role yet.</p>
+            }
+            @foreach (var observation in Reading.Observations.Reverse())
+            {
+                <p><span class="desk-note">Minute @observation.Minute</span> @observation.Text</p>
+            }
+        </details>
+    }
     @if (browser.Total == 0)
     {
         <p class="desk-note">@(Saved ? "Use the pin to remember a page." : "Your earlier pages and completed scenes will appear here.")</p>

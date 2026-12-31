@@ -64,4 +64,4 @@ The import playtest records proposed, reached and verified alternatives, retaine
 
 Run `--simulation` for the ferry and beacon examples and the 105-section reconstruction. These deterministic checks use independent fixtures. They include a decision in Section 4 with a consequence in Section 94, missed choices, a journey, elapsed time, credit interruption, revision checks, Studio rendering and replay.
 
-Run `--reconstruction-local <installed-model>` to test writing, review, compilation and playtesting on a ten-section example with a fixed intervention. It requires a local Ollama model on loopback. The model may decline a route. No external provider, publication or database is involved.
+Run `--reconstruction-local <installed-model>` to test writing, review, compilation and playtesting on a ten-section example with a fixed intervention. Use a chat model alias from the [Numa Model Manager](model-manager.md) with the local router running. The model may decline a route. No external provider, publication or database is involved.

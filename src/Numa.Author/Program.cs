@@ -10,6 +10,8 @@ internal static class Program
 {
     private const string Usage = """
         Numa.Author validate <editionDirectory>
+        Numa.Author review-maps <bookId> [...]
+        Numa.Author apply-maps <bookId> [...]
         Numa.Author readiness <editionDirectory> [expectedFingerprint] [--require-review]
         Numa.Author rehearse <manuscript> <title> <author>
         Numa.Author upgrade <editionDirectory> <newEdition>
@@ -25,8 +27,8 @@ internal static class Program
         Numa.Author discover <editionDirectory> [report.json]
         Numa.Author sample <editionDirectory> <reader-count> <report.json>
         Numa.Author stress <editionDirectory> <report.json>
-        Numa.Author live <editionDirectory> <installed-ollama-model> <attempt-count> <report.json>
-        Numa.Author live-story <editionDirectory> <installed-ollama-model> <attempt-count> <report.json>
+        Numa.Author live <editionDirectory> <installed-llama-model> <attempt-count> <report.json>
+        Numa.Author live-story <editionDirectory> <installed-llama-model> <attempt-count> <report.json>
         Numa.Author replay <editionDirectory> <path-id> [report.json]
         Numa.Author replay-comparison <editionDirectory> <evidence.json> [report.json]
         Numa.Author brief <editionDirectory> <chapter> [--author]
@@ -47,6 +49,8 @@ internal static class Program
         {
             switch (args)
             {
+                case ["review-maps" or "apply-maps", .. var mapBooks] when mapBooks.Length>0:
+                    return await MapMaintenance.RunAsync(mapBooks,args[0]=="apply-maps");
                 case ["readiness", var folder, .. var options]:
                     var requireReview = options.LastOrDefault() == "--require-review";
                     var remaining = requireReview ? options[..^1] : options;

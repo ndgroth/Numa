@@ -10,6 +10,8 @@ public sealed record ReadingSubject(string Text, NotebookSection? Section, strin
 // for a selected word is resolved against this reading and this segment.
 public static partial class ReaderSubjects
 {
+    internal const int MaximumAdditionalChoices = 24;
+
     internal static IReadOnlyList<ChoiceCard> AdditionalChoices(BookEdition book, Scene scene, Reading state,
         IReadOnlyList<StoryAction>? pool, IReadOnlyList<ChoiceCard>? saved)
     {
@@ -20,7 +22,7 @@ public static partial class ReaderSubjects
                 a.To != "choose-viewpoint" && !ReadingControls.Utility(a))
             .OrderByDescending(a => a.IsReplyFollowUp).Where(a => StoryEngine.MatchAction(pool, a.Label) == a.Id &&
                 PassageSafety.Allows(book, scene, state, a.Label))
-            .Take(24).Select(ChoiceCard.From).ToArray();
+            .Take(MaximumAdditionalChoices).Select(ChoiceCard.From).ToArray();
     }
 
     private static readonly HashSet<string> Ignore = new((

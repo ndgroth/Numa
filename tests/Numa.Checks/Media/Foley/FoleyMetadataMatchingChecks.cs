@@ -7,6 +7,7 @@ internal static class FoleyMetadataMatchingChecks
 {
     internal static void Run()
     {
+        FoleyMatchingChecks.CheckReusedSceneIds();
         static SoundClip Take(int id,string prompt,string tags,int seconds = 3) =>
             new SoundClip(id.ToString("x64",CultureInfo.InvariantCulture),prompt,seconds,false,"field library",true,DateTime.UnixEpoch)
                 { Keywords=tags };

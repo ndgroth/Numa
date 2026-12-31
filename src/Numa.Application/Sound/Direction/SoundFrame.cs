@@ -15,6 +15,8 @@ public sealed record AcousticChange(int Word, string? Room = null, bool? DoorOpe
     // Closed vocabulary only. Never send the text that identified this room.
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? Setting { get; init; }
+    internal string? Profile { get; init; }
+    internal bool Traversed { get; init; }
 }
 
 internal sealed record PriorSound(string[] Started, string[] Stopped, bool Hushed, AcousticChange Openings);
@@ -26,6 +28,10 @@ public sealed record SoundFrame(string Location, string Scene, string Passage, s
     public string? Daypart { get; init; }
     public int Chapter { get; init; }
     public bool KeepExpositionQuiet { get; init; }
+    // Restraint suppresses optional embellishments only. Authored cues,
+    // impacts, weather and room continuity remain part of the baseline.
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal bool Restrained { get; init; }
     public bool AnchoredFoley { get; init; }
     internal bool ArticleContact { get; init; }
     public PassageSound[] PassageSounds { get; init; } = [];
@@ -34,6 +40,8 @@ public sealed record SoundFrame(string Location, string Scene, string Passage, s
     internal SoundWindow? SourceWindow { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     internal string? SoundBookId { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal bool Editorial { get; init; }
     internal string? SourceSceneId => SourceWindow?.Parts.Scene.Id;
     [System.Text.Json.Serialization.JsonIgnore]
     internal Scene? FocusScene { get; init; }
@@ -53,6 +61,12 @@ public sealed record SoundFrame(string Location, string Scene, string Passage, s
     [System.Text.Json.Serialization.JsonInclude]
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     internal SceneWeatherSound? Weather { get; init; }
+    // Include only the closed setting, precision and disclosure word in the plan cache key.
+    [System.Text.Json.Serialization.JsonInclude]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    internal AcousticSite? Site { get; init; }
+    internal bool WithholdLocation { get; init; }
+    internal AcousticChange? SettingChange { get; init; }
     // The local director uses the committed sound identifiers. No reader
     // prompt or original environmental proposal is sent to a sound provider.
     public string? EnvironmentAmbient { get; init; }
@@ -93,6 +107,10 @@ public sealed record SoundFrame(string Location, string Scene, string Passage, s
         var departing = moved && parts.ArrivalStart is int boundary && through <= boundary;
         if (departing) scene = parts.Origin;
         if (!WorldRules.CanSense(scene,scene.ViewpointId,"hearing")) return Quiet();
+        var listener = !departing && moment.Narration != null && moment.SceneId != scene.Id
+            ? edition.Scene(moment.SceneId) : null;
+        if (listener != null && (!WorldRules.CanSense(listener.At(state),listener.ViewpointId,"hearing") ||
+            !WorldRules.CanSense(scene,listener.ViewpointId,"hearing"))) return Quiet();
         var outcomeEnd = Math.Min(parts.OutcomeEnd,through);
         var outcome = from < outcomeEnd && WorldRules.CanSense(parts.Origin,parts.Origin.ViewpointId,"hearing") &&
             (samePlace || moved && prior!.Detour is null && moment.Detour is null)
@@ -139,6 +157,8 @@ public sealed record SoundFrame(string Location, string Scene, string Passage, s
             }
         }
         var stage = SoundDirector.Stage(text,stageStart,Math.Max(stageStart,from),through,continuing);
+        if (!departing && moment.Detour==null && moment.Narration==null && scene.Id==state.SceneId)
+            stage.Changes=SoundDirector.RestoreRoom(edition.Book,reading,stage.Changes);
         // A whole-scene suggestion is not evidence that a local activity
         // continued through a room change, silence, or an explicit stop.
         if (from>stageStart && baseline is not null && SoundDirector.LocalActivity(baseline) &&
@@ -160,14 +180,20 @@ public sealed record SoundFrame(string Location, string Scene, string Passage, s
         var frame = Create(edition.Book,state,scene,moment.Detour?.Title ?? scene.Title,departing ? prior!.Location : moment.Location,
             passage,outcome,recent,baseline,!clipped && moment.Detour is null)
             with { Arrival = moved && !departing, EnvironmentChange = changed, Chapter = scene.Chapter, AnchoredFoley=true,
+                Editorial=edition.UploadStatus==null,
                 Daypart = (state.Minute % 1440) switch { <360 or >=1320 => "night", <720 => "morning",
                     <1080 => "afternoon", _ => "evening" },
                 PassageSounds = sounds, Anchors = anchors, Positions = positions, ArticleContact=contact,
                 SourceWindow = score is null ? null : new(parts,text,from,through),
-                FocusScene = moment.Narration is null || moment.SceneId==scene.Id ? null : edition.Scene(moment.SceneId),
+                FocusScene = listener,
+                WithholdLocation = departing || moment.Detour!=null || moment.Repair!=null || state.Branch!=null ||
+                    edition.Geography?.At(moment.SceneId) is { AfterOffset: >0 },
+                Site = departing || changed || condition != null || score == null ? null :
+                    AcousticSite.Disclosed(edition,reading,listener ?? scene,from,through),
                 ContinuingKeys = continuing.Where(c=>stage.Beds.Contains(c.Sound.Cue))
                     .GroupBy(c=>c.Sound.Cue).ToDictionary(g=>g.Key,g=>$"{g.Key}:{g.Max(c=>c.Sound.Start)}"),
                 Continuing=stage.Beds, ContinuingPositions=stage.Positions, Changes=stage.Changes, Earlier=earlier,
+                SettingChange=stage.SettingChange,
                 Weather = weather,
                 EnvironmentKind = condition?.Kind,
                 EnvironmentSummary = condition?.Summary,
@@ -179,7 +205,12 @@ public sealed record SoundFrame(string Location, string Scene, string Passage, s
         var arc = direction is null && !clipped && !departing && moment.Detour is null &&
             scene.Interventions.Count == 0 && edition.Book.Arcs.Count>0 && scene.Id==state.SceneId
             ? StoryEngine.BeatsAt(edition.Book,scene.At(state),state).FirstOrDefault(b=>b.ReaderVisible)?.ArcId : null;
-        return frame with { Music=MusicCue.For(frame,edition.Book.Id,direction,arc) };
+        var restrained=!departing && moment.Detour==null && moment.ViewpointId==scene.ViewpointId &&
+            moment.Direction is {Version:1,Focus:"restraint",Pace:not "urgent"} restraint &&
+            restraint.Actor==scene.ViewpointId && restraint.Scene==scene.Id && restraint.Revision==state.Revision &&
+            scene.Interventions.Count==0 && reading.EditionDigest==edition.Digest &&
+            LiteraryDirector.Paces.Contains(restraint.Pace);
+        return frame with { Music=MusicCue.For(frame,edition.Book.Id,direction,arc),Restrained=restrained };
     }
 
     private static IReadOnlyDictionary<string,SoundPath>? PositionsFor(Scene scene,Reading state,
@@ -264,6 +295,36 @@ public sealed record SoundFrame(string Location, string Scene, string Passage, s
             // A same-place receipt may carry an older setting as context.
             // Only sounds with evidence in this turn can fire again.
             if (outcome is null || index >= parts.OutcomeEnd) ScanVisible(passage,index,"visible-");
+        }
+        // Event observations can follow the edition's opening. They have no
+        // offset in its sound score. Use only a heard, delivered paragraph,
+        // never the event's intention, due time, actor or future outcome.
+        if (!environmentChange && moment.Detour==null && moment.Narration==null &&
+            parts.Scene.Id==state.SceneId && state.Revision>0 && book.EventRules.Count>0)
+        {
+            foreach (var memory in state.CharacterMemories.AsEnumerable().Reverse().Take(64))
+            {
+                if (memory.Revision!=state.Revision || memory.SceneId!=parts.Scene.Id ||
+                    memory.CharacterId!=parts.Scene.ViewpointId || memory.EventId is not {} id ||
+                    !book.EventsById.TryGetValue(id,out var rule)) continue;
+                bool heard = memory.Kind switch
+                {
+                    "anticipation" => rule.Hint is { Sense:"hearing" } hint && hint.Text==memory.Item,
+                    "event-observation" => rule.Discoveries.Any(d=>d.SceneId==memory.SceneId &&
+                        d.Sense=="hearing" && d.Text==memory.Item),
+                    _ => false
+                };
+                if (!heard) continue;
+                var at=text.LastIndexOf(memory.Item,StringComparison.Ordinal);
+                if (at<Math.Max(parts.VisibleStart,2) || !text.AsSpan(at-2,2).SequenceEqual("\n\n") ||
+                    at+memory.Item.Length>through || at+memory.Item.Length<=from) continue;
+                foreach (var cue in SoundDirector.SourceSoundCues(memory.Item))
+                {
+                    var end = at+cue.Start+cue.Length;
+                    if (!resolved.Any(a=>a.Cue==cue.Cue && a.End==end))
+                        Add($"{cue.Cue}:heard-{at+cue.Start}",cue.Cue,at+cue.Start,end);
+                }
+            }
         }
         // Use the current page's own words. An inventory label, a prior
         // chapter or another speaker's private recognition cannot start a cue.

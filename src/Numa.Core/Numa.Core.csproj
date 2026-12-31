@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Numa.Application" />
+    <InternalsVisibleTo Include="Numa.Intelligence" />
     <InternalsVisibleTo Include="Numa.Checks" />
   </ItemGroup>
 </Project>

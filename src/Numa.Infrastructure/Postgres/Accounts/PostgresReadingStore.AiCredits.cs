@@ -3,7 +3,7 @@ using NpgsqlTypes;
 
 namespace Numa.Web.Services;
 
-public sealed partial class PostgresReadingStore : IAiCreditStore
+public sealed partial class PostgresReadingStore : IAiCreditStore, IHostedRequestStore
 {
     public async Task<IAsyncDisposable?> TryLockAiOperationAsync(string owner, Guid operation)
     {
@@ -188,15 +188,58 @@ public sealed partial class PostgresReadingStore : IAiCreditStore
     public async Task<Guid?> ReserveAiCreditsAsync(AiCreditAccess.Authorization authorization, int reservationCents,
         CancellationToken token)
     {
-        var (owner, operation, maximumCents, claim) = authorization;
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(reservationCents);
-        if (reservationCents > maximumCents || authorization.ReadingId == Guid.Empty ||
+        var id=Guid.NewGuid();
+        return await ReserveCreditCallAsync(authorization,id,reservationCents,false,token)==HostedReservationStatus.Reserved
+            ? id : null;
+    }
+
+    // The provider derives the ID inside its authorized reading operation.
+    // A previous hold remains a dispatch fence even after expiry or a zero
+    // settlement. The existing credit row is the only durable receipt.
+    public Task<HostedReservationStatus> ReserveHostedOnceAsync(AiCreditAccess.Authorization authorization,
+        Guid reservationId,int reservationCents,CancellationToken token) =>
+        ReserveCreditCallAsync(authorization,reservationId,reservationCents,true,token);
+
+    private const string CreditCallInsert=$"""
+        INSERT INTO numa_reader.ai_credit_calls(id,owner,operation,reserved_cents,reading_id)
+        SELECT $6,id,$3,$5,$2 FROM numa_reader.accounts a
+        WHERE a.id=$1 AND NOT a.ai_credit_blocked AND a.ai_credit_cents >= $5 + coalesce((
+            SELECT sum(c.reserved_cents) FROM numa_reader.ai_credit_calls c
+            WHERE c.owner=a.id AND c.charged_cents IS NULL AND c.expires>statement_timestamp()),0)
+          AND $4 >= $5 + coalesce((
+            SELECT sum(coalesce(c.charged_cents,c.reserved_cents)) FROM numa_reader.ai_credit_calls c
+            WHERE c.owner=a.id AND c.operation=$3 AND (c.charged_cents IS NOT NULL OR c.expires>statement_timestamp())),0)
+          AND ($2 IS NULL OR $7 >= $5 + ({ReadingSpendSql}))
+        """;
+    private const string ReserveCreditCallSql=CreditCallInsert+"\nRETURNING id";
+    private const string ReserveHostedCallSql=CreditCallInsert+"\n"+$"""
+          AND ($2 IS NULL OR EXISTS (SELECT 1 FROM numa_reader.readings r WHERE {OwnedReading}))
+        ON CONFLICT (id) DO NOTHING
+        RETURNING id
+        """;
+    private const string ExistingHostedCallSql=$"""
+        SELECT 1 FROM numa_reader.ai_credit_calls c
+        WHERE c.owner=$1 AND c.reading_id IS NOT DISTINCT FROM $2::uuid AND c.operation=$3 AND c.id=$4
+          AND ($2 IS NULL OR EXISTS (SELECT 1 FROM numa_reader.readings r WHERE {OwnedReading}))
+        """;
+
+    private async Task<HostedReservationStatus> ReserveCreditCallAsync(AiCreditAccess.Authorization authorization,
+        Guid id,int reservationCents,bool once,CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var (owner, operation, maximumCents, claim) = authorization;
+        if (once && (id==Guid.Empty || operation==Guid.Empty || string.IsNullOrWhiteSpace(owner) ||
+            claim.HasValue || reservationCents<=0)) return HostedReservationStatus.Declined;
+        if (authorization.Model == ReadingModelOption.LocalId ||
+            reservationCents > maximumCents || authorization.ReadingId == Guid.Empty ||
             authorization.ReadingId.HasValue != authorization.ReadingLimitCents.HasValue ||
-            authorization.ReadingLimitCents is <= 0 || authorization.ReadingId.HasValue && claim.HasValue) return null;
+            authorization.ReadingLimitCents is <= 0 || authorization.ReadingId.HasValue && claim.HasValue)
+            return HostedReservationStatus.Declined;
         await using var connection = await OpenAsync(token);
         await EnsureAccountsAsync(connection, token);
         await using var transaction = await connection.BeginTransactionAsync(token);
-        if (!await LockAiCreditAccountAsync(connection, transaction, owner, token)) return null;
+        if (!await LockAiCreditAccountAsync(connection, transaction, owner, token)) return HostedReservationStatus.Declined;
         if (claim is Guid key)
         {
             // Renew inside the reservation transaction. A competing claimant
@@ -213,28 +256,56 @@ public sealed partial class PostgresReadingStore : IAiCreditStore
         }
 
         // Check expiry at statement time after acquiring the account lock, as in settlement.
-        await using var command = new NpgsqlCommand($"""
-            INSERT INTO numa_reader.ai_credit_calls(id,owner,operation,reserved_cents,reading_id)
-            SELECT $6,id,$3,$5,$2 FROM numa_reader.accounts a
-            WHERE a.id=$1 AND NOT a.ai_credit_blocked AND a.ai_credit_cents >= $5 + coalesce((
-                SELECT sum(c.reserved_cents) FROM numa_reader.ai_credit_calls c
-                WHERE c.owner=a.id AND c.charged_cents IS NULL AND c.expires>statement_timestamp()),0)
-              AND $4 >= $5 + coalesce((
-                SELECT sum(coalesce(c.charged_cents,c.reserved_cents)) FROM numa_reader.ai_credit_calls c
-                WHERE c.owner=a.id AND c.operation=$3 AND (c.charged_cents IS NOT NULL OR c.expires>statement_timestamp())),0)
-              AND ($2 IS NULL OR $7 >= $5 + ({ReadingSpendSql}))
-            RETURNING id
-            """, connection, transaction);
+        await using var command = new NpgsqlCommand(once ? ReserveHostedCallSql : ReserveCreditCallSql, connection, transaction);
         command.Parameters.AddWithValue(owner);
         command.Parameters.AddWithValue(NpgsqlDbType.Uuid, (object?)authorization.ReadingId ?? DBNull.Value);
         command.Parameters.AddWithValue(operation);
         command.Parameters.AddWithValue(maximumCents);
         command.Parameters.AddWithValue(reservationCents);
-        command.Parameters.AddWithValue(Guid.NewGuid());
+        command.Parameters.AddWithValue(id);
         command.Parameters.AddWithValue(NpgsqlDbType.Integer, (object?)authorization.ReadingLimitCents ?? DBNull.Value);
         var result = await command.ExecuteScalarAsync(token);
+        var outcome=result is Guid inserted && inserted==id
+            ? HostedReservationStatus.Reserved : HostedReservationStatus.Declined;
+        if (once && outcome==HostedReservationStatus.Declined)
+        {
+            // Check the exact scope under the account lock. A reused ID from
+            // another operation or owner reveals no receipt and cannot submit.
+            await using var check=new NpgsqlCommand(ExistingHostedCallSql,connection,transaction);
+            check.Parameters.AddWithValue(owner);
+            check.Parameters.AddWithValue(NpgsqlDbType.Uuid,(object?)authorization.ReadingId ?? DBNull.Value);
+            check.Parameters.AddWithValue(operation);
+            check.Parameters.AddWithValue(id);
+            if (await check.ExecuteScalarAsync(token) is 1) outcome=HostedReservationStatus.AlreadyRecorded;
+        }
         await transaction.CommitAsync(token);
-        return result is Guid id ? id : null;
+        return outcome;
+    }
+
+    // Reading totals include legacy reading-scoped calls. One-shot prompts
+    // without a reading ID cannot be attributed and are deliberately absent.
+    private const string ReconcileHostedSql=$"""
+        SELECT (count(*) FILTER (WHERE c.charged_cents IS NOT NULL))::integer,
+               (count(*) FILTER (WHERE c.charged_cents IS NULL AND c.expires>statement_timestamp()))::integer,
+               (count(*) FILTER (WHERE c.charged_cents IS NULL AND c.expires<=statement_timestamp()))::integer,
+               coalesce(sum(c.charged_cents),0)
+        FROM numa_reader.ai_credit_calls c
+        WHERE c.owner=$1 AND c.reading_id=$2
+          AND EXISTS (SELECT 1 FROM numa_reader.readings r WHERE {OwnedReading})
+        """;
+
+    public async Task<HostedReconciliation> ReconcileHostedAsync(string owner,Guid readingId,CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (string.IsNullOrWhiteSpace(owner) || readingId==Guid.Empty) return new(0,0,0,0);
+        await using var connection=await OpenAsync(token);
+        await EnsureAccountsAsync(connection,token);
+        await using var command=new NpgsqlCommand(ReconcileHostedSql,connection);
+        command.Parameters.AddWithValue(owner);
+        command.Parameters.AddWithValue(readingId);
+        await using var reader=await command.ExecuteReaderAsync(token);
+        if (!await reader.ReadAsync(token)) throw new InvalidDataException("Unable to verify AI credit totals.");
+        return new(reader.GetInt32(0),reader.GetInt32(1),reader.GetInt32(2),reader.GetInt64(3));
     }
 
     public async Task SettleAiCreditsAsync(Guid reservation, int chargedCents, string? generationId, decimal? providerCostUsd)

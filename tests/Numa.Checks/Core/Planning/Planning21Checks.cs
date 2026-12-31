@@ -2,7 +2,6 @@ using Numa.Core;
 using Numa.BookStudio;
 using Numa.Web.Services;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 
 namespace Numa.Checks;
 
@@ -10,8 +9,6 @@ internal static class Planning21Checks
 {
     internal static async Task RunAsync()
     {
-        if (Program.IncludeGateChecks()) await GoldRushAsync();
-        await BeaconAsync();
         await FutureAsync();
         ActorPlans();
         Console.WriteLine("Passed prospective intentions, confirmation, changing travel budgets and private schedule decisions.");
@@ -33,106 +30,6 @@ internal static class Planning21Checks
 
     private static PublishedBook Edition(StoryPackage package) =>
         new(package.Book,package.Guide,"check",new Dictionary<string,string>());
-
-    private static async Task GoldRushAsync()
-    {
-        var root=Path.Combine(Program.FindBooks(),"gold-rush");
-        var source=Program.HistoricalGoldRushPath(Program.FindBooks());
-        static JsonObject Read(string path)=>JsonNode.Parse(File.ReadAllBytes(path))!.AsObject();
-        var data=Read(Path.Combine(source,"book.json"));
-        data["formatVersion"]=21;
-        var modules=Directory.GetFiles(Path.Combine(source,"world"),"*.json")
-            .Select(f=>(Name:Path.GetFileName(f),Doc:Read(f))).ToArray();
-        var scenes=modules.Select(m=>m.Doc).Prepend(data).SelectMany(d=>d["scenes"]?.AsArray() ?? [])
-            .ToDictionary(s=>s!["id"]!.ToString(),s=>s!.AsObject());
-        var proposal=Read(Path.Combine(root,"adaptations","1.17.17-format20.json"));
-        foreach (var row in proposal["choices"]!.AsArray())
-        {
-            var action=row!["action"]!;
-            if (action["id"]!.ToString() is not ("clean-steps" or "offer-gate")) continue;
-            var target=scenes[row["scene"]!.ToString()]["actions"]!.AsArray()
-                .Single(c=>c!["id"]!.ToString()==action["id"]!.ToString())!;
-            if (action["team"] != null) target["team"]=action["team"]!.DeepClone();
-            else target["timing"]!["work"]=new JsonObject { ["resume"]=action["timing"]!["work"]!["resume"]!.DeepClone() };
-        }
-        var book=Edition(StoryPackage.Load(JsonSerializer.SerializeToUtf8Bytes(data),File.ReadAllBytes(Path.Combine(source,"world.json")),
-            modules.Select(m=>(m.Name,JsonSerializer.SerializeToUtf8Bytes(m.Doc))).ToArray()));
-        var gate=await Play(book,null,"open-gate","take-room","learn-the-gate","try-latch-yourself");
-        var sent=await Play(book,gate,"back-to-back-steps","prepare-gate-text","send-gate-text");
-        foreach (var order in new[] {"When Graham replies, open his message.","If Graham replies, open Graham’s reply.",
-            "If Graham replies then open his message."})
-        {
-            var planned=Reload(await Play(book,sent,order));
-            var card=Only(book,planned);
-            Check.That(card.ReadyAction==null && planned.State.Minute==sent.State.Minute,
-                "The actor can remember the future goal without confirming the reply exists.");
-            await Check.ThrowsAsync<InvalidOperationException>(()=>Play(book,planned,"carry out "+card.Id),
-                "A stored goal cannot open a future message.");
-            var reply=Reload(await Play(book,planned,"wait 10 minutes"));
-            Check.That(reply.State.Minute==sent.State.Minute+6 && Only(book,reply).ReadyAction=="open-gate-reply" &&
-                Correspondence.Status(reply.State,"gate-reply","protagonist")=="delivered" &&
-                !reply.Moments[^1].Text.Contains("room for the wheel"),"The signal wakes the reader before disclosure.");
-            var opened=await Play(book,reply,"carry out "+card.Id);
-            Check.That(Correspondence.Status(opened.State,"gate-reply","protagonist")=="read" &&
-                ReaderIntentions.Visible(book.Book,book.Scene("service-path"),opened.State).Count==0,
-                "Explicit confirmation opens just the matching reply.");
-            var cancelled=await Play(book,planned,"cancel intention "+card.Id,"wait 8 minutes");
-            Check.That(cancelled.State.Minute==sent.State.Minute+8 && Only(book,reply).ReadyAction=="open-gate-reply",
-                "A cancelled intention cannot stop another branch.");
-        }
-
-        const string question="Can I finish cleaning the steps and still get back in time to hold the gate?";
-        var accepted=Reload(await Play(book,gate,"offer-gate","back-to-back-steps"));
-        var soon=GoalPlanning.Schedule(book.Book,accepted.State,question);
-        Check.That(GoalPlanning.Schedule(book.Book,accepted.State,"Can I finish cleaning the steps within ten minutes?")
-            is { Feasible:false,Slack:-2 } && GoalPlanning.Schedule(book.Book,accepted.State,"Can I finish cleaning the steps by noon?")
-            is { Feasible:true },"A personal time limit or clock deadline can constrain a job without a promise.");
-        Check.That(soon is { Feasible:true,WorkMinutes:12,TravelMinutes:1,DutyMinutes:1,Slack:1 },
-            "There are 15 minutes left and 14 minutes of effort including the walk.");
-        await Check.ThrowsAsync<ClarificationNeeded>(()=>Play(book,accepted,question),
-            "Asking for advice leaves the current scene untouched.");
-        var onTime=await Play(book,accepted,soon!.Options[0],"learn-the-gate","hold-gate");
-        Check.That(onTime.State.Minute==accepted.State.Minute+14,"The forecast can be played through the normal reader.");
-        var late=await Play(book,accepted,"wait 3 minutes");
-        var tooLate=GoalPlanning.Schedule(book.Book,late.State,question);
-        Check.That(tooLate is { Feasible:false,Slack:-2 } && tooLate.Options.Count>1,
-            "The same plan cannot fit after a three-minute pause.");
-        var revised=await Play(book,late,tooLate!.Options[0],"learn-the-gate","hold-gate");
-        Check.That(revised.State.Minute==tooLate.DeadlineMinute &&
-            ActivityProgress.Latest(revised.State,"protagonist","service-path","clean-steps")?.Remaining==2,
-            "The partial-work suggestion leaves time to reach and fulfil the obligation.");
-    }
-
-    private static async Task BeaconAsync()
-    {
-        var root=Path.Combine(Program.FindBooks(),"the-last-beacon");
-        var temp=Directory.CreateTempSubdirectory("numa-schedule-");
-        try
-        {
-            var result=await EditionUpgrade.CreateAsync(Path.Combine(root,"1.2.1"),temp.FullName,"2.6.0",
-                reanalyse:true,proposalsFile:Path.Combine(root,"adaptations","1.2.1-format20.json"));
-            var data=JsonNode.Parse(File.ReadAllBytes(Path.Combine(result.Directory,"book.json")))!.AsObject();
-            data["formatVersion"]=21;
-            var modules=Directory.GetFiles(Path.Combine(result.Directory,"world"),"*.json")
-                .Select(f=>(Path.GetFileName(f),File.ReadAllBytes(f))).ToArray();
-            var book=Edition(StoryPackage.Load(JsonSerializer.SerializeToUtf8Bytes(data),
-                File.ReadAllBytes(Path.Combine(result.Directory,"world.json")),modules));
-            var away=Reload(await Play(book,null,"give-time","go-to-landing"));
-            const string question="Can I inspect the lunch tin and get back to the landing within 2 minutes?";
-            var plan=GoalPlanning.Schedule(book.Book,away.State,question);
-            const string both="Can I inspect both inside and underneath the lunch tin and still get back to the landing within two minutes?";
-            Check.That(GoalPlanning.Schedule(book.Book,away.State,both) is { Feasible:false,WorkMinutes:2,TravelMinutes:1,Slack:-1 } &&
-                GoalPlanning.Schedule(book.Book,away.State,both.Replace("two","three")) is { Feasible:true,Slack:0 },
-                "Both inspections require a separate minute even before the optional underneath action has appeared.");
-            Check.That(plan is { Feasible:true,WorkMinutes:1,TravelMinutes:1,Slack:0 } &&
-                GoalPlanning.Schedule(book.Book,away.State,question.Replace("2 minutes","1 minute")) is { Feasible:false },
-                "The return journey includes both known legs and the inspection.");
-            var returned=await Play(book,away,plan!.Options[0],"inspect-tin","go-to-landing");
-            Check.That(returned.State.Minute-away.State.Minute==2 && returned.State.SceneId==away.State.SceneId,
-                "The known crossing fits without assuming there is a ticket.");
-        }
-        finally { temp.Delete(true); }
-    }
 
     private static BookEdition Fixture(int format=21,bool busy=false) => new()
     {

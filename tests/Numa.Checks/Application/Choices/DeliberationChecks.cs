@@ -31,8 +31,8 @@ internal static class DeliberationChecks
 
     private static async Task GoldRushAsync()
     {
-        var catalog = new BookCatalog(Program.LatestBookPath("gold-rush"));
-        var book = catalog.Current("gold-rush");
+        var catalog = new BookCatalog(Program.LatestBookPath(Program.NikaId));
+        var book = catalog.Current(Program.NikaId);
         var store = new MemoryStore();
         const string owner = "deliberation";
         await store.GrantBookAsync(owner,book.Book.Id,CancellationToken.None);

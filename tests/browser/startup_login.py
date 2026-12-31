@@ -2,11 +2,11 @@
 import re
 import sys
 from urllib.parse import parse_qs, urlsplit
-from uuid import uuid4
 
 from playwright.sync_api import expect, sync_playwright
 
-from first_reader import LAPTOP, fits, register_reader
+from disposable_readers import DisposableReaders
+from first_reader import LAPTOP, expect_centred, fits, register_reader
 from profile_layout import check_startup_brand
 
 
@@ -66,14 +66,31 @@ def check_tab_switches(page):
                 if (node.matches?.(".splash") || node.querySelector?.(".splash")) window.splashMounts++;
         }).observe(document.body, {childList: true, subtree: true});
     }""")
+    expect(page.locator(".destinations a[href], .masthead .brand[href]")).to_have_count(0)
+    expect(page.locator(".destinations").get_by_role("link", name="Search", exact=True)).to_have_count(0)
+    original = page.url
+    shop = page.locator(".destinations").get_by_role("link", name="Shop", exact=True)
+    history = page.evaluate("window.history.length")
+    before = page.context.pages
+    for options in (dict(modifiers=["Control"]), dict(modifiers=["Meta"]),
+                    dict(modifiers=["Shift"]), dict(button="middle")):
+        shop.click(**options)
+    shop.focus()
+    page.keyboard.press("Control+Enter")
+    expect(page).to_have_url(original)
+    assert page.context.pages == before
     for tab, target in [("Library", "#book-search"), ("Shop", ".catalogue-discovery"),
                         ("Together", "#book-search"), ("Home", ".home-shelf"),
-                        ("Search", "#book-search"), ("My uploads", "input[name=pdf]")]:
+                        ("My uploads", "input[name=pdf]")]:
         page.locator(".destinations").get_by_role("link", name=tab, exact=True).click()
         expect(page.locator(target)).to_be_visible()
+        if tab == "Library":
+            expect(page.locator(".library-page .page-heading a[href='/catalogue']")).to_have_count(0)
         if tab == "Home":
             expect(page.locator(".home-shelf .home-links, .home-shelf > a.button")).to_have_count(0)
         assert page.evaluate("window.splashMounts") == 0, tab
+        assert page.evaluate("window.history.length") == history, tab
+    assert page.context.pages == before
 
 
 def check_scrolled_navigation(page):
@@ -90,7 +107,7 @@ def check_scrolled_navigation(page):
                            ("[data-observe=settings]", "dialog.settings-dialog[open]")]:
         header.locator(".destinations " + button).click()
         panel = page.locator(target)
-        expect(panel).to_be_visible()
+        expect_centred(panel)
         expect(panel).to_have_css("color-scheme", "dark")
         expect(panel).to_have_css("color", "rgb(245, 247, 250)")
         assert panel.evaluate("el => getComputedStyle(el, '::backdrop').backgroundColor") == "rgba(0, 0, 0, 0.6)"
@@ -101,7 +118,7 @@ def check_scrolled_navigation(page):
 
 
 def check_connection_loss(page):
-    # Exercise the real component library cascade, including its reconnect override.
+    # Exercise the reconnect layer while a modal is already open.
     page.locator(".destinations [data-observe=settings]").click()
     settings = page.locator("dialog.settings-dialog[open]")
     expect(settings).to_be_visible()
@@ -143,17 +160,13 @@ def pick_saved(page, profiles, name):
     check_tab_switches(page)
 
 
-def new_profile(browser, page, origin):
+def new_profile(browser, page, origin, readers):
     """Create a username through the picker, then reuse it without an active session."""
-    username, password = "River" + uuid4().hex[:12], uuid4().hex
     page.goto(origin + "/?tv=1")
     picker(page, 0, tv=True).locator(".profile-add").click()
     check_login_layout(page)
-    page.get_by_label("Username or email", exact=True).fill(username)
-    page.get_by_label("Password", exact=True).fill(password)
-    page.get_by_label("Confirm password").fill(password)
-    page.get_by_label("Country").select_option("FR")
-    page.get_by_role("button", name="Create profile", exact=True).click()
+    profile = readers.enter_context(DisposableReaders())
+    username, password = profile.register(page, origin, "River", profile=True)
     expect(page.locator(".home-shelf")).to_be_visible(timeout=15000)
     page.get_by_role("button", name="Manage account", exact=True).click()
     page.get_by_role("link", name="Switch profile", exact=True).click()
@@ -181,17 +194,19 @@ def new_profile(browser, page, origin):
     page.locator('input[name="confirm"]').fill("DELETE")
     page.get_by_label("Password", exact=True).fill(password)
     page.get_by_role("button", name="Delete your account", exact=True).click()
+    expect(page).to_have_url(origin + "/profiles")
+    profile.pop_all()  # The test has already deleted this one profile.
     picker(page, 0)
     page.context.close()
 
 
-def run(browser, origin):
+def run(browser, origin, readers):
     tv = origin + "/?tv=1"
     switch = origin + "/profiles?next=tv"
     page = browser.new_page(viewport=LAPTOP)
     page.goto(origin + "/")
     picker(page, 0)
-    email, password = register_reader(page, origin, "Aster")
+    email, password = register_reader(page, origin, "Aster", readers)
     page.goto(switch)
     profiles = picker(page, 1)
     name = profiles.locator("button.profile-tile .profile-name").inner_text()
@@ -239,7 +254,7 @@ def run(browser, origin):
     page.get_by_role("button", name="Sign out", exact=True).click()
     picker(page, 0)
     page.context.close()
-    new_profile(browser, browser.new_page(viewport=LAPTOP), origin)
+    new_profile(browser, browser.new_page(viewport=LAPTOP), origin, readers)
 
 
 if __name__ == "__main__":
@@ -247,8 +262,6 @@ if __name__ == "__main__":
     if (address.scheme not in ("http", "https") or address.hostname not in ("localhost", "127.0.0.1", "::1")
             or address.username is not None or address.path not in ("", "/") or address.query or address.fragment):
         raise SystemExit("Pass a disposable loopback reader origin with the profile picker enabled.")
-    with sync_playwright() as pw:
-        engine = pw.chromium.launch()
-        run(engine, f"{address.scheme}://{address.netloc}")
-        engine.close()
+    with sync_playwright() as pw, pw.chromium.launch() as engine, DisposableReaders() as readers:
+        run(engine, f"{address.scheme}://{address.netloc}", readers)
     print("Account-only picker, TV login, credential-free profile reuse, uploads, forgetting and sign-out passed.")

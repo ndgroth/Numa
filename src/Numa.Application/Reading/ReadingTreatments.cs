@@ -38,14 +38,15 @@ public sealed record ReadingTreatments(string Original,IReadOnlyList<ReadingTrea
                 LiteraryTreatment.Insertion(scene.Passage,option.Cue) is not int end) continue;
             int insert=at+end;
             if (insert<last.Text.Length && !last.Text.AsSpan(insert).StartsWith("\n\n",StringComparison.Ordinal)) continue;
-            bool dynamic=option.AllowRephrasing && save.Generation is {Mode:GenerationMode.FullyDynamic} settings &&
+            bool dynamic=option.AllowRephrasing && save.Generation is {Mode:GenerationMode.FullyDynamic, Model:not ReadingModelOption.LocalId} settings &&
                 settings.Valid() && last.Expansion==null;
             var wording=dynamic && last.Wording is { Version:1,Paragraph:{} paragraph } receipt &&
                 receipt.ReadingId==save.State.Id && receipt.Turn==save.State.Revision &&
                 receipt.Kind==option.Kind && receipt.Level==option.Level &&
                 TreatmentWriting.Acceptable(option,scene.Passage,paragraph) &&
                 PassageSafety.AllowsSupplement(book.Book,scene,save.State,paragraph) ? paragraph : null;
-            options.Add(new(option.Kind,option.Level,option.Paragraph,insert,dynamic && last.Wording==null,wording));
+            options.Add(new(option.Kind,option.Level,option.Paragraph,insert,
+                dynamic && last.Wording==null && save.Generation?.Model != ReadingModelOption.LocalId,wording));
         }
         return options.Count==0 ? null : new(last.Text,options.ToArray());
     }
@@ -74,6 +75,7 @@ public sealed partial class ReaderLibrary
         token.ThrowIfCancellationRequested();
         var owner=await OwnerAsync();
         await RequireGenerationAccountAsync(owner);
+        revision=await BeforeMutationAsync(owner,id,revision);
         await using var lease=await creditAccess!.TryLockAsync(owner,id)
             ?? throw new InvalidOperationException("Another choice is being saved for this reading.");
         var row=await store.GetAsync(owner,id);
@@ -88,8 +90,10 @@ public sealed partial class ReaderLibrary
             throw new InvalidOperationException("This passage has no approved wording request.");
         var scene=book.Scene(save.State.SceneId);
         var option=scene.Treatments!.Single(t=>t.Kind==kind && t.Level==level);
-        using var authorization=creditAccess.AuthorizeReading(owner,Guid.NewGuid(),settings.TurnLimitCents,
-            id,settings.ReadingLimitCents);
+        var operation=Guid.NewGuid();
+        using var work=new ReadingWork(new(owner,id,revision,book.Digest,operation),executor:creditAccess.Executor);
+        using var authorization=creditAccess.AuthorizeReading(owner,operation,settings.TurnLimitCents,
+            id,settings.ReadingLimitCents,settings.Model);
         var paragraph=await writer.RephraseAsync(book,scene,save.State,option,token);
         var moments=new List<Moment>(save.Moments);
         moments[^1]=moment with {Wording=new(1,id,save.State.Revision,kind,level,paragraph)};

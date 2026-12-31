@@ -49,7 +49,7 @@ DECISION = """<div class="source-intervention">
     <a href="/later">Keep reading</a>
 </div><p data-voice hidden>Hidden words.</p>"""
 READER = HEAD + f"""
-<link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/numa.css"><link rel="stylesheet" href="/app.css">
 <script type="module" src="/reader-pages.js"></script>
 <span class="reader-cast">Next room cast</span>
 <main class="scene-grid text-only">
@@ -75,6 +75,7 @@ def main():
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.route("**/images/controls/reader.svg*", lambda r: r.fulfill(path=SRC.parent / "images/controls/reader.svg"))
+        page.route("**/numa.css", lambda r: r.fulfill(path=WEB / "numa.css"))
         page.route("**/app.css", lambda r: r.fulfill(path=WEB / "app.css"))
         page.route("**/dialogue.css", lambda r: r.fulfill(path=WEB / "dialogue.css"))
         page.route("**/reader-pages.js", lambda r: r.fulfill(path=WEB / "reader-pages.js"))

@@ -1,0 +1,32 @@
+@{
+    var page = ViewContext.RouteData.Values["page"] as string;
+    var active = page switch
+    {
+        "/Presentation" or "/TeaserVideos" => "/Presentation",
+        "/Sounds" or "/FoleyReview" => "/Sounds",
+        _ => "/Index"
+    };
+}
+<div class="studio-links numa-tabs numa-tabs-rail">
+    @if (Context.Features.Get<PersonalStudio>() is { } author)
+    {
+        <a href="/bookshelf">Library</a>
+        <a href="/uploads">My uploads</a>
+        @if (author.Id is not null)
+        {
+            <a asp-page="/Project" asp-route-id="@author.Id" aria-current="@(page != "/Review" ? "page" : null)">Manuscript</a>
+        }
+        <a asp-page="/Review" asp-route-id="@author.RouteId" aria-current="@(page == "/Review" ? "page" : null)">Book review</a>
+        @if (author.Id is null)
+        {
+            <a asp-page="/Preview" asp-route-id="@author.BookId" aria-current="@(page == "/Preview" ? "page" : null)">Play edition</a>
+        }
+    }
+    else
+    {
+        @foreach (var link in new[] { (Page: "/Index", Label: "Manuscripts"), (Page: "/Presentation", Label: "Presentation"), (Page: "/Sounds", Label: "Foley") })
+        {
+            <a asp-page="@link.Page" aria-current="@(active == link.Page ? "page" : null)">@link.Label</a>
+        }
+    }
+</div>

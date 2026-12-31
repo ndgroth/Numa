@@ -13,7 +13,7 @@ public sealed partial class StoryWriter
         origin.Treatments?.Any(t=>t.AfterAction==action.Id)!=true &&
         book.ResponseIndex?.IsExpectationSignal(origin,action)!=true &&
         action.Hearing==null && !book.PersonalSignals.Contains((origin.Id,action.Id)) &&
-        !KeepAuthored(origin) && receipt.Interior == null && action.AfterReaction == null &&
+        AuthorialIntegrity.CanRewrite(book,origin) && receipt.Interior == null && action.AfterReaction == null &&
         receipt.Wear == null && action.RememberedResponse==null && action.Participation == null && action.ParticipationRequires == null &&
         !ReadingControls.Utility(action) && !action.IsReaderControl && !action.IsConcept &&
         !action.IsReplyFollowUp && !EncounterMemory.IsReflection(action) &&
@@ -27,6 +27,9 @@ public sealed partial class StoryWriter
 
     private void ReportWriting(int attempt,string stage,string reason,bool final=true)
     {
+        if (attempt>0 && stage is "compose" or "review" or "accepted")
+            ReadingWork.Current?.RecordDraft(stage=="accepted",PreparationToken.CanBeCanceled ? Preparation : null,
+                revision:!final);
         StoryMetrics.WritingDecisions.Add(1,new("stage",stage),new("reason",reason),new("attempt",attempt),new("final",final));
         diagnostics?.Invoke(new(attempt,stage,reason,final));
     }
@@ -54,8 +57,15 @@ public sealed partial class StoryWriter
     }
 
     internal async Task<(string? Text, List<SpokenSpan>? Speech)> NarrateWithSpeakersAsync(
-        PublishedBook book, Reading state, StoryAction action, Reading next, string previous)
+        PublishedBook book, Reading state, StoryAction action, Reading next, string previous, Moment? current = null,
+        SavedRun? reading = null)
     {
+        var work = ReadingWork.Current;
+        if (work != null && (work.Identity.ReadingId != state.Id || work.Identity.EditionDigest != book.Digest))
+        {
+            ReportWriting(0,"eligibility","reading-mismatch");
+            return default;
+        }
         // A scheduled change belongs to its exact receipt. A destination's
         // entry records are for the next scene, beyond this short composition.
         if (next.SituationHistory.Skip(state.SituationHistory.Count).Any(s => s.Cause != SituationCause.Entry))
@@ -64,45 +74,70 @@ public sealed partial class StoryWriter
             return default;
         }
         var scene = book.Scene(state.SceneId).At(state);
-        if (KeepAuthored(scene)) return default;
+        if (!AuthorialIntegrity.CanRewrite(book.Book,scene)) return default;
         var cast = SpeakingCast(book.Book,scene);
-        var receipt = next.Turns[^1];
+        var receipt = StoryEngine.ResolvedTurn(book.Book,state,action,next);
         if (receipt.Passage.Length > WritingContract.MaximumCharacters)
         {
             ReportWriting(0,"eligibility","long-receipt");
             return default;
         }
-        var baseline = Clip(SceneContinuity.Passage(scene,state),1000);
-        var physical = ItemContinuity.For(scene,state,baseline,inScene:true,after:next,style:book.Book.NarrativeStyle);
+        var adapted = current?.Repair == null ? null : PassageRepairs.RolePassage(scene,current);
+        var baseline = Clip(adapted ?? SceneContinuity.Passage(scene,state),1000);
         // Freeze both the acting viewpoint and its evidence. A reviewer and any
         // permitted repair receive exactly this resolution, never the next room.
         var quotes = WritingContract.Quotations(receipt.Passage,cast);
-        var context = VisibleResolution(book,scene,state,action,next,previous,baseline,cast,quotes);
+        using var bus = work?.OpenAgents(PreparationToken) ?? AgentBus.Offline(PreparationToken);
+        var source=new WritingScene(book,scene,state,action,next,previous,baseline,cast,quotes);
+        var evaluate=reading?.Generation is { LiteraryDirector:true } && state.Revision>=4;
+        if (evaluate && reading!.Moments.LastOrDefault()?.Source=="ai" &&
+            LongFormEditor.PreferSource(ReadingQuality.Evaluate(book,reading)))
+        {
+            ReportWriting(0,"eligibility","preserve-author-voice");
+            return default;
+        }
+        if (evaluate) ReadingQuality.Register(bus,book,reading!);
+        RegisterProseAgents(bus,source,evaluate);
+        RegisterClarifications(bus,source,reading);
+        try
+        {
+            return await bus.AskAsync(AgentRole.Orchestrator, new ComposeOutcome(), PreparationToken,
+                scene.Chapter > 0 ? scene.Chapter : null);
+        }
+        catch (AgentDeclinedException)
+        {
+            ReportWriting(0,"eligibility","consultation-declined");
+            return default;
+        }
+    }
+
+    private async ValueTask<(string? Text, List<SpokenSpan>? Speech)> ComposeNarrationAsync(
+        AgentContext prose, WritingScene source, CancellationToken token)
+    {
+        var (_,_,_,_,_,previous,baseline,cast,quotes) = source;
+        var receipt = source.Receipt;
+        var context = await VisibleResolution(prose,source,token);
+        var questions=OfferedConsultations(prose);
         var plan = context.Plan;
         var resolution = JsonSerializer.SerializeToElement(context.Evidence, JsonSerializerOptions.Web);
         var speechAllowed = WritingContract.HasSpeech(receipt.Passage);
-        var cadence = ProfileTimeline.NarrativeCadence(book.Book, scene, state, receipt.Passage, action);
-        var viewpoint = ProfileTimeline.WritingView(book.Book, scene, state, action: action);
         int limit = LiteraryReview.ActionWordLimit(receipt.Passage, plan);
         var instructions = (context.Standalone ? EditAction : Compose + FocusDirections) +
             (context.FixedDescriptions.Count > 0 ? "\nKeep the wording and location of each physical result in result.fixedDescriptions. You may reorder its phrases." : "") +
             (plan.Voice.Techniques is { Count: > 0 } ? TechniqueDirections : "") +
-            Phrasing(cadence, plan: plan) + ViewpointPhrasing(viewpoint) +
+            Phrasing(context.Characters.Cadence, plan: plan) + ViewpointPhrasing(context.Characters.Viewpoint) +
+            context.Direction.Guidance +
             $"\nUse at most {limit} words. A shorter phrasing is fine when it keeps all the facts." +
             (quotes.Length > 0 ? PreserveSpeech : "") +
             (speechAllowed ? SpokenOutput : NarrativeOutput);
-        var reviewInstructions = Review + QualityReview + CharacterReview + (quotes.Length == 0 ? NarrativeReview : SpokenReview);
-        // The review protocol depends on the resolved turn. It does not need
-        // an edition to declare a particular world feature.
-        const int attempts = 2;
         var correction = "";
         SentenceRepair? part=null;
         string? failedOutcome=null;
-        for (var attempt=1;attempt<=attempts;attempt++)
+        for (var attempt=1;attempt<=DraftAttempts;attempt++)
         {
             bool Repairable(string stage,string reason)
             {
-                var repair = attempt<attempts && reason is not ("disclosure" or "no-response" or "invalid-verdict") &&
+                var repair = CanReviseDraft(attempt,reason) &&
                     !(reason is "verbatim" or "cosmetic" && plan.Weight=="brief" && NarrationPatterns.Shape(receipt.Passage).Words<=3);
                 ReportWriting(attempt,stage,reason,!repair);
                 if (repair) correction = RepairInstruction(reason, quotes.Length > 0);
@@ -111,10 +146,24 @@ public sealed partial class StoryWriter
 
             progress?.Invoke(attempt==1 ? ReadingStage.WritingProse : ReadingStage.RevisingProse);
             var range=part==null ? "" : $"\nReturn only a replacement for sentence {part.Index+1} of approvedOutcome, preserving its {part.Reason}. Do not write the rest of the passage.";
-            var response = await AskWritingAsync(StoryTask.Prose,instructions+correction+range,resolution,
+            bool offer=attempt==1 && questions.Length>0;
+            var input=offer ? AppendEvidence(resolution,"availableConsultations",questions) : resolution;
+            var response = await AskWritingAsync(StoryTask.Prose,instructions+correction+range+(offer ? Clarification(questions) : ""),input,
                 part==null ? plan.MaxTokens : Math.Min(plan.MaxTokens,700));
             if (response is null) { ReportWriting(attempt,"compose","no-response"); return default; }
             var json = response.Value;
+            if (json.ValueKind==JsonValueKind.Object && json.TryGetProperty("passage",out var question) &&
+                question.ValueKind==JsonValueKind.Object)
+            {
+                if (!offer || await ConsultAsync(prose,json,questions,resolution,token) is not { } answer)
+                {
+                    ReportWriting(attempt,"compose","invalid-consultation");
+                    return default;
+                }
+                resolution=answer;
+                correction=AfterAnswer;
+                continue;
+            }
             if (json.ValueKind!=JsonValueKind.Object || !ExactDraftFields(json) ||
                 !Field(json,"passage",WritingContract.MaximumCharacters,out var text))
             {
@@ -135,13 +184,9 @@ public sealed partial class StoryWriter
                 ReportWriting(attempt,"compose","unchanged-repair");
                 return default;
             }
-            if (PassageSafety.Check(book.Book,scene,next,text,receipt.Passage,items:physical) is { } problem)
+            if (await prose.AskAsync(new CheckDraftContinuity(text), token) is { } problem)
             {
-                if (Repairable("compose",problem switch
-                {
-                    PassageIssue.Condition => "condition", PassageIssue.Placement => "placement",
-                    PassageIssue.Custody => "custody", PassageIssue.InvalidText => "invalid-text", _ => "disclosure"
-                })) continue;
+                if (Repairable("compose",problem)) continue;
                 return default;
             }
             if (CharacterConsistency.Prose(text, receipt.Passage) is { } inconsistency)
@@ -154,9 +199,13 @@ public sealed partial class StoryWriter
                 if (Repairable("compose",copy)) continue;
                 return default;
             }
+            var repetition=Preparation!=null && PreparationToken.CanBeCanceled ||
+                !NarrativePredictions.SameHistory(source.Book.Book,source.Scene,source.Before) ? null :
+                NarrativePredictions.Repetition(text,context.History.Append(previous),dialogue:false);
             if (quotes.Length == 0 &&
                 LiteraryReview.ActionDrift(text, receipt.Passage, baseline, Clip(previous,1200), limit) is { } drift)
             {
+                if (drift=="repetition") repetition?.Complete(true);
                 if (Repairable("compose", drift)) continue;
                 return default;
             }
@@ -173,37 +222,27 @@ public sealed partial class StoryWriter
                 if (Repairable("compose","speech")) continue;
                 return default;
             }
-            var assessment=LiteraryReview.Evaluate(LiteraryReview.Profile(scene,state),text,
-                LiteraryReview.History(book.Book,scene,state).Append(previous),receipt.Passage);
+            var assessment=LiteraryReview.Evaluate(context.Direction.Style,text,
+                context.History.Append(previous),receipt.Passage);
+            repetition?.Complete(assessment.Repeated);
             if (assessment.Repeated)
             {
                 if (Repairable("compose","repetition")) continue;
                 return default;
             }
             progress?.Invoke(ReadingStage.CheckingContinuity);
-            var evidence = JsonSerializer.SerializeToElement(new
+            var verdict = await prose.AskAsync(new ReviewDraft(attempt,resolution,text,context.Direction.Style,assessment,lines), token);
+            if (verdict.Rejection is { } rejection)
             {
-                resolution,candidatePassage=text,assessment,literaryRequired=true,
-                dialogue=DialogueForReview(text,lines,cast) ?? Array.Empty<object>()
-            },JsonSerializerOptions.Web);
-            var review = await AskWritingAsync(StoryTask.Reasoning,reviewInstructions,evidence,350);
-            // A positive verdict cannot override a changed quantity or a
-            // missing named instrument. Disclosure and invalid verdicts stay terminal.
-            var verdict = ReviewProblem(review);
-            if (verdict is null && (!SentenceRepair.QuantitiesMatch(receipt.Passage,text) ||
-                !SentenceRepair.PreservesMeans(baseline, receipt.Passage, text))) verdict = "outcome";
-            if (verdict is { } rejection)
-            {
-                if (Repairable("review",rejection))
+                ReportWriting(attempt,"review",rejection,verdict.Revision == null);
+                if (verdict.Revision is not { } revision) return default;
+                correction = revision.Instruction;
+                if (revision.CheckOutcome)
                 {
-                    if(rejection=="outcome")
-                    {
-                        failedOutcome=StoryEngine.MatchText(text);
-                        part=SentenceRepair.Locate(receipt.Passage,text);
-                    }
-                    continue;
+                    failedOutcome=StoryEngine.MatchText(text);
+                    part=SentenceRepair.Locate(receipt.Passage,text);
                 }
-                return default;
+                continue;
             }
             ReportWriting(attempt,"accepted","approved");
             return (text,lines);
@@ -262,20 +301,22 @@ public sealed partial class StoryWriter
             _ => "Preserve the resolved state of every person and object. Omit unsupported embellishments."
         });
 
-    private sealed record DraftContext(NarrationPlan Plan, object Evidence, bool Standalone,
-        IReadOnlyList<SentenceRepair.FixedDescription> FixedDescriptions);
-
-    private static DraftContext VisibleResolution(PublishedBook book, Scene scene, Reading before, StoryAction action,
-        Reading after, string previous, string baseline, SpeakerCandidate[] cast, SpokenQuote[] quotes)
+    private sealed record DraftContext(WriterDirection Direction, CharacterAdvice Characters, string[] History,
+        object Evidence, bool Standalone, IReadOnlyList<SentenceRepair.FixedDescription> FixedDescriptions)
     {
-        var receipt = after.Turns[^1];
+        internal NarrationPlan Plan => Direction.Plan;
+    }
+
+    private static async ValueTask<DraftContext> VisibleResolution(AgentContext prose, WritingScene source,
+        CancellationToken token)
+    {
+        var (book,scene,before,action,after,previous,baseline,cast,quotes) = source;
+        var receipt = source.Receipt;
         var style = book.Book.NarrativeStyle ?? new NarrativeStyle
         {
             Perspective = "Close third person from the current viewpoint",
             Tense = "Follow the supplied passage", Tone = "Follow the supplied passage"
         };
-        var context = book.ContextFor(scene,before).Concat(IncidentalActions.ObservableBehavior(scene,before))
-            .Concat(EmotionalContinuity.ObservableBehavior(book.Book,scene,before));
         // The outcome belongs to the acting viewpoint. An arrival, another
         // person's reaction memory and future work stay outside both requests.
         var here = before.SceneId == after.SceneId;
@@ -284,36 +325,38 @@ public sealed partial class StoryWriter
                 action.Add.Contains(f.Id) && after.Facts.Contains(f.Id)).Select(f => f.Label);
         var acquired = FactVisibility.ForPrompt(book.Book,scene,after).Where(f => !before.Facts.Contains(f.Id) &&
             (here || action.Add.Contains(f.Id))).Select(f => f.Label).Take(12).ToArray();
-        var rhythm=NarrativeRhythm.For(book.Book,scene,before);
-        var plan=NarrationPlan.For(book.Book,scene,before,action,receipt.Passage,baseline,rhythm,acquired.Length>0);
         var preceding = Clip(previous,1200);
         // A self-contained local action has no arrival, new knowledge,
         // speech or change of custody to explain. Give the writer the
         // manuscript's form without tempting it to replay the opening.
         // The local disclosure and physical checks still use the full scene.
-        if (here && preceding == baseline && quotes.Length == 0 && acquired.Length == 0 &&
+        var standalone = here && preceding == baseline && quotes.Length == 0 && acquired.Length == 0 &&
             before.Environment == null && scene.World == null && before.PersonalItems.Count == 0 &&
             after.PersonalItems.Count == 0 && before.Facts.SequenceEqual(after.Facts) &&
             before.SocialHistory.Count == after.SocialHistory.Count &&
-            scene.Actions.Any(a => a.Id == action.Id && a.Passage == receipt.Passage))
+            scene.Actions.Any(a => a.Id == action.Id && a.Passage == receipt.Passage);
+        var direction = await prose.AskAsync(new DirectOutcome(acquired.Length > 0, standalone), token);
+        var plan = direction.Plan;
+        var characters = await prose.AskAsync(new ExpressOutcome(!standalone), token);
+        var memory = before.Turns.Count > 0 || !standalone && before.CharacterMemories.Count > 0
+            ? await prose.AskAsync(new RecallForOutcome(!standalone), token) : new DraftMemory([],[]);
+        if (standalone)
         {
             var fixedDescriptions = SentenceRepair.FixedDescriptions(receipt.Passage);
-            if (plan.Voice.Techniques?.GetValueOrDefault("pace") != "extended")
-                plan = plan with { TargetWords = NarrationPatterns.Shape(receipt.Passage).Words };
-            return new(plan, new
+            return new(direction, characters, memory.History, new
             {
                 viewpoint = scene.ViewpointName, style = WriterStyle(style),
-                localStyle = LiteraryReview.Profile(scene, before), narration = plan,
+                localStyle = direction.Style, narration = plan,
                 result = new { elapsedMinutes = receipt.Minute - before.Minute,
                     fixedDescriptions = fixedDescriptions.Select(d => d.Text) },
                 approvedOutcome = receipt.Passage
             }, true, fixedDescriptions);
         }
-        var focus = FocusForNarration(book.Book,scene,before,cast);
-        return new(plan, new
+        var context = book.ContextFor(scene,before).Concat(characters.Social.Observed);
+        return new(direction, characters, memory.History, new
         {
             scene = scene.Title, scene.Location, viewpoint = scene.ViewpointName,
-            sceneFocus = focus,
+            sceneFocus = characters.Focus,
             style = WriterStyle(style),
             // Avoid giving the opening twice the space of the action.
             // A distinct visible passage stays available for continuity.
@@ -324,19 +367,19 @@ public sealed partial class StoryWriter
             {
                 q.Quote, speaker = cast.FirstOrDefault(s => s.Id == q.CharacterId)?.Name
             }),
-            rhythm,narration=plan,
-            localStyle=LiteraryReview.Profile(scene,before),
-            readerPace=ReaderPattern.Learn(before).Pace,
+            rhythm=direction.Rhythm,narration=plan,
+            localStyle=direction.Style,
+            readerPace=ReaderPattern.Learn(book.Book,before).Pace,
             speakers = SpeakerLabels(cast), scene.Capabilities, senses=scene.World?.Senses,
             storyBeats = StoryEngine.CurrentBeats(book.Book,before).Where(b => b.ReaderVisible)
                 .Take(12).Select(b => new { b.ArcTitle,b.BeatTitle }),
             traits = StoryEngine.ViewpointTraits(book.Book,scene,before).Take(12),
-            context = Background(context,focus,24,400),
+            context = Background(context,characters.Focus,24,400),
             known = FactVisibility.ForPrompt(book.Book,scene,before).TakeLast(24).Select(f => Clip(f.Label,400)),
             situations = book.SituationContext(scene,before),
             carriedItems = before.PersonalItems.Where(i => i.HolderId == scene.ViewpointId).Select(i => i.Name).Take(60),
-            memories = CharacterRecall.For(scene,before,action.Label).Select(s => Clip(s,500)),
-            beliefs = IncidentalActions.BeliefsFor(scene,before).Take(8),
+            memories = memory.Visible,
+            beliefs = characters.Social.Beliefs,
             intention = receipt.Label,
             result = new
             {
@@ -344,8 +387,7 @@ public sealed partial class StoryWriter
                 distance = scene.World?.Routes.FirstOrDefault(r=>r.ActionId == action.Id)?.Distance,
                 conditions = resultingConditions.Take(20).Select(s => Clip(s,400)),
                 learned = acquired.Select(s => Clip(s,400)),
-                visibleReactions = here ? IncidentalActions.ObservableBehavior(scene,after)
-                    .Concat(EmotionalContinuity.ObservableBehavior(book.Book,scene,after)).Take(8) : [],
+                visibleReactions = characters.Social.Reactions,
                 carriedItems = after.PersonalItems.Where(i => i.HolderId == scene.ViewpointId &&
                     (here || before.PersonalItems.Any(p => p.Id == i.Id))).Select(i => i.Name).Take(60)
             },

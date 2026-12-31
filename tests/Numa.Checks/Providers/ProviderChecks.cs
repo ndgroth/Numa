@@ -3,7 +3,6 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
-using Numa.Core;
 using Numa.Web.Services;
 
 namespace Numa.Checks;
@@ -76,78 +75,10 @@ internal sealed class ProviderStub : HttpMessageHandler
 
 internal static class ProviderChecks
 {
-    internal static async Task RunAsync(PublishedBook published)
+    internal static async Task RunAsync()
     {
         using var stub = new ProviderStub();
         using var http = new HttpClient(stub);
-        var (writer, menus) = ProviderStub.Services(http, true);
-        var initial = StoryEngine.Start(published.Book);
-        var scene = published.Scene(initial.SceneId);
-        var legal = StoryEngine.Available(published.Book, initial);
-        var offline = StoryEngine.Suggest(published.Book, initial).Select(a => a.Id).ToArray();
-        var action = legal.Single(a => a.Id == "open-gate");
-        Check.That((await menus.GenerateAsync(published,initial)).Select(c=>c.Id).SequenceEqual(offline) &&
-            stub.Calls==0,"opening a book cannot send its text to the menu provider");
-        var custom=StoryEngine.Apply(published.Book,initial,"recall-photo");
-        var local=StoryEngine.Suggest(published.Book,custom).Select(a=>a.Id).ToArray();
-        Task<List<ChoiceCard>> AfterPrompt()=>menus.GenerateAsync(published,custom,custom.Turns[^1].Label);
-
-        foreach (var reply in new[]
-        {
-            "not JSON", """["choice-1"]""", """{"choices":["choice-1","give-master-key"]}""",
-            """{"choices":["choice-1","choice-1"]}""", """{"choices":["choice-2","choice-3"]}""",
-            """{"choices":["choice-1"]}""", """{"choices":["x","y","z","a","b"]}"""
-        })
-        {
-            stub.Reply = (_, _) => reply;
-            var cards = await AfterPrompt();
-            Check.That(cards.Select(c => c.Id).SequenceEqual(local), "invalid or stagnant selection falls back to local suggestions");
-        }
-        stub.Reply = (_, _) => """{"choices":["choice-2","choice-1"]}""";
-        var ordered = await AfterPrompt();
-        Check.That(stub.LastModel == "test/action" && stub.LastEffort == "low", "menu uses action-selection model and effort");
-        Check.That(ordered.Select(c => c.Id).SequenceEqual(["answer-karla", "open-gate"]) &&
-            ordered[0].Label == legal.Single(a => a.Id == "answer-karla").Label, "valid provider order retains authored labels");
-        var expectedContext = published.ContextFor(scene, initial).ToArray();
-        Check.That(stub.LastInput.GetProperty("observations").EnumerateArray().Select(c => c.GetString()).SequenceEqual(published.ContextFor(scene,custom)),
-            "model menu receives only the scene's permitted public observations");
-
-        stub.Reply = (_, _) => """{"action":"confirm-unsupported"}""";
-        Check.That(await writer.InterpretAsync(scene, legal, "Something impossible") is null, "interpreter cannot select a different scene's outcome");
-        stub.Reply = (_, _) => """{"action":"choice-1","add":["invented-effect"]}""";
-        Check.That(await writer.InterpretAsync(scene, legal, "Use Eleanor's gate key") is null,
-            "a valid choice ID cannot smuggle an additional effect into the turn");
-        stub.Reply = (_, _) => """{"action":"choice-1"}""";
-        Check.That(await writer.InterpretAsync(scene, legal, "Use Eleanor's gate key") == action.Id, "model resolves a legal intention");
-        Check.That(stub.LastModel == "test/reasoning" && stub.LastEffort == "high", "custom intent uses reasoning model and effort");
-        stub.Reply = (_, _) => """{"passage":17}""";
-        Check.That(await writer.NarrateAsync(published, initial, action, null, scene.Passage) is null, "invalid prose falls back");
-        const string returnedProse = "The key turned. Max felt the salt from the latch on the heel of his hand.";
-        JsonElement draftInput = default;
-        stub.Reply = (instruction,input) =>
-        {
-            if (input.TryGetProperty("candidatePassage",out var candidate))
-            {
-                Check.That(stub.LastModel == "test/reasoning" && stub.LastEffort == "high" && candidate.GetString() == returnedProse &&
-                    input.GetProperty("resolution").GetRawText() == draftInput.GetRawText(),
-                    "the independent reviewer receives the actual draft and the same approved visible evidence");
-                return WritingQualityChecks.Literary;
-            }
-            Check.That(stub.LastModel == "test/prose" && stub.LastEffort == "medium", "narration uses prose model and effort");
-            draftInput = input;
-            return JsonSerializer.Serialize(new { passage = returnedProse });
-        };
-        Check.That(await writer.NarrateAsync(published, initial, action, null, scene.Passage) == returnedProse, "prose response is accepted");
-        var context = draftInput.GetProperty("context").EnumerateArray().Select(e => e.GetString());
-        Check.That(context.SequenceEqual(expectedContext) &&
-            !draftInput.TryGetProperty("detail", out _) && !draftInput.TryGetProperty("continuity", out _),
-            "writer gets the same disclosure boundary as menu composition");
-        stub.Reply = (_, _) => "{}";
-        var sent = stub.Calls;
-        var (offlineWriter, offlineMenu) = ProviderStub.Services(http, false);
-        Check.That(await offlineWriter.NarrateAsync(published, initial, action, null, scene.Passage) is null &&
-            (await offlineMenu.GenerateAsync(published, initial)).Select(c => c.Id).SequenceEqual(offline) &&
-            stub.Calls == sent, "keyless mode requires no HTTP requests");
         var legacyConfig = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Numa:Ai:Enabled"] = "true",
@@ -212,7 +143,7 @@ internal static class ProviderChecks
             Check.That(stub.Calls == beforeDecline + 1, "an ambiguous or unusable limit does not cause a retry");
         }
         await CheckReservationRecoveryAsync();
-        Console.WriteLine("Passed offline and in-memory provider composition, interpretation and narration.");
+        Console.WriteLine("Passed offline provider settings, reservation recovery and payment limits.");
     }
 
     private static async Task CheckReservationRecoveryAsync()

@@ -60,5 +60,5 @@ dotnet $checks --unseen-intents --details
 dotnet $checks --reader-intentions
 dotnet $checks --reader-decisions
 dotnet $checks --current-edition
-dotnet $checks --reader-recall ../NumaData/books/war-and-peace/1.3.1
+dotnet $checks --reader-recall
 ```

@@ -90,6 +90,8 @@ internal static partial class CharacterConsistency
                 return "character-shift";
             if (view.TypicalWords is >= 1 and <= 8 && normalized.Count(c => c == ' ') >= 32)
                 return "voice";
+            if (Contradiction(book,scene,state,speaker,heard,line,normalized,view) is {} conflict)
+                return conflict;
         }
 
         // Reusing a substantial distinctive line from a different speaker

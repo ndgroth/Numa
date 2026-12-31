@@ -7,11 +7,10 @@ namespace Numa.Web.Services;
 // Analyse only editions actually opened. A catalog refresh replaces
 // the validated book, so a new edition cannot inherit another one's evidence.
 internal sealed partial class ProfileEditions(IEditionEditorialFiles files, IProfileAuthorStore? authors = null,
-    IProfileEstimateStore? estimates = null, OllamaProfileReader? local = null) : IProfileEditionSource
+    IProfileEstimateStore? estimates = null, LlamaProfileReader? local = null) : IProfileEditionSource
 {
     private readonly ConditionalWeakTable<BookEdition, Analysis> editions = new();
     private readonly ConditionalWeakTable<BookEdition, BookEdition> readingBooks = new();
-    private readonly SemaphoreSlim capacity = new(1, 1);
 
     internal sealed record Editor(PublishedBook Edition, long AuthorRevision, bool CanEstimate, ProfileCast Cast, string? ContactWarning = null)
     {
@@ -37,7 +36,7 @@ internal sealed partial class ProfileEditions(IEditionEditorialFiles files, IPro
             ? await authors.LoadAuthorProfilesAsync(book, token) : new ProfileAuthorSettings(-1, []);
         bool analyse = available && estimates != null && local?.Enabled == true && (authors == null || settings.Revision >= 0);
         if (available && estimates != null)
-            book = await source.ApprovedAsync(book, estimates, local?.Version ?? OllamaProfileReader.DefaultVersion, token);
+            book = await source.ApprovedAsync(book, estimates, local?.Version ?? LlamaProfileReader.DefaultVersion, token);
         if (settings.Discoveries.Count != 0)
             book = book with { Book = discovered.GetValue(book.Book, static _ => new()).Attach(book.Book, source.Cast, settings) };
         // Keep private names, excerpts and editorial notes out of the
@@ -53,100 +52,48 @@ internal sealed partial class ProfileEditions(IEditionEditorialFiles files, IPro
             { Discoveries = forReading ? [] : settings.Discoveries };
     }
 
-    internal async Task SaveAuthorAsync(PublishedBook edition, long revision, ProfilePoint edit, bool remove,
-        CancellationToken token)
-    {
-        if (revision < 0 || edition.UploadStatus != null || authors == null)
-            throw new InvalidOperationException("The author baseline is unavailable for this edition.");
-        var book = await For(edition).LoadAsync(edition, files, token);
-        var settings = await authors.LoadAuthorProfilesAsync(book, token);
-        if (settings.Revision != revision)
-            throw new InvalidOperationException("The author baseline changed. Reopen this profile.");
-        var updated = CharacterProfileService.Adjust(settings.Points, ProfileTimeline.BindToSource(book.Book, edit), remove, ProfilePointValidator.AuthorLimit);
-        if (!updated.SequenceEqual(settings.Points))
-            await authors.SaveAuthorProfilesAsync(book, revision, updated, token);
-    }
+    private readonly ConditionalWeakTable<BookEdition, DiscoveryView> discovered = new();
 
-    internal async Task<string> EstimateAsync(PublishedBook edition, string actor, string? target, int chapter,
-        CancellationToken token)
+    // Entries are overlays tied to one published edition. A new approved
+    // estimate replaces the cache key. Manual edits remain a higher layer.
+    private sealed class DiscoveryView
     {
-        if (edition.UploadStatus != null || local?.Enabled != true || estimates == null)
-            return "Local analysis is unavailable for this edition.";
-        var source = For(edition);
-        // Serialise inference, not reading loads or edits. Recheck the cache
-        // after waiting so two open profiles do not start the same work.
-        await capacity.WaitAsync(token);
-        try
+        private long revision = -1;
+        private object? document;
+        private BookEdition? result;
+        private readonly object gate = new();
+
+        internal BookEdition Attach(BookEdition book, ProfileCast cast, ProfileAuthorSettings settings)
         {
-            var editor = await OpenAsync(edition, token);
-            if (!editor.CanEstimate) return "Local analysis is unavailable for this edition.";
-            var book = editor.Edition;
-            if (source.Cast.People.Any(p => p.Kind == "installation" &&
-                source.Cast.IdFor(actor, chapter) == p.Id))
-                return "This profile uses measured operations and attributed dialogue.";
-            var batch = source.Find(source.Cast.IdFor(actor, chapter),
-                target == null ? null : source.Cast.IdFor(target, chapter), chapter) ?? source.Find(actor, target, chapter);
-            var review = "";
-            if (batch == null)
+            lock (gate)
             {
-                var missing = OllamaProfileReader.Candidates(target)
-                    .Where(key => !Established(book.Book, actor, target, chapter, key))
-                    .ToArray();
-                if (missing.Length == 0) return "All traits eligible for local analysis already have evidence here.";
-                var result = await local.ReviewAsync(book.Book, actor, target, chapter, missing, token, source.Cast);
-                if (result == null) return "Ollama could not complete this analysis. Existing values are unchanged.";
-                var proposed = result.Batch;
-                if (result.Withheld.Count > 0)
-                    review = " Held for review · " + string.Join(", ", result.Withheld.Take(4).Select(c =>
-                        $"{ProfileCharacteristic.Find(c.Trait)?.Label ?? c.Trait} ({c.Reason}, {c.Confidence}% confidence)")) + ".";
-                // Empty or absent passages do not use up the edition's finite cache.
-                if (proposed.Points.Count == 0) return "No additional supported estimates for this chapter." + review;
-                batch = await estimates.StoreEstimatesAsync(book, local.Version, proposed, token);
-                await source.IncludeAsync(batch, token);
-            }
-            if (batch.Points.Count == 0) return $"Chapter {chapter} reviewed. No additional supported estimates.";
-            return $"Chapter {chapter} · {batch.Points.Count} {(batch.Points.Count == 1 ? "estimate" : "estimates")} in the shared baseline." +
-                review + ContinuityNote(book.Book, source.Cast, batch);
-        }
-        finally { capacity.Release(); }
-    }
+                if (result != null && revision == settings.Revision &&
+                    (revision >= 0 || ReferenceEquals(document, settings.Discoveries))) return result;
+                var proposed = new List<ProfilePoint>();
+                foreach (var trait in settings.Discoveries)
+                foreach (var site in trait.Occurrences)
+                {
+                    if (book.FindScene(site.SceneId) is not { } scene) continue;
+                    bool local = site.Situational || scene.ViewpointId != FullBookCompiler.BaselineId;
+                    var quote = scene.Passage.Substring(site.Start, site.Length);
+                    proposed.Add(new(site.ActorId, site.TargetId, trait.Key, scene.Chapter, site.Minute, site.Value, true,
+                        "Approved discovery · " + quote, local ? scene.Id : null, scene.Chapter)
+                        { SceneOnly = site.Situational });
+                }
 
-    private static bool Established(BookEdition book, string actor, string? target, int chapter, string trait)
-    {
-        var key = (actor, target, trait);
-        var baseline = book.ProfileBaseline[key];
-        if (baseline.Any(p => p.Chapter == chapter || p.Chapter < chapter && p.ThroughChapter >= chapter)) return true;
-        var manual = book.ProfileAuthors[key];
-        if (manual.Any(p => p.Chapter == chapter)) return true;
-        var prior = manual.LastOrDefault(p => p.Chapter < chapter && p.Duration != ProfileDuration.ChapterOnly);
-        return prior != null && (prior.Duration == ProfileDuration.FromHere ||
-            !baseline.Any(p => p.Chapter > prior.Chapter && p.Chapter < chapter));
-    }
-
-    // Editorial diagnostics only. A neighbouring score never reaches the
-    // model, changes an estimate or becomes knowledge in an earlier chapter.
-    private static string ContinuityNote(BookEdition book, ProfileCast cast, ProfileEstimateBatch batch)
-    {
-        var checks = new List<string>();
-        foreach (var point in batch.Points)
-        {
-            if (point.SceneId != null || ProfileCharacteristic.Find(point.Trait) is not { } trait ||
-                trait.Layer == ProfileLayer.Emotion) continue;
-            var key = (point.ActorId, point.TargetId, point.Trait);
-            foreach (int chapter in new[] { point.Chapter - 1, point.Chapter + 1 })
-            {
-                if (cast.IdFor(point.ActorId, chapter) != cast.IdFor(point.ActorId, point.Chapter) ||
-                    point.TargetId is { } target && cast.IdFor(target, chapter) != cast.IdFor(target, point.Chapter)) continue;
-                var neighbor = book.ProfileAuthors[key].LastOrDefault(p => p.Chapter == chapter) ??
-                    book.ProfileBaseline[key].LastOrDefault(p => p.Chapter == chapter && p.SceneId == null);
-                if (neighbor == null || Math.Abs(neighbor.Value - point.Value) < 35) continue;
-                checks.Add($"{trait.Label} (Ch. {chapter})");
-                break;
+                // Preserve both the original evidence and its priority. Merging
+                // with a known trait may fill gaps but cannot replace a score.
+                var additions = cast.Project(proposed).Where(p =>
+                    !book.ProfileBaseline[(p.ActorId, p.TargetId, p.CatalogTrait)].Any(q =>
+                        q.Chapter == p.Chapter || q.Chapter < p.Chapter && q.ThroughChapter >= p.Chapter))
+                    .DistinctBy(p => (p.ActorId, p.TargetId, p.Trait, p.Chapter, p.Minute, p.SceneId)).ToArray();
+                var projected = additions.Length == 0 ? book :
+                    book.WithProfileBaseline(book.ProfileBaseline.SelectMany(g => g).Concat(additions).ToArray());
+                revision = settings.Revision;
+                document = settings.Discoveries;
+                return result = projected;
             }
-            if (checks.Count == 3) break;
         }
-        return checks.Count == 0 ? "" : " Review differences of at least 35 points against " +
-            string.Join(", ", checks) + ".";
     }
 
     private sealed class Analysis(LinkedProfileAuthors? linked)

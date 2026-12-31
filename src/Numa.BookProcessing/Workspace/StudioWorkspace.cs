@@ -31,6 +31,10 @@ public sealed record StudioProject(Guid Id, string Title, string Author, string 
     public Guid? RevisionCache { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? RevisionCacheSourceHash { get; init; }
+    // A replacement manuscript may outlive its previous project before
+    // its first draft has been compiled.
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public Numa.Core.AuthorPolicy? InheritedAuthorPolicy { get; init; }
 }
 public sealed record StudioStatus(string Stage, string Detail, int Completed = 0, int Total = 0, bool Busy = false, bool ResumeUpload = false);
 
@@ -137,7 +141,7 @@ public sealed partial class StudioWorkspace
         Guid id, CancellationToken token, bool includeDraft = true)
     {
         var path = FileIn(id, "project.json");
-        if (personal || !File.Exists(path)) return null;
+        if (!File.Exists(path)) return null;
         var project = await ReadAsync<StudioProject>(path, token);
         var source = await ReadAsync<ImportedBook>(FileIn(id, "source.json"), token);
         var draft = !includeDraft || project.Draft is null ? null : await ReadAsync<StudioDraft>(DraftPath(project), token);
@@ -260,7 +264,8 @@ public sealed partial class StudioWorkspace
             {
                 using var files = projectZip is not null ? BookProjectFiles.FromZip(projectZip, token)
                     : BookProjectFiles.FromDirectory(projectFolder!);
-                (source, bookId, castDigest, approved, recordings) = await new BookProjectImporter(files, dir)
+                (source, bookId, castDigest, approved, recordings) = await new BookProjectImporter(files, dir,
+                    personal ? null : services.GetService<Numa.Foley.ISoundCatalogueStore>())
                     .ImportAsync(token, useOcr, castPackage is null, artwork is null);
             }
             else
@@ -663,7 +668,8 @@ public sealed partial class StudioWorkspace
         IProgress<StudioProgress> reporter, CancellationToken token)
     {
         var id = project.Id;
-        var seed = project.Draft != null ? CastSeed.From(Draft(project)) : personal ? project.UploadCast :
+        var prior = project.Draft == null ? null : Draft(project);
+        var seed = prior != null ? CastSeed.From(prior) : personal ? project.UploadCast :
             project.PreviousCastCount > 0 ? Read<CastSeed>(FileIn(id,"previous-cast.json")) : null;
         var supplied = project.CastDigest is { } digest
             ? await CastPackage.LoadAsync(FileIn(id, PersonalUploadInput.CastPackage), digest, token) : null;
@@ -689,7 +695,8 @@ public sealed partial class StudioWorkspace
         var threads = literary?.Threads ?? await StudioStoryThreads.AnalyzeAsync(source,preparation,
             AnalysisCache(project,"thread-cache"),reporter,token,requireCompletedAnalysis:true,baselineSourceHash:baselineSourceHash);
         var request = new StudioRequest(project.Title,project.Author,project.Period,names,project.KeyScenesOnly)
-            { Voice=voice.Voice,Threads=threads,DeferParticipation=true };
+            { AuthorPolicy=prior?.AuthorPolicy ?? project.InheritedAuthorPolicy,
+                Voice=voice.Voice,Threads=threads,DeferParticipation=true };
         StudioDraft draft;
         if (completeBook)
         {
@@ -734,7 +741,7 @@ public sealed partial class StudioWorkspace
                 string.Equals(candidate.Author,p.Author,StringComparison.OrdinalIgnoreCase) &&
                 candidate.Title.StartsWith(p.Title,StringComparison.OrdinalIgnoreCase))
             .Select(Draft).Where(draft=>!draft.IncludesCompleteSource)
-            .OrderByDescending(draft=>draft.Cast.Count).FirstOrDefault();
+            .OrderByDescending(draft=>draft.Cast.Count).Select(draft=>draft with { AuthorPolicy=null }).FirstOrDefault();
     }
 
     public async Task CancelAsync(Guid id)
@@ -806,12 +813,31 @@ public sealed partial class StudioWorkspace
                 throw new InvalidDataException("Review or withdraw reply scenes beside their source in Book Studio.");
             if (!(draft.SpeakerReviews ?? []).SequenceEqual(current?.SpeakerReviews ?? []))
                 throw new InvalidDataException("Confirm or withdraw speakers beside their source in Book Studio.");
-            var status = await CompileDraftAsync(p, StudioSections.Select(Source(id), p.Sections), draft, token);
+            var status = await CompileDraftAsync(p, StudioSections.Select(Source(id), p.Sections), draft, token, localBuild: personal);
             progress[id] = status;
             Save(FileIn(id, "status.json"), status);
         }
         finally { gate.Release(); }
     }
+    public Task UpdateAuthorPolicyAsync(Guid id,string expected,Numa.Core.AuthorPolicy policy,CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        return EditAsync(id,expected,current=>
+        {
+            // Inside the same project lock as the optimistic revision check.
+            // Catch invalid links before allocating a revision. The compiler
+            // repeats validation against the actual replacement edition.
+            var project=Project(id);
+            if (project.Build==expected)
+            {
+                var existing=Numa.Core.StoryPackage.Load(BuildPath(project));
+                try { Numa.Core.AuthorialIntegrity.ValidateReferences(existing.Book,policy); }
+                catch (Numa.Core.BookValidationException error) { throw new InvalidDataException(error.Message,error); }
+            }
+            return current with {AuthorPolicy=policy};
+        },token,requireBuild:true,localBuild:true);
+    }
+
     public async Task EditAsync(Guid id, string expected, Func<StudioDraft, StudioDraft> edit, CancellationToken token,
         int? reviewScene = null, bool requireBuild = false, bool localBuild = false)
     {
@@ -826,7 +852,7 @@ public sealed partial class StudioWorkspace
             var source = StudioSections.Select(Source(id), project.Sections);
             var original = Draft(project);
             var revised = edit(original);
-            if (reviewScene is int index)
+            if (!personal && reviewScene is int index)
             {
                 var scene = revised.Scenes[index];
                 try
@@ -841,7 +867,7 @@ public sealed partial class StudioWorkspace
                     revised.Scenes[index] = scene with { ReviewFindings = [.. scene.ReviewFindings, $"The requested source review did not complete. {ex.Message}"] };
                 }
             }
-            var status = await CompileDraftAsync(project, source, revised, token, localBuild: localBuild,
+            var status = await CompileDraftAsync(project, source, revised, token, localBuild: personal || localBuild,
                 reviewEdit: requireBuild || !original.ApprovedResponses.SequenceEqual(revised.ApprovedResponses) ||
                     !(original.ApprovedReplies ?? []).SequenceEqual(revised.ApprovedReplies ?? []) ||
                     !(original.SpeakerReviews ?? []).SequenceEqual(revised.SpeakerReviews ?? []) ||
@@ -895,6 +921,10 @@ public sealed partial class StudioWorkspace
     private async Task<StudioStatus> CompileVersionAsync(StudioProject p, ImportedBook source, StudioDraft draft, CancellationToken token,
         string? preparedFor, Task<List<ChapterOpportunity>>? sectionWork, bool reviewEdit, bool localBuild)
     {
+        // A legacy upload or resumed checkpoint has no permissions field.
+        // Require an explicit replacement policy to change existing limits.
+        if (draft.AuthorPolicy==null && (p.Draft==null ? p.InheritedAuthorPolicy : Draft(p).AuthorPolicy) is { } policy)
+            draft=draft with { AuthorPolicy=policy };
         draft = WorldPreparation.RestoreFallbackNotes(draft);
         var cast = p.CastDigest is { } digest
             ? await CastPackage.LoadAsync(FileIn(p.Id, PersonalUploadInput.CastPackage), digest, token) : null;
@@ -932,10 +962,13 @@ public sealed partial class StudioWorkspace
         }
         var version = Guid.NewGuid();
         var revision = version.ToString("N");
-        p = p with { Draft = revision, Build = null, Review = null, Published = null, PreparedFor = preparedFor,
+        p = p with { Draft = revision, InheritedAuthorPolicy = null, Build = null, Review = null, Published = null, PreparedFor = preparedFor,
             PendingCompleteBook = preparedFor != null ? p.PendingCompleteBook : null };
         Save(DraftPath(p), draft);
-        if (!deferCommit) Save(FileIn(p.Id, "project.json"), p);
+        // Keep the previous manifest live until all policy references have
+        // been checked against the compiled edition, including rebuilt IDs.
+        var deferManifest=deferCommit || draft.AuthorPolicy!=null;
+        if (!deferManifest) Save(FileIn(p.Id, "project.json"), p);
         var roles = new List<string>();
         var requests = Names(p.Viewpoints);
         var errors = new List<string>();
@@ -957,13 +990,13 @@ public sealed partial class StudioWorkspace
         errors.AddRange(EditionCompiler.Check(draft, source, roles));
         if (errors.Count > 0)
         {
-            if (deferCommit) throw new InvalidDataException(string.Join("\n", errors.Take(12)));
+            if (deferManifest) throw new InvalidDataException(string.Join("\n", errors.Take(12)));
             if (p.PreparedFor != null) Save(FileIn(p.Id, "project.json"), p with { PreparedFor = null });
             return new("Review required", string.Join("\n", errors.Take(12)));
         }
         // The manifest now references a validated, fully prepared draft. Recovery
         // no longer needs the larger intermediate copy of the character routes.
-        if (preparedFor != null && !deferCommit) File.Delete(FileIn(p.Id, "preparation-routes.json"));
+        if (preparedFor != null && !deferManifest) File.Delete(FileIn(p.Id, "preparation-routes.json"));
         using var scope = services.CreateScope();
         var report = new ProgressSink(update => progress[p.Id] = new(update.Stage,update.Detail,update.Completed,update.Total,true));
         var writer = localBuild ? StudioModelCalls.CacheOnly : Writer(scope);
@@ -1009,9 +1042,8 @@ public sealed partial class StudioWorkspace
         }
         draft = await FullBookAmbience.ApplyAsync(draft,preparation,AnalysisCache(p,"sound-cache"),report,token,source.WorldHints,
             manifestDirectory: FileIn(p.Id,"sound-cache"));
-        if (preparedFor is not null)
-            draft = await ManuscriptGeography.PrepareAsync(draft,source,preparation,cityGazetteerPath,
-                AnalysisCache(p,"geography-cache"),report,token);
+        draft = await ManuscriptGeography.PrepareAsync(draft,source,preparation,cityGazetteerPath,
+            AnalysisCache(p,"geography-cache"),report,token,allowProvider:preparedFor is not null);
         if (firstReview!=null) draft=firstReview.Finish(draft);
         Save(DraftPath(p),draft);
         EditionCompiler.WriteVersion(Path.Combine(Folder(p.Id), "editions"), version, p.BookId, p.Edition, p.Title, p.Author, draft, source, roles);
@@ -1037,13 +1069,14 @@ public sealed partial class StudioWorkspace
         {
             var illustrator = scope.ServiceProvider.GetRequiredService<StudioIllustrator>();
             var cache = AnalysisCache(p,"media-cache");
-            if (personal) await illustrator.IllustrateUploadAsync(directory,cache,report,token);
+            if (personal) await illustrator.IllustrateUploadAsync(directory,cache,report,token,cacheOnly: localBuild);
             else await illustrator.IllustrateRevisionAsync(directory,cache,FileIn(p.Id,"media-cache"),report,token,cacheOnly: localBuild);
         }
         var sounds = SoundFolder(p);
         if (sounds != null)
             await EditionSoundFiles.WriteAsync(directory,sounds,token);
         if (!personal) await TeaserSequence.CopyAsync(Folder(p.Id), directory, p.BookId, token);
+        await GeographyAgent.PrepareBuildAsync(directory,FileIn(p.Id,"project-input"),token);
         var (edition, verified) = personal && sounds == null
             ? (null, Numa.Core.StoryPackage.Load(directory))
             : LoadBuild(directory, p);
@@ -1063,6 +1096,7 @@ public sealed partial class StudioWorkspace
         }
         playtest=playtest with {Effort=ImportMeasurement.Snapshot()};
         Save(FileIn(p.Id, "project.json"), SaveReviewedBuild(built, playtest, edition));
+        if (preparedFor != null && deferManifest) File.Delete(FileIn(p.Id, "preparation-routes.json"));
         return new("Ready to play", $"{detail} Playtested {playtest.RoutesCompleted} routes.");
     }
     internal async Task<ShelfComparison> CompareShelfAsync(Guid id, string expected, CancellationToken token)

@@ -179,18 +179,20 @@ internal static class NarrativeDepthChecks
         finally {root.Delete(true);}
     }
 
-    private static BookEdition Volume(string id,int order,string? previous,string? next,bool withExit=false)=>new()
+    private static BookEdition Volume(string id,int order,string? previous,string? next,bool withExit=false,
+        VolumeLegacy? legacy=null)=>new()
     {
-        Id=id,Edition="1.0",FormatVersion=12,Title="The crossing",Description="A crossing",Author="Writer",Cover="cover.png",
+        Id=id,Edition="1.0",FormatVersion=legacy==null?12:BookEdition.LegacyFormat,Title="The crossing",Description="A crossing",Author="Writer",Cover="cover.png",
         StartScene="port",NarrativeStyle=new(){Tense="Present",Perspective="First person",Tone="Quiet"},IncidentalPolicy=new(),
         Volumes=new()
         {
             Previous=previous==null?null:new(previous,"1.0"),Next=next==null?null:new(next,"1.0"),
             ExitScenes=next==null?[]:["shore"],Characters=["protagonist","maker"],Facts=["map","courier"],StableFacts=["map"],
-            NarrativeKeys=["visit"],StoryOrder=order,Agreements=true
+            NarrativeKeys=["visit"],StoryOrder=order,Agreements=true,Legacies=legacy==null?null:[legacy]
         },
         Characters=[new(){Id="protagonist",Name="Alix"},new(){Id="maker",Name="Mina"}],
-        Facts=[new(){Id="map",Kind="event",Label=Earlier,ReaderVisible=true},new(){Id="courier",Kind="event",Label=Secret,ReaderVisible=true}],
+        Facts=[new(){Id="map",Kind="event",Label=Earlier,ReaderVisible=true},new(){Id="courier",Kind="event",Label=Secret,ReaderVisible=true},
+            new(){Id="inheritance",Kind="event",Label="The workshop has been left to me.",KnownTo=["maker"],ReaderVisible=true}],
         Scenes=[new()
         {
             Id="port",Title="Port",Location="Quay",Passage="The ferry is crossing the bay.",
@@ -205,6 +207,29 @@ internal static class NarrativeDepthChecks
         },
         new(){Id="shore",Title="Shore",Location="Harbour",Passage="The day ends.",Ending=true}]
     };
+
+    internal static void Legacies()
+    {
+        var link=new VolumeLegacy(new("crossing","1.0"),new("heirs","1.0"),"generation","protagonist","maker","courier","inheritance");
+        var first=Volume("crossing",1,null,"heirs",true,link);
+        var second=Volume("heirs",4,"crossing",null,false,link);
+        first.Validate();
+        second.Validate();
+        var opening=StoryEngine.Start(first);
+        var left=StoryEngine.Apply(first,opening,"cross");
+        var right=StoryEngine.Apply(first,StoryEngine.Apply(first,opening,"start"),"cross");
+        var result=VolumeContinuity.Continue(first,right,second);
+        Check.That(result.Facts.Contains("inheritance") && result.PreviousVolume?.Inherited is ["inheritance"] &&
+            !VolumeContinuity.Continue(first,left,second).Facts.Contains("inheritance"),"a witnessed decision changes a later generation");
+        var earlier=Volume("heirs",0,"crossing",null,false,link);
+        earlier.Validate();
+        var missing=Volume("heirs",4,"crossing",null);
+        missing.Validate();
+        Check.That(!VolumeContinuity.Continue(first,right,earlier).Facts.Contains("inheritance") &&
+            !VolumeContinuity.Continue(first,right,missing).Facts.Contains("inheritance"),"no unilateral or backwards legacy");
+        Check.Throws<BookValidationException>(()=>Volume("heirs",4,"crossing",null,false,
+            link with { Successor="protagonist",Kind="reputation" }).Validate(),"a legacy cannot broaden its audience");
+    }
 
     private static void Chronology()
     {

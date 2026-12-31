@@ -100,6 +100,10 @@ public sealed record PlanDecision(int Revision, string RuleId, bool Feasible, st
 public sealed record StoryOccurrence(string RuleId, int CauseRevision, int CauseMinute, int DueMinute,
     string CauseActor, List<string> Witnesses)
 {
+    // Private evidence from an actual attempt at the station. A cancellation
+    // alone says nothing about whether anyone was there to notice a problem.
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    internal bool NoticedMissingTool { get; init; }
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
     public int? EarlierResponse { get; init; }
     // The list position is a stable causal reference. Execution can occur
@@ -375,6 +379,7 @@ public static class StoryEvents
                 obsolete = true;
             if(due && rule.Exchange!=null)result=Negotiations.Expire(result,rule.SiteSceneId,occurrence.DueMinute);
             Reading? applied = null;
+            bool missingTool = false;
             if (!obsolete && rule.Forecast?.Schedule?.Execution!=null && occurrence.Bookings?.LastOrDefault() is
                 { Status:"working" or "delegated" or "resumed" } job)
             {
@@ -382,7 +387,7 @@ public static class StoryEvents
                 // Recheck the selected job at its actual finish. A lost
                 // prerequisite cannot buy a different option for free.
                 rule=rule with { ActorId=job.ActorId };
-                applied=TryOption(book,origin,destination,result,rule,facts,memories,occurrence.DueMinute,travelling,finishing:true);
+                applied=TryOption(book,origin,destination,result,rule,facts,memories,history,occurrence.DueMinute,travelling,out _,finishing:true);
             }
             else if (!obsolete && rule.PlanId is { } plan)
             {
@@ -413,7 +418,7 @@ public static class StoryEvents
                         worker=option with { ActorId=slot.ActorId };
                         if (slot.Status=="postponed") at=slot.Due;
                     }
-                    applied = TryOption(book,origin,destination,result,worker,facts,memories,at,travelling);
+                    applied = TryOption(book,origin,destination,result,worker,facts,memories,history,at,travelling,out _);
                     if (applied == null) continue;
                     rule = option;
                     expectedValue = choice.Score;
@@ -457,7 +462,7 @@ public static class StoryEvents
                     {
                         // Check ordinary prerequisites before reserving time
                         // or displacing another job. Discard projected effects.
-                        var possible = TryOption(book,origin,destination,result,rule,facts,memories,occurrence.DueMinute,travelling) != null;
+                        var possible = TryOption(book,origin,destination,result,rule,facts,memories,history,occurrence.DueMinute,travelling,out _) != null;
                         booking = possible ? book.Schedules!.Decide(book,result,rule,occurrence,history) :
                             new(turn.Revision,rule.ActorId,occurrence.DueMinute,occurrence.DueMinute,occurrence.DueMinute,"missed");
                         history[i] = occurrence = occurrence with { DueMinute=booking.Due,
@@ -476,10 +481,11 @@ public static class StoryEvents
                     }
                     if (booking.ActorId != rule.ActorId) rule = rule with { ActorId=booking.ActorId };
                 }
-                applied = TryOption(book,origin,destination,result,rule,facts,memories,occurrence.DueMinute,travelling);
+                applied = TryOption(book,origin,destination,result,rule,facts,memories,history,occurrence.DueMinute,travelling,out missingTool);
             }
             obsolete = applied == null;
             history[i] = occurrence with { Outcome = obsolete ? EventOutcome.Cancelled : EventOutcome.Applied,
+                NoticedMissingTool = missingTool,
                 ResolvedRevision = turn.Revision, ResolutionOrder = NextOrder(),
                 ResolvedMinute = obsolete && (!ordered || !due) ? turn.Minute : occurrence.DueMinute };
             void NextCycle()
@@ -634,8 +640,10 @@ public static class StoryEvents
     }
 
     private static Reading? TryOption(BookEdition book, Scene origin, Scene destination, Reading result, StoryEventRule rule,
-        HashSet<string> facts, List<CharacterMemory> memories, int minute, bool travelling, bool finishing=false)
+        HashSet<string> facts, List<CharacterMemory> memories, List<StoryOccurrence> history, int minute, bool travelling,
+        out bool missingTool, bool finishing=false)
     {
+        missingTool = false;
         var site = book.ScenesById[rule.SiteSceneId];
         if (book.FormatVersion >= BookEdition.AgencyFormat && rule.Initiative != null)
         {
@@ -669,7 +677,8 @@ public static class StoryEvents
             !rule.LocationIndependent && destination.ViewpointId == rule.ActorId && destination.Id != site.Id &&
                 (site.PlaceId is null || destination.PlaceId != site.PlaceId) && !site.Fixtures.Intersect(destination.Fixtures).Any())
             return null;
-        if (rule.Routine is { } routine) return routine.Perform(book,rule,site,destination,result,minute,travelling);
+        if (rule.Routine is { } routine)
+            return routine.Perform(book,rule,site,destination,result,minute,travelling,out missingTool);
         // A relationship initiative must evaluate authority against the
         // available balance before paying for the chosen path. Failed
         // reservations leave both the account and the actor unchanged.
@@ -690,7 +699,12 @@ public static class StoryEvents
         if (applied != null && rule.Initiative != null)
             applied = rule.Initiative.Resolve(book, site, applied, rule, minute, facts, memories, travelling);
         if(applied==null || rule.Exchange==null)return applied;
-        return SocialDynamics.ScheduledExchange(book,site,applied with {CharacterMemories=memories},rule,minute,travelling);
+        // A long wait can include an earlier exchange and a follow-up.
+        // Make its resolved receipt available at the same instant as the
+        // memories. Only the event queue owns the mutable history cursor.
+        var spoken=SocialDynamics.ScheduledExchange(book,site,applied with {CharacterMemories=memories,Events=history},
+            rule,minute,travelling);
+        return spoken==null ? null : spoken with {Events=applied.Events};
     }
 
     private static Reading Discover(BookEdition book, Scene scene, Reading reading)
@@ -757,7 +771,8 @@ public static class StoryEvents
         .Where(e => e.CauseRevision <= revision).Select(e =>
         {
             if (e.ResolvedRevision > revision)
-                e = e with { Outcome=EventOutcome.Pending, ResolvedRevision=null, ResolvedMinute=null, ResolutionOrder=null };
+                e = e with { Outcome=EventOutcome.Pending, ResolvedRevision=null, ResolvedMinute=null, ResolutionOrder=null,
+                    NoticedMissingTool=false };
             if (e.Reviews!=null)
             {
                 var existing=e.Reviews.Where(r=>r.Revision<=revision).ToArray();

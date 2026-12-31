@@ -20,13 +20,10 @@ internal static class LearnedScoringChecks
         return new(book, new(), "workshop", new Dictionary<string, string>());
     }
 
-    internal static async Task RunAsync(BookCatalog? catalog)
+    internal static async Task RunAsync()
     {
-        var book = catalog?.Edition("gold-rush", Program.GoldRushEdition) ?? Workshop();
-        var state = book.StartReading(catalog == null ? null : "opening");
-        if (catalog != null)
-            foreach (var id in new[] { "open-gate", "take-room", "reach-thursday" })
-                state = StoryEngine.Apply(book.Book, state, id);
+        var book = Workshop();
+        var state = book.StartReading(null);
         var start = PreviewNavigation.Open(book, state);
         var ranking = new ActionScoring(f => f[2], 0, 0);
         var fallback = new Fallback();

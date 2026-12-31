@@ -4,7 +4,7 @@ from playwright.sync_api import expect, sync_playwright
 from read_aloud import WEB
 
 CSS = "".join(f'<link rel="stylesheet" href="/{s}.css">' for s in
-              ["app", "dialogue", "reader", "reading-display", "viewpoint", "literary"])
+              ["numa", "app", "dialogue", "reader", "reading-display", "viewpoint", "literary"])
 ART = "/readings/abc/art/"
 TALK = """<div class="dialogue-line">
     <span class="dialogue-portrait"><img src="/readings/abc/art/person.svg?turn=0" alt=""></span>
@@ -45,10 +45,10 @@ HTML = f"""<!doctype html><html data-layout="spread">{CSS}
 def check_decision_timing(page):
     prose = '<p data-voice>The boat is leaving.</p>' + '<p data-voice>White foam covers the water.</p>' * 70
     prose += '<p data-voice>She handed him a timetable.</p>'
-    options = ('<button class="choice" data-choice-terms="boat">Leave the boat</button>'
-               '<button class="choice" data-choice-terms="timetable">Check the timetable</button>'
-               '<button class="choice" data-choice-terms="boat" data-choice-first="359">Compare boat times</button>'
-               '<button class="choice" data-choice-terms="timetable" data-choice-first="1" data-choice-last="4">Catch the boat</button>'
+    options = ('<button class="choice" data-choice-key="2" data-choice-terms="boat">Leave the boat</button>'
+               '<button class="choice" data-choice-key="3" data-choice-terms="timetable">Check the timetable</button>'
+               '<button class="choice" data-choice-key="4" data-choice-terms="boat" data-choice-first="359">Compare boat times</button>'
+               '<button class="choice" data-choice-key="5" data-choice-terms="timetable" data-choice-first="1" data-choice-last="4">Catch the boat</button>'
                '<div class="source-intervention"><button>Ask the captain</button></div>')
     html = HTML.replace(PROSE, prose).replace('abc/2/0', 'timing/1/0').replace('>Choose</button>', '>Choose</button>' + options)
     page.route("**/timing", lambda r: r.fulfill(body=html, content_type="text/html"))
@@ -60,6 +60,9 @@ def check_decision_timing(page):
     early = page.locator('[data-choice-last="4"]')
     expect(timed).to_be_hidden()
     expect(early).to_be_visible()
+    expect(early).to_have_attribute("data-choice-key", "3")
+    expect(early).to_have_attribute("aria-keyshortcuts", "3")
+    assert page.evaluate("numaPages.choicePage('timing/1/0').visibleMask") == 0b10011
     assert page.evaluate("numaPages.choicePage('timing/1/0').start") == 0
     assert page.evaluate("numaPages.choicePage('outdated/1/0')") is None
     stop = page.locator(".source-intervention")
@@ -74,6 +77,9 @@ def check_decision_timing(page):
     expect(timetable).to_be_visible()
     expect(timed).to_be_visible()
     expect(early).to_be_hidden()
+    expect(timed).to_have_attribute("data-choice-key", "4")
+    expect(timetable).to_have_attribute("data-choice-key", "3")
+    assert page.evaluate("numaPages.choicePage('timing/1/0').visibleMask") == 0b01111
     expect(stop).to_be_visible()
     page.locator("[data-previous-page]").click()
     expect(timed).to_be_hidden()
@@ -178,7 +184,7 @@ def check_drop_cap(page):
                     face:getComputedStyle(a,'::first-letter').fontFamily};
         }""")
         assert abs(metrics['first'] - metrics['line']) < 1 and abs(metrics['step'] - metrics['line']) < 1, metrics
-        assert metrics['gap'] > 5 and "Old English" in metrics['face'], metrics
+        assert metrics['gap'] > 5 and "Georgia" in metrics['face'] and metrics['face'].endswith("serif"), metrics
     page.set_viewport_size({"width": 390, "height": 844})
     expect(text.locator(".short-opening")).to_have_count(0)
     expect(text.locator(".chapter-start")).to_be_visible()
@@ -187,10 +193,11 @@ def check_drop_cap(page):
 
 def check_insets(page, original, read):
     # Word indices refer to spoken prose only, including the split dialogue above.
-    anchors = {original.index("line4_8"): "left", original.index("line10_8"): "right",
-               len(original) - 1: "center"}
+    middle = original.index("line7_50")
+    anchors = {original.index("line4_8"): "left", middle: "center",
+               original.index("line10_8"): "right", len(original) - 1: "center"}
     metadata = '<div class="passage-insets" hidden>' + "".join(
-        f'<a data-inset-word="{word}" data-side="{"left" if side == "center" else side}" data-photo="{ART}bank-{side}.svg?turn=1" '
+        f'<a data-inset-word="{word}" data-side="{"left" if word == len(original) - 1 else side}" data-photo="{ART}bank-{side}.svg?turn=1" '
         f'data-alt="{side.title()} bank" aria-haspopup="dialog" hidden></a>'
         for word, side in anchors.items()) + "</div>"
     markup = HTML.replace("abc/2/0", "abc/3/0").replace("</article>", "</article>" + metadata)
@@ -228,7 +235,14 @@ def check_insets(page, original, read):
             const column = leaf.getBoundingClientRect();
             if (a.dataset.side === 'center') {
                 const last = a.previousElementSibling;
-                return {below:!a.nextElementSibling && last.getBoundingClientRect().bottom <= photo.top,
+                const prose = document.createRange();
+                const beside = [...leaf.querySelectorAll("p")].some(p => {
+                    prose.selectNodeContents(p);
+                    return [...prose.getClientRects()].some(r =>
+                        r.width > 0 && r.top < photo.bottom && r.bottom > photo.top);
+                });
+                return {below:last && last.getBoundingClientRect().bottom <= photo.top, beside,
+                    last:!a.nextElementSibling, anchor:last?.textContent.trim().split(/\s+/).at(-1),
                     offset:(photo.left + photo.right - column.left - column.right) / 2,
                     closingWords:last.textContent.trim().split(/\s+/).length};
             }
@@ -247,7 +261,10 @@ def check_insets(page, original, read):
                 width:photo.width, height:photo.height, column:column.width, em:parseFloat(getComputedStyle(a).fontSize)};
         }""")
         if side == "center":
-            assert info["below"] and abs(info["offset"]) < 1 and info["closingWords"] > 1, info
+            assert info["below"] and not info["beside"] and abs(info["offset"]) < 1, info
+            assert info["anchor"] == original[word] and info["closingWords"] > 1, info
+            if word != middle:
+                assert info["last"], info
             return link
         assert info.get("word") == original[word] and info["beside"], info
         assert abs(info["width"] - 1.5 * info["height"]) <= 1, info
@@ -258,6 +275,7 @@ def check_insets(page, original, read):
 
     def walk(first_visit):
         seen, photos = [], []
+        prepared = False
         top = pager.evaluate("e => e.getBoundingClientRect().top + scrollY")
         while True:
             start = int(root.get_attribute("data-sound-start"))
@@ -285,8 +303,31 @@ def check_insets(page, original, read):
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             if root.locator("[data-next-page]").is_hidden():
                 break
+            # The sound component requests a single local decode only with
+            # preparation enabled. Its detached image must be used on arrival.
+            warm = False
+            if not first_visit and not prepared:
+                warm = root.evaluate("""r => {
+                    const ahead = numaPages.upcoming(r);
+                    if (!ahead?.preparePicture) return false;
+                    const create = window.Image;
+                    try {
+                        window.Image = function() { return window.stagedPhoto = new create(); };
+                        window.releasePhoto = ahead.preparePicture();
+                        return true;
+                    } finally { window.Image = create; }
+                }""")
+                if warm:
+                    page.wait_for_function("window.stagedPhoto?.naturalWidth > 0")
+                    assert not page.evaluate("window.stagedPhoto.isConnected")
+                    prepared = True
             root.locator("[data-next-page]").click()
+            if warm:
+                page.wait_for_function("window.stagedPhoto.isConnected")
+                page.evaluate("window.releasePhoto()")
+                assert page.evaluate("window.stagedPhoto.naturalWidth > 0")
         assert seen == original and photos == list(anchors)
+        assert first_visit or prepared
         root.locator("[data-reread]").click()
 
     walk(first_visit=True)

@@ -25,9 +25,9 @@ internal static class RecordingSelectionChecks
         var store = container.GetRequiredService<PostgresReadingStore>();
         var index = await store.MemoryVectorIndexAsync(default) ?? throw new InvalidOperationException("pgvector unavailable");
         var model = config["Numa:Ai:SemanticRecall:Model"] ?? "bge-m3";
-        using var http = container.GetRequiredService<IHttpClientFactory>().CreateClient(OllamaMemoryRanker.ClientName);
-        var installed = await OllamaStoryEmbeddings.InstalledAsync(http,model);
-        var warm = await OllamaStoryEmbeddings.EmbedAsync(http,model,["Sound effect"],default);
+        using var http = container.GetRequiredService<IHttpClientFactory>().CreateClient(LlamaMemoryRanker.ClientName);
+        var installed = await LlamaStoryEmbeddings.InstalledAsync(http,model);
+        var warm = await LlamaStoryEmbeddings.EmbedAsync(http,model,["Sound effect"],default);
         using var handler = new Recordings();
         using var library = new OpenSoundLibrary(handler,container.GetRequiredService<IStoryMemoryRanker>());
         var ids = await library.FindAsync(new("switch clicking","effect"),default);
@@ -62,6 +62,21 @@ internal static class RecordingSelectionChecks
             tap.Files[0].EndsWith("/woodheeltap-1.mp3") && tap.Pulses==0 &&
             pair.Files[0].EndsWith("/stoneheeltap-1.mp3") && pair.Pulses==2,
             "surface, pace and number of actual contacts select distinct mixes");
+        const string strike = "One heel struck the wooden floor.";
+        var labelled = Page(strike+" "+strike,"heels") with
+        {
+            Anchors=[new("heeltap:0","heeltap",5,strike),new("heels:0","heels",5,strike),
+                new("heeltap:34","heeltap",11,strike)]
+        };
+        var plain = await SoundPlayback.BaselineAsync(labelled,director,library,default);
+        var take = new SoundPart(0,0,new string('d',64),.8,1,0,0,1,1,"wood");
+        var directed = labelled with { Prepared=new Dictionary<string,SoundPerformance>
+            { ["heels:0"]=new("gallery","heels:0",[take]) } };
+        var placed = SoundPerformances.Apply(await SoundPlayback.BaselineAsync(directed,director,library,default),directed,_=>null);
+        Check.That(plain.Layers is [{ Key:"heeltap:0" },{ Key:"heeltap:34" }] &&
+            placed.Layers is [{ Key:"heels:0",Performance:[var assigned] },{ Key:"heeltap:34" }] &&
+            assigned.File==SoundClip.PlaybackUrl(take.RecordingId),
+            "a repeated contact plays once at each occurrence and keeps a prepared take on its alternate label");
         var cup = await SoundPlayback.BaselineAsync(Page("The spoon made a double knock against the cup.",
             design:"china tapping"),director,library,default,resolveRecordings:true);
         var hand = await SoundPlayback.BaselineAsync(Page("He put his hand flat on the stone.",
@@ -130,10 +145,17 @@ internal static class RecordingSelectionChecks
                 $"Chapter {scene.Chapter} needs {clip} at word {last-1}, got {string.Join(',',mix.Layers.Select(l=>l.Files[0]+"@"+l.Word))}");
             if (clip.EndsWith("heeltap",StringComparison.Ordinal))
             {
-                var anchor = frame.Anchors.Single(a => a.Word == last - 1 && a.Cue is "heels" or "heeltap");
-                var needs = SoundDirector.ImportNeeds(new BookEdition { Scenes = [scene] }, default);
-                Check.That(needs.Any(n => n.Key == anchor.Key && n is { Source: "heels", Seconds: 1 } &&
-                    n.Contacts == Math.Max(1, pulses)), "prepared and local heel contacts agree on the source span and count");
+                // A chapter may describe the same contact as both a heel and
+                // a tap. Verify the one audible take against the import plan.
+                var contacts = frame.Anchors.Where(a => a.Word == last - 1 && a.Cue is "heels" or "heeltap")
+                    .Select(a=>a.Key).ToHashSet(StringComparer.Ordinal);
+                var audible = mix.Layers.Where(l=>contacts.Contains(l.Key)).ToArray();
+                var needs = SoundDirector.ImportNeeds(new BookEdition { Scenes = [scene] }, default)
+                    .Where(n=>contacts.Contains(n.Key)).ToArray();
+                Check.That(needs is [{ Source: "heels", Seconds: 1 } need] && need.Contacts==Math.Max(1,pulses) &&
+                    audible is [var played] && played.Key==need.Key && played.Pulses==pulses,
+                    $"Chapter {scene.Chapter} needs one matching heel performance, " +
+                    $"got {string.Join(',',audible.Select(l=>l.Key))} from {string.Join(',',needs.Select(n=>n.Key))}");
             }
             Console.WriteLine($"Passed chapter {scene.Chapter} cue using {clip}.");
         }

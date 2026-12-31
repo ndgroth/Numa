@@ -49,8 +49,8 @@ internal static class PassageResultsChecks
         using var http = new HttpClient(provider);
         var (writer, menus) = ProviderStub.Services(http, false);
         var store = new MemoryStore();
-        var library = new ReaderLibrary(catalog, store, await store.BookOwnerAsync("finder", "gold-rush"), writer, menus);
-        var opening = await library.StartAsync("gold-rush", "as-source-narrator");
+        var library = new ReaderLibrary(catalog, store, await store.BookOwnerAsync("finder", Program.NikaId), writer, menus);
+        var opening = await library.StartAsync(Program.NikaId, "as-source-narrator");
         var marked = await library.SetBookmarkAsync(opening.Id, opening.Revision, 0, 0, true);
         var excerpt = AnnotationText.Read(marked, 0, 0, int.MaxValue).First(e => e.Text.Length > 0);
         var query = excerpt.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)[0];

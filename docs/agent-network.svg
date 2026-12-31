@@ -1,0 +1,1242 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2580" height="4910" viewBox="0 0 2580 4910" role="img" aria-labelledby="netTitle netDesc">
+<title id="netTitle">Numa agent communication, model routing and learning</title><desc id="netDesc">Numa has 45 registered agent roles. Nine can request model work for 15 tasks. The AI Executor schedules requests. Three local worker types serve text, classification and embeddings. The supervisor monitors health. ML.NET and AutoML provide advisory forecasts across 36 prediction targets.</desc>
+<rect x="0" y="0" width="2580" height="4910" rx="0" fill="#faf9f5" stroke="none" stroke-width="1.6"/>
+<g transform="translate(35 0)">
+<text x="24" y="44" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:17px; font-weight:600;letter-spacing:2.1px" fill="#b1273e">NUMA   /   01   /   READING ENGINE</text>
+<text x="20" y="103" text-anchor="start" style="font-family:Georgia, serif; font-size:51px; font-weight:400;letter-spacing:0px" fill="#183650">Agent communication</text>
+<text x="24" y="142" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:22px; font-weight:400;letter-spacing:0px" fill="#536776">45 agents    ·    84 tasks    ·    91 permitted routes</text>
+<rect x="750" y="29" width="25" height="25" rx="5" fill="#e3edf6" stroke="#7297b7" stroke-width="1.6"/>
+<text x="786" y="49" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#162f42">Reader decisions</text>
+<rect x="1020" y="29" width="25" height="25" rx="5" fill="#e0f0eb" stroke="#659e95" stroke-width="1.6"/>
+<text x="1056" y="49" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#162f42">Character behaviour</text>
+<rect x="1320" y="29" width="25" height="25" rx="5" fill="#f5ebd9" stroke="#c9a474" stroke-width="1.6"/>
+<text x="1356" y="49" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#162f42">Narrative</text>
+<rect x="1530" y="29" width="25" height="25" rx="5" fill="#ece8f4" stroke="#a193bb" stroke-width="1.6"/>
+<text x="1566" y="49" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#162f42">World, memory and media</text>
+<path d="M750.00 95.00 L813.00 95.00" fill="none" stroke="#3c607b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M813.00 95.00 L800.00 89.22 L800.00 100.78 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="832" y="102" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#162f42">Question</text>
+<path d="M1020.00 95.00 L1083.00 95.00" fill="none" stroke="#b1273e" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="9 7"/>
+<path d="M1083.00 95.00 L1070.00 89.22 L1070.00 100.78 Z" fill="#b1273e" stroke="#b1273e" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="1100" y="102" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#162f42">Notification</text>
+<path d="M1320.00 95.00 L1383.00 95.00" fill="none" stroke="#3c607b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1383.00 95.00 L1370.00 89.22 L1370.00 100.78 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M1320.00 95.00 L1333.00 100.78 L1333.00 89.22 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="1402" y="102" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#162f42">Both initiate</text>
+<rect x="1600" y="82" width="36" height="26" rx="10" fill="#faf9f5" stroke="#b3c4cd" stroke-width="1.3"/>
+<text x="1618" y="100.9" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:17px; font-weight:600;letter-spacing:0px" fill="#183650">×2</text>
+<text x="1650" y="102" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#162f42">Tasks in this direction</text>
+<text x="750" y="143" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#536776">Arrows point to recipients. Replies return along the same route.</text>
+<text x="2480" y="48" text-anchor="end" style="font-family:Segoe UI, Arial, sans-serif; font-size:23px; font-weight:600;letter-spacing:0px" fill="#183650">83 question routes</text>
+<text x="2480" y="92" text-anchor="end" style="font-family:Segoe UI, Arial, sans-serif; font-size:23px; font-weight:600;letter-spacing:0px" fill="#b1273e">8 notification routes</text>
+<text x="2480" y="138" text-anchor="end" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#536776">5 handoffs from saved turns</text>
+<path d="M20 168 H2490" fill="none" stroke="#183650" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1410 124l12 12 -12 12 -12 -12Z" fill="#126961" stroke="#faf9f5" stroke-width="2.8" stroke-linejoin="round"/>
+<text x="1432" y="143" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#126961">Can request inference</text>
+<g transform="translate(0 196)">
+<g data-links="Director.VisibleThreads"><title>Literary director → Narrative threads · Connect the current scene to unfinished business</title>
+<path d="M342.00 1223.00 L342.00 1239.80 Q342.00 1251.00 351.72 1256.57 L387.00 1276.80 Q417.00 1294.00 417.00 1328.58 L417.00 1417.00 Q417.00 1455.00 455.00 1455.00 L1494.00 1455.00" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M342.00 1223.00 L342.00 1239.80 Q342.00 1251.00 351.72 1256.57 L387.00 1276.80 Q417.00 1294.00 417.00 1328.58 L417.00 1417.00 Q417.00 1455.00 455.00 1455.00 L1494.00 1455.00" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1504.00 1455.00 L1491.00 1449.21 L1491.00 1460.79 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Journal.VisibleThreads"><title>Character journal → Narrative threads · Connect the current scene to unfinished business</title>
+<path d="M204.50 1478.00 L1494.00 1478.00" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M204.50 1478.00 L1494.00 1478.00" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1504.00 1478.00 L1491.00 1472.21 L1491.00 1483.79 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Journal.CharacterVoice"><title>Character journal → Character simulation · Check the viewpoint’s voice</title>
+<path d="M1346.27 1319.72 L888.27 1410.60 Q851.00 1418.00 813.00 1418.00 L387.00 1418.00 Q349.00 1418.00 312.34 1428.01 L204.43 1457.47" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1346.27 1319.72 L888.27 1410.60 Q851.00 1418.00 813.00 1418.00 L387.00 1418.00 Q349.00 1418.00 312.34 1428.01 L204.43 1457.47" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1356.08 1317.78 L1342.20 1314.63 L1344.45 1325.98 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Threads.PresentOpportunities"><title>Narrative threads → World simulation · Check opportunities still open here</title>
+<path d="M1596.93 1418.97 L1666.34 1400.01 Q1703.00 1390.00 1703.00 1352.00 L1703.00 418.20 Q1703.00 400.00 1684.80 400.00 L1657.50 400.00" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1596.93 1418.97 L1666.34 1400.01 Q1703.00 1390.00 1703.00 1352.00 L1703.00 418.20 Q1703.00 400.00 1684.80 400.00 L1657.50 400.00" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1647.50 400.00 L1660.50 405.79 L1660.50 394.21 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Journal.EntryAccepted Orchestrator.TurnCommittedJournal"><title>Character journal → Orchestrator · Save reviewed reflection | Orchestrator → Character journal · Reflect on a confirmed decision</title>
+<path d="M110.00 1405.00 L110.00 285.00" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M110.00 1405.00 L110.00 285.00" fill="none" stroke="#b1273e" stroke-width="3.35" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="10 8"/>
+<path d="M110.00 1415.00 L115.78 1402.00 L104.22 1402.00 Z" fill="#b1273e" stroke="#b1273e" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M110.00 275.00 L104.22 288.00 L115.78 288.00 Z" fill="#b1273e" stroke="#b1273e" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Social.AssessInteraction Characters.ListenerStance Characters.VisibleBehaviour"><title>Social reasoning → Character simulation · Assess witnessed behaviour | Character simulation → Social reasoning · Check how this listener can respond | Character simulation → Social reasoning · Identify observable reactions</title>
+<path d="M1493.97 1262.97 L1709.87 1111.80 Q1741.00 1090.00 1741.00 1052.00 L1741.00 421.00 Q1741.00 383.00 1751.44 346.46 L1769.15 284.46" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1493.97 1262.97 L1709.87 1111.80 Q1741.00 1090.00 1741.00 1052.00 L1741.00 421.00 Q1741.00 383.00 1751.44 346.46 L1769.15 284.46" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1485.78 1268.71 L1499.74 1265.99 L1493.11 1256.51 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M1771.90 274.85 L1762.77 285.76 L1773.89 288.94 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Continuity.Coverage"><title>Continuity editor → Literary director · Select upcoming scenes for this viewpoint</title>
+<path d="M1281.19 855.85 L1017.39 979.84 Q983.00 996.00 945.16 999.43 L678.84 1023.57 Q641.00 1027.00 608.31 1046.37 L423.54 1155.86" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1281.19 855.85 L1017.39 979.84 Q983.00 996.00 945.16 999.43 L678.84 1023.57 Q641.00 1027.00 608.31 1046.37 L423.54 1155.86" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M414.94 1160.96 L429.07 1159.31 L423.18 1149.36 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Orchestrator.DirectArrival"><title>Orchestrator → Literary director · Consider pacing and earlier choices</title>
+<path d="M248.78 1132.46 L206.02 1083.60 Q181.00 1055.00 181.00 1017.00 L181.00 273.00" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M248.78 1132.46 L206.02 1083.60 Q181.00 1055.00 181.00 1017.00 L181.00 273.00" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M255.37 1139.99 L251.16 1126.40 L242.45 1134.02 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Director.CharacterVoice"><title>Literary director → Character simulation · Check the viewpoint’s voice</title>
+<path d="M1283.53 1268.09 L413.50 1211.13" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1283.53 1268.09 L413.50 1211.13" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1293.51 1268.74 L1280.91 1262.12 L1280.16 1273.66 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Journal.CheckEntry"><title>Character journal → Narrative reviewer · Verify the reflection against witnessed events</title>
+<path d="M204.44 1433.52 L345.09 1399.05 Q382.00 1390.00 420.00 1390.00 L671.00 1390.00 Q709.00 1390.00 744.63 1376.79 L923.09 1310.64 Q941.00 1304.00 947.40 1286.00 L951.77 1273.71 Q957.00 1259.00 967.89 1247.81 L984.23 1231.03" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M204.44 1433.52 L345.09 1399.05 Q382.00 1390.00 420.00 1390.00 L671.00 1390.00 Q709.00 1390.00 744.63 1376.79 L923.09 1310.64 Q941.00 1304.00 947.40 1286.00 L951.77 1273.71 Q957.00 1259.00 967.89 1247.81 L984.23 1231.03" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M991.21 1223.87 L978.00 1229.14 L986.29 1237.22 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="ReaderInterpreter.VisibleConditions"><title>Reader interpreter → World simulation · Identify observable conditions for this request</title>
+<path d="M913.00 484.00 L965.80 484.00 Q1001.00 484.00 1001.00 519.20 L1001.00 579.00 Q1001.00 617.00 1039.00 617.00 L1411.00 617.00 Q1449.00 617.00 1457.92 580.06 L1488.71 452.61" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M913.00 484.00 L965.80 484.00 Q1001.00 484.00 1001.00 519.20 L1001.00 579.00 Q1001.00 617.00 1039.00 617.00 L1411.00 617.00 Q1449.00 617.00 1457.92 580.06 L1488.71 452.61" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1491.06 442.89 L1482.38 454.17 L1493.63 456.88 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Journal.RecallInteraction Journal.EarlierDecisions"><title>Character journal → Memory · Find a witnessed connection | Character journal → Memory · Find relevant earlier decisions</title>
+<path d="M148.00 1417.00 L148.00 861.00 Q148.00 823.00 162.99 788.08 L216.50 663.46 Q224.00 646.00 243.00 646.00 L271.50 646.00" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M148.00 1417.00 L148.00 861.00 Q148.00 823.00 162.99 788.08 L216.50 663.46 Q224.00 646.00 243.00 646.00 L271.50 646.00" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M281.50 646.00 L268.50 640.22 L268.50 651.78 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Continuity.RecallChapters Continuity.EarlierDecisions"><title>Continuity editor → Memory · Locate earlier decisions that affect later passages | Continuity editor → Memory · Find relevant earlier decisions</title>
+<path d="M1277.21 776.10 L1159.94 717.08 Q1126.00 700.00 1088.00 700.00 L744.00 700.00 Q706.00 700.00 668.73 692.56 L484.23 655.74" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1277.21 776.10 L1159.94 717.08 Q1126.00 700.00 1088.00 700.00 L744.00 700.00 Q706.00 700.00 668.73 692.56 L484.23 655.74" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M474.42 653.78 L486.04 662.00 L488.30 650.65 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Orchestrator.ConfirmedHead Continuity.PlanReady"><title>Orchestrator → Continuity editor · Reconcile upcoming chapters with the saved reading | Continuity editor → Orchestrator · Private chapter plan ready</title>
+<path d="M1298.22 769.43 L1180.96 694.01 Q1149.00 673.46 1111.00 673.46 L973.00 673.46 Q935.00 673.46 935.00 635.46 L935.00 285.00" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1298.22 769.43 L1180.96 694.01 Q1149.00 673.46 1111.00 673.46 L973.00 673.46 Q935.00 673.46 935.00 635.46 L935.00 285.00" fill="none" stroke="#b1273e" stroke-width="3.35" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="10 8"/>
+<path d="M1306.64 774.84 L1298.83 762.94 L1292.57 772.67 Z" fill="#b1273e" stroke="#b1273e" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M935.00 275.00 L929.22 288.00 L940.78 288.00 Z" fill="#b1273e" stroke="#b1273e" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Orchestrator.CorrectArrival"><title>Orchestrator → Continuity editor · Reconcile the reached passage</title>
+<path d="M1320.86 768.52 L1201.25 677.55 Q1171.00 654.54 1133.00 654.54 L995.00 654.54 Q957.00 654.54 957.00 616.54 L957.00 273.00" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1320.86 768.52 L1201.25 677.55 Q1171.00 654.54 1133.00 654.54 L995.00 654.54 Q957.00 654.54 957.00 616.54 L957.00 273.00" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1328.82 774.58 L1321.97 762.10 L1314.97 771.31 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Orchestrator.ComposeOutcome"><title>Orchestrator → Prose writer · Compose the resolved action</title>
+<path d="M675.00 273.00 L675.00 592.00 Q675.00 630.00 709.83 645.18 L796.17 682.82 Q831.00 698.00 864.37 716.18 L963.71 770.30" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M675.00 273.00 L675.00 592.00 Q675.00 630.00 709.83 645.18 L796.17 682.82 Q831.00 698.00 864.37 716.18 L963.71 770.30" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M972.49 775.09 L963.84 763.79 L958.30 773.95 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Prose.EditorialFocus Prose.DirectOutcome"><title>Prose writer → Literary director · Clarify narrative emphasis | Prose writer → Literary director · Set pace and voice</title>
+<path d="M399.26 1136.24 L696.72 972.34 Q730.00 954.00 764.02 937.07 L927.21 855.89" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M399.26 1136.24 L696.72 972.34 Q730.00 954.00 764.02 937.07 L927.21 855.89" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M390.50 1141.07 L404.68 1139.86 L399.10 1129.73 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Director.CheckBeat"><title>Literary director → Narrative reviewer · Verify the literary suggestion</title>
+<path d="M413.50 1200.00 L947.50 1200.00" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M413.50 1200.00 L947.50 1200.00" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M957.50 1200.00 L944.50 1194.21 L944.50 1205.79 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Director.EarlierDecisions"><title>Literary director → Memory · Find relevant earlier decisions</title>
+<path d="M304.13 1141.20 L231.62 992.17 Q215.00 958.00 211.17 920.19 L203.83 847.81 Q200.00 810.00 226.65 782.91 L309.18 698.98" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M304.13 1141.20 L231.62 992.17 Q215.00 958.00 211.17 920.19 L203.83 847.81 Q200.00 810.00 226.65 782.91 L309.18 698.98" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M316.20 691.85 L302.96 697.06 L311.20 705.18 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Prose.PublicBehaviour Prose.ExpressOutcome"><title>Prose writer → Character simulation · Check witnessed behaviour | Prose writer → Character simulation · Choose viewpoint and expression</title>
+<path d="M1336.04 1228.24 L1026.28 856.54" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1336.04 1228.24 L1026.28 856.54" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1342.44 1235.93 L1338.56 1222.24 L1329.67 1229.64 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Prose.EarlierExperience Prose.RecallForOutcome"><title>Prose writer → Memory · Check an earlier experience | Prose writer → Memory · Recall relevant events</title>
+<path d="M483.10 682.10 L580.80 729.43 Q615.00 746.00 653.00 746.00 L838.43 746.00 Q865.00 746.00 888.69 758.04 L924.22 776.09" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M483.10 682.10 L580.80 729.43 Q615.00 746.00 653.00 746.00 L838.43 746.00 Q865.00 746.00 888.69 758.04 L924.22 776.09" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M474.10 677.74 L483.28 688.62 L488.32 678.21 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Continuity.CharacterVoice"><title>Continuity editor → Character simulation · Check the viewpoint’s voice</title>
+<path d="M1409.93 1225.00 L1408.01 857.00" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1409.93 1225.00 L1408.01 857.00" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1409.98 1235.00 L1415.70 1221.97 L1404.13 1222.03 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Media.Mix"><title>Media director → Continuity editor · Check masking, weather and stopped sounds</title>
+<path d="M1355.88 764.94 L1248.32 582.72 Q1229.00 550.00 1216.17 514.23 L1189.68 440.38" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1355.88 764.94 L1248.32 582.72 Q1229.00 550.00 1216.17 514.23 L1189.68 440.38" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1360.97 773.56 L1359.34 759.42 L1349.38 765.30 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Continuity.ObservableItems Continuity.Openings Continuity.CheckPossessions"><title>Continuity editor → World simulation · Locate visible belongings | Continuity editor → World simulation · Resolve openings against current conditions | Continuity editor → World simulation · Confirm object positions and custody</title>
+<path d="M1420.17 775.38 L1463.79 714.83 Q1486.00 684.00 1486.00 646.00 L1486.00 607.00 Q1486.00 569.00 1498.43 533.09 L1526.42 452.23" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1420.17 775.38 L1463.79 714.83 Q1486.00 684.00 1486.00 646.00 L1486.00 607.00 Q1486.00 569.00 1498.43 533.09 L1526.42 452.23" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1529.69 442.78 L1519.97 453.17 L1530.91 456.96 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Continuity.Review Continuity.CheckCorrection"><title>Continuity editor → Narrative reviewer · Verify changes to this chapter | Continuity editor → Narrative reviewer · Verify the proposed corrections</title>
+<path d="M1309.83 856.62 L1110.22 1131.67" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1309.83 856.62 L1110.22 1131.67" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1104.35 1139.76 L1116.67 1132.64 L1107.30 1125.84 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Memory.ConnectionAccepted Orchestrator.TurnCommittedMemory"><title>Memory → Orchestrator · Save reviewed connection | Orchestrator → Memory · Check earlier experiences</title>
+<path d="M378.00 597.00 L378.00 285.00" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M378.00 597.00 L378.00 285.00" fill="none" stroke="#b1273e" stroke-width="3.35" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="10 8"/>
+<path d="M378.00 607.00 L383.79 594.00 L372.21 594.00 Z" fill="#b1273e" stroke="#b1273e" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M378.00 275.00 L372.21 288.00 L383.79 288.00 Z" fill="#b1273e" stroke="#b1273e" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Director.Find"><title>Literary director → Narrative opportunities · Find meaningful recurrences and unfinished business</title>
+<path d="M342.69 1141.12 L408.14 962.38 Q420.00 930.00 443.06 904.36 L477.64 865.91" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M342.69 1141.12 L408.14 962.38 Q420.00 930.00 443.06 904.36 L477.64 865.91" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M484.33 858.47 L471.33 864.27 L479.93 872.01 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="ReaderInterpreter.CompatiblePhrases"><title>Reader interpreter → Memory · Find unambiguous wording among visible choices</title>
+<path d="M484.44 626.76 L612.15 615.37 Q650.00 612.00 669.84 579.59 L719.96 497.71" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M484.44 626.76 L612.15 615.37 Q650.00 612.00 669.84 579.59 L719.96 497.71" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M474.48 627.64 L487.95 632.25 L486.92 620.73 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Social.AssessmentAccepted Orchestrator.TurnCommittedSocial"><title>Social reasoning → Orchestrator · Apply confirmed profile evidence | Orchestrator → Social reasoning · Interaction confirmed</title>
+<path d="M1455.00 227.00 L1739.00 227.00" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1455.00 227.00 L1739.00 227.00" fill="none" stroke="#b1273e" stroke-width="3.35" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="10 8"/>
+<path d="M1445.00 227.00 L1458.00 232.78 L1458.00 221.22 Z" fill="#b1273e" stroke="#b1273e" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M1749.00 227.00 L1736.00 221.22 L1736.00 232.78 Z" fill="#b1273e" stroke="#b1273e" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Prose.ReviewDraft Reviewer.RequestRevision"><title>Prose writer → Narrative reviewer · Assess the proposed prose | Narrative reviewer → Prose writer · Plan a targeted revision</title>
+<path d="M987.64 868.90 L1018.36 1129.10" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M987.64 868.90 L1018.36 1129.10" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M986.47 858.97 L982.25 872.56 L993.74 871.20 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M1019.53 1139.03 L1023.75 1125.44 L1012.26 1126.80 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Media.AudibleSources"><title>Media director → World simulation · Identify audible sources on this page</title>
+<path d="M1209.00 400.00 L1444.50 400.00" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1209.00 400.00 L1444.50 400.00" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1454.50 400.00 L1441.50 394.21 L1441.50 405.79 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Reviewer.EvaluatePassages"><title>Narrative reviewer → Literary evaluator · Check recent passages for voice drift and repetition</title>
+<path d="M750.83 1140.16 L959.52 1172.69" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M750.83 1140.16 L959.52 1172.69" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M740.95 1138.62 L752.91 1146.33 L754.69 1134.90 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Orchestrator.MapEdition"><title>Orchestrator → Geography · Resolve cited settings and check map coverage</title>
+<path d="M1559.00 120.50 L1559.00 171.20 Q1559.00 205.00 1525.20 205.00 L1443.00 205.00" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1559.00 120.50 L1559.00 171.20 Q1559.00 205.00 1525.20 205.00 L1443.00 205.00" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1559.00 110.50 L1553.21 123.50 L1564.79 123.50 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Social.ListenerDelivery"><title>Social reasoning → Emotional development · Resolve outward expression</title>
+<path d="M2378.00 454.50 L2378.00 273.00" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M2378.00 454.50 L2378.00 273.00" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M2378.00 464.50 L2383.78 451.50 L2372.22 451.50 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Social.ReadConduct"><title>Social reasoning → Actor interpretation · Weigh this listener’s own observations</title>
+<path d="M1844.00 454.50 L1844.00 273.00" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1844.00 454.50 L1844.00 273.00" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1844.00 464.50 L1849.79 451.50 L1838.21 451.50 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Social.CheckAppeal"><title>Social reasoning → Request assessment · Check boundaries and practical constraints</title>
+<path d="M2111.00 454.50 L2111.00 273.00" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M2111.00 454.50 L2111.00 273.00" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M2111.00 464.50 L2116.78 451.50 L2105.22 451.50 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Ending.PivotalChoices"><title>Ending and epilogue → Memory · Find decisions that shaped the ending</title>
+<path d="M468.34 433.39 L410.64 597.79" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M468.34 433.39 L410.64 597.79" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M407.32 607.23 L417.09 596.88 L406.17 593.04 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Prose.CurrentConditions Prose.CheckDraftContinuity"><title>Prose writer → Continuity editor · Check current physical constraints | Prose writer → Continuity editor · Verify the draft against the outcome</title>
+<path d="M1244.50 816.00 L1072.50 816.00" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1244.50 816.00 L1072.50 816.00" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1254.50 816.00 L1241.50 810.22 L1241.50 821.78 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Director.Consequences"><title>Literary director → Divergence manager · Prioritize changed storylines across chapters</title>
+<path d="M389.95 1221.43 L490.46 1243.77 Q505.00 1247.00 518.08 1254.12 L537.70 1264.81" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M389.95 1221.43 L490.46 1243.77 Q505.00 1247.00 518.08 1254.12 L537.70 1264.81" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M546.49 1269.59 L537.84 1258.29 L532.30 1268.45 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Orchestrator.MatchRequest Orchestrator.InterpretRequest"><title>Orchestrator → Reader interpreter · Match the request to a visible choice | Orchestrator → Reader interpreter · Interpret the request in context</title>
+<path d="M816.00 273.00 L816.00 421.50" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M816.00 273.00 L816.00 421.50" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M816.00 431.50 L821.78 418.50 L810.22 418.50 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Director.EvaluatePassages"><title>Literary director → Literary evaluator · Check recent passages for voice drift and repetition</title>
+<path d="M413.39 1181.35 L549.76 1134.55" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M413.39 1181.35 L549.76 1134.55" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M559.22 1131.30 L545.04 1130.05 L548.80 1140.99 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Orchestrator.Resolve"><title>Orchestrator → World simulation · Apply the current reader’s confirmed move</title>
+<path d="M1408.64 272.15 L1523.55 352.95" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1408.64 272.15 L1523.55 352.95" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1531.73 358.70 L1524.42 346.49 L1517.77 355.95 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Media.PlaceArtwork"><title>Media director → Photo and inset estimator · Assess the visible scene and inset anchors</title>
+<path d="M1208.95 419.45 L1320.18 445.41 Q1327.00 447.00 1327.00 454.00 L1327.00 464.50" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1208.95 419.45 L1320.18 445.41 Q1327.00 447.00 1327.00 454.00 L1327.00 464.50" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1327.00 474.50 L1332.79 461.50 L1321.21 461.50 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Memory.TraceCauses"><title>Memory → Causal reasoning · Trace dependencies for this passage</title>
+<path d="M541.85 569.31 L429.88 610.31" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M541.85 569.31 L429.88 610.31" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M551.24 565.88 L537.05 564.91 L541.03 575.78 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Opportunities.EarlierDecisions"><title>Narrative opportunities → Memory · Find relevant earlier decisions</title>
+<path d="M442.39 699.38 L512.66 777.02" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M442.39 699.38 L512.66 777.02" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M435.68 691.97 L440.12 705.49 L448.70 697.72 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Payoff.FollowUp"><title>Narrative payoff → Memory · Resume confirmed narrative handoffs</title>
+<path d="M371.08 701.69 L332.85 783.69" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M371.08 701.69 L332.85 783.69" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M375.31 692.63 L364.57 701.96 L375.06 706.85 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="World.CheckTime"><title>World simulation → Chronology manager · Verify shared time against the confirmed decision</title>
+<path d="M1618.83 520.67 L1606.31 440.98" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1618.83 520.67 L1606.31 440.98" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1620.38 530.55 L1624.08 516.81 L1612.65 518.60 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Orchestrator.AssessPage Orchestrator.SelectCues Orchestrator.Texture"><title>Orchestrator → Media director · Plan media for the displayed words | Orchestrator → Media director · Direct sound for this page | Orchestrator → Media director · Refine the approved sound layers</title>
+<path d="M1120.00 347.50 L1120.00 273.00" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1120.00 347.50 L1120.00 273.00" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1120.00 357.50 L1125.79 344.50 L1114.21 344.50 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Orchestrator.CloseReading"><title>Orchestrator → Ending and epilogue · Prepare a reflection on this reading</title>
+<path d="M500.57 340.96 L518.49 272.93" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M500.57 340.96 L518.49 272.93" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M498.02 350.63 L506.93 339.53 L495.74 336.59 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Orchestrator.Permission"><title>Orchestrator → Authorial integrity · Check the author’s permissions for this action</title>
+<path d="M524.00 120.50 L524.00 181.00" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M524.00 120.50 L524.00 181.00" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M524.00 110.50 L518.22 123.50 L529.78 123.50 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Social.RelationshipDelivery"><title>Social reasoning → Relationship history · Review shared turning points and repairs</title>
+<path d="M1844.00 120.50 L1844.00 181.00" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1844.00 120.50 L1844.00 181.00" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1844.00 110.50 L1838.21 123.50 L1849.79 123.50 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Social.QualifyReport"><title>Social reasoning → Information propagation · Check the speaker’s basis for reported claims</title>
+<path d="M2378.00 120.50 L2378.00 181.00" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M2378.00 120.50 L2378.00 181.00" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M2378.00 110.50 L2372.22 123.50 L2383.78 123.50 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Social.ResumeConversation"><title>Social reasoning → Conversation state · Check the last delivered reply</title>
+<path d="M2111.00 120.50 L2111.00 181.00" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M2111.00 120.50 L2111.00 181.00" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M2111.00 110.50 L2105.22 123.50 L2116.78 123.50 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Orchestrator.Amend"><title>Orchestrator → Reader intention manager · Review this reader’s private intention</title>
+<path d="M1145.00 120.50 L1145.00 181.00" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1145.00 120.50 L1145.00 181.00" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1145.00 110.50 L1139.21 123.50 L1150.79 123.50 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Orchestrator.ConsiderReminder"><title>Orchestrator → Reader reflection · Assess a private reminder</title>
+<path d="M731.00 181.00 L731.00 120.50" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M731.00 181.00 L731.00 120.50" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M731.00 110.50 L725.22 123.50 L736.78 123.50 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Orchestrator.ContinueSeries"><title>Orchestrator → Series continuity · Reconcile the approved links between volumes</title>
+<path d="M1352.00 181.00 L1352.00 120.50" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1352.00 181.00 L1352.00 120.50" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1352.00 110.50 L1346.21 123.50 L1357.79 123.50 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Orchestrator.AssessTurn"><title>Orchestrator → Consequence simulation · Check downstream effects before committing</title>
+<path d="M317.00 181.00 L317.00 120.50" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M317.00 181.00 L317.00 120.50" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M317.00 110.50 L311.21 123.50 L322.79 123.50 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Orchestrator.CompareWording"><title>Orchestrator → Evaluation · Prepare blind comparisons of reached wording</title>
+<path d="M938.00 120.50 L938.00 181.00" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M938.00 120.50 L938.00 181.00" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M938.00 110.50 L932.22 123.50 L943.78 123.50 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Orchestrator.PreparationOrder"><title>Orchestrator → Performance optimizer · Plan local work for visible choices</title>
+<path d="M110.00 120.50 L110.00 181.00" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M110.00 120.50 L110.00 181.00" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M110.00 110.50 L104.22 123.50 L115.78 123.50 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Planning.ActiveProject"><title>Personal plans → Character agency manager · Check progress and time remaining on personal projects</title>
+<path d="M2378.00 760.50 L2378.00 700.50" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M2378.00 760.50 L2378.00 700.50" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M2378.00 770.50 L2383.78 757.50 L2372.22 757.50 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Emotions.ListenerPressure"><title>Emotional development → Personal plans · Check existing obligations</title>
+<path d="M2378.00 547.50 L2378.00 607.50" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M2378.00 547.50 L2378.00 607.50" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M2378.00 617.50 L2383.78 604.50 L2372.22 604.50 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Interpretation.CheckPattern"><title>Actor interpretation → Reader expectations · Recheck expectations against recent conduct</title>
+<path d="M1844.00 607.50 L1844.00 547.50" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1844.00 607.50 L1844.00 547.50" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1844.00 617.50 L1849.79 604.50 L1838.21 604.50 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Resistance.OtherActivity"><title>Request assessment → Parallel activity · Check the listener’s story clock</title>
+<path d="M2111.00 607.50 L2111.00 547.50" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M2111.00 607.50 L2111.00 547.50" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M2111.00 617.50 L2116.78 604.50 L2105.22 604.50 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="ParallelActivity.PriorContact"><title>Parallel activity → Peer dialogue · Check receipt of earlier peer exchanges</title>
+<path d="M2111.00 700.50 L2111.00 760.50" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M2111.00 700.50 L2111.00 760.50" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M2111.00 770.50 L2116.78 757.50 L2105.22 757.50 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Director.KeepRange Director.ExtendRange"><title>Literary director → Personal edition manager · Retain and prioritize this reading’s passages | Literary director → Personal edition manager · Extend this reading’s chapter coverage</title>
+<path d="M271.00 1223.00 L271.00 1275.50" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M271.00 1223.00 L271.00 1275.50" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M271.00 1285.50 L276.79 1272.50 L265.21 1272.50 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Quality.CompareChapters"><title>Literary evaluator → Long-form editor · Compare delivered scenes and chapters with the author’s voice</title>
+<path d="M778.83 1083.43 L738.60 1113.80" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M778.83 1083.43 L738.60 1113.80" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M786.81 1077.41 L772.95 1080.62 L779.92 1089.86 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Media.PlanPageMix Media.EstimateMix"><title>Media director → Sound mixer · Estimate cue timing, loops and layer variation | Media director → Sound mixer · Check cue placement and playback layers</title>
+<path d="M1116.32 440.49 L1112.77 479.56" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1116.32 440.49 L1112.77 479.56" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1111.86 489.52 L1118.80 477.09 L1107.28 476.05 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Opportunities.Unanswered"><title>Narrative opportunities → Omission review · Check witnessed opportunities and expiry</title>
+<path d="M671.00 817.00 L641.00 817.00" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M671.00 817.00 L641.00 817.00" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M681.00 817.00 L668.00 811.22 L668.00 822.78 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Opportunities.WitnessedDifferences"><title>Narrative opportunities → Dramatic irony · Compare witnessed statements with direct observations</title>
+<path d="M580.00 885.50 L580.00 857.50" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M580.00 885.50 L580.00 857.50" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M580.00 895.50 L585.78 882.50 L574.22 882.50 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-links="Opportunities.Rank"><title>Narrative opportunities → Narrative payoff · Weigh timing, earlier choices and unresolved promises</title>
+<path d="M447.05 817.45 L432.63 820.82" fill="none" stroke="#faf9f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M447.05 817.45 L432.63 820.82" fill="none" stroke="#3c607b" stroke-width="3.05" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M422.90 823.09 L436.87 825.77 L434.24 814.50 Z" fill="#3c607b" stroke="#3c607b" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<rect x="1744.011154884105" y="296.46095790563294" width="36" height="26" rx="10" fill="#faf9f5" stroke="#b3c4cd" stroke-width="1.3"/>
+<text x="1762.011154884105" y="315.3609579056329" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:17px; font-weight:600;letter-spacing:0px" fill="#183650">×2</text>
+<rect x="237.5" y="633.0" width="36" height="26" rx="10" fill="#faf9f5" stroke="#b3c4cd" stroke-width="1.3"/>
+<text x="255.5" y="651.9" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:17px; font-weight:600;letter-spacing:0px" fill="#183650">×2</text>
+<rect x="491.7264269609744" y="647.8286287353112" width="36" height="26" rx="10" fill="#faf9f5" stroke="#b3c4cd" stroke-width="1.3"/>
+<text x="509.7264269609744" y="666.7286287353112" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:17px; font-weight:600;letter-spacing:0px" fill="#183650">×2</text>
+<rect x="404.033530264755" y="1110.6958098541145" width="36" height="26" rx="10" fill="#faf9f5" stroke="#b3c4cd" stroke-width="1.3"/>
+<text x="422.033530264755" y="1129.5958098541146" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:17px; font-weight:600;letter-spacing:0px" fill="#183650">×2</text>
+<rect x="1301.3926240134208" y="1195.271148816105" width="36" height="26" rx="10" fill="#faf9f5" stroke="#b3c4cd" stroke-width="1.3"/>
+<text x="1319.3926240134208" y="1214.1711488161052" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:17px; font-weight:600;letter-spacing:0px" fill="#183650">×2</text>
+<rect x="488.49848933731937" y="680.438714557871" width="36" height="26" rx="10" fill="#faf9f5" stroke="#b3c4cd" stroke-width="1.3"/>
+<text x="506.49848933731937" y="699.338714557871" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:17px; font-weight:600;letter-spacing:0px" fill="#183650">×2</text>
+<rect x="1499.9155774446735" y="463.79944293761037" width="36" height="26" rx="10" fill="#faf9f5" stroke="#b3c4cd" stroke-width="1.3"/>
+<text x="1517.9155774446735" y="482.69944293761034" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:17px; font-weight:600;letter-spacing:0px" fill="#183650">×3</text>
+<rect x="1107.4934365243485" y="1097.6262692870223" width="36" height="26" rx="10" fill="#faf9f5" stroke="#b3c4cd" stroke-width="1.3"/>
+<text x="1125.4934365243485" y="1116.5262692870224" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:17px; font-weight:600;letter-spacing:0px" fill="#183650">×2</text>
+<rect x="1200.5" y="803.0" width="36" height="26" rx="10" fill="#faf9f5" stroke="#b3c4cd" stroke-width="1.3"/>
+<text x="1218.5" y="821.9" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:17px; font-weight:600;letter-spacing:0px" fill="#183650">×2</text>
+<rect x="798.0" y="382.5" width="36" height="26" rx="10" fill="#faf9f5" stroke="#b3c4cd" stroke-width="1.3"/>
+<text x="816.0" y="401.4" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:17px; font-weight:600;letter-spacing:0px" fill="#183650">×2</text>
+<rect x="1102.0" y="308.5" width="36" height="26" rx="10" fill="#faf9f5" stroke="#b3c4cd" stroke-width="1.3"/>
+<text x="1120.0" y="327.4" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:17px; font-weight:600;letter-spacing:0px" fill="#183650">×3</text>
+<rect x="253.0" y="1237.3" width="36" height="26" rx="10" fill="#faf9f5" stroke="#b3c4cd" stroke-width="1.3"/>
+<text x="271.0" y="1256.2" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:17px; font-weight:600;letter-spacing:0px" fill="#183650">×2</text>
+<rect x="1096.4721859149888" y="447.80595493512413" width="36" height="26" rx="10" fill="#faf9f5" stroke="#b3c4cd" stroke-width="1.3"/>
+<text x="1114.4721859149888" y="466.7059549351241" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:17px; font-weight:600;letter-spacing:0px" fill="#183650">×2</text>
+<g id="agent-Orchestrator"><title>Orchestrator</title>
+<rect x="21.0" y="183.0" width="1420" height="88" rx="12" fill="#183650" stroke="#183650" stroke-width="1.75"/>
+<text x="731" y="235.5" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:25px; font-weight:600;letter-spacing:0px" fill="#ffffff">Orchestrator</text>
+</g>
+<g id="agent-ReaderInterpreter"><title>Reader interpreter</title>
+<rect x="721.0" y="435.5" width="190" height="77" rx="12" fill="#e3edf6" stroke="#7297b7" stroke-width="1.75"/>
+<text x="816" y="480.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#163f63">Reader interpreter</text>
+</g>
+<g data-grantee="ReaderInterpreter"><title>Reader interpreter can request inference</title>
+<path d="M727.0 428.0l11.5 11.5 -11.5 11.5 -11.5 -11.5Z" fill="#126961" stroke="#faf9f5" stroke-width="2.8" stroke-linejoin="round"/>
+</g>
+<g id="agent-Characters"><title>Character simulation</title>
+<rect x="1297.5" y="1239.0" width="185" height="78" rx="12" fill="#e0f0eb" stroke="#659e95" stroke-width="1.75"/>
+<text x="1390" y="1270.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#154d49">Character</text>
+<text x="1390" y="1298.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#154d49">simulation</text>
+</g>
+<g data-grantee="Characters"><title>Character simulation can request inference</title>
+<path d="M1303.5 1231.5l11.5 11.5 -11.5 11.5 -11.5 -11.5Z" fill="#126961" stroke="#faf9f5" stroke-width="2.8" stroke-linejoin="round"/>
+</g>
+<g id="agent-Social"><title>Social reasoning</title>
+<rect x="1753.0" y="183.0" width="716" height="88" rx="12" fill="#183650" stroke="#183650" stroke-width="1.75"/>
+<text x="2111" y="235.5" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:25px; font-weight:600;letter-spacing:0px" fill="#ffffff">Social reasoning</text>
+</g>
+<g id="agent-World"><title>World simulation</title>
+<rect x="1458.5" y="361.0" width="185" height="78" rx="12" fill="#ece8f4" stroke="#a193bb" stroke-width="1.75"/>
+<text x="1551" y="406.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#473764">World simulation</text>
+</g>
+<g id="agent-Memory"><title>Memory</title>
+<rect x="285.5" y="611.0" width="185" height="78" rx="12" fill="#ece8f4" stroke="#a193bb" stroke-width="1.75"/>
+<text x="378" y="656.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#473764">Memory</text>
+</g>
+<g data-grantee="Memory"><title>Memory can request inference</title>
+<path d="M291.5 603.5l11.5 11.5 -11.5 11.5 -11.5 -11.5Z" fill="#126961" stroke="#faf9f5" stroke-width="2.8" stroke-linejoin="round"/>
+</g>
+<g id="agent-Continuity"><title>Continuity editor</title>
+<rect x="1258.5" y="777.0" width="185" height="78" rx="12" fill="#ece8f4" stroke="#a193bb" stroke-width="1.75"/>
+<text x="1351" y="822.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#473764">Continuity editor</text>
+</g>
+<g data-grantee="Continuity"><title>Continuity editor can request inference</title>
+<path d="M1264.5 769.5l11.5 11.5 -11.5 11.5 -11.5 -11.5Z" fill="#126961" stroke="#faf9f5" stroke-width="2.8" stroke-linejoin="round"/>
+</g>
+<g id="agent-Director"><title>Literary director</title>
+<rect x="226.5" y="1143.0" width="185" height="78" rx="12" fill="#f5ebd9" stroke="#c9a474" stroke-width="1.75"/>
+<text x="319" y="1188.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#684719">Literary director</text>
+</g>
+<g data-grantee="Director"><title>Literary director can request inference</title>
+<path d="M232.5 1205.5l11.5 11.5 -11.5 11.5 -11.5 -11.5Z" fill="#126961" stroke="#faf9f5" stroke-width="2.8" stroke-linejoin="round"/>
+</g>
+<g id="agent-Prose"><title>Prose writer</title>
+<rect x="885.5" y="777.0" width="185" height="78" rx="12" fill="#f5ebd9" stroke="#c9a474" stroke-width="1.75"/>
+<text x="978" y="822.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#684719">Prose writer</text>
+</g>
+<g data-grantee="Prose"><title>Prose writer can request inference</title>
+<path d="M891.5 769.5l11.5 11.5 -11.5 11.5 -11.5 -11.5Z" fill="#126961" stroke="#faf9f5" stroke-width="2.8" stroke-linejoin="round"/>
+</g>
+<g id="agent-Reviewer"><title>Narrative reviewer</title>
+<rect x="961.5" y="1143.0" width="185" height="78" rx="12" fill="#f5ebd9" stroke="#c9a474" stroke-width="1.75"/>
+<text x="1054" y="1188.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#684719">Narrative reviewer</text>
+</g>
+<g data-grantee="Reviewer"><title>Narrative reviewer can request inference</title>
+<path d="M967.5 1205.5l11.5 11.5 -11.5 11.5 -11.5 -11.5Z" fill="#126961" stroke="#faf9f5" stroke-width="2.8" stroke-linejoin="round"/>
+</g>
+<g id="agent-Journal"><title>Character journal</title>
+<rect x="17.5" y="1419.0" width="185" height="78" rx="12" fill="#e3edf6" stroke="#7297b7" stroke-width="1.75"/>
+<text x="110" y="1464.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#163f63">Character journal</text>
+</g>
+<g data-grantee="Journal"><title>Character journal can request inference</title>
+<path d="M23.5 1411.5l11.5 11.5 -11.5 11.5 -11.5 -11.5Z" fill="#126961" stroke="#faf9f5" stroke-width="2.8" stroke-linejoin="round"/>
+</g>
+<g id="agent-Media"><title>Media director</title>
+<rect x="1033.0" y="361.5" width="174" height="77" rx="12" fill="#ece8f4" stroke="#a193bb" stroke-width="1.75"/>
+<text x="1120" y="406.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#473764">Media director</text>
+</g>
+<g data-grantee="Media"><title>Media director can request inference</title>
+<path d="M1039.0 354.0l11.5 11.5 -11.5 11.5 -11.5 -11.5Z" fill="#126961" stroke="#faf9f5" stroke-width="2.8" stroke-linejoin="round"/>
+</g>
+<g id="agent-Threads"><title>Narrative threads</title>
+<rect x="1508.0" y="1419.5" width="174" height="77" rx="12" fill="#f5ebd9" stroke="#c9a474" stroke-width="1.75"/>
+<text x="1595" y="1464.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#684719">Narrative threads</text>
+</g>
+<g id="agent-Quality"><title>Literary evaluator</title>
+<rect x="563.0" y="1089.5" width="174" height="77" rx="12" fill="#f5ebd9" stroke="#c9a474" stroke-width="1.75"/>
+<text x="650" y="1120.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#684719">Literary</text>
+<text x="650" y="1148.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#684719">evaluator</text>
+</g>
+<g id="agent-Evaluation"><title>Evaluation</title>
+<rect x="851.0" y="29.5" width="174" height="77" rx="12" fill="#e3edf6" stroke="#7297b7" stroke-width="1.75"/>
+<text x="938" y="74.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#163f63">Evaluation</text>
+</g>
+<g id="agent-Author"><title>Authorial integrity</title>
+<rect x="437.0" y="29.5" width="174" height="77" rx="12" fill="#e3edf6" stroke="#7297b7" stroke-width="1.75"/>
+<text x="524" y="60.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#163f63">Authorial</text>
+<text x="524" y="88.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#163f63">integrity</text>
+</g>
+<g id="agent-Optimizer"><title>Performance optimizer</title>
+<rect x="15.0" y="29.5" width="190" height="77" rx="12" fill="#e3edf6" stroke="#7297b7" stroke-width="1.75"/>
+<text x="110" y="60.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#163f63">Performance</text>
+<text x="110" y="88.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#163f63">optimizer</text>
+</g>
+<g id="agent-Opportunities"><title>Narrative opportunities</title>
+<rect x="449.0" y="778.5" width="190" height="77" rx="12" fill="#f5ebd9" stroke="#c9a474" stroke-width="1.75"/>
+<text x="544" y="809.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#684719">Narrative</text>
+<text x="544" y="837.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#684719">opportunities</text>
+</g>
+<g id="agent-Omissions"><title>Omission review</title>
+<rect x="685.0" y="778.5" width="174" height="77" rx="12" fill="#f5ebd9" stroke="#c9a474" stroke-width="1.75"/>
+<text x="772" y="823.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#684719">Omission review</text>
+</g>
+<g id="agent-Emotions"><title>Emotional development</title>
+<rect x="2283.0" y="468.5" width="190" height="77" rx="12" fill="#e0f0eb" stroke="#659e95" stroke-width="1.75"/>
+<text x="2378" y="499.79999999999995" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#154d49">Emotional</text>
+<text x="2378" y="527.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#154d49">development</text>
+</g>
+<g id="agent-Planning"><title>Personal plans</title>
+<rect x="2291.0" y="621.5" width="174" height="77" rx="12" fill="#e0f0eb" stroke="#659e95" stroke-width="1.75"/>
+<text x="2378" y="666.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#154d49">Personal plans</text>
+</g>
+<g id="agent-Irony"><title>Dramatic irony</title>
+<rect x="493.0" y="899.5" width="174" height="77" rx="12" fill="#f5ebd9" stroke="#c9a474" stroke-width="1.75"/>
+<text x="580" y="944.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#684719">Dramatic irony</text>
+</g>
+<g id="agent-Divergence"><title>Divergence manager</title>
+<rect x="487.0" y="1271.5" width="174" height="77" rx="12" fill="#f5ebd9" stroke="#c9a474" stroke-width="1.75"/>
+<text x="574" y="1302.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#684719">Divergence</text>
+<text x="574" y="1330.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#684719">manager</text>
+</g>
+<g id="agent-LongForm"><title>Long-form editor</title>
+<rect x="790.0" y="1036.5" width="174" height="77" rx="12" fill="#f5ebd9" stroke="#c9a474" stroke-width="1.75"/>
+<text x="877" y="1067.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#684719">Long-form</text>
+<text x="877" y="1095.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#684719">editor</text>
+</g>
+<g id="agent-Ending"><title>Ending and epilogue</title>
+<rect x="410.0" y="354.5" width="174" height="77" rx="12" fill="#e3edf6" stroke="#7297b7" stroke-width="1.75"/>
+<text x="497" y="385.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#163f63">Ending and</text>
+<text x="497" y="413.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#163f63">epilogue</text>
+</g>
+<g id="agent-Chronology"><title>Chronology manager</title>
+<rect x="1516.0" y="534.5" width="174" height="77" rx="12" fill="#ece8f4" stroke="#a193bb" stroke-width="1.75"/>
+<text x="1603" y="565.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#473764">Chronology</text>
+<text x="1603" y="593.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#473764">manager</text>
+</g>
+<g id="agent-Causality"><title>Causal reasoning</title>
+<rect x="468.0" y="487.5" width="174" height="77" rx="12" fill="#ece8f4" stroke="#a193bb" stroke-width="1.75"/>
+<text x="555" y="532.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#473764">Causal reasoning</text>
+</g>
+<g id="agent-PersonalEdition"><title>Personal edition manager</title>
+<rect x="176.0" y="1289.5" width="190" height="77" rx="12" fill="#f5ebd9" stroke="#c9a474" stroke-width="1.75"/>
+<text x="271" y="1320.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#684719">Personal edition</text>
+<text x="271" y="1348.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#684719">manager</text>
+</g>
+<g id="agent-Agency"><title>Character agency manager</title>
+<rect x="2283.0" y="774.5" width="190" height="77" rx="12" fill="#e0f0eb" stroke="#659e95" stroke-width="1.75"/>
+<text x="2378" y="805.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#154d49">Character</text>
+<text x="2378" y="833.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#154d49">agency manager</text>
+</g>
+<g id="agent-Propagation"><title>Information propagation</title>
+<rect x="2283.0" y="29.5" width="190" height="77" rx="12" fill="#e0f0eb" stroke="#659e95" stroke-width="1.75"/>
+<text x="2378" y="60.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#154d49">Information</text>
+<text x="2378" y="88.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#154d49">propagation</text>
+</g>
+<g id="agent-Relationships"><title>Relationship history</title>
+<rect x="1757.0" y="29.5" width="174" height="77" rx="12" fill="#e0f0eb" stroke="#659e95" stroke-width="1.75"/>
+<text x="1844" y="60.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#154d49">Relationship</text>
+<text x="1844" y="88.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#154d49">history</text>
+</g>
+<g id="agent-Payoff"><title>Narrative payoff</title>
+<rect x="245.0" y="785.5" width="174" height="77" rx="12" fill="#f5ebd9" stroke="#c9a474" stroke-width="1.75"/>
+<text x="332" y="830.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#684719">Narrative payoff</text>
+</g>
+<g id="agent-Intentions"><title>Reader intention manager</title>
+<rect x="1050.0" y="29.5" width="190" height="77" rx="12" fill="#e3edf6" stroke="#7297b7" stroke-width="1.75"/>
+<text x="1145" y="60.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#163f63">Reader intention</text>
+<text x="1145" y="88.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#163f63">manager</text>
+</g>
+<g id="agent-Interpretation"><title>Actor interpretation</title>
+<rect x="1757.0" y="468.5" width="174" height="77" rx="12" fill="#e0f0eb" stroke="#659e95" stroke-width="1.75"/>
+<text x="1844" y="499.79999999999995" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#154d49">Actor</text>
+<text x="1844" y="527.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#154d49">interpretation</text>
+</g>
+<g id="agent-Expectations"><title>Reader expectations</title>
+<rect x="1757.0" y="621.5" width="174" height="77" rx="12" fill="#e0f0eb" stroke="#659e95" stroke-width="1.75"/>
+<text x="1844" y="652.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#154d49">Reader</text>
+<text x="1844" y="680.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#154d49">expectations</text>
+</g>
+<g id="agent-PeerDialogue"><title>Peer dialogue</title>
+<rect x="2024.0" y="774.5" width="174" height="77" rx="12" fill="#e0f0eb" stroke="#659e95" stroke-width="1.75"/>
+<text x="2111" y="819.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#154d49">Peer dialogue</text>
+</g>
+<g id="agent-ParallelActivity"><title>Parallel activity</title>
+<rect x="2024.0" y="621.5" width="174" height="77" rx="12" fill="#e0f0eb" stroke="#659e95" stroke-width="1.75"/>
+<text x="2111" y="666.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#154d49">Parallel activity</text>
+</g>
+<g id="agent-Resistance"><title>Request assessment</title>
+<rect x="2024.0" y="468.5" width="174" height="77" rx="12" fill="#e0f0eb" stroke="#659e95" stroke-width="1.75"/>
+<text x="2111" y="499.79999999999995" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#154d49">Request</text>
+<text x="2111" y="527.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#154d49">assessment</text>
+</g>
+<g id="agent-Conversation"><title>Conversation state</title>
+<rect x="2024.0" y="29.5" width="174" height="77" rx="12" fill="#e0f0eb" stroke="#659e95" stroke-width="1.75"/>
+<text x="2111" y="60.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#154d49">Conversation</text>
+<text x="2111" y="88.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#154d49">state</text>
+</g>
+<g id="agent-Simulation"><title>Consequence simulation</title>
+<rect x="222.0" y="29.5" width="190" height="77" rx="12" fill="#e3edf6" stroke="#7297b7" stroke-width="1.75"/>
+<text x="317" y="60.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#163f63">Consequence</text>
+<text x="317" y="88.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#163f63">simulation</text>
+</g>
+<g id="agent-Reflection"><title>Reader reflection</title>
+<rect x="644.0" y="29.5" width="174" height="77" rx="12" fill="#e3edf6" stroke="#7297b7" stroke-width="1.75"/>
+<text x="731" y="74.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#163f63">Reader reflection</text>
+</g>
+<g id="agent-Series"><title>Series continuity</title>
+<rect x="1265.0" y="29.5" width="174" height="77" rx="12" fill="#e3edf6" stroke="#7297b7" stroke-width="1.75"/>
+<text x="1352" y="74.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#163f63">Series continuity</text>
+</g>
+<g id="agent-SoundEstimator"><title>Sound mixer</title>
+<rect x="1021.0" y="493.5" width="174" height="77" rx="12" fill="#ece8f4" stroke="#a193bb" stroke-width="1.75"/>
+<text x="1108" y="538.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#473764">Sound mixer</text>
+</g>
+<g id="agent-PhotoEstimator"><title>Photo and inset estimator</title>
+<rect x="1247.0" y="478.5" width="190" height="77" rx="12" fill="#ece8f4" stroke="#a193bb" stroke-width="1.75"/>
+<text x="1342" y="509.79999999999995" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#473764">Photo and</text>
+<text x="1342" y="537.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#473764">inset estimator</text>
+</g>
+<g id="agent-Geography"><title>Geography</title>
+<rect x="1472.0" y="29.5" width="174" height="77" rx="12" fill="#ece8f4" stroke="#a193bb" stroke-width="1.75"/>
+<text x="1559" y="74.8" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#473764">Geography</text>
+</g>
+<rect x="1794" y="905" width="688" height="601" rx="15" fill="#f1f2ef" stroke="#d0d7d8" stroke-width="1.6"/>
+<text x="1826" y="956" text-anchor="start" style="font-family:Georgia, serif; font-size:31px; font-weight:400;letter-spacing:0px" fill="#183650">Handoffs from saved turns</text>
+<text x="1826" y="994" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#536776">The reader reconstructs these links from stored decisions.</text>
+<g data-history="Director.Payoff">
+<path d="M1827 1021 h622" fill="none" stroke="#ced8db" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1828" y="1058" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#162f42">Literary director</text>
+<path d="M2081.00 1051.00 L2174.00 1051.00" fill="none" stroke="#536776" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="2 8"/>
+<path d="M2174.00 1051.00 L2161.00 1045.21 L2161.00 1056.79 Z" fill="#536776" stroke="#536776" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="2204" y="1058" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#162f42">Narrative payoff</text>
+<text x="1828" y="1093" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:19px; font-weight:400;letter-spacing:0px" fill="#536776">Avoid repeating a callback</text>
+</g>
+<g data-history="Journal.Payoff">
+<path d="M1827 1117 h622" fill="none" stroke="#ced8db" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1828" y="1154" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#162f42">Character journal</text>
+<path d="M2081.00 1147.00 L2174.00 1147.00" fill="none" stroke="#536776" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="2 8"/>
+<path d="M2174.00 1147.00 L2161.00 1141.21 L2161.00 1152.79 Z" fill="#536776" stroke="#536776" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="2204" y="1154" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#162f42">Narrative payoff</text>
+<text x="1828" y="1189" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:19px; font-weight:400;letter-spacing:0px" fill="#536776">Allow a reflection to settle</text>
+</g>
+<g data-history="Social.Payoff">
+<path d="M1827 1213 h622" fill="none" stroke="#ced8db" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1828" y="1250" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#162f42">Social reasoning</text>
+<path d="M2081.00 1243.00 L2174.00 1243.00" fill="none" stroke="#536776" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="2 8"/>
+<path d="M2174.00 1243.00 L2161.00 1237.21 L2161.00 1248.79 Z" fill="#536776" stroke="#536776" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="2204" y="1250" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#162f42">Narrative payoff</text>
+<text x="1828" y="1285" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:19px; font-weight:400;letter-spacing:0px" fill="#536776">Check an earlier relationship change</text>
+</g>
+<g data-history="Continuity.LongForm">
+<path d="M1827 1309 h622" fill="none" stroke="#ced8db" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1828" y="1346" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#162f42">Continuity editor</text>
+<path d="M2081.00 1339.00 L2174.00 1339.00" fill="none" stroke="#536776" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="2 8"/>
+<path d="M2174.00 1339.00 L2161.00 1333.21 L2161.00 1344.79 Z" fill="#536776" stroke="#536776" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="2204" y="1346" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#162f42">Long-form editor</text>
+<text x="1828" y="1381" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:19px; font-weight:400;letter-spacing:0px" fill="#536776">Compare the revised passage</text>
+</g>
+<g data-history="World.Causality">
+<path d="M1827 1405 h622" fill="none" stroke="#ced8db" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1828" y="1442" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#162f42">World simulation</text>
+<path d="M2081.00 1435.00 L2174.00 1435.00" fill="none" stroke="#536776" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="2 8"/>
+<path d="M2174.00 1435.00 L2161.00 1429.21 L2161.00 1440.79 Z" fill="#536776" stroke="#536776" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="2204" y="1442" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#162f42">Causal reasoning</text>
+<text x="1828" y="1477" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:19px; font-weight:400;letter-spacing:0px" fill="#536776">Revalidate downstream conditions</text>
+</g>
+</g>
+<path d="M20 1745H2490" fill="none" stroke="#183650" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<g id="inference" transform="translate(0 1745)">
+<text x="20" y="66" text-anchor="start" style="font-family:Georgia, serif; font-size:45px; font-weight:400;letter-spacing:0px" fill="#183650">AI Executor and model routes</text>
+<text x="23" y="105" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:22px; font-weight:400;letter-spacing:0px" fill="#536776">Nine agents can request inference across 15 tasks. Each request needs an allowance for the current reading.</text>
+<path d="M1630.00 32.00 L1630.00 80.00" fill="none" stroke="#355a79" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1630.00 80.00 L1635.79 67.00 L1624.21 67.00 Z" fill="#355a79" stroke="#355a79" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="1651" y="63" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:600;letter-spacing:0px" fill="#162f42">Request</text>
+<path d="M1815.00 80.00 L1815.00 32.00" fill="none" stroke="#126961" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 6"/>
+<path d="M1815.00 32.00 L1809.21 45.00 L1820.79 45.00 Z" fill="#126961" stroke="#126961" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="1838" y="63" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:600;letter-spacing:0px" fill="#162f42">Result to the caller</text>
+<text x="2486" y="63" text-anchor="end" style="font-family:Segoe UI, Arial, sans-serif; font-size:16px; font-weight:600;letter-spacing:2px" fill="#b1273e">02   /   MODEL REQUESTS</text>
+<g id="issuer-ReaderInterpreter" data-grants="InterpretRequest MatchRequest"><title>Reader interpreter · Match the request to a visible choice / Interpret the request in context</title>
+<rect x="20" y="154" width="207" height="157" rx="12" fill="#e3edf6" stroke="#7297b7" stroke-width="1.8"/>
+<path d="M26 146.5l11.5 11.5 -11.5 11.5 -11.5 -11.5Z" fill="#126961" stroke="#faf9f5" stroke-width="2.8" stroke-linejoin="round"/>
+<text x="123.5" y="198.0" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:600;letter-spacing:0px" fill="#163f63">Reader interpreter</text>
+<path d="M38 232h171" fill="none" stroke="#7297b7" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="123.5" y="263" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:19px; font-weight:400;letter-spacing:0px" fill="#162f42">Match locally or</text>
+<text x="123.5" y="290" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:19px; font-weight:400;letter-spacing:0px" fill="#162f42">interpret a request</text>
+</g>
+<g data-job-from="ReaderInterpreter" data-job-to="ReadingWork">
+<path d="M112.50 317.00 L112.50 370.00" fill="none" stroke="#355a79" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M112.50 370.00 L117.71 358.30 L107.29 358.30 Z" fill="#355a79" stroke="#355a79" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M134.50 369.00 L134.50 316.00" fill="none" stroke="#126961" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 6"/>
+<path d="M134.50 316.00 L129.29 327.70 L139.71 327.70 Z" fill="#126961" stroke="#126961" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g id="issuer-Prose" data-grants="ComposeOutcome"><title>Prose writer · Compose the resolved action</title>
+<rect x="243" y="154" width="207" height="157" rx="12" fill="#f5ebd9" stroke="#c9a474" stroke-width="1.8"/>
+<path d="M249 146.5l11.5 11.5 -11.5 11.5 -11.5 -11.5Z" fill="#126961" stroke="#faf9f5" stroke-width="2.8" stroke-linejoin="round"/>
+<text x="346.5" y="198.0" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:600;letter-spacing:0px" fill="#684719">Prose writer</text>
+<path d="M261 232h171" fill="none" stroke="#c9a474" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="346.5" y="263" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:19px; font-weight:400;letter-spacing:0px" fill="#162f42">Draft an action’s</text>
+<text x="346.5" y="290" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:19px; font-weight:400;letter-spacing:0px" fill="#162f42">outcome</text>
+</g>
+<g data-job-from="Prose" data-job-to="ReadingWork">
+<path d="M335.50 317.00 L335.50 370.00" fill="none" stroke="#355a79" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M335.50 370.00 L340.71 358.30 L330.29 358.30 Z" fill="#355a79" stroke="#355a79" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M357.50 369.00 L357.50 316.00" fill="none" stroke="#126961" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 6"/>
+<path d="M357.50 316.00 L352.29 327.70 L362.71 327.70 Z" fill="#126961" stroke="#126961" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g id="issuer-Reviewer" data-grants="CheckBeat CheckCorrection CheckEntry ReviewDraft"><title>Narrative reviewer · Verify the reflection against witnessed events / Verify the proposed corrections / Verify the literary suggestion / Assess the proposed prose</title>
+<rect x="466" y="154" width="207" height="157" rx="12" fill="#f5ebd9" stroke="#c9a474" stroke-width="1.8"/>
+<path d="M472 146.5l11.5 11.5 -11.5 11.5 -11.5 -11.5Z" fill="#126961" stroke="#faf9f5" stroke-width="2.8" stroke-linejoin="round"/>
+<text x="569.5" y="198.0" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:600;letter-spacing:0px" fill="#684719">Narrative reviewer</text>
+<path d="M484 232h171" fill="none" stroke="#c9a474" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="569.5" y="263" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:19px; font-weight:400;letter-spacing:0px" fill="#162f42">Check drafts, edits</text>
+<text x="569.5" y="290" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:19px; font-weight:400;letter-spacing:0px" fill="#162f42">and reflections</text>
+</g>
+<g data-job-from="Reviewer" data-job-to="ReadingWork">
+<path d="M558.50 317.00 L558.50 370.00" fill="none" stroke="#355a79" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M558.50 370.00 L563.71 358.30 L553.29 358.30 Z" fill="#355a79" stroke="#355a79" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M580.50 369.00 L580.50 316.00" fill="none" stroke="#126961" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 6"/>
+<path d="M580.50 316.00 L575.29 327.70 L585.71 327.70 Z" fill="#126961" stroke="#126961" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g id="issuer-Continuity" data-grants="CorrectArrival"><title>Continuity editor · Reconcile the reached passage</title>
+<rect x="689" y="154" width="207" height="157" rx="12" fill="#ece8f4" stroke="#a193bb" stroke-width="1.8"/>
+<path d="M695 146.5l11.5 11.5 -11.5 11.5 -11.5 -11.5Z" fill="#126961" stroke="#faf9f5" stroke-width="2.8" stroke-linejoin="round"/>
+<text x="792.5" y="198.0" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:600;letter-spacing:0px" fill="#473764">Continuity editor</text>
+<path d="M707 232h171" fill="none" stroke="#a193bb" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="792.5" y="263" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:19px; font-weight:400;letter-spacing:0px" fill="#162f42">Propose a passage</text>
+<text x="792.5" y="290" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:19px; font-weight:400;letter-spacing:0px" fill="#162f42">correction</text>
+</g>
+<g data-job-from="Continuity" data-job-to="ReadingWork">
+<path d="M781.50 317.00 L781.50 370.00" fill="none" stroke="#355a79" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M781.50 370.00 L786.71 358.30 L776.29 358.30 Z" fill="#355a79" stroke="#355a79" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M803.50 369.00 L803.50 316.00" fill="none" stroke="#126961" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 6"/>
+<path d="M803.50 316.00 L798.29 327.70 L808.71 327.70 Z" fill="#126961" stroke="#126961" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g id="issuer-Director" data-grants="DirectArrival"><title>Literary director · Consider pacing and earlier choices</title>
+<rect x="912" y="154" width="207" height="157" rx="12" fill="#f5ebd9" stroke="#c9a474" stroke-width="1.8"/>
+<path d="M918 146.5l11.5 11.5 -11.5 11.5 -11.5 -11.5Z" fill="#126961" stroke="#faf9f5" stroke-width="2.8" stroke-linejoin="round"/>
+<text x="1015.5" y="198.0" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:600;letter-spacing:0px" fill="#684719">Literary director</text>
+<path d="M930 232h171" fill="none" stroke="#c9a474" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1015.5" y="263" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:19px; font-weight:400;letter-spacing:0px" fill="#162f42">Guide pacing</text>
+<text x="1015.5" y="290" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:19px; font-weight:400;letter-spacing:0px" fill="#162f42">and emphasis</text>
+</g>
+<g data-job-from="Director" data-job-to="ReadingWork">
+<path d="M1004.50 317.00 L1004.50 370.00" fill="none" stroke="#355a79" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1004.50 370.00 L1009.71 358.30 L999.29 358.30 Z" fill="#355a79" stroke="#355a79" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M1026.50 369.00 L1026.50 316.00" fill="none" stroke="#126961" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 6"/>
+<path d="M1026.50 316.00 L1021.29 327.70 L1031.71 327.70 Z" fill="#126961" stroke="#126961" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g id="issuer-Characters" data-grants="AssessInteraction"><title>Character simulation · Assess witnessed behaviour</title>
+<rect x="1135" y="154" width="207" height="157" rx="12" fill="#e0f0eb" stroke="#659e95" stroke-width="1.8"/>
+<path d="M1141 146.5l11.5 11.5 -11.5 11.5 -11.5 -11.5Z" fill="#126961" stroke="#faf9f5" stroke-width="2.8" stroke-linejoin="round"/>
+<text x="1238.5" y="183.0" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:600;letter-spacing:0px" fill="#154d49">Character</text>
+<text x="1238.5" y="213.0" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:600;letter-spacing:0px" fill="#154d49">simulation</text>
+<path d="M1153 232h171" fill="none" stroke="#659e95" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1238.5" y="263" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:19px; font-weight:400;letter-spacing:0px" fill="#162f42">Assess witnessed</text>
+<text x="1238.5" y="290" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:19px; font-weight:400;letter-spacing:0px" fill="#162f42">behaviour</text>
+</g>
+<g data-job-from="Characters" data-job-to="ReadingWork">
+<path d="M1227.50 317.00 L1227.50 370.00" fill="none" stroke="#355a79" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1227.50 370.00 L1232.71 358.30 L1222.29 358.30 Z" fill="#355a79" stroke="#355a79" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M1249.50 369.00 L1249.50 316.00" fill="none" stroke="#126961" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 6"/>
+<path d="M1249.50 316.00 L1244.29 327.70 L1254.71 327.70 Z" fill="#126961" stroke="#126961" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g id="issuer-Memory" data-grants="RecallInteraction TurnCommittedMemory"><title>Memory · Find a witnessed connection / Check earlier experiences</title>
+<rect x="1358" y="154" width="207" height="157" rx="12" fill="#ece8f4" stroke="#a193bb" stroke-width="1.8"/>
+<path d="M1364 146.5l11.5 11.5 -11.5 11.5 -11.5 -11.5Z" fill="#126961" stroke="#faf9f5" stroke-width="2.8" stroke-linejoin="round"/>
+<text x="1461.5" y="198.0" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:600;letter-spacing:0px" fill="#473764">Memory</text>
+<path d="M1376 232h171" fill="none" stroke="#a193bb" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1461.5" y="263" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:19px; font-weight:400;letter-spacing:0px" fill="#162f42">Find and review</text>
+<text x="1461.5" y="290" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:19px; font-weight:400;letter-spacing:0px" fill="#162f42">connections</text>
+</g>
+<g data-job-from="Memory" data-job-to="ReadingWork">
+<path d="M1450.50 317.00 L1450.50 370.00" fill="none" stroke="#355a79" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1450.50 370.00 L1455.71 358.30 L1445.29 358.30 Z" fill="#355a79" stroke="#355a79" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M1472.50 369.00 L1472.50 316.00" fill="none" stroke="#126961" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 6"/>
+<path d="M1472.50 316.00 L1467.29 327.70 L1477.71 327.70 Z" fill="#126961" stroke="#126961" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g id="issuer-Journal" data-grants="TurnCommittedJournal"><title>Character journal · Reflect on a confirmed decision</title>
+<rect x="1581" y="154" width="207" height="157" rx="12" fill="#e3edf6" stroke="#7297b7" stroke-width="1.8"/>
+<path d="M1587 146.5l11.5 11.5 -11.5 11.5 -11.5 -11.5Z" fill="#126961" stroke="#faf9f5" stroke-width="2.8" stroke-linejoin="round"/>
+<text x="1684.5" y="198.0" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:600;letter-spacing:0px" fill="#163f63">Character journal</text>
+<path d="M1599 232h171" fill="none" stroke="#7297b7" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1684.5" y="263" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:19px; font-weight:400;letter-spacing:0px" fill="#162f42">Write a private</text>
+<text x="1684.5" y="290" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:19px; font-weight:400;letter-spacing:0px" fill="#162f42">reflection</text>
+</g>
+<g data-job-from="Journal" data-job-to="ReadingWork">
+<path d="M1673.50 317.00 L1673.50 370.00" fill="none" stroke="#355a79" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1673.50 370.00 L1678.71 358.30 L1668.29 358.30 Z" fill="#355a79" stroke="#355a79" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M1695.50 369.00 L1695.50 316.00" fill="none" stroke="#126961" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 6"/>
+<path d="M1695.50 316.00 L1690.29 327.70 L1700.71 327.70 Z" fill="#126961" stroke="#126961" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g id="issuer-Media" data-grants="SelectCues Texture"><title>Media director · Direct sound for this page / Refine the approved sound layers</title>
+<rect x="1804" y="154" width="207" height="157" rx="12" fill="#ece8f4" stroke="#a193bb" stroke-width="1.8"/>
+<path d="M1810 146.5l11.5 11.5 -11.5 11.5 -11.5 -11.5Z" fill="#126961" stroke="#faf9f5" stroke-width="2.8" stroke-linejoin="round"/>
+<text x="1907.5" y="198.0" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:600;letter-spacing:0px" fill="#473764">Media director</text>
+<path d="M1822 232h171" fill="none" stroke="#a193bb" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1907.5" y="263" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:19px; font-weight:400;letter-spacing:0px" fill="#162f42">Choose sound cues</text>
+<text x="1907.5" y="290" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:19px; font-weight:400;letter-spacing:0px" fill="#162f42">and textures</text>
+</g>
+<g data-job-from="Media" data-job-to="ReadingWork">
+<path d="M1896.50 317.00 L1896.50 370.00" fill="none" stroke="#355a79" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1896.50 370.00 L1901.71 358.30 L1891.29 358.30 Z" fill="#355a79" stroke="#355a79" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M1918.50 369.00 L1918.50 316.00" fill="none" stroke="#126961" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 6"/>
+<path d="M1918.50 316.00 L1913.29 327.70 L1923.71 327.70 Z" fill="#126961" stroke="#126961" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g id="issuer-Direct">
+<rect x="2034" y="154" width="456" height="157" rx="12" fill="#f3f2ef" stroke="#abb8bf" stroke-width="1.8"/>
+<text x="2262.0" y="188" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:22px; font-weight:600;letter-spacing:0px" fill="#183650">Direct calls outside the agent bus</text>
+<text x="2262.0" y="224" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">World simulation checks item possession.</text>
+<text x="2262.0" y="257" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">Other requests include menu ranking,</text>
+<text x="2262.0" y="284" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">passage studies, wording and expansion.</text>
+</g>
+<g data-job-from="Direct" data-job-to="ReadingWork">
+<path d="M2251.00 317.00 L2251.00 370.00" fill="none" stroke="#355a79" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M2251.00 370.00 L2256.21 358.30 L2245.79 358.30 Z" fill="#355a79" stroke="#355a79" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M2273.00 369.00 L2273.00 316.00" fill="none" stroke="#126961" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 6"/>
+<path d="M2273.00 316.00 L2267.79 327.70 L2278.21 327.70 Z" fill="#126961" stroke="#126961" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g id="flow-ReadingWork">
+<rect x="20" y="375" width="2470" height="77" rx="12" fill="#e8edef" stroke="#a1b5c3" stroke-width="1.6"/>
+<text x="54" y="422" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:25px; font-weight:600;letter-spacing:0px" fill="#183650">ReadingWork.InferAsync</text>
+<text x="454" y="421" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:22px; font-weight:400;letter-spacing:0px" fill="#162f42">Checks the active agent’s allowance and submits the job. Reading settings and the task determine which provider handles it.</text>
+</g>
+<g data-job-from="ReadingWork" data-job-to="AiExecutor">
+<path d="M1244.00 458.00 L1244.00 509.00" fill="none" stroke="#355a79" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1244.00 509.00 L1249.21 497.30 L1238.79 497.30 Z" fill="#355a79" stroke="#355a79" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M1266.00 508.00 L1266.00 457.00" fill="none" stroke="#126961" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 6"/>
+<path d="M1266.00 457.00 L1260.79 468.70 L1271.21 468.70 Z" fill="#126961" stroke="#126961" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g id="flow-AiExecutor">
+<rect x="20" y="514" width="2470" height="102" rx="12" fill="#183650" stroke="#183650" stroke-width="1.6"/>
+<text x="57" y="578" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:37px; font-weight:600;letter-spacing:0px" fill="#ffffff">AI Executor</text>
+<path d="M388 533V597" fill="none" stroke="#7190a6" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1086 533V597" fill="none" stroke="#7190a6" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1742 533V597" fill="none" stroke="#7190a6" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="433" y="554" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:23px; font-weight:600;letter-spacing:0px" fill="#ffffff">Queue by priority</text>
+<text x="433" y="589" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#e1eaf2">Selected turns take priority over background work.</text>
+<text x="1131" y="554" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:23px; font-weight:600;letter-spacing:0px" fill="#ffffff">Run the provider request</text>
+<text x="1131" y="589" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#e1eaf2">Limit concurrent jobs and handle cancellation.</text>
+<text x="1787" y="554" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:23px; font-weight:600;letter-spacing:0px" fill="#ffffff">Return the result privately</text>
+<text x="1787" y="589" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#e1eaf2">Record timing, usage and cost for AI activity.</text>
+</g>
+<g data-job-from="AiExecutor" data-job-to="Local">
+<path d="M287.00 622.00 L287.00 683.00" fill="none" stroke="#355a79" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M287.00 683.00 L292.21 671.30 L281.79 671.30 Z" fill="#355a79" stroke="#355a79" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M309.00 682.00 L309.00 621.00" fill="none" stroke="#126961" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 6"/>
+<path d="M309.00 621.00 L303.79 632.70 L314.21 632.70 Z" fill="#126961" stroke="#126961" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-job-from="AiExecutor" data-job-to="Classification">
+<path d="M870.00 622.00 L870.00 683.00" fill="none" stroke="#355a79" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M870.00 683.00 L875.21 671.30 L864.79 671.30 Z" fill="#355a79" stroke="#355a79" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M892.00 682.00 L892.00 621.00" fill="none" stroke="#126961" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 6"/>
+<path d="M892.00 621.00 L886.79 632.70 L897.21 632.70 Z" fill="#126961" stroke="#126961" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-job-from="AiExecutor" data-job-to="Hosted">
+<path d="M2149.00 622.00 L2149.00 683.00" fill="none" stroke="#355a79" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M2149.00 683.00 L2154.21 671.30 L2143.79 671.30 Z" fill="#355a79" stroke="#355a79" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M2171.00 682.00 L2171.00 621.00" fill="none" stroke="#126961" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 6"/>
+<path d="M2171.00 621.00 L2165.79 632.70 L2176.21 632.70 Z" fill="#126961" stroke="#126961" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g id="flow-Local" data-targets=""><title>Reader and Studio text · Match visible actions, draft prose and review it. An optional gateway coordinates reader jobs. Studio also has its own local client.</title>
+<rect x="20" y="688" width="555" height="155" rx="13" fill="#e2f0eb" stroke="#83ad9d" stroke-width="1.8"/>
+<text x="45" y="728" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:26px; font-weight:600;letter-spacing:0px" fill="#126961">Reader and Studio text</text>
+<text x="45" y="765" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">Match visible actions, draft prose and review it.</text>
+<text x="45" y="794" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">An optional gateway coordinates reader jobs.</text>
+<text x="45" y="823" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">Studio also has its own local client.</text>
+</g>
+<g id="flow-Classification" data-targets=""><title>After a saved turn · Check the review contract and host pressure. Use Phi when forecasts favour it. Otherwise keep the reader model.</title>
+<rect x="605" y="688" width="551" height="155" rx="13" fill="#e2f0eb" stroke="#83ad9d" stroke-width="1.8"/>
+<text x="630" y="728" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:26px; font-weight:600;letter-spacing:0px" fill="#126961">After a saved turn</text>
+<text x="630" y="765" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">Check the review contract and host pressure.</text>
+<text x="630" y="794" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">Use Phi when forecasts favour it.</text>
+<text x="630" y="823" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">Otherwise keep the reader model.</text>
+</g>
+<g id="flow-VectorClient" data-targets=""><title>Semantic search and sound search · The memory and Foley clients request vectors directly from the router. No writing slot is needed for an embedding.</title>
+<rect x="1186" y="688" width="556" height="155" rx="13" fill="#eef2f5" stroke="#a3b8c5" stroke-width="1.8"/>
+<text x="1211" y="728" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:26px; font-weight:600;letter-spacing:0px" fill="#183650">Semantic search and sound search</text>
+<text x="1211" y="765" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">The memory and Foley clients request vectors</text>
+<text x="1211" y="794" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">directly from the router. No writing slot</text>
+<text x="1211" y="823" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">is needed for an embedding.</text>
+</g>
+<g id="flow-Hosted" data-targets=""><title>Hosted inference via OpenRouter · Only authorised hosted requests take this route. A failed local request cannot switch to a paid model. The response returns to the original caller.</title>
+<rect x="1790" y="688" width="700" height="155" rx="13" fill="#eeeaf5" stroke="#a99ac5" stroke-width="1.8"/>
+<text x="1815" y="728" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:26px; font-weight:600;letter-spacing:0px" fill="#473560">Hosted inference via OpenRouter</text>
+<text x="1815" y="765" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">Only authorised hosted requests take this route.</text>
+<text x="1815" y="794" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">A failed local request cannot switch to a paid model.</text>
+<text x="1815" y="823" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">The response returns to the original caller.</text>
+</g>
+<g data-job-from="Local" data-job-to="Router">
+<path d="M287.00 849.00 L287.00 904.00" fill="none" stroke="#355a79" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M287.00 904.00 L292.21 892.30 L281.79 892.30 Z" fill="#355a79" stroke="#355a79" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M309.00 903.00 L309.00 848.00" fill="none" stroke="#126961" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 6"/>
+<path d="M309.00 848.00 L303.79 859.70 L314.21 859.70 Z" fill="#126961" stroke="#126961" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-job-from="Classification" data-job-to="Router">
+<path d="M870.00 849.00 L870.00 904.00" fill="none" stroke="#355a79" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M870.00 904.00 L875.21 892.30 L864.79 892.30 Z" fill="#355a79" stroke="#355a79" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M892.00 903.00 L892.00 848.00" fill="none" stroke="#126961" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 6"/>
+<path d="M892.00 848.00 L886.79 859.70 L897.21 859.70 Z" fill="#126961" stroke="#126961" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-job-from="VectorClient" data-job-to="Router">
+<path d="M1454.00 849.00 L1454.00 904.00" fill="none" stroke="#355a79" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1454.00 904.00 L1459.21 892.30 L1448.79 892.30 Z" fill="#355a79" stroke="#355a79" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M1476.00 903.00 L1476.00 848.00" fill="none" stroke="#126961" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 6"/>
+<path d="M1476.00 848.00 L1470.79 859.70 L1481.21 859.70 Z" fill="#126961" stroke="#126961" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-job-from="Hosted" data-job-to="HostedRoutes">
+<path d="M2149.00 849.00 L2149.00 904.00" fill="none" stroke="#355a79" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M2149.00 904.00 L2154.21 892.30 L2143.79 892.30 Z" fill="#355a79" stroke="#355a79" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M2171.00 903.00 L2171.00 848.00" fill="none" stroke="#126961" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 6"/>
+<path d="M2171.00 848.00 L2165.79 859.70 L2176.21 859.70 Z" fill="#126961" stroke="#126961" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g id="flow-Router">
+<rect x="20" y="909" width="1722" height="104" rx="12" fill="#126961" stroke="#126961" stroke-width="1.6"/>
+<text x="52" y="973" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:33px; font-weight:600;letter-spacing:0px" fill="#ffffff">Bundled llama.cpp router</text>
+<text x="535" y="950" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:24px; font-weight:600;letter-spacing:0px" fill="#ffffff">One authenticated endpoint on this machine</text>
+<text x="535" y="985" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#e1f4ef">Loads verified GGUFs when needed. Active workers keep their leases until a request finishes.</text>
+</g>
+<g data-job-from="Router" data-job-to="Foreground">
+<path d="M287.00 1019.00 L287.00 1072.00" fill="none" stroke="#355a79" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M287.00 1072.00 L292.21 1060.30 L281.79 1060.30 Z" fill="#355a79" stroke="#355a79" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M309.00 1071.00 L309.00 1018.00" fill="none" stroke="#126961" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 6"/>
+<path d="M309.00 1018.00 L303.79 1029.70 L314.21 1029.70 Z" fill="#126961" stroke="#126961" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-job-from="Router" data-job-to="Predictive">
+<path d="M870.00 1019.00 L870.00 1072.00" fill="none" stroke="#355a79" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M870.00 1072.00 L875.21 1060.30 L864.79 1060.30 Z" fill="#355a79" stroke="#355a79" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M892.00 1071.00 L892.00 1018.00" fill="none" stroke="#126961" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 6"/>
+<path d="M892.00 1018.00 L886.79 1029.70 L897.21 1029.70 Z" fill="#126961" stroke="#126961" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g data-job-from="Router" data-job-to="Embedding">
+<path d="M1454.00 1019.00 L1454.00 1072.00" fill="none" stroke="#355a79" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1454.00 1072.00 L1459.21 1060.30 L1448.79 1060.30 Z" fill="#355a79" stroke="#355a79" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M1476.00 1071.00 L1476.00 1018.00" fill="none" stroke="#126961" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 6"/>
+<path d="M1476.00 1018.00 L1470.79 1029.70 L1481.21 1029.70 Z" fill="#126961" stroke="#126961" stroke-width="1.2" stroke-linejoin="round"/>
+</g>
+<g id="flow-Foreground" data-targets=""><title>Qwen 3.5 9B · Writes passages and interprets actions. Studio can switch an idle worker to Astrea or Gemma. Qwen 4 is also selectable. Only this worker can add reader slots.</title>
+<rect x="20" y="1077" width="555" height="224" rx="13" fill="#e2f0eb" stroke="#83ad9d" stroke-width="1.8"/>
+<text x="45" y="1111" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:16px; font-weight:600;letter-spacing:1.6px" fill="#126961">FOREGROUND   /   GPU FIT</text>
+<text x="45" y="1149" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:26px; font-weight:600;letter-spacing:0px" fill="#126961">Qwen 3.5 9B</text>
+<text x="45" y="1186" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">Writes passages and interprets actions.</text>
+<text x="45" y="1215" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">Studio can switch an idle worker to Astrea</text>
+<text x="45" y="1244" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">or Gemma. Qwen 4 is also selectable.</text>
+<text x="45" y="1273" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">Only this worker can add reader slots.</text>
+</g>
+<g id="flow-Predictive" data-targets=""><title>Phi-4 Mini · Classifies eligible profile and memory checks. The executor can warm it before a review. A reader selection cancels speculative work. Reader prose stays on the writing model.</title>
+<rect x="605" y="1077" width="551" height="224" rx="13" fill="#e2f0eb" stroke="#83ad9d" stroke-width="1.8"/>
+<text x="630" y="1111" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:16px; font-weight:600;letter-spacing:1.6px" fill="#126961">PREDICTIVE   /   CPU</text>
+<text x="630" y="1149" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:26px; font-weight:600;letter-spacing:0px" fill="#126961">Phi-4 Mini</text>
+<text x="630" y="1186" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">Classifies eligible profile and memory checks.</text>
+<text x="630" y="1215" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">The executor can warm it before a review.</text>
+<text x="630" y="1244" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">A reader selection cancels speculative work.</text>
+<text x="630" y="1273" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">Reader prose stays on the writing model.</text>
+</g>
+<g id="flow-Embedding" data-targets=""><title>BGE-M3 · Turns eligible passages and sound descriptions into vectors for similarity search. Cached vectors retain the model identity and pooling method.</title>
+<rect x="1186" y="1077" width="556" height="224" rx="13" fill="#e2f0eb" stroke="#83ad9d" stroke-width="1.8"/>
+<text x="1211" y="1111" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:16px; font-weight:600;letter-spacing:1.6px" fill="#126961">EMBEDDINGS   /   CPU</text>
+<text x="1211" y="1149" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:26px; font-weight:600;letter-spacing:0px" fill="#126961">BGE-M3</text>
+<text x="1211" y="1186" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">Turns eligible passages and sound descriptions</text>
+<text x="1211" y="1215" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">into vectors for similarity search.</text>
+<text x="1211" y="1244" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">Cached vectors retain the model identity</text>
+<text x="1211" y="1273" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">and pooling method.</text>
+</g>
+<g id="flow-HostedRoutes" data-targets=""><title>Selected reading model · Writes prose, reasons about the current passage and matches eligible actions. The media director may also request a sound plan.</title>
+<rect x="1790" y="909" width="700" height="163" rx="13" fill="#eeeaf5" stroke="#a99ac5" stroke-width="1.8"/>
+<text x="1815" y="949" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:26px; font-weight:600;letter-spacing:0px" fill="#473560">Selected reading model</text>
+<text x="1815" y="986" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">Writes prose, reasons about the current passage and</text>
+<text x="1815" y="1016" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">matches eligible actions. The media director may</text>
+<text x="1815" y="1046" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">also request a sound plan.</text>
+</g>
+<g id="flow-Specialists" data-targets=""><title>Specialist routes · Wording and expansion have separate permissions. Provider access and budget are checked for each task. Drafts for unselected choices stay local.</title>
+<rect x="1790" y="1117" width="700" height="184" rx="13" fill="#eeeaf5" stroke="#a99ac5" stroke-width="1.8"/>
+<text x="1815" y="1157" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:26px; font-weight:600;letter-spacing:0px" fill="#473560">Specialist routes</text>
+<text x="1815" y="1194" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">Wording and expansion have separate permissions.</text>
+<text x="1815" y="1224" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">Provider access and budget are checked for each task.</text>
+<text x="1815" y="1254" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">Drafts for unselected choices stay local.</text>
+</g>
+<path d="M1790 764 H1767 V1205 H1783" fill="none" stroke="#355a79" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1785.00 1205.00 L1773.95 1200.08 L1773.95 1209.92 Z" fill="#355a79" stroke="#355a79" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="25" y="1348" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:22px; font-weight:400;letter-spacing:0px" fill="#536776">Three workers are available on eligible hosts with at least 24 GiB of RAM. Smaller hosts default to two. The models shown are deployment defaults.</text>
+<path d="M20 1390H2490" fill="none" stroke="#183650" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="22" y="1459" text-anchor="start" style="font-family:Georgia, serif; font-size:45px; font-weight:400;letter-spacing:0px" fill="#183650">Delivery and recovery</text>
+<text x="23" y="1502" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:22px; font-weight:400;letter-spacing:0px" fill="#536776">The agent bus, the saved review queue and the process supervisor handle different failures.</text>
+<text x="2485" y="1451" text-anchor="end" style="font-family:Segoe UI, Arial, sans-serif; font-size:17px; font-weight:600;letter-spacing:2px" fill="#b1273e">03   /   SUPERVISION</text>
+<g id="flow-Recovery0" data-targets=""><title>Agent bus · Checks deadlines, progress and memory pressure. Only 17 read-only routes may retry once. Model calls and notifications do not inherit that retry.</title>
+<rect x="20" y="1540" width="800" height="230" rx="13" fill="#eef2f5" stroke="#a3b8c5" stroke-width="1.8"/>
+<text x="45" y="1574" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:16px; font-weight:600;letter-spacing:1.6px" fill="#183650">01   /   IN-PROCESS</text>
+<text x="45" y="1612" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:26px; font-weight:600;letter-spacing:0px" fill="#183650">Agent bus</text>
+<text x="45" y="1649" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">Checks deadlines, progress and memory pressure.</text>
+<text x="45" y="1679" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">Only 17 read-only routes may retry once.</text>
+<text x="45" y="1709" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">Model calls and notifications do not inherit that retry.</text>
+</g>
+<path d="M184.00 1604.00 L230.00 1604.00" fill="none" stroke="#355a79" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M230.00 1604.00 L217.65 1598.50 L217.65 1609.50 Z" fill="#355a79" stroke="#355a79" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="244.0" y="1612" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:25px; font-weight:600;letter-spacing:0px" fill="#183650">Agent supervisor</text>
+<g id="flow-Recovery1" data-targets=""><title>Committed review · Leases and checkpoints retain authorised profile, journal and memory work across interruptions. A resumed review checks the owner and revision.</title>
+<rect x="855" y="1540" width="800" height="230" rx="13" fill="#f6ecda" stroke="#cfaa75" stroke-width="1.8"/>
+<text x="880" y="1574" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:16px; font-weight:600;letter-spacing:1.6px" fill="#784a12">02   /   PERSISTED</text>
+<text x="880" y="1612" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:26px; font-weight:600;letter-spacing:0px" fill="#784a12">Committed review</text>
+<text x="880" y="1649" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">Leases and checkpoints retain authorised profile,</text>
+<text x="880" y="1679" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">journal and memory work across interruptions.</text>
+<text x="880" y="1709" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">A resumed review checks the owner and revision.</text>
+</g>
+<path d="M1117.00 1604.00 L1163.00 1604.00" fill="none" stroke="#355a79" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1163.00 1604.00 L1150.65 1598.50 L1150.65 1609.50 Z" fill="#355a79" stroke="#355a79" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="1177.0" y="1612" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:25px; font-weight:600;letter-spacing:0px" fill="#183650">PostgreSQL delivery records</text>
+<g id="flow-Recovery2" data-targets=""><title>Host heartbeat · Restarts a verified host after a confirmed exit. A timeout alone is a health warning. Failed model loads can retry without replaying a submitted prompt.</title>
+<rect x="1690" y="1540" width="800" height="230" rx="13" fill="#eeeaf5" stroke="#a99ac5" stroke-width="1.8"/>
+<text x="1715" y="1574" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:16px; font-weight:600;letter-spacing:1.6px" fill="#473560">03   /   OPERATING SYSTEM</text>
+<text x="1715" y="1612" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:26px; font-weight:600;letter-spacing:0px" fill="#473560">Host heartbeat</text>
+<text x="1715" y="1649" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">Restarts a verified host after a confirmed exit.</text>
+<text x="1715" y="1679" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">A timeout alone is a health warning. Failed model</text>
+<text x="1715" y="1709" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">loads can retry without replaying a submitted prompt.</text>
+</g>
+<path d="M1911.02 1604.00 L1957.02 1604.00" fill="none" stroke="#355a79" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1957.02 1604.00 L1944.67 1598.50 L1944.67 1609.50 Z" fill="#355a79" stroke="#355a79" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="1971.015625" y="1612" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:25px; font-weight:600;letter-spacing:0px" fill="#183650">Windows supervisor</text>
+<text x="20" y="1820" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:22px; font-weight:400;letter-spacing:0px" fill="#536776">The AI Executor uses forecasts to adjust capacity. The story engine checks which actions are legal before the reader commits a turn.</text>
+</g>
+<g id="ml" transform="translate(0 3610)">
+<path d="M20 5H2490" fill="none" stroke="#183650" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="22" y="74" text-anchor="start" style="font-family:Georgia, serif; font-size:45px; font-weight:400;letter-spacing:0px" fill="#183650">What Numa learns</text>
+<text x="23" y="117" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:22px; font-weight:400;letter-spacing:0px" fill="#536776">36 prediction targets across seven jobs. A forecast can guide a decision. It cannot change the story or grant permission.</text>
+<text x="2485" y="66" text-anchor="end" style="font-family:Segoe UI, Arial, sans-serif; font-size:17px; font-weight:600;letter-spacing:2px" fill="#b1273e">04   /   INTERNAL MACHINE LEARNING</text>
+<g id="flow-Outcomes" data-targets=""><title>Measured outcomes · Agents record numeric features, observed results and timing. Training excludes story text.</title>
+<rect x="20" y="163" width="465" height="193" rx="13" fill="#eef2f5" stroke="#a3b8c5" stroke-width="1.8"/>
+<text x="45" y="203" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:26px; font-weight:600;letter-spacing:0px" fill="#183650">Measured outcomes</text>
+<text x="45" y="240" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">Agents record numeric features,</text>
+<text x="45" y="270" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">observed results and timing.</text>
+<text x="45" y="300" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">Training excludes story text.</text>
+</g>
+<g id="flow-Training" data-targets=""><title>ML.NET and AutoML · Tune SDCA, FastTree and LightGBM. Compare logistic models and LambdaMART where applicable.</title>
+<rect x="521" y="163" width="465" height="193" rx="13" fill="#e2f0eb" stroke="#83ad9d" stroke-width="1.8"/>
+<text x="546" y="203" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:26px; font-weight:600;letter-spacing:0px" fill="#126961">ML.NET and AutoML</text>
+<text x="546" y="240" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">Tune SDCA, FastTree and LightGBM.</text>
+<text x="546" y="270" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">Compare logistic models and</text>
+<text x="546" y="300" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">LambdaMART where applicable.</text>
+</g>
+<path d="M488.00 263.00 L516.00 263.00" fill="none" stroke="#355a79" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M516.00 263.00 L503.65 257.50 L503.65 268.50 Z" fill="#355a79" stroke="#355a79" stroke-width="1.2" stroke-linejoin="round"/>
+<g id="flow-Evaluation" data-targets=""><title>Validation · Test on held-out evidence. Score new outcomes in shadow before promoting a candidate.</title>
+<rect x="1022" y="163" width="465" height="193" rx="13" fill="#e2f0eb" stroke="#83ad9d" stroke-width="1.8"/>
+<text x="1047" y="203" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:26px; font-weight:600;letter-spacing:0px" fill="#126961">Validation</text>
+<text x="1047" y="240" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">Test on held-out evidence.</text>
+<text x="1047" y="270" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">Score new outcomes in shadow</text>
+<text x="1047" y="300" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">before promoting a candidate.</text>
+</g>
+<path d="M989.00 263.00 L1017.00 263.00" fill="none" stroke="#355a79" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1017.00 263.00 L1004.65 257.50 L1004.65 268.50 Z" fill="#355a79" stroke="#355a79" stroke-width="1.2" stroke-linejoin="round"/>
+<g id="flow-Versions" data-targets=""><title>PostgreSQL · Save the versioned model and its evaluation. Activate atomically or roll back when quality drifts.</title>
+<rect x="1523" y="163" width="465" height="193" rx="13" fill="#f6ecda" stroke="#cfaa75" stroke-width="1.8"/>
+<text x="1548" y="203" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:26px; font-weight:600;letter-spacing:0px" fill="#784a12">PostgreSQL</text>
+<text x="1548" y="240" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">Save the versioned model and</text>
+<text x="1548" y="270" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">its evaluation. Activate atomically</text>
+<text x="1548" y="300" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">or roll back when quality drifts.</text>
+</g>
+<path d="M1490.00 263.00 L1518.00 263.00" fill="none" stroke="#355a79" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1518.00 263.00 L1505.65 257.50 L1505.65 268.50 Z" fill="#355a79" stroke="#355a79" stroke-width="1.2" stroke-linejoin="round"/>
+<g id="flow-Scoring" data-targets=""><title>Forecast service · Use the active scoring snapshot. If the evidence is weak, fall back to the baseline rules.</title>
+<rect x="2024" y="163" width="465" height="193" rx="13" fill="#eef2f5" stroke="#a3b8c5" stroke-width="1.8"/>
+<text x="2049" y="203" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:26px; font-weight:600;letter-spacing:0px" fill="#183650">Forecast service</text>
+<text x="2049" y="240" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">Use the active scoring snapshot.</text>
+<text x="2049" y="270" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">If the evidence is weak, fall back</text>
+<text x="2049" y="300" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">to the baseline rules.</text>
+</g>
+<path d="M1991.00 263.00 L2019.00 263.00" fill="none" stroke="#355a79" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M2019.00 263.00 L2006.65 257.50 L2006.65 268.50 Z" fill="#355a79" stroke="#355a79" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M2250 162 V140 H250 V157" fill="none" stroke="#126961" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 7"/>
+<path d="M250.00 159.00 L254.34 149.25 L245.66 149.25 Z" fill="#126961" stroke="#126961" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="1012" y="122" width="478" height="34" rx="0" fill="#faf9f5" stroke="none" stroke-width="1.6"/>
+<text x="1251" y="148" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:19px; font-weight:600;letter-spacing:0px" fill="#126961">Actual outcomes inform the next training cycle</text>
+<path d="M2250.00 358.00 L2250.00 399.00" fill="none" stroke="#126961" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 6"/>
+<path d="M2250.00 399.00 L2255.50 386.65 L2244.50 386.65 Z" fill="#126961" stroke="#126961" stroke-width="1.2" stroke-linejoin="round"/>
+<g id="flow-Blend">
+<rect x="20" y="402" width="2470" height="142" rx="13" fill="#183650" stroke="#183650" stroke-width="1.6"/>
+<text x="48" y="448" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#9ccfc8">01</text>
+<text x="96" y="448" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:27px; font-weight:600;letter-spacing:0px" fill="#ffffff">Global model</text>
+<text x="48" y="485" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#edf5fa">Start with the active model for each task.</text>
+<text x="48" y="516" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:18px; font-weight:400;letter-spacing:0px" fill="#d4e5ef">36 targets include 10 numerical forecasts, 3 rankings and 23 yes/no predictions.</text>
+<path d="M861 427 V520" fill="none" stroke="#7595ab" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="887" y="448" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#9ccfc8">02</text>
+<text x="935" y="448" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:27px; font-weight:600;letter-spacing:0px" fill="#ffffff">Reader history</text>
+<text x="887" y="485" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#edf5fa">Up to 16 other accessible readings inform five tasks.</text>
+<text x="887" y="516" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:18px; font-weight:400;letter-spacing:0px" fill="#d4e5ef">Choice ranking, draft reuse, thread interest and pacing can transfer.</text>
+<path d="M1650 427 V520" fill="none" stroke="#7595ab" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1676" y="448" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#9ccfc8">03</text>
+<text x="1724" y="448" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:27px; font-weight:600;letter-spacing:0px" fill="#ffffff">Current reading</text>
+<text x="1676" y="485" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#edf5fa">Nine tasks use evidence tied to the current reading GUID.</text>
+<text x="1676" y="516" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:18px; font-weight:400;letter-spacing:0px" fill="#d4e5ef">It also informs motivation, emotion, relationships and thread priority.</text>
+</g>
+<path d="M1255 545V571 M187 571 H2323" fill="none" stroke="#126961" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 6"/>
+<path d="M187.00 571.00 L187.00 603.00" fill="none" stroke="#126961" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 6"/>
+<path d="M187.00 603.00 L192.50 590.65 L181.50 590.65 Z" fill="#126961" stroke="#126961" stroke-width="1.2" stroke-linejoin="round"/>
+<g id="flow-TargetExecution" data-targets="RequestDuration QueueWait TokenDemand StartupOverhead VramPressure AgentWorkload ProviderFailure DraftRevision ModelQuality"><title>RequestDuration QueueWait TokenDemand StartupOverhead VramPressure AgentWorkload ProviderFailure DraftRevision ModelQuality</title>
+<rect x="20" y="608" width="334" height="338" rx="12" fill="#eef2f5" stroke="#a3b8c5" stroke-width="1.6"/>
+<text x="42" y="645" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:16px; font-weight:600;letter-spacing:1.3px" fill="#183650">09   TARGETS</text>
+<text x="42" y="685" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:25px; font-weight:600;letter-spacing:0px" fill="#183650">AI Executor</text>
+<text x="42" y="724" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">Predict time, queue delay,</text>
+<text x="42" y="753" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">tokens, startup, VRAM and</text>
+<text x="42" y="782" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">load. Estimate failure,</text>
+<text x="42" y="811" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">revision and quality.</text>
+<path d="M42 844 h290" fill="none" stroke="#a3b8c5" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="42" y="883" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#183650">Choose a route and</text>
+<text x="42" y="912" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#183650">limit concurrent jobs.</text>
+</g>
+<path d="M543.00 571.00 L543.00 603.00" fill="none" stroke="#126961" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 6"/>
+<path d="M543.00 603.00 L548.50 590.65 L537.50 590.65 Z" fill="#126961" stroke="#126961" stroke-width="1.2" stroke-linejoin="round"/>
+<g id="flow-TargetPrefetch" data-targets="DraftDuration Choice ResourcePressure DraftReuse ChoiceDuration ChoiceApproval ContextChoice"><title>DraftDuration Choice ResourcePressure DraftReuse ChoiceDuration ChoiceApproval ContextChoice</title>
+<rect x="376" y="608" width="334" height="338" rx="12" fill="#eef2f5" stroke="#a3b8c5" stroke-width="1.6"/>
+<text x="398" y="645" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:16px; font-weight:600;letter-spacing:1.3px" fill="#183650">07   TARGETS</text>
+<text x="398" y="685" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:25px; font-weight:600;letter-spacing:0px" fill="#183650">Choice prefetch</text>
+<text x="398" y="724" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">Rank visible choices by</text>
+<text x="398" y="753" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">context, likely reuse,</text>
+<text x="398" y="782" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">timing, approval and</text>
+<text x="398" y="811" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">resource pressure.</text>
+<path d="M398 844 h290" fill="none" stroke="#a3b8c5" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="398" y="883" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#183650">Prepare likely choices</text>
+<text x="398" y="912" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#183650">while the reader reads.</text>
+</g>
+<path d="M899.00 571.00 L899.00 603.00" fill="none" stroke="#126961" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 6"/>
+<path d="M899.00 603.00 L904.50 590.65 L893.50 590.65 Z" fill="#126961" stroke="#126961" stroke-width="1.2" stroke-linejoin="round"/>
+<g id="flow-TargetRecovery" data-targets="AgentFailure AgentLatency AgentMemoryPressure AgentRetrySuccess AgentRecoveryTime AgentTransferRisk"><title>AgentFailure AgentLatency AgentMemoryPressure AgentRetrySuccess AgentRecoveryTime AgentTransferRisk</title>
+<rect x="732" y="608" width="334" height="338" rx="12" fill="#f8ebe9" stroke="#c98189" stroke-width="1.6"/>
+<text x="754" y="645" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:16px; font-weight:600;letter-spacing:1.3px" fill="#922842">06   TARGETS</text>
+<text x="754" y="685" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:25px; font-weight:600;letter-spacing:0px" fill="#922842">Agent health</text>
+<text x="754" y="724" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">Estimate failures, delay,</text>
+<text x="754" y="753" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">memory pressure, retry</text>
+<text x="754" y="782" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">success, recovery time</text>
+<text x="754" y="811" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">and transfer risk.</text>
+<path d="M754 844 h290" fill="none" stroke="#c98189" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="754" y="883" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#922842">Set deadlines and flag</text>
+<text x="754" y="912" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#922842">fragile handoffs.</text>
+</g>
+<path d="M1255.00 571.00 L1255.00 603.00" fill="none" stroke="#126961" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 6"/>
+<path d="M1255.00 603.00 L1260.50 590.65 L1249.50 590.65 Z" fill="#126961" stroke="#126961" stroke-width="1.2" stroke-linejoin="round"/>
+<g id="flow-TargetPeople" data-targets="CharacterResponse CharacterMotivation EmotionalResponse RelationshipChange"><title>CharacterResponse CharacterMotivation EmotionalResponse RelationshipChange</title>
+<rect x="1088" y="608" width="334" height="338" rx="12" fill="#e2f0eb" stroke="#83ad9d" stroke-width="1.6"/>
+<text x="1110" y="645" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:16px; font-weight:600;letter-spacing:1.3px" fill="#126961">04   TARGETS</text>
+<text x="1110" y="685" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:25px; font-weight:600;letter-spacing:0px" fill="#126961">Character behaviour</text>
+<text x="1110" y="724" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">Estimate likely replies,</text>
+<text x="1110" y="753" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">motives, emotional</text>
+<text x="1110" y="782" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">responses and changes</text>
+<text x="1110" y="811" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">in relationships.</text>
+<path d="M1110 844 h290" fill="none" stroke="#83ad9d" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1110" y="883" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#126961">Guide character and</text>
+<text x="1110" y="912" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#126961">social assessments.</text>
+</g>
+<path d="M1611.00 571.00 L1611.00 603.00" fill="none" stroke="#126961" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 6"/>
+<path d="M1611.00 603.00 L1616.50 590.65 L1605.50 590.65 Z" fill="#126961" stroke="#126961" stroke-width="1.2" stroke-linejoin="round"/>
+<g id="flow-TargetNarrative" data-targets="ThreadImportance ThreadInterest CallbackTiming Pacing"><title>ThreadImportance ThreadInterest CallbackTiming Pacing</title>
+<rect x="1444" y="608" width="334" height="338" rx="12" fill="#f6ecda" stroke="#cfaa75" stroke-width="1.6"/>
+<text x="1466" y="645" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:16px; font-weight:600;letter-spacing:1.3px" fill="#784a12">04   TARGETS</text>
+<text x="1466" y="685" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:25px; font-weight:600;letter-spacing:0px" fill="#784a12">Narrative timing</text>
+<text x="1466" y="724" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">Estimate thread priority,</text>
+<text x="1466" y="753" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">reader interest, when to</text>
+<text x="1466" y="782" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">return to an earlier event</text>
+<text x="1466" y="811" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">and how fast to proceed.</text>
+<path d="M1466 844 h290" fill="none" stroke="#cfaa75" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1466" y="883" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#784a12">Guide pacing and</text>
+<text x="1466" y="912" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#784a12">choose callbacks.</text>
+</g>
+<path d="M1967.00 571.00 L1967.00 603.00" fill="none" stroke="#126961" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 6"/>
+<path d="M1967.00 603.00 L1972.50 590.65 L1961.50 590.65 Z" fill="#126961" stroke="#126961" stroke-width="1.2" stroke-linejoin="round"/>
+<g id="flow-TargetReview" data-targets="DraftRejection ProseRepetition DialogueRepetition VoiceConsistency"><title>DraftRejection ProseRepetition DialogueRepetition VoiceConsistency</title>
+<rect x="1800" y="608" width="334" height="338" rx="12" fill="#f6ecda" stroke="#cfaa75" stroke-width="1.6"/>
+<text x="1822" y="645" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:16px; font-weight:600;letter-spacing:1.3px" fill="#784a12">04   TARGETS</text>
+<text x="1822" y="685" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:25px; font-weight:600;letter-spacing:0px" fill="#784a12">Writing review</text>
+<text x="1822" y="724" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">Detect rejection risk,</text>
+<text x="1822" y="753" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">repeated prose or speech</text>
+<text x="1822" y="782" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">and changes in the</text>
+<text x="1822" y="811" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">character’s voice.</text>
+<path d="M1822 844 h290" fill="none" stroke="#cfaa75" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1822" y="883" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#784a12">Decide which drafts</text>
+<text x="1822" y="912" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#784a12">need closer review.</text>
+</g>
+<path d="M2323.00 571.00 L2323.00 603.00" fill="none" stroke="#126961" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 6"/>
+<path d="M2323.00 603.00 L2328.50 590.65 L2317.50 590.65 Z" fill="#126961" stroke="#126961" stroke-width="1.2" stroke-linejoin="round"/>
+<g id="flow-TargetContinuity" data-targets="MemoryRelevance ContinuityRisk"><title>MemoryRelevance ContinuityRisk</title>
+<rect x="2156" y="608" width="334" height="338" rx="12" fill="#eeeaf5" stroke="#a99ac5" stroke-width="1.6"/>
+<text x="2178" y="645" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:16px; font-weight:600;letter-spacing:1.3px" fill="#473560">02   TARGETS</text>
+<text x="2178" y="685" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:25px; font-weight:600;letter-spacing:0px" fill="#473560">Story memory</text>
+<text x="2178" y="724" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">Rank earlier evidence</text>
+<text x="2178" y="753" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">by relevance and flag</text>
+<text x="2178" y="782" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">a possible continuity</text>
+<text x="2178" y="811" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">error in a new passage.</text>
+<path d="M2178 844 h290" fill="none" stroke="#a99ac5" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="2178" y="883" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#473560">Select memories and</text>
+<text x="2178" y="912" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#473560">prioritise corrections.</text>
+</g>
+<text x="21" y="1016" text-anchor="start" style="font-family:Georgia, serif; font-size:34px; font-weight:400;letter-spacing:0px" fill="#183650">Other local signals</text>
+<text x="2486" y="1012" text-anchor="end" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#536776">Timing, routing, recommendations and action matching use additional local methods.</text>
+<g id="flow-Series" data-targets=""><title>SSA timing forecasts · Estimate reading intervals, flag unusual delays and bound the time available for prefetch.</title>
+<rect x="20" y="1054" width="598" height="132" rx="13" fill="#eef2f5" stroke="#a3b8c5" stroke-width="1.8"/>
+<text x="45" y="1094" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:26px; font-weight:600;letter-spacing:0px" fill="#183650">SSA timing forecasts</text>
+<text x="45" y="1131" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">Estimate reading intervals, flag unusual delays</text>
+<text x="45" y="1160" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">and bound the time available for prefetch.</text>
+</g>
+<g id="flow-Route" data-targets=""><title>Contextual bandit · Use observed outcomes to choose between eligible fast and deep routes.</title>
+<rect x="644" y="1054" width="598" height="132" rx="13" fill="#eef2f5" stroke="#a3b8c5" stroke-width="1.8"/>
+<text x="669" y="1094" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:26px; font-weight:600;letter-spacing:0px" fill="#183650">Contextual bandit</text>
+<text x="669" y="1131" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">Use observed outcomes to choose between</text>
+<text x="669" y="1160" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">eligible fast and deep routes.</text>
+</g>
+<g id="flow-Taste" data-targets=""><title>Reader preferences · Group similar reading patterns to personalise bookshelf recommendations.</title>
+<rect x="1268" y="1054" width="598" height="132" rx="13" fill="#eef2f5" stroke="#a3b8c5" stroke-width="1.8"/>
+<text x="1293" y="1094" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:26px; font-weight:600;letter-spacing:0px" fill="#183650">Reader preferences</text>
+<text x="1293" y="1131" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">Group similar reading patterns to personalise</text>
+<text x="1293" y="1160" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">bookshelf recommendations.</text>
+</g>
+<g id="flow-Ranker" data-targets=""><title>Optional action ranker · Compare typed requests with eligible choices before asking a local language model.</title>
+<rect x="1892" y="1054" width="598" height="132" rx="13" fill="#eef2f5" stroke="#a3b8c5" stroke-width="1.8"/>
+<text x="1917" y="1094" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:26px; font-weight:600;letter-spacing:0px" fill="#183650">Optional action ranker</text>
+<text x="1917" y="1131" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">Compare typed requests with eligible choices</text>
+<text x="1917" y="1160" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">before asking a local language model.</text>
+</g>
+<text x="20" y="1238" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#536776">ML.NET may use a different model for each target. Until a candidate passes validation, Numa uses its existing decision rules.</text>
+<text x="2486" y="1238" text-anchor="end" style="font-family:Segoe UI, Arial, sans-serif; font-size:16px; font-weight:600;letter-spacing:2px" fill="#b1273e">NUMA   /   DECISION SYSTEMS</text>
+</g>
+</g></svg>

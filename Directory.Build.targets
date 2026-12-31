@@ -1,0 +1,28 @@
+<Project>
+  <!-- The inference deployment owns the runtime. Publishing a reader,
+       Studio or worker update must not produce another server by default. -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Numa.Web' or '$(MSBuildProjectName)' == 'Numa.BookStudio' or
+                            '$(MSBuildProjectName)' == 'Numa.Inference' or '$(MSBuildProjectName)' == 'Numa.Worker'">
+    <NumaBundleLlama Condition="'$(MSBuildProjectName)' == 'Numa.Inference' and '$(NumaBundleLlama)' == '' and ('$(RuntimeIdentifier)' == 'win-x64' or
+       ('$(RuntimeIdentifier)' == '' and '$(OS)' == 'Windows_NT'))">true</NumaBundleLlama>
+    <NumaBundleLlama Condition="'$(NumaBundleLlama)' == ''">false</NumaBundleLlama>
+  </PropertyGroup>
+  <Target Name="PublishNumaLlama" AfterTargets="ComputeFilesToPublish" Condition="'$(NumaBundleLlama)' == 'true'">
+    <PropertyGroup>
+      <_NumaRoot>$(MSBuildThisFileDirectory)</_NumaRoot>
+    </PropertyGroup>
+    <Error Condition="!Exists('$(_NumaRoot)dependencies/llama.cpp/win-x64/llama-server.exe')"
+           Text="Missing bundled llama.cpp launcher. Check the release inventory, Git LFS and Windows security history. Publishing cannot continue without the verified bundle." />
+    <Exec Condition="'$(OS)' == 'Windows_NT'"
+          Command="pwsh -NonInteractive -NoProfile -File &quot;$(_NumaRoot)scripts/Numa-Models.ps1&quot; VerifyRuntime" />
+    <ItemGroup>
+      <_NumaRuntime Include="$(_NumaRoot)dependencies/llama.cpp/win-x64/*;$(_NumaRoot)dependencies/llama.cpp/LICENSE-llama.cpp;$(_NumaRoot)dependencies/llama.cpp/NOTICE.md" />
+      <_NumaRuntime Include="$(_NumaRoot)scripts/Start-Local.ps1;$(_NumaRoot)scripts/Numa-DataPath.ps1;$(_NumaRoot)scripts/Numa-Reader.ps1;$(_NumaRoot)scripts/Numa-Supervision.ps1;$(_NumaRoot)scripts/Watch-Numa.ps1;$(_NumaRoot)scripts/Numa-Models.ps1;$(_NumaRoot)scripts/Numa-Llama.ps1;$(_NumaRoot)scripts/Measure-NumaWorkers.ps1" />
+      <ResolvedFileToPublish Include="@(_NumaRuntime)">
+        <RelativePath>$([MSBuild]::MakeRelative('$(_NumaRoot)', '%(_NumaRuntime.FullPath)'))</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+        <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
+</Project>

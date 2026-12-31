@@ -10,8 +10,8 @@ internal static partial class EditorialTrial
     {
         var source=await ManuscriptImporter.ImportAsync(Path.GetFullPath(file),default,false);
         using var http=LiteraryAudit.LocalClient();
-        var author=await OllamaStoryEmbeddings.InstalledAsync(http,model);
-        var critic=await OllamaStoryEmbeddings.InstalledAsync(http,reviewer);
+        var author=await LlamaServer.InstalledAsync(http,model,default);
+        var critic=await LlamaServer.InstalledAsync(http,reviewer,default);
         if (author.Digest==critic.Digest) throw new InvalidDataException("Choose two distinct local models.");
         var writer=new TrialProvider(new LiteraryAudit.LocalAnalysis(http,author.Name,quiet:true,editorial:true,context:4096));
         var reader=new TrialProvider(new LiteraryAudit.LocalAnalysis(http,critic.Name,quiet:true,editorial:true,context:4096));
@@ -60,14 +60,14 @@ internal static partial class EditorialTrial
     {
         var source=await ManuscriptImporter.ImportAsync(Path.GetFullPath(file),default,false);
         using var http=LiteraryAudit.LocalClient();
-        var author=await OllamaStoryEmbeddings.InstalledAsync(http,model);
-        var critic=await OllamaStoryEmbeddings.InstalledAsync(http,reviewer);
+        var author=await LlamaServer.InstalledAsync(http,model,default);
+        var critic=await LlamaServer.InstalledAsync(http,reviewer,default);
         if (author.Digest==critic.Digest) throw new InvalidDataException("Choose two distinct local models.");
         var provider=new EditorialModels(new TrialProvider(new LiteraryAudit.LocalAnalysis(http,author.Name,editorial:true)),
             new TrialProvider(new LiteraryAudit.LocalAnalysis(http,critic.Name,editorial:true)));
         if (adjudicator!=null)
         {
-            var referee=await OllamaStoryEmbeddings.InstalledAsync(http,adjudicator);
+            var referee=await LlamaServer.InstalledAsync(http,adjudicator,default);
             if (referee.Digest==author.Digest || referee.Digest==critic.Digest)
                 throw new InvalidDataException("A blind comparison requires a third independent local model.");
             // Exercise the same supplementary request cap. All three models

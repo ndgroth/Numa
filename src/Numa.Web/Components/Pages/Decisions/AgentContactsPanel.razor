@@ -1,0 +1,67 @@
+@namespace Numa.Web.Components.Pages
+@using Numa.Intelligence
+
+<details class="ai-person-detail" data-agent-contacts>
+    <summary><strong>Agent directory</strong><span>@Contacts.Count permitted routes</span></summary>
+    @if (Contacts.Count==0)
+    {
+        <p class="desk-note">No routing information in this snapshot.</p>
+    }
+    else
+    {
+        var filtered=Contacts.Where(Matches).OrderByDescending(c=>c.Observed>0)
+            .ThenBy(c=>c.When).ThenBy(c=>c.Purpose).ToArray();
+        <p class="desk-note">Choose an agent to see who can contact it, when and why. Only eligible tasks are connected for a given turn. Recent activity covers this reading and edition on this host.</p>
+        <div class="action-filters">
+            <label>Agent
+                <select @bind="selected" @bind:after="Reset" aria-label="Agent">
+                    @foreach (var agent in Contacts.SelectMany(c=>new[]{c.Sender,c.Recipient}).Distinct().Order())
+                    {
+                        <option value="@agent">@agent</option>
+                    }
+                </select>
+            </label>
+            <label>Direction
+                <select @bind="direction" @bind:after="Reset" aria-label="Direction">
+                    <option value="">Sent and received</option>
+                    <option value="out">Sent</option>
+                    <option value="in">Received</option>
+                </select>
+            </label>
+        </div>
+        @if (filtered.Length==0)
+        {
+            <p class="desk-note">No routes in this direction.</p>
+        }
+        else
+        {
+            <ul class="ai-job-list">
+                @foreach (var route in filtered.Take(limit))
+                {
+                    <li data-agent-contact>
+                        <div class="ai-job-heading">
+                            <strong>@route.Sender → @route.Recipient</strong>
+                            <span class="ai-job-status">@(route.LastStatus is { } status ? $"{status} · {route.Observed}" : "No recent activity")</span>
+                        </div>
+                        <p>@route.Purpose</p>
+                        <p class="desk-note">@route.When · @(route.Kind==AgentExchangeKind.Question ? "Request and reply" : "Notification")</p>
+                    </li>
+                }
+            </ul>
+            @if (filtered.Length>limit)
+            {
+                <button type="button" class="button button-secondary" @onclick="()=>limit+=Batch">Show more routes (@(filtered.Length-limit) remaining)</button>
+            }
+        }
+    }
+</details>
+
+@code {
+    [Parameter,EditorRequired] public IReadOnlyList<AgentContact> Contacts { get; set; }=[];
+    private string selected="Orchestrator",direction="";
+    private const int Batch=6;
+    private int limit=Batch;
+    private void Reset()=>limit=Batch;
+    private bool Matches(AgentContact contact)=>
+        (direction!="in" && contact.Sender==selected) || (direction!="out" && contact.Recipient==selected);
+}

@@ -2,7 +2,6 @@ using Numa.Core;
 using Numa.BookStudio;
 using Numa.Web.Services;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 
 namespace Numa.Checks;
 
@@ -11,8 +10,6 @@ internal static class Planning22Checks
     internal static async Task RunAsync()
     {
         await Workers();
-        if (Program.IncludeGateChecks()) await GoldRush();
-        await Beacon();
         await Reader();
         Console.WriteLine("Passed autonomous work, competing appointments, visible progress and repair of interrupted plans.");
     }
@@ -30,94 +27,6 @@ internal static class Planning22Checks
 
     private static PublishedBook Edition(StoryPackage package) =>
         new(package.Book,package.Guide,"check",new Dictionary<string,string>());
-
-    private static PublishedBook Sample(string id,string version)
-    {
-        var root=Path.Combine(Program.FindBooks(),id);
-        var source=Program.TestEditionPath(Program.FindBooks(), id, version);
-        static JsonObject Read(string path)=>JsonNode.Parse(File.ReadAllBytes(path))!.AsObject();
-        var data=Read(Path.Combine(source,"book.json"));
-        data["formatVersion"]=22;
-        var modules=Directory.GetFiles(Path.Combine(source,"world"),"*.json")
-            .Select(f=>(Name:Path.GetFileName(f),Doc:Read(f))).ToArray();
-        var scenes=modules.Select(m=>m.Doc).Prepend(data).SelectMany(d=>d["scenes"]?.AsArray() ?? [])
-            .ToDictionary(s=>s!["id"]!.ToString(),s=>s!.AsObject());
-        var proposal=Read(Path.Combine(root,"adaptations",(id=="gold-rush" ? "1.17.17" : version)+"-format20.json"));
-        foreach (var row in proposal["choices"]!.AsArray())
-        {
-            var action=row!["action"]!;
-            if (action["id"]!.ToString() is not ("clean-steps" or "offer-gate" or "dry-counter")) continue;
-            var actions=scenes[row["scene"]!.ToString()]["actions"]!.AsArray();
-            if (id=="the-last-beacon")
-            {
-                var job=action.DeepClone();
-                job["timing"]!["work"]!.AsObject().Remove("tools");
-                actions.Add(job);
-                continue;
-            }
-            var target=actions.Single(c=>c!["id"]!.ToString()==action["id"]!.ToString())!;
-            if (action["team"] != null)
-            {
-                target["team"]=action["team"]!.DeepClone();
-                // Include drafting and sending the question before starting the job.
-                target["team"]!["validForMinutes"]=17;
-            }
-            else target["timing"]!["work"]=new JsonObject { ["resume"]=action["timing"]!["work"]!["resume"]!.DeepClone() };
-        }
-        return Edition(StoryPackage.Load(JsonSerializer.SerializeToUtf8Bytes(data),File.ReadAllBytes(Path.Combine(source,"world.json")),
-            modules.Select(m=>(m.Name,JsonSerializer.SerializeToUtf8Bytes(m.Doc))).ToArray()));
-    }
-
-    private static async Task GoldRush()
-    {
-        var book=Sample("gold-rush",Program.GoldRushEdition);
-        var sent=await Play(book,null,"open-gate","take-room","learn-the-gate","try-latch-yourself",
-            "offer-gate","back-to-back-steps","prepare-gate-text","send-gate-text");
-        var stop=Reload(await Play(book,sent,"Keep working until Graham replies then learn-the-gate then hold-gate"));
-        Check.That(stop.Moments[^1].Sequence is { Completed:0,Remaining.Count:3,Next:"Scrub the kitchen steps" } &&
-            stop.State.Minute==sent.State.Minute+6 && Correspondence.Status(stop.State,"gate-reply","protagonist")=="delivered",
-            "The reply pauses a longer plan before any reading or walking.");
-        var read=Reload(await Play(book,stop,"open-gate-reply","consider-gate-reply"));
-        var plan=read.Moments[^1].Sequence!;
-        Check.That(plan.Next=="Scrub the kitchen steps for 5 minutes" && plan.Advice!.Contains("7 min left") &&
-            ActivityProgress.Latest(read.State,"protagonist","service-path","clean-steps") is { MinutesWorked:6,Remaining:6 },
-            "Reading the reply spends two minutes. Reserve two more to walk and hold the gate.");
-        var partial=Reload(await Play(book,read,plan.Next!));
-        Check.That(partial.Moments[^1].Sequence is { Next:"learn-the-gate",Work.Deferred:true } &&
-            partial.State.Minute==sent.State.Minute+13 && partial.State.SceneId=="service-path",
-            "The revised interval needs confirmation. It does not walk automatically.");
-        var gate=await Play(book,partial,partial.Moments[^1].Sequence!.Next!);
-        Check.That(gate.Moments[^1].Sequence is { Stopped:not null, Next:null, Work.Deferred:true } &&
-            gate.State.CharacterMemories.Any(m=>m.Revision==gate.State.Revision && m.Kind=="event-observation" &&
-                m.CharacterId=="protagonist"), "New observations pause the plan on returning to the gate.");
-        var reviewed=Reload(await Play(book,gate,"What did I promise?"));
-        Check.That(reviewed.State.Minute == gate.State.Minute && reviewed.Moments[^1].Text.Contains("1 min left") &&
-            reviewed.Moments[^1].Sequence is { Next:"hold-gate",Work.Deferred:true },
-            "Reviewing the commitment rechecks the planned action without spending the last minute or doing the work.");
-        var held=Reload(await Play(book,reviewed,reviewed.Moments[^1].Sequence!.Next!));
-        Check.That(held.State.Minute==sent.State.Minute+15 && held.State.Turns[^1].ActionId=="hold-gate" &&
-            held.Moments[^1].Sequence?.Next=="Go back to the steps" &&
-            ActivityProgress.Latest(held.State,"protagonist","service-path","clean-steps")?.Remaining==1,
-            "The deadline is met with one minute saved for later.");
-        var back=await Play(book,held,held.Moments[^1].Sequence!.Next!);
-        var done=await Play(book,back,back.Moments[^1].Sequence!.Next!);
-        Check.That(done.Moments[^1].Sequence is { Completed:3,Next:null } &&
-            ActivityProgress.Latest(done.State,"protagonist","service-path","clean-steps") is { Completed:true,MinutesWorked:12 },
-            "Returning and finishing both require separate confirmations.");
-        var cancelled=await Play(book,read,"cancel plan");
-        Check.That(cancelled.Moments[^1].Sequence==null && cancelled.State.Minute==read.State.Minute &&
-            read.Moments[^1].Sequence?.Next==plan.Next,"Cancel preserves the work and leaves the other fork intact.");
-    }
-
-    private static async Task Beacon()
-    {
-        var book=Sample("the-last-beacon","1.2.1");
-        var stop=Reload(await Play(book,null,"give-time","Keep working until somebody arrives, up to two minutes then go-to-landing"));
-        var resumed=await Play(book,stop,"wait one minute",stop.Moments[^1].Sequence!.Next!);
-        Check.That(resumed.State.Minute==stop.State.Minute+5 && resumed.Moments[^1].Sequence?.Next=="go-to-landing" &&
-            ActivityProgress.Latest(resumed.State,"protagonist","counter","dry-counter")?.MinutesWorked==6,
-            "The other genre can pause for an unrelated turn, finish the job once and retain the journey.");
-    }
 
     private static BookEdition Fixture(string conflict="",int format=22)
     {

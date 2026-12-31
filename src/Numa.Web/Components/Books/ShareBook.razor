@@ -28,8 +28,8 @@
                 </a>
                 @if (Invitation is not null)
                 {
-                    <a class="button button-secondary" target="_blank" rel="noopener noreferrer" href="@WhatsApp">WhatsApp</a>
-                    <a class="button button-secondary" target="_blank" rel="noopener noreferrer" href="@Facebook">Facebook</a>
+                    <a class="button button-secondary" rel="noreferrer" href="@WhatsApp">WhatsApp</a>
+                    <a class="button button-secondary" rel="noreferrer" href="@Facebook">Facebook</a>
                 }
                 <button type="button" class="button button-secondary" data-share-book="@Title" data-link-label="@(Invitation is null ? "Catalogue" : "Invitation")" hidden>
                     <ReaderIcon Name="@ReaderIconName.Share" /> More apps

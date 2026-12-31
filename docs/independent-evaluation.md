@@ -8,11 +8,11 @@ Build the solution with the .NET 11 SDK. Run the following from the Numa workspa
 
 ```powershell
 pwsh -File scripts/Test-LiteraryEvaluation.ps1 -Stage Survey
-pwsh -File scripts/Test-LiteraryEvaluation.ps1 -Stage Local -Writer mistral:latest -Reviewer qwen3.5:9b
+pwsh -File scripts/Test-LiteraryEvaluation.ps1 -Stage Local -Writer mistral -Reviewer qwen35-9b
 pwsh -File scripts/Test-LiteraryEvaluation.ps1 -Stage Score
 ```
 
-Local generation requires two different installed model digests. Only the loopback Ollama client runs. There is no hosted fallback. Run scoring separately, after the reports have been recorded. Scoring processes saved version 3 reports, including offline baselines and different model pairs, as independent evaluations. Do not pool repeated scores for the same story. A model run with existing matching responses can show zero new requests. The report retains the reviewer identities and number of checkpoint hits. Evaluation outputs and model checkpoints are private. The models never receive the expected labels or earlier scores.
+Local generation requires two different installed model digests. Start the [local llama.cpp router](model-manager.md) before running the local stage. There is no hosted fallback. Run scoring separately, after the reports have been recorded. Scoring processes saved version 3 reports, including offline baselines and different model pairs, as independent evaluations. Do not pool repeated scores for the same story. A model run with existing matching responses can show zero new requests. The report retains the reviewer identities and number of checkpoint hits. Evaluation outputs and model checkpoints are private. The models never receive the expected labels or earlier scores.
 
 The external directory defaults to `NumaData/local/independent-literature` and follows the configured data root. A different external directory can be passed with `-Directory`. Its layout is as follows.
 
@@ -47,8 +47,8 @@ For a deeper local comparison on a development story, run the established editor
 ```powershell
 $checks = 'tests/Numa.Checks/bin/Debug/net11.0/Numa.Checks.dll'
 $root = '../NumaData/local/independent-literature'
-dotnet $checks --editorial-trial "$root/stories/porcelain.md" qwen3.5:9b "$root/adaptation" --critic phi4-mini:latest
-dotnet $checks --editorial-adaptation "$root/stories/porcelain.md" qwen3.5:9b phi4-mini:latest "$root/adaptation"
+dotnet $checks --editorial-trial "$root/stories/porcelain.md" qwen35-9b "$root/adaptation" --critic phi4-mini
+dotnet $checks --editorial-adaptation "$root/stories/porcelain.md" qwen35-9b phi4-mini "$root/adaptation"
 ```
 
 For the whole-book and specialist model comparison see [the editorial trial](editorial-trial.md). For deterministic verification, use the following group command. It builds once, runs each group independently and clears isolated output. A no-argument isolated run exercises the general suite as well.

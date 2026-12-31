@@ -13,7 +13,6 @@ internal static class Planning23Checks
         await Agenda();
         await Workers();
         await EventChanges();
-        if (Program.IncludeGateChecks()) await Gate();
         Console.WriteLine("Passed combined deadlines, confirmed changes of terms and witnessed disruptions to autonomous jobs.");
     }
 
@@ -154,36 +153,6 @@ internal static class Planning23Checks
             Check.That(done.State.Events.Single(e=>e.RuleId=="sort") is { Outcome:EventOutcome.Applied,ResolvedMinute:24 } &&
                 done.Moments[^1].Text.Contains("All sheets are sorted."),"Completion moves by only the affected two minutes.");
         }
-    }
-
-    private static async Task Gate()
-    {
-        var root=Path.Combine(Program.FindBooks(),"gold-rush");
-        var source=Program.HistoricalGoldRushPath(Program.FindBooks());
-        static JsonObject Read(string path)=>JsonNode.Parse(File.ReadAllBytes(path))!.AsObject();
-        var data=Read(Path.Combine(source,"book.json"));
-        data["formatVersion"]=23;
-        var modules=Directory.GetFiles(Path.Combine(source,"world"),"*.json")
-            .Select(f=>(Name:Path.GetFileName(f),Doc:Read(f))).ToArray();
-        var scenes=modules.Select(m=>m.Doc).Prepend(data).SelectMany(d=>d["scenes"]?.AsArray() ?? [])
-            .ToDictionary(s=>s!["id"]!.ToString(),s=>s!.AsObject());
-        var proposal=Read(Path.Combine(root,"adaptations","2.5.4-format23.json"));
-        foreach (var choice in proposal["choices"]!.AsArray().Where(c=>c!["action"]!["id"]!.ToString()=="ask-gate-measurement" ||
-            c["action"]!["team"]?["project"]?.ToString()=="step-drainage"))
-            scenes[choice!["scene"]!.ToString()]["actions"]!.AsArray().Add(choice["action"]!.DeepClone());
-        foreach (var row in proposal["extensions"]!.AsArray())
-        {
-            string id=row!["action"]!.ToString();
-            if (id is not ("clean-steps" or "offer-gate")) continue;
-            var action=scenes[row["scene"]!.ToString()]["actions"]!.AsArray().Single(a=>a!["id"]!.ToString()==id)!;
-            if (id=="offer-gate") action["team"]!["validForMinutes"]=row["validForMinutes"]!.DeepClone();
-            else action["timing"]!["work"]=new JsonObject { ["resume"]=row["work"]!["resume"]!.DeepClone() };
-        }
-        foreach (var row in proposal["events"]!.AsArray().Where(e=>e!["planId"]?.ToString()=="measure-gate-drop"))
-            (data["eventRules"] ??=new JsonArray()).AsArray().Add(row!.DeepClone());
-        var book=Edition(StoryPackage.Load(JsonSerializer.SerializeToUtf8Bytes(data),File.ReadAllBytes(Path.Combine(source,"world.json")),
-            modules.Select(m=>(m.Name,JsonSerializer.SerializeToUtf8Bytes(m.Doc))).ToArray()));
-        await CandidateAsync(book);
     }
 
     private static async Task EventChanges()

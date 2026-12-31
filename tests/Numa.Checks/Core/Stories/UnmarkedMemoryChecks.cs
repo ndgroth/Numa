@@ -17,7 +17,7 @@ internal static class UnmarkedMemoryChecks
 
     // A pre-literary edition. The reader has neither marked a phrase nor
     // created a side scene, and nothing in the edition connects these passages.
-    private static BookCatalog Catalog(bool otherViewpoint = false, string? history = null, string later = Current,
+    internal static BookCatalog Catalog(bool otherViewpoint = false, string? history = null, string later = Current,
         string earlier = Earlier)
     {
         var actor = otherViewpoint ? "keeper" : "pilot";

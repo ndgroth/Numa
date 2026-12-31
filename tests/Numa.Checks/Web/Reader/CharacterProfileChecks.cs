@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.Components.Authorization;
 using Numa.Core;
+using Numa.Web.Components.Pages;
 using Numa.Web.Services;
 
 namespace Numa.Checks;
@@ -49,7 +50,7 @@ internal static class CharacterProfileChecks
             new(new(Library(who), store, catalog, who), store, catalog, profiles);
         var reader = Library(identity);
         var editor = Editor(identity);
-        var edition = catalog.Current("gold-rush");
+        var edition = catalog.Current(Program.NikaId);
         var original = await reader.StartAsync(edition.Book.Id, PovChoices.PickerScenario(edition.Book));
         var id = original.Id;
         var before = (await store.GetAsync(owner, id)).Save;
@@ -63,13 +64,16 @@ internal static class CharacterProfileChecks
         Check.That(openingReads > 0 && files.Calls == openingReads,
             "a normal reading loads the baseline and unauthorized requests cannot fetch editorial files");
         var opening = await editor.LoadAsync(id, null, null, default);
-        var karla = opening.People.Single(p => p.Name == "Karla").Id;
-        var max = opening.People.Single(p => p.Name == "Max").Id;
+        var karla = opening.People.Single(p => p.Name == NikaPlaytest.Karla).Id;
+        var max = opening.People.Single(p => p.Name == NikaPlaytest.Max).Id;
         var physical = await editor.LoadAsync(id, max, null, default);
         var mobility = physical.Tracks.Single(t => t.Key == "mobility").Baseline;
         Check.That(mobility.DistinctBy(p => (p.Chapter, p.Minute)).Count() == mobility.Count &&
-            mobility.Any(p => p.Chapter == 82 && p.Minute > 0 && p.Evidence?.Contains("walk") == true),
+            mobility.Any(p => p is { Minute: > 0, IsObservation: true, Value: 50 } && p.Evidence?.Contains("walk") == true),
             "a recovery described later in a chapter has a timed citation and overlapping viewpoints share one anchor");
+        Check.That(CharacteristicCurve.TrendIntervals(mobility).Any() &&
+            !CharacteristicCurve.TrendIntervals(physical.Tracks.Single(t => t.Key == "attention").Baseline).Any(),
+            "observed mobility has a visual trend while attention remains chapter-specific");
         var pair = await editor.LoadAsync(id, karla, max, default);
         Check.That(opening.TargetId == null && physical.Tracks.Any(t => t.Key == "beauty") &&
             !physical.Tracks.Any(t => t.Key == "contempt") && pair.Tracks.Any(t => t.Key == "contempt") &&
@@ -78,8 +82,13 @@ internal static class CharacterProfileChecks
         await Check.ThrowsAsync<InvalidOperationException>(() => editor.SaveAsync(id, pair.Revision,
             new(karla, max, "strength", 1, 0, 100), false, default), "a new personal trait can't be assigned to a pair");
         var baseline = pair.Tracks.Single(t => t.Key == "haughtiness").Baseline;
-        Check.That(pair.Chapters.Count == 102 && pair.RatedTargets.Contains(max) &&
-            ProfileTimeline.Evaluate(baseline, 1, 0) == 50 && ProfileTimeline.Evaluate(baseline, 62, 0) == 100 &&
+        var chapters = edition.Book.Scenes.Select(s => s.Chapter).Distinct().Order().ToArray();
+        var conversation = ChapterReplay.Targets(edition.Book).Where(s => s.ViewpointId == max &&
+            s.People.Any(p => p.Id == karla && p.CanConverse && p.HearsSpeech)).MaxBy(s => s.Chapter)
+            ?? throw new InvalidOperationException("Max has no playable conversation with Karla.");
+        Check.That(pair.Chapters.SequenceEqual(chapters) && pair.RatedTargets.Contains(max) &&
+            ProfileTimeline.Evaluate(baseline, chapters[0], 0) == 50 &&
+            ProfileTimeline.Evaluate(baseline, conversation.Chapter, 0) == 100 &&
             pair.UseBaseline && edition.Book.ProfileBaseline.Count == 0,
             "registered assessments appear in the private profile without changing the catalog");
         var readCount = files.Calls;
@@ -136,7 +145,7 @@ internal static class CharacterProfileChecks
         // Use the ordinary library and a real late conversation. Test settings
         // live entirely in memory. Neither reader opens the profile editor.
         var jump = new ChapterJumpService(reader, store, catalog, identity, profiles);
-        var live = await reader.OpenAsync(await jump.StartAsync(id, 71, max, default));
+        var live = await reader.OpenAsync(await jump.StartAsync(id, conversation.Chapter, max, default));
         var originalState = (await store.GetAsync(owner, live.Id)).Save.State;
         var fork = await reader.ForkAsync(live.Id, originalState.Revision);
         var question = StoryEngine.Available(edition.Book, originalState)
@@ -162,7 +171,7 @@ internal static class CharacterProfileChecks
         var second = await reader.OpenAsync(fork.Id);
         var otherReport = await editor.InspectAsync(fork.Id, second.Revision, default);
         var recorded = report.Exchanges.First();
-        Check.That(recorded.Actor == karla && recorded.Target == max && recorded.Chapter == 71 &&
+        Check.That(recorded.Actor == karla && recorded.Target == max && recorded.Chapter == conversation.Chapter &&
             recorded.Outcome == "Refusal" && recorded.Reaction is { Rule: "dismiss", Factors.Count: > 0 } &&
             recorded.Reaction.Factors.All(f => f.Trait != "kindness") &&
             otherReport.Exchanges.First().Reaction is { Rule: "conflict" } mix &&

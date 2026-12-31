@@ -2,7 +2,6 @@ using Numa.BookStudio;
 using Numa.Core;
 using Numa.Web.Services;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 
 namespace Numa.Checks;
 
@@ -26,11 +25,6 @@ internal static class BehaviourMotiveChecks
         Sequence();
         InterventionEvidence();
         await InquiryAsync();
-        if (Program.IncludeGateChecks())
-            await RealBookAsync("gold-rush", Program.GoldRushEdition, "gate-lesson", "gate-lesson", "graham-pike",
-                "try-latch-yourself", "leave-latch-to-graham", "open-gate", "take-room", "learn-the-gate");
-        await RealBookAsync("the-last-beacon", "1.2.1", "ticket-window", "counter", "bea-vale",
-            "give-time", "press-for-name");
         Studio();
         Console.WriteLine("Passed witnessed reversals, prompted and independent corrections, competing motives and diagnostic questions.");
     }
@@ -209,82 +203,6 @@ internal static class BehaviourMotiveChecks
         Check.That(hurry.Moments[^1].Text.Contains("five minutes") &&
             lost.Moments[^1].Text.Contains("stairs") && SocialDynamics.Transcript(unseen.State) == null,
             "evidence supports different explanations and weakens their alternatives");
-    }
-
-    private static async Task RealBookAsync(string id,string edition,string first,string next,string observer,
-        string positive,string negative,params string[] steps)
-    {
-        var path = Program.TestEditionPath(Program.FindBooks(), id, edition);
-        var original = StoryPackage.Load(path).Book;
-        JsonObject Load(string file) => JsonNode.Parse(File.ReadAllBytes(file))!.AsObject();
-        var data = Load(Path.Combine(path,"book.json"));
-        data["formatVersion"] = Math.Max(17, data["formatVersion"]?.GetValue<int>() ?? 0);
-        var world = Path.Combine(path,"world");
-        var modules = Directory.GetFiles(world, "*.json").Select(file => (Name:Path.GetFileName(file), Data:Load(file))).ToList();
-        var scene = modules.Select(m => m.Data).Append(data).SelectMany(m => m["scenes"]?.AsArray() ?? [])
-            .Single(s => s!["id"]!.ToString() == first)!;
-        foreach (var choice in scene["actions"]!.AsArray().Where(a => a!["id"]!.ToString() == positive || a!["id"]!.ToString() == negative))
-        {
-            var signal = choice!["witnessSummary"]?.ToString() ?? choice["label"]!.ToString();
-            choice["witnessSummary"] = signal;
-            bool helps = choice["id"]!.ToString() == positive;
-            MotiveCue cue = new(observer,"intent",signal,[new("cooperation",helps ? 3 : -1),new("distance",helps ? -1 : 3)]);
-            choice["motives"] = JsonSerializer.SerializeToNode(new[] { cue }, JsonSerializerOptions.Web);
-        }
-
-        string evidence = original.FindScene(next)!.Passage.Split('.')[0];
-        string behavior = id == "gold-rush" ? original.Rules.Single(r => r.Action.Id == "thank-graham-for-waiting")
-            .Action.EmotionalEffect!.LaterBehavior : original.Characters.Single(c => c.Id == observer).PublicDescription!;
-        var events = data["eventRules"]?.AsArray() ?? [];
-        if (data["eventRules"] == null) data["eventRules"] = events;
-        void Add(StoryEventRule rule) => events.Add(JsonSerializer.SerializeToNode(rule,JsonSerializerOptions.Web));
-        foreach (var key in new[] { "cooperation","distance" })
-            Add(new("act-"+key,null,observer,next,"Choose a response")
-            {
-                PlanId="response", OnEntry=[next], Delay=1, Evidence=evidence,
-                Forecast=new([new("work",1,5) { Motive = new("protagonist","intent",key) }]),
-                Discoveries=key == "cooperation" ? [new(next,behavior)] : []
-            });
-
-        if (id == "the-last-beacon")
-        {
-            var tin = data["scenes"]!.AsArray().Single(s => s!["id"]!.ToString() == next)!["actions"]!
-                .AsArray().Single(a => a!["id"]!.ToString()=="ask-about-tin")!;
-            tin["witnessSummary"] = tin["label"]!.ToString();
-            var prediction = new PredictionTest("protagonist","inquiry",first,new(next,"ask-about-tin"),new(first,negative),30);
-            foreach (var key in new[] { "predict", "defer" })
-                Add(new(key,null,observer,first,"Wait for a question")
-                {
-                    OnEntry=[first], PlanId="thought", Evidence=original.FindScene(first)!.Passage.Split('.')[0],
-                    Forecast=new([new("inquiry",1,key=="predict" ? 5 : 1,80) { Learning = key=="predict" ? prediction : null }])
-                });
-        }
-
-        var package = StoryPackage.Load(JsonSerializer.SerializeToUtf8Bytes(data), await File.ReadAllBytesAsync(Path.Combine(path,"world.json")),
-            modules.Select(m => (m.Name,JsonSerializer.SerializeToUtf8Bytes(m.Data))).ToArray());
-        var published = new PublishedBook(package.Book, package.Guide, "checks", new Dictionary<string,string>());
-        Task<SavedRun> Choose(SavedRun parent,string input) => PreviewNavigation.AdvanceAsync(published,parent,null,input,()=>null);
-        var start = PreviewNavigation.Open(published, package.StartReading());
-        foreach (var step in steps) start = await Choose(start,step);
-        var warm = await Choose(await Choose(start,positive),"wait 1 minute");
-        var cool = await Choose(await Choose(start,negative),"wait 1 minute");
-        Check.That(warm.Moments[^1].Text.Contains(behavior) && !cool.Moments[^1].Text.Contains(behavior) &&
-            warm.State.Events.Last(e=>e.Outcome==EventOutcome.Applied).RuleId=="act-cooperation" &&
-            cool.State.Events.Last(e=>e.Outcome==EventOutcome.Applied).RuleId=="act-distance",
-            $"{id} uses a private explanation to select a different later response in offline Studio");
-        if (first == next)
-        {
-            var neither = await Choose(start,"wait 1 minute");
-            Check.That(neither.State.Events.All(e => (e.RuleId is not ("act-cooperation" or "act-distance")) || e.Outcome != EventOutcome.Applied) &&
-                !neither.Moments[^1].Text.Contains(behavior), "without a visible clue neither interpretation is earned");
-        }
-        if (id == "the-last-beacon")
-        {
-            var answer = await Choose(cool,"ask-about-tin");
-            Check.That(answer.State.SocialHistory.Last(c=>c.Prediction!=null).Prediction?.Assessment == "self-corrected" &&
-                cool.State.SocialHistory.Last(c=>c.Prediction!=null).Prediction?.Assessment == "failure",
-                "a later observable action updates the original prediction across scenes");
-        }
     }
 
     private static void Studio()

@@ -1,0 +1,367 @@
+@namespace Numa.Web.Components.Pages
+@using Numa.Core
+@using System.Globalization
+@implements IDisposable
+
+<div class="ai-inspection-tools">
+    <p class="desk-note" id="inspection-warning">Includes private character states. This snapshot updates only on request.</p>
+    <button type="button" class="button button-secondary" data-ai-inspect aria-describedby="inspection-warning"
+            aria-expanded="@(snapshot == null ? "false" : "true")" disabled="@loading"
+            aria-busy="@(loading ? "true" : null)" @onclick="ToggleAsync">
+        @(loading ? "Inspecting…" : snapshot == null ? "Inspect reading" : "Hide inspection")
+    </button>
+</div>
+@if (failed)
+{
+    <p role="alert" class="feedback">This snapshot is unavailable. Check your local developer session and try again.</p>
+}
+@if (snapshot is { } data)
+{
+    <div class="ai-inspection" data-ai-inspection>
+        <h3>Reading inspection</h3>
+        <dl class="ai-job-metrics">
+            <div><dt>Edition</dt><dd>@data.Edition</dd></div>
+            <div><dt>Revision</dt><dd>@data.Revision</dd></div>
+            <div><dt>Story turns</dt><dd>@data.Turns</dd></div>
+            <div><dt>Reading isolation</dt><dd>@(data.Isolated ? "Verified" : "Unverified")</dd></div>
+        </dl>
+        @if (data.Isolated)
+        {
+            @if (!blind)
+            {
+                <IntegrationHealthPanel Reading="data" />
+                <RecoveryInspection Reading="data" />
+                <LearningObservatory Reading="data" />
+            }
+            @if (!comparing)
+            {
+                <VoiceTrial Samples="data.Voices" @key="data" BlindChanged="value=>SetBlindAsync(value,true)" />
+            }
+            @if (!reviewingVoice)
+            {
+                <EvaluationLab Cases="data.Evaluations" BlindChanged="value=>SetBlindAsync(value,false)" />
+            }
+            <details class="ai-exchanges" data-inspect-resources>
+                <summary><strong>Resources and queue</strong><span>Local host</span></summary>
+                <dl class="ai-job-metrics">
+                    <div><dt>Chapter workers active</dt><dd>@data.ActiveWorkers</dd></div>
+                    <div><dt>Readings pending</dt><dd>@data.PendingReadings</dd></div>
+                </dl>
+                @if (data.Resources is { } host && host.MeasuredAt != default)
+                {
+                    <dl class="ai-job-metrics">
+                        <div><dt>@(host.ProcessCpu ? "Process CPU" : "CPU")</dt><dd>@(host.CpuPercent?.ToString("0.#",CultureInfo.InvariantCulture) is { } cpu ? cpu+"%" : "—")</dd></div>
+                        <div><dt>RAM available</dt><dd>@Size(host.RamAvailableBytes)</dd></div>
+                        <div><dt>RAM total</dt><dd>@Size(host.RamTotalBytes)</dd></div>
+                        <div><dt>VRAM free</dt><dd>@Size(host.VramFreeMiB * 1048576L)</dd></div>
+                        <div><dt>VRAM total</dt><dd>@Size(host.VramTotalMiB * 1048576L)</dd></div>
+                    </dl>
+                    <p class="desk-note">Measured @host.MeasuredAt.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) UTC</p>
+                }
+                else { <p class="desk-note">No device measurements yet.</p> }
+            </details>
+            <details class="ai-exchanges" data-inspect-storage>
+                <summary><strong>Reading storage</strong><span>@Size(data.Storage?.TotalBytes)</span></summary>
+                @if (data.Storage is { } storage)
+                {
+                    <dl class="ai-job-metrics">
+                        <div><dt>Current save</dt><dd>@Size(storage.HeadBytes)</dd></div>
+                        <div><dt>Journal</dt><dd>@Size(storage.JournalBytes)</dd></div>
+                        <div><dt>Journal rows</dt><dd>@storage.JournalRows</dd></div>
+                        <div><dt>Notes</dt><dd>@Size(storage.NoteBytes)</dd></div>
+                        <div><dt>Theory history and position</dt><dd>@Size(storage.PrivateBytes)</dd></div>
+                        <div><dt>Reading ratings</dt><dd>@Size(storage.FeedbackBytes)</dd></div>
+                        <div><dt>Stored plan</dt><dd>@Size(storage.PlanBytes)</dd></div>
+                    </dl>
+                    <p class="desk-note">Payload sizes for this reading only. Private data includes theory links, earlier versions and the optional synced position. Ratings include submitted answers. Shared edition data, media, row overhead and indexes are excluded.</p>
+                }
+                else { <p class="desk-note">Storage measurements are unavailable.</p> }
+            </details>
+            <details class="ai-exchanges" data-inspect-chapters>
+                <summary><strong>Chapter readiness</strong><span data-chapter-coverage>@data.Coverage</span></summary>
+                <p class="desk-note">@PlanStatus(data)</p>
+                <dl class="ai-job-metrics">
+                    <div><dt>Plan revision</dt><dd>@(data.PlanRevision?.ToString() ?? "—")</dd></div>
+                    <div><dt>Working plan</dt><dd>@Size(data.PlanBytes)</dd></div>
+                    <div><dt>Update pending</dt><dd>@(data.Storage == null ? "—" : data.Storage.Pending ? "Yes" : "No")</dd></div>
+                </dl>
+                <div data-inspect-divergence>
+                    <strong>Divergence by area</strong>
+                    @if (data.Changes.Count == 0) { <p class="desk-note">No recorded changes for this viewpoint.</p> }
+                    else
+                    {
+                        <p class="desk-note">Changes known to this viewpoint over the last 128 turns help prioritize chapter checks. One turn can affect more than one area.</p>
+                        <dl class="ai-job-metrics">
+                            @foreach (var change in data.Changes)
+                            {
+                                <div>
+                                    <dt>@change.Area</dt>
+                                    <dd>@change.Turns @(change.Turns == 1 ? "turn" : "turns")</dd>
+                                    <dd>Last on turn @change.LastTurn</dd>
+                                </div>
+                            }
+                        </dl>
+                    }
+                </div>
+                @if (data.Chapters.Count == 0) { <p class="desk-note">No prepared chapters to inspect.</p> }
+                <ul class="ai-job-list">
+                    @foreach (var chapter in data.Chapters)
+                    {
+                        <li>
+                            <strong>Chapter @chapter.Chapter</strong>
+                            <dl class="ai-job-metrics">
+                                <div><dt>Dependencies</dt><dd>@chapter.Dependencies</dd></div>
+                                <div><dt>Adjusted openings</dt><dd>@chapter.AdjustedOpenings</dd></div>
+                                <div><dt>Sentence hints</dt><dd>@chapter.SentenceHints</dd></div>
+                            </dl>
+                        </li>
+                    }
+                </ul>
+            </details>
+            @if (!blind)
+            {
+                <NarrativeObservatory Reading="data" />
+                <CharacterObservatory Reading="data" />
+            }
+            <details class="ai-exchanges" data-inspect-threads>
+                <summary><strong>Narrative threads</strong><span>@data.Threads.Count(t => t.Open) open</span></summary>
+                @if (data.Threads.Count == 0) { <p class="desk-note">No recorded threads.</p> }
+                <ul class="ai-job-list">
+                    @foreach (var thread in data.Threads)
+                    {
+                        <li>
+                            <strong>@thread.Label</strong> · @thread.State
+                            @if (thread.Missed) { <span> · Missed opportunity</span> }
+                            @if (thread.Development != null) { <div>@thread.Development</div> }
+                            <p>@Words(thread.Kind) · Introduced on turn @thread.IntroducedAt · Updated on turn @thread.LastChangedAt · Developments @thread.Developments</p>
+                        </li>
+                    }
+                </ul>
+            </details>
+            <details class="ai-exchanges" data-inspect-omissions>
+                <summary><strong>Omissions</strong><span>Choices · @data.Omissions.Count</span></summary>
+                @if (data.Omissions.Count == 0) { <p class="desk-note">No recorded omissions.</p> }
+                else
+                {
+                    <p class="desk-note">These choices were available at the time. Passing over a choice alone does not establish a refusal.</p>
+                    <ul class="ai-job-list">
+                        @foreach (var item in data.Omissions)
+                        {
+                            <li>
+                                <strong>@item.Label</strong> · @OmissionStatus(item.Status)
+                                <dl class="ai-job-metrics">
+                                    <div><dt>Chapter</dt><dd>@item.Chapter</dd></div>
+                                    <div><dt>First turn</dt><dd>@item.FirstTurn</dd></div>
+                                    <div><dt>Last turn</dt><dd>@item.LastTurn</dd></div>
+                                    <div><dt>Occurrences</dt><dd>@item.Count</dd></div>
+                                </dl>
+                            </li>
+                        }
+                    </ul>
+                }
+            </details>
+            <details class="ai-exchanges" data-inspect-characters>
+                <summary><strong>Character states</strong><span>Private · @data.Characters.Count</span></summary>
+                <p class="desk-note">These are the characters’ own interpretations. A belief can be mistaken.</p>
+                @if (data.Characters.Count == 0) { <p class="desk-note">No character evidence available.</p> }
+                @foreach (var person in data.Characters)
+                {
+                    var mind = person.Mind;
+                    <details class="ai-person">
+                        <summary>
+                            <strong>@person.Name</strong>
+                            @if (!string.IsNullOrEmpty(person.Toward)) { <text> toward @person.Toward</text> }
+                            <span>@Words(mind.Stance)</span>
+                        </summary>
+                        <dl class="ai-job-metrics">
+                            <div><dt>Trust</dt><dd>@(mind.Trust?.ToString() ?? "—")</dd></div>
+                            <div><dt>Suspicion</dt><dd>@(mind.Suspicion?.ToString() ?? "—")</dd></div>
+                            <div><dt>Turn</dt><dd>@mind.Revision</dd></div>
+                            <div><dt>Story minute</dt><dd>@mind.Minute</dd></div>
+                        </dl>
+                        @Signals("Beliefs",mind.Beliefs)
+                        @Signals("Desires",mind.Desires,"Priority")
+                        @Signals("Incidents",mind.Incidents)
+                        @Signals("Intentions",mind.Intentions,"Priority")
+                        @Signals("Commitments",mind.Commitments)
+                        <details class="ai-person-detail" data-inspect-emotions>
+                            <summary><strong>Emotional dynamics</strong><span>@mind.Emotions.Count</span></summary>
+                            @if (mind.Emotions.Count == 0) { <p class="desk-note">No recorded emotions.</p> }
+                            else { <p class="desk-note">A character may feel several emotions at once. Others may not see them.</p> }
+                            <ul class="ai-job-list">
+                                @foreach (var emotion in mind.Emotions)
+                                {
+                                    <li>
+                                        <strong>@Words(emotion.Kind)</strong> · @(emotion.Suppressed ? "Suppressed" : "Not suppressed")
+                                        <dl class="ai-job-metrics">
+                                            <div><dt>Intensity</dt><dd>@emotion.Intensity</dd></div>
+                                            <div><dt>Turn</dt><dd>@emotion.Revision</dd></div>
+                                            <div><dt>Story minute</dt><dd>@emotion.Minute</dd></div>
+                                        </dl>
+                                    </li>
+                                }
+                            </ul>
+                        </details>
+                        <details class="ai-person-detail" data-inspect-plans>
+                            <summary><strong>Personal plans</strong><span>@mind.Plans.Count</span></summary>
+                            @if (mind.Plans.Count == 0) { <p class="desk-note">No recorded plans.</p> }
+                            <ul class="ai-job-list">
+                                @foreach (var plan in mind.Plans)
+                                {
+                                    <li>
+                                        <strong>@Words(plan.Kind)</strong> · @Words(plan.Status)
+                                        <dl class="ai-job-metrics">
+                                            <div><dt>Horizon</dt><dd>@Words(plan.Horizon)</dd></div>
+                                            <div><dt>Priority</dt><dd>@plan.Priority</dd></div>
+                                            <div><dt>Turn</dt><dd>@(plan.Revision?.ToString() ?? "—")</dd></div>
+                                        </dl>
+                                        @if (plan.Fallback is { Length: > 0 } fallback) { <p>Fallback · @Words(fallback)</p> }
+                                    </li>
+                                }
+                            </ul>
+                        </details>
+                    </details>
+                }
+            </details>
+            <details class="ai-exchanges" data-inspect-causes>
+                <summary><strong>Causal chains</strong><span>Links · @data.Causes.Count</span></summary>
+                @if (data.Causes.Count == 0) { <p class="desk-note">No linked decisions yet.</p> }
+                <ol class="ai-job-list">
+                    @foreach (var link in data.Causes)
+                    {
+                        <li>
+                            <strong>Turn @link.FromTurn</strong> (Chapter @link.FromChapter) to
+                            <strong>turn @link.ToTurn</strong> (Chapter @link.ToChapter)
+                            <p>@link.Reason</p>
+                        </li>
+                    }
+                </ol>
+            </details>
+            @if (!blind)
+            {
+                <details class="ai-exchanges" data-inspect-prose>
+                    <summary><strong>Prose changes</strong><span>@data.Edits.Count recent</span></summary>
+                    @if (data.Edits.Count == 0) { <p class="desk-note">No saved changes to compare.</p> }
+                    <ol class="ai-job-list">
+                        @foreach (var edit in data.Edits)
+                        {
+                            <li>
+                                <strong>Chapter @edit.Chapter · Turn @edit.Turn</strong>
+                                <dl class="ai-prose-pair">
+                                    <div><dt>Before</dt><dd>@(edit.Before.Length == 0 ? "—" : edit.Before)</dd></div>
+                                    <div><dt>After</dt><dd>@(edit.After.Length == 0 ? "—" : edit.After)</dd></div>
+                                </dl>
+                            </li>
+                        }
+                    </ol>
+                </details>
+                <details class="ai-exchanges" data-inspect-quality>
+                    <summary><strong>Literary quality</strong><span>Observations · @data.Quality.Count</span></summary>
+                    <p class="desk-note">Scene, chapter and book observations draw on passages already reached from this viewpoint. The guidance is advisory.</p>
+                    @if (data.Quality.Count == 0) { <p class="desk-note">No quality observations available.</p> }
+                    <ul class="ai-job-list">
+                        @foreach (var finding in data.Quality)
+                        {
+                            <li>
+                                <strong>@finding.Name</strong> · Occurrences @finding.Occurrences
+                                <div>@finding.Observation</div>
+                                <p>@finding.Guidance</p>
+                            </li>
+                        }
+                    </ul>
+                </details>
+            }
+        }
+    </div>
+}
+
+@code {
+    [Parameter,EditorRequired] public Func<CancellationToken,Task<ReadingInspection>> Load { get; set; } = null!;
+    [Parameter] public EventCallback<bool> BlindChanged { get; set; }
+    private readonly CancellationTokenSource lifetime = new();
+    private ReadingInspection? snapshot;
+    private bool loading, failed, comparing, reviewingVoice;
+    private bool blind=>comparing || reviewingVoice;
+
+    private Task SetBlindAsync(bool active,bool voice)
+    {
+        if (voice) reviewingVoice=active;
+        else comparing=active;
+        return BlindChanged.InvokeAsync(blind);
+    }
+
+    private static string PlanStatus(ReadingInspection data) => data.Coverage switch
+    {
+        "Complete"=>"The worker finished checking eligible passages for this revision.",
+        "Partial"=>"The current plan covers part of the reading. More passages can be checked during a pause.",
+        "Deferred"=>"The worker postponed additional preparation to conserve resources.",
+        "At capacity"=>"The working plan reached its limit. Numa still checks passages as you reach them.",
+        "Waiting" when data.PlanRevision!=null=>"The visible plan belongs to an earlier revision. An update is pending.",
+        "Waiting"=>"Waiting for a plan for this revision.",
+        _=>"Chapter preparation status is unavailable."
+    };
+    private static string Words(string text) => text.Replace('-', ' ');
+    private static string OmissionStatus(string status) => status switch
+    {
+        "repeated" => "Passed over repeatedly",
+        "expired" => "Expired",
+        "declined" => "Explicitly declined",
+        _ => Words(status)
+    };
+    internal static string Size(long? bytes)
+    {
+        if (bytes == null) return "—";
+        var amount = (double)bytes.Value;
+        string[] units = ["B","KiB","MiB","GiB"];
+        var unit = 0;
+        while (amount >= 1024 && unit < units.Length-1) { amount /= 1024; unit++; }
+        return amount.ToString("0.##",CultureInfo.InvariantCulture) + " " + units[unit];
+    }
+
+    private RenderFragment Signals(string name,IReadOnlyList<ConsciousSignal> signals,string measure = "Strength") =>
+        @<div class="ai-signals">
+            <strong>@name</strong>
+            @if (signals.Count == 0) { <span>None recorded</span> }
+            @foreach (var signal in signals)
+            {
+                <div>
+                    @Words(signal.Kind) · @Words(signal.Status)
+                    @if (signal.Revision is int turn) { <text> · Turn @turn</text> }
+                    @if (signal.Strength is int strength) { <text> · @measure @strength</text> }
+                </div>
+            }
+        </div>;
+
+    private async Task ToggleAsync()
+    {
+        if (loading) return;
+        if (snapshot != null)
+        {
+            snapshot = null;
+            comparing=reviewingVoice=false;
+            await BlindChanged.InvokeAsync(false);
+            return;
+        }
+        loading = true;
+        failed = false;
+        var token = lifetime.Token;
+        try
+        {
+            var result = await Load(token);
+            if (!token.IsCancellationRequested) snapshot = result;
+        }
+        catch (Exception ex) when (ReadingFailure.IsInterruption(ex) || ex is OperationCanceledException or
+            UnauthorizedAccessException or InvalidOperationException or InvalidDataException or KeyNotFoundException or TimeoutException)
+        {
+            failed = !token.IsCancellationRequested;
+        }
+        finally { loading = false; }
+    }
+
+    public void Dispose()
+    {
+        lifetime.Cancel();
+        lifetime.Dispose();
+        snapshot = null;
+    }
+}

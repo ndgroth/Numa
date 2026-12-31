@@ -111,10 +111,10 @@ internal static class PeopleBrowserChecks
         using var http = new HttpClient(provider);
         var (writer, menus) = ProviderStub.Services(http, false);
         var reader = new ReaderLibrary(catalog, new MemoryStore(), new TestIdentity("reader-a", registered: true), writer, menus);
-        foreach (var name in new[] { "Max", "Karla" })
+        foreach (var name in new[] { NikaPlaytest.Max, NikaPlaytest.Karla })
         {
-            var opening = await reader.StartAsync("gold-rush");
-            var role = opening.Personas.First(p => p.Name == name);
+            var opening = await reader.StartAsync(Program.NikaId);
+            var role = opening.Personas.Single(p => p.Name == name);
             var view = await reader.ChoosePersonaAsync(opening.Id, opening.Revision, role.ActionId, opening.SubmissionId);
             var people = new PeopleBrowser(view, Math.Max(0, view.SourceSegments.Count - 1), int.MaxValue);
             Check.That(people.Matches.Length > 0 && view.Contacts.All(c => people.History.Find(c.Name) != null),

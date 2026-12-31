@@ -132,7 +132,7 @@ public static partial class ProfileTimeline
             }
             for (int i = first; i < state.Turns.Count; i++)
             {
-                var turn = state.Turns[i];
+                var turn = AssessedTurn(book, state, i);
                 var origin = book.FindScene(turn.FromSceneId)!;
                 var end = book.FindScene(turn.SceneId)!;
                 if (origin.HistoryScope == here.HistoryScope) starts[origin.Chapter] = start;

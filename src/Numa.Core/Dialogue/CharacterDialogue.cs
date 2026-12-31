@@ -113,6 +113,8 @@ public static partial class CharacterDialogue
         }
         if (!channel.Signal && ParticipationRules.Stop(book,scene,state,target,words) is { } stop)
             return (stop, StoryEngine.Apply(book,state,stop.Id));
+        if (book.AuthorPolicy!=null && !AuthorialIntegrity.CanConverse(book,scene,target))
+            throw new InvalidOperationException("This edition does not allow additional dialogue here.");
         if (channel.Signal && !signalReviewed && !EstablishedSignal(scene,words))
             throw new InvalidOperationException("Try a movement or sound established for this character.");
         CheckDelivery(scene,state,target,words,channel);
@@ -232,7 +234,8 @@ public static partial class CharacterDialogue
         var (action,state) = spoken;
         var scene = book.FindScene(state.SceneId)?.At(state) ?? throw new InvalidOperationException("The saved scene is unavailable.");
         var partner = Addressee(scene,target,reply);
-        if (action.HasGeneratedReply || action.Id != "speak-to-character" || SocialInteractions.Resolved(state,target) ||
+        if (book.AuthorPolicy!=null && !AuthorialIntegrity.CanConverse(book,scene,target) ||
+            action.HasGeneratedReply || action.Id != "speak-to-character" || SocialInteractions.Resolved(state,target) ||
             state.Turns.LastOrDefault() is not { ActionId: "speak-to-character" } turn ||
             turn.Passage != action.Passage || turn.Revision != state.Revision ||
             !CanReply(scene,state,target,out var language))

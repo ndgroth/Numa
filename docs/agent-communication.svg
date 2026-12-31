@@ -1,0 +1,691 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2574" height="1878" viewBox="0 0 2574 1878" role="img" aria-labelledby="heading description" xml:lang="en">
+<title id="heading">Numa agent communication map</title>
+<desc id="description">45 agents exchange 84 tasks across 91 permitted sender routes. Branches show who asks each question or sends each notification. Five historical handoffs appear separately. The groups describe possible exchanges, and a reading uses only its eligible routes.</desc>
+<style>
+text { font-family:"Segoe UI",Arial,sans-serif; font-size:16px; fill:#1b2b3b; font-variant-numeric:tabular-nums }
+.name,.root,.key,.tag,.section,.index,.count,.note,.cap {font-weight:600}
+.display,.title {font-family:Georgia,"Times New Roman",serif; font-weight:400; fill:#183650}
+.display {font-size:45px}
+.title {font-size:28px}
+.tag {font-size:14px; fill:#982037; letter-spacing:2.4px}
+.key {font-size:17px}
+.intro {font-size:18px;fill:#3b4e5e}
+.count {font-size:17px; fill:#275969}
+.index {font-size:17px;fill:#982037}
+.muted,.foot {fill:#526170}
+.foot,.note {font-size:15px}
+.note {fill:#275969}
+.cap {fill:#226354; font-size:14px}
+.body {fill:#384d5c}
+.root {font-size:17px;fill:#183650}
+.name {fill:#183650}
+.event {fill:#982037;font-weight:600}
+.source {fill:#183650}
+.model {fill:#226354}
+.rule {fill:none;stroke:#ced6db;stroke-width:1}
+.bar {stroke:#183650;stroke-width:2}
+.bracket {stroke:#aab8c2;stroke-width:1.25;fill:none}
+.link {stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;fill:none}
+.Question {stroke:#275969}
+.Notice {stroke:#b1273e;stroke-dasharray:5 4}
+.History {stroke:#657181;stroke-dasharray:1 5}
+</style>
+<defs>
+<marker id="endQuestion" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="12" refX="9" refY="6" orient="auto"><path d="M2 1.5L9 6L2 10.5" stroke="#275969" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></marker>
+<marker id="endNotice" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="12" refX="9" refY="6" orient="auto"><path d="M2 1.5L9 6L2 10.5" stroke="#b1273e" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></marker>
+<marker id="endHistory" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="12" refX="9" refY="6" orient="auto"><path d="M2 1.5L9 6L2 10.5" stroke="#657181" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></marker>
+</defs>
+<rect width="2574" height="1878" fill="#f7f6f2"/>
+<rect width="2574" height="8" fill="#183650"/>
+<rect width="210" height="8" fill="#b1273e"/>
+<text x="50" y="49" class="tag">NUMA   /   READING ENGINE</text>
+<text x="50" y="103" class="display">How Numa’s agents communicate</text>
+<text x="50" y="145" class="intro">45 agents    ·    84 tasks    ·    91 permitted routes    ·    26 triggers</text>
+<text x="892" y="49" class="tag">MESSAGE TYPES</text>
+<path d="M892 88H937" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="950" y="94" class="key">83 questions with replies</text>
+<path d="M1174 88H1219" class="link Notice" marker-end="url(#endNotice)"/>
+<text x="1232" y="94" class="key">8 one-way notifications</text>
+<path d="M1443 88H1488" class="link History" marker-end="url(#endHistory)"/>
+<text x="1501" y="94" class="key">5 saved handoffs</text>
+<text x="892" y="139" class="intro">Arrows point to recipients. A slash separates alternative senders.</text>
+<text x="1734" y="49" class="tag">MODEL ACCESS</text>
+<path d="M1740 83l5 5 -5 5 -5 -5Z" class="model"/>
+<text x="1756" y="94" class="cap">1 or 2</text>
+<text x="1818" y="94" class="key">Maximum model calls each time the recipient handles this task</text>
+<text x="1734" y="139" class="intro">15 tasks allow model calls when authorised. All others use local rules or ask peers.</text>
+<g id="flow-1" aria-label="Reader requests and decisions">
+<path d="M50 179L840 179" class="bar"/>
+<text x="50" y="215" class="index">01</text>
+<text x="92" y="217" class="title">Reader requests and decisions</text>
+<text x="840" y="214" class="count" text-anchor="end">9 routes</text>
+<circle cx="56" cy="250" r="4.7" class="source"/>
+<text x="68" y="255" class="root">Orchestrator</text>
+<text x="840" y="255" class="muted" text-anchor="end">Custom requests</text>
+<g id="MatchRequest" data-from="Orchestrator" data-to="ReaderInterpreter" data-kind="Question"><title>MatchRequest · On a custom request · Orchestrator → Reader interpreter · Match the request to a visible choice · Question and reply · Model limit 1</title>
+<path d="M56 259V277q0 8 8 8H78" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="89" y="290" class="name">Reader interpreter</text>
+<text x="318" y="290" class="body">Match the request to a visible choice</text>
+<path d="M821 280l5 5 -5 5 -5 -5Z" class="model"/>
+<text x="833" y="290" class="cap">1</text>
+</g>
+<g id="CompatiblePhrases" data-from="ReaderInterpreter" data-to="Memory" data-kind="Question"><title>CompatiblePhrases · On a custom request · Reader interpreter → Memory · Find unambiguous wording among visible choices · Question and reply</title>
+<path d="M84 294V312q0 8 8 8H106" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="117" y="325" class="name">Memory</text>
+<text x="318" y="325" class="body">Find unambiguous wording among visible choices</text>
+</g>
+<g id="InterpretRequest" data-from="Orchestrator" data-to="ReaderInterpreter" data-kind="Question"><title>InterpretRequest · On a custom request · Orchestrator → Reader interpreter · Interpret the request in context · Question and reply · Model limit 1</title>
+<path d="M56 285V347q0 8 8 8H78" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="89" y="360" class="name">Reader interpreter</text>
+<text x="318" y="360" class="body">Interpret the request in context</text>
+<path d="M821 350l5 5 -5 5 -5 -5Z" class="model"/>
+<text x="833" y="360" class="cap">1</text>
+</g>
+<g id="VisibleConditions" data-from="ReaderInterpreter" data-to="World" data-kind="Question"><title>VisibleConditions · On a custom request · Reader interpreter → World simulation · Identify observable conditions for this request · Question and reply</title>
+<path d="M84 364V382q0 8 8 8H106" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="117" y="395" class="name">World simulation</text>
+<text x="318" y="395" class="body">Identify observable conditions for this request</text>
+</g>
+<path d="M50 414.6L840 414.6" class="rule"/>
+<circle cx="56" cy="435" r="4.7" class="source"/>
+<text x="68" y="440" class="root">Orchestrator</text>
+<text x="840" y="440" class="muted" text-anchor="end">Choices, creative permission and pre-save checks</text>
+<g id="PreparationOrder" data-from="Orchestrator" data-to="Optimizer" data-kind="Question"><title>PreparationOrder · While preparing visible choices · Orchestrator → Performance optimizer · Plan local work for visible choices · Question and reply</title>
+<path d="M56 444V462q0 8 8 8H78" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="89" y="475" class="name">Performance optimizer</text>
+<text x="318" y="475" class="body">Plan local work for visible choices</text>
+</g>
+<g id="Permission" data-from="Orchestrator" data-to="Author" data-kind="Question"><title>Permission · Before a creative intervention · Orchestrator → Authorial integrity · Check the author’s permissions for this action · Question and reply</title>
+<path d="M56 470V497q0 8 8 8H78" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="89" y="510" class="name">Authorial integrity</text>
+<text x="318" y="510" class="body">Check the author’s permissions for this action</text>
+</g>
+<g id="AssessTurn" data-from="Orchestrator" data-to="Simulation" data-kind="Question"><title>AssessTurn · Before saving a decision · Orchestrator → Consequence simulation · Check downstream effects before committing · Question and reply</title>
+<path d="M56 505V532q0 8 8 8H78" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="89" y="545" class="name">Consequence simulation</text>
+<text x="318" y="545" class="body">Check downstream effects before committing</text>
+</g>
+<path d="M50 564.6L840 564.6" class="rule"/>
+<circle cx="56" cy="585" r="4.7" class="source"/>
+<text x="68" y="590" class="root">Orchestrator</text>
+<text x="840" y="590" class="muted" text-anchor="end">Shared moves</text>
+<g id="Resolve" data-from="Orchestrator" data-to="World" data-kind="Question"><title>Resolve · When a group confirms a move · Orchestrator → World simulation · Apply the current reader’s confirmed move · Question and reply</title>
+<path d="M56 594V612q0 8 8 8H78" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="89" y="625" class="name">World simulation</text>
+<text x="318" y="625" class="body">Apply the current reader’s confirmed move</text>
+</g>
+<g id="CheckTime" data-from="World" data-to="Chronology" data-kind="Question"><title>CheckTime · When a group confirms a move · World simulation → Chronology manager · Verify shared time against the confirmed decision · Question and reply</title>
+<path d="M84 629V647q0 8 8 8H106" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="117" y="660" class="name">Chronology manager</text>
+<text x="318" y="660" class="body">Verify shared time against the confirmed decision</text>
+</g>
+</g>
+<g id="flow-2" aria-label="Conversation">
+<path d="M50 706L840 706" class="bar"/>
+<text x="50" y="742" class="index">02</text>
+<text x="92" y="744" class="title">Conversation</text>
+<text x="840" y="741" class="count" text-anchor="end">12 routes</text>
+<circle cx="56" cy="777" r="4.7" class="source"/>
+<text x="68" y="782" class="root">Character simulation</text>
+<text x="840" y="782" class="muted" text-anchor="end">How a listener responds</text>
+<g id="ListenerStance" data-from="Characters" data-to="Social" data-kind="Question"><title>ListenerStance · During a conversation · Character simulation → Social reasoning · Check how this listener can respond · Question and reply</title>
+<path d="M56 786V804q0 8 8 8H78" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="89" y="817" class="name">Social reasoning</text>
+<text x="390" y="817" class="body">Check how this listener can respond</text>
+</g>
+<g id="ReadConduct" data-from="Social" data-to="Interpretation" data-kind="Question"><title>ReadConduct · During a conversation · Social reasoning → Actor interpretation · Weigh this listener’s own observations · Question and reply</title>
+<path d="M84 821V839q0 8 8 8H106" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="117" y="852" class="name">Actor interpretation</text>
+<text x="390" y="852" class="body">Weigh this listener’s own observations</text>
+</g>
+<g id="CheckPattern" data-from="Interpretation" data-to="Expectations" data-kind="Question"><title>CheckPattern · During a conversation · Actor interpretation → Reader expectations · Recheck expectations against recent conduct · Question and reply</title>
+<path d="M112 856V874q0 8 8 8H134" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="145" y="887" class="name">Reader expectations</text>
+<text x="390" y="887" class="body">Recheck expectations against recent conduct</text>
+</g>
+<g id="CheckAppeal" data-from="Social" data-to="Resistance" data-kind="Question"><title>CheckAppeal · During a conversation · Social reasoning → Request assessment · Check boundaries and practical constraints · Question and reply</title>
+<path d="M84 847V909q0 8 8 8H106" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="117" y="922" class="name">Request assessment</text>
+<text x="390" y="922" class="body">Check boundaries and practical constraints</text>
+</g>
+<g id="OtherActivity" data-from="Resistance" data-to="ParallelActivity" data-kind="Question"><title>OtherActivity · During a conversation · Request assessment → Parallel activity · Check the listener’s story clock · Question and reply</title>
+<path d="M112 926V944q0 8 8 8H134" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="145" y="957" class="name">Parallel activity</text>
+<text x="390" y="957" class="body">Check the listener’s story clock</text>
+</g>
+<g id="PriorContact" data-from="ParallelActivity" data-to="PeerDialogue" data-kind="Question"><title>PriorContact · During a conversation · Parallel activity → Peer dialogue · Check receipt of earlier peer exchanges · Question and reply</title>
+<path d="M140 961V979q0 8 8 8H162" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="173" y="992" class="name">Peer dialogue</text>
+<text x="390" y="992" class="body">Check receipt of earlier peer exchanges</text>
+</g>
+<g id="ResumeConversation" data-from="Social" data-to="Conversation" data-kind="Question"><title>ResumeConversation · During a conversation · Social reasoning → Conversation state · Check the last delivered reply · Question and reply</title>
+<path d="M84 917V1014q0 8 8 8H106" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="117" y="1027" class="name">Conversation state</text>
+<text x="390" y="1027" class="body">Check the last delivered reply</text>
+</g>
+<g id="RelationshipDelivery" data-from="Social" data-to="Relationships" data-kind="Question"><title>RelationshipDelivery · During a conversation · Social reasoning → Relationship history · Review shared turning points and repairs · Question and reply</title>
+<path d="M84 1022V1049q0 8 8 8H106" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="117" y="1062" class="name">Relationship history</text>
+<text x="390" y="1062" class="body">Review shared turning points and repairs</text>
+</g>
+<g id="QualifyReport" data-from="Social" data-to="Propagation" data-kind="Question"><title>QualifyReport · During a conversation · Social reasoning → Information propagation · Check the speaker’s basis for reported claims · Question and reply</title>
+<path d="M84 1057V1084q0 8 8 8H106" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="117" y="1097" class="name">Information propagation</text>
+<text x="390" y="1097" class="body">Check the speaker’s basis for reported claims</text>
+</g>
+<g id="ListenerDelivery" data-from="Social" data-to="Emotions" data-kind="Question"><title>ListenerDelivery · During a conversation · Social reasoning → Emotional development · Resolve outward expression · Question and reply</title>
+<path d="M84 1092V1119q0 8 8 8H106" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="117" y="1132" class="name">Emotional development</text>
+<text x="390" y="1132" class="body">Resolve outward expression</text>
+</g>
+<g id="ListenerPressure" data-from="Emotions" data-to="Planning" data-kind="Question"><title>ListenerPressure · During a conversation · Emotional development → Personal plans · Check existing obligations · Question and reply</title>
+<path d="M112 1136V1154q0 8 8 8H134" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="145" y="1167" class="name">Personal plans</text>
+<text x="390" y="1167" class="body">Check existing obligations</text>
+</g>
+<g id="ActiveProject" data-from="Planning" data-to="Agency" data-kind="Question"><title>ActiveProject · During a conversation · Personal plans → Character agency manager · Check progress and time remaining on personal projects · Question and reply</title>
+<path d="M140 1171V1189q0 8 8 8H162" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="173" y="1202" class="name">Character agency manager</text>
+<text x="390" y="1202" class="body">Check progress and time remaining on personal projects</text>
+</g>
+</g>
+<g id="flow-3" aria-label="Geography, artwork and sound">
+<path d="M50 1248L840 1248" class="bar"/>
+<text x="50" y="1284" class="index">03</text>
+<text x="92" y="1286" class="title">Geography, artwork and sound</text>
+<text x="840" y="1283" class="count" text-anchor="end">9 routes</text>
+<circle cx="56" cy="1319" r="4.7" class="source"/>
+<text x="68" y="1324" class="root">Orchestrator</text>
+<text x="840" y="1324" class="muted" text-anchor="end">Edition preparation</text>
+<g id="MapEdition" data-from="Orchestrator" data-to="Geography" data-kind="Question"><title>MapEdition · During edition preparation · Orchestrator → Geography · Resolve cited settings and check map coverage · Question and reply</title>
+<path d="M56 1328V1346q0 8 8 8H78" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="89" y="1359" class="name">Geography</text>
+<text x="348" y="1359" class="body">Resolve cited settings and check map coverage</text>
+</g>
+<path d="M50 1378.6L840 1378.6" class="rule"/>
+<circle cx="56" cy="1399" r="4.7" class="source"/>
+<text x="68" y="1404" class="root">Orchestrator</text>
+<text x="840" y="1404" class="muted" text-anchor="end">Once the page settles</text>
+<g id="AssessPage" data-from="Orchestrator" data-to="Media" data-kind="Question"><title>AssessPage · After the displayed page settles · Orchestrator → Media director · Plan media for the displayed words · Question and reply</title>
+<path d="M56 1408V1426q0 8 8 8H78" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="89" y="1439" class="name">Media director</text>
+<text x="348" y="1439" class="body">Plan media for the displayed words</text>
+</g>
+<g id="PlaceArtwork" data-from="Media" data-to="PhotoEstimator" data-kind="Question"><title>PlaceArtwork · After the displayed page settles · Media director → Photo and inset estimator · Assess the visible scene and inset anchors · Question and reply</title>
+<path d="M84 1443V1461q0 8 8 8H106" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="117" y="1474" class="name">Photo and inset estimator</text>
+<text x="348" y="1474" class="body">Assess the visible scene and inset anchors</text>
+</g>
+<g id="PlanPageMix" data-from="Media" data-to="SoundEstimator" data-kind="Question"><title>PlanPageMix · After the displayed page settles · Media director → Sound mixer · Estimate cue timing, loops and layer variation · Question and reply</title>
+<path d="M84 1469V1496q0 8 8 8H106" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="117" y="1509" class="name">Sound mixer</text>
+<text x="348" y="1509" class="body">Estimate cue timing, loops and layer variation</text>
+</g>
+<path d="M50 1528.6L840 1528.6" class="rule"/>
+<circle cx="56" cy="1549" r="4.7" class="source"/>
+<text x="68" y="1554" class="root">Orchestrator</text>
+<text x="840" y="1554" class="muted" text-anchor="end">Sound on request</text>
+<g id="SelectCues" data-from="Orchestrator" data-to="Media" data-kind="Question"><title>SelectCues · When the reader requests sound · Orchestrator → Media director · Direct sound for this page · Question and reply · Model limit 1</title>
+<path d="M56 1558V1576q0 8 8 8H78" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="89" y="1589" class="name">Media director</text>
+<text x="348" y="1589" class="body">Direct sound for this page</text>
+<path d="M821 1579l5 5 -5 5 -5 -5Z" class="model"/>
+<text x="833" y="1589" class="cap">1</text>
+</g>
+<g id="AudibleSources" data-from="Media" data-to="World" data-kind="Question"><title>AudibleSources · When the reader requests sound · Media director → World simulation · Identify audible sources on this page · Question and reply</title>
+<path d="M84 1593V1611q0 8 8 8H106" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="117" y="1624" class="name">World simulation</text>
+<text x="348" y="1624" class="body">Identify audible sources on this page</text>
+</g>
+<g id="Mix" data-from="Media" data-to="Continuity" data-kind="Question"><title>Mix · When the reader requests sound · Media director → Continuity editor · Check masking, weather and stopped sounds · Question and reply</title>
+<path d="M84 1619V1646q0 8 8 8H106" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="117" y="1659" class="name">Continuity editor</text>
+<text x="348" y="1659" class="body">Check masking, weather and stopped sounds</text>
+</g>
+<g id="Texture" data-from="Orchestrator" data-to="Media" data-kind="Question"><title>Texture · When the reader requests sound · Orchestrator → Media director · Refine the approved sound layers · Question and reply · Model limit 1</title>
+<path d="M56 1584V1681q0 8 8 8H78" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="89" y="1694" class="name">Media director</text>
+<text x="348" y="1694" class="body">Refine the approved sound layers</text>
+<path d="M821 1684l5 5 -5 5 -5 -5Z" class="model"/>
+<text x="833" y="1694" class="cap">1</text>
+</g>
+<path d="M50 1713.6L840 1713.6" class="rule"/>
+<circle cx="56" cy="1734" r="4.7" class="source"/>
+<text x="68" y="1739" class="root">Media director</text>
+<text x="840" y="1739" class="muted" text-anchor="end">After mixing</text>
+<g id="EstimateMix" data-from="Media" data-to="SoundEstimator" data-kind="Question"><title>EstimateMix · After mixing the approved audio · Media director → Sound mixer · Check cue placement and playback layers · Question and reply</title>
+<path d="M56 1743V1761q0 8 8 8H78" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="89" y="1774" class="name">Sound mixer</text>
+<text x="348" y="1774" class="body">Check cue placement and playback layers</text>
+</g>
+</g>
+<path d="M866.0 179L866.0 1774" class="rule"/>
+<g id="flow-4" aria-label="Prose and revision">
+<path d="M892 179L1682 179" class="bar"/>
+<text x="892" y="215" class="index">04</text>
+<text x="934" y="217" class="title">Prose and revision</text>
+<text x="1682" y="214" class="count" text-anchor="end">14 routes</text>
+<circle cx="898" cy="249" r="4.7" class="source"/>
+<text x="910" y="254" class="root">Orchestrator</text>
+<text x="1682" y="254" class="muted" text-anchor="end">Writing and reviewing an outcome</text>
+<g id="ComposeOutcome" data-from="Orchestrator" data-to="Prose" data-kind="Question"><title>ComposeOutcome · When composing or reviewing prose · Orchestrator → Prose writer · Compose the resolved action · Question and reply · Model limit 2</title>
+<path d="M898 258V275q0 8 8 8H920" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="931" y="288" class="name">Prose writer</text>
+<text x="1160" y="288" class="body">Compose the resolved action</text>
+<path d="M1663 278l5 5 -5 5 -5 -5Z" class="model"/>
+<text x="1675" y="288" class="cap">2</text>
+</g>
+<g id="DirectOutcome" data-from="Prose" data-to="Director" data-kind="Question"><title>DirectOutcome · When composing or reviewing prose · Prose writer → Literary director · Set pace and voice · Question and reply</title>
+<path d="M926 292V309q0 8 8 8H948" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="959" y="322" class="name">Literary director</text>
+<text x="1160" y="322" class="body">Set pace and voice</text>
+</g>
+<g id="RecallForOutcome" data-from="Prose" data-to="Memory" data-kind="Question"><title>RecallForOutcome · When composing or reviewing prose · Prose writer → Memory · Recall relevant events · Question and reply</title>
+<path d="M926 317V343q0 8 8 8H948" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="959" y="356" class="name">Memory</text>
+<text x="1160" y="356" class="body">Recall relevant events</text>
+</g>
+<g id="ExpressOutcome" data-from="Prose" data-to="Characters" data-kind="Question"><title>ExpressOutcome · When composing or reviewing prose · Prose writer → Character simulation · Choose viewpoint and expression · Question and reply</title>
+<path d="M926 351V377q0 8 8 8H948" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="959" y="390" class="name">Character simulation</text>
+<text x="1160" y="390" class="body">Choose viewpoint and expression</text>
+</g>
+<g id="VisibleBehaviour" data-from="Characters" data-to="Social" data-kind="Question"><title>VisibleBehaviour · When composing or reviewing prose · Character simulation → Social reasoning · Identify observable reactions · Question and reply</title>
+<path d="M954 394V411q0 8 8 8H976" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="987" y="424" class="name">Social reasoning</text>
+<text x="1160" y="424" class="body">Identify observable reactions</text>
+</g>
+<g id="CheckDraftContinuity" data-from="Prose" data-to="Continuity" data-kind="Question"><title>CheckDraftContinuity · When composing or reviewing prose · Prose writer → Continuity editor · Verify the draft against the outcome · Question and reply</title>
+<path d="M926 385V445q0 8 8 8H948" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="959" y="458" class="name">Continuity editor</text>
+<text x="1160" y="458" class="body">Verify the draft against the outcome</text>
+</g>
+<g id="CheckPossessions" data-from="Continuity" data-to="World" data-kind="Question"><title>CheckPossessions · When composing or reviewing prose · Continuity editor → World simulation · Confirm object positions and custody · Question and reply</title>
+<path d="M954 462V479q0 8 8 8H976" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="987" y="492" class="name">World simulation</text>
+<text x="1160" y="492" class="body">Confirm object positions and custody</text>
+</g>
+<g id="ReviewDraft" data-from="Prose" data-to="Reviewer" data-kind="Question"><title>ReviewDraft · When composing or reviewing prose · Prose writer → Narrative reviewer · Assess the proposed prose · Question and reply · Model limit 1</title>
+<path d="M926 453V513q0 8 8 8H948" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="959" y="526" class="name">Narrative reviewer</text>
+<text x="1160" y="526" class="body">Assess the proposed prose</text>
+<path d="M1663 516l5 5 -5 5 -5 -5Z" class="model"/>
+<text x="1675" y="526" class="cap">1</text>
+</g>
+<g id="RequestRevision" data-from="Reviewer" data-to="Prose" data-kind="Question"><title>RequestRevision · When composing or reviewing prose · Narrative reviewer → Prose writer · Plan a targeted revision · Question and reply</title>
+<path d="M954 530V547q0 8 8 8H976" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="987" y="560" class="name">Prose writer</text>
+<text x="1160" y="560" class="body">Plan a targeted revision</text>
+</g>
+<path d="M892 579.04L1682 579.04" class="rule"/>
+<circle cx="898" cy="599" r="4.7" class="source"/>
+<text x="910" y="604" class="root">Prose writer</text>
+<text x="1682" y="604" class="muted" text-anchor="end">Optional clarification</text>
+<g id="EarlierExperience" data-from="Prose" data-to="Memory" data-kind="Question"><title>EarlierExperience · When the writer needs clarification · Prose writer → Memory · Check an earlier experience · Question and reply</title>
+<path d="M898 608V625q0 8 8 8H920" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="931" y="638" class="name">Memory</text>
+<text x="1160" y="638" class="body">Check an earlier experience</text>
+</g>
+<g id="CurrentConditions" data-from="Prose" data-to="Continuity" data-kind="Question"><title>CurrentConditions · When the writer needs clarification · Prose writer → Continuity editor · Check current physical constraints · Question and reply</title>
+<path d="M898 633V659q0 8 8 8H920" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="931" y="672" class="name">Continuity editor</text>
+<text x="1160" y="672" class="body">Check current physical constraints</text>
+</g>
+<g id="ObservableItems" data-from="Continuity" data-to="World" data-kind="Question"><title>ObservableItems · When the writer needs clarification · Continuity editor → World simulation · Locate visible belongings · Question and reply</title>
+<path d="M926 676V693q0 8 8 8H948" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="959" y="706" class="name">World simulation</text>
+<text x="1160" y="706" class="body">Locate visible belongings</text>
+</g>
+<g id="PublicBehaviour" data-from="Prose" data-to="Characters" data-kind="Question"><title>PublicBehaviour · When the writer needs clarification · Prose writer → Character simulation · Check witnessed behaviour · Question and reply</title>
+<path d="M898 667V727q0 8 8 8H920" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="931" y="740" class="name">Character simulation</text>
+<text x="1160" y="740" class="body">Check witnessed behaviour</text>
+</g>
+<g id="EditorialFocus" data-from="Prose" data-to="Director" data-kind="Question"><title>EditorialFocus · When the writer needs clarification · Prose writer → Literary director · Clarify narrative emphasis · Question and reply</title>
+<path d="M898 735V761q0 8 8 8H920" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="931" y="774" class="name">Literary director</text>
+<text x="1160" y="774" class="body">Clarify narrative emphasis</text>
+</g>
+</g>
+<g id="flow-5" aria-label="New passages and callbacks">
+<path d="M892 822L1682 822" class="bar"/>
+<text x="892" y="858" class="index">05</text>
+<text x="934" y="860" class="title">New passages and callbacks</text>
+<text x="1682" y="857" class="count" text-anchor="end">9 routes</text>
+<circle cx="898" cy="892" r="4.7" class="source"/>
+<text x="910" y="897" class="root">Orchestrator</text>
+<text x="1682" y="897" class="muted" text-anchor="end">On arrival</text>
+<g id="CorrectArrival" data-from="Orchestrator" data-to="Continuity" data-kind="Question"><title>CorrectArrival · On reaching a new passage · Orchestrator → Continuity editor · Reconcile the reached passage · Question and reply · Model limit 1</title>
+<path d="M898 901V918q0 8 8 8H920" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="931" y="931" class="name">Continuity editor</text>
+<text x="1160" y="931" class="body">Reconcile the reached passage</text>
+<path d="M1663 921l5 5 -5 5 -5 -5Z" class="model"/>
+<text x="1675" y="931" class="cap">1</text>
+</g>
+<g id="CheckCorrection" data-from="Continuity" data-to="Reviewer" data-kind="Question"><title>CheckCorrection · On reaching a new passage · Continuity editor → Narrative reviewer · Verify the proposed corrections · Question and reply · Model limit 1</title>
+<path d="M926 935V952q0 8 8 8H948" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="959" y="965" class="name">Narrative reviewer</text>
+<text x="1160" y="965" class="body">Verify the proposed corrections</text>
+<path d="M1663 955l5 5 -5 5 -5 -5Z" class="model"/>
+<text x="1675" y="965" class="cap">1</text>
+</g>
+<g id="DirectArrival" data-from="Orchestrator" data-to="Director" data-kind="Question"><title>DirectArrival · On reaching a new passage · Orchestrator → Literary director · Consider pacing and earlier choices · Question and reply · Model limit 1</title>
+<path d="M898 926V986q0 8 8 8H920" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="931" y="999" class="name">Literary director</text>
+<text x="1160" y="999" class="body">Consider pacing and earlier choices</text>
+<path d="M1663 989l5 5 -5 5 -5 -5Z" class="model"/>
+<text x="1675" y="999" class="cap">1</text>
+</g>
+<g id="CheckBeat" data-from="Director" data-to="Reviewer" data-kind="Question"><title>CheckBeat · On reaching a new passage · Literary director → Narrative reviewer · Verify the literary suggestion · Question and reply · Model limit 1</title>
+<path d="M926 1003V1020q0 8 8 8H948" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="959" y="1033" class="name">Narrative reviewer</text>
+<text x="1160" y="1033" class="body">Verify the literary suggestion</text>
+<path d="M1663 1023l5 5 -5 5 -5 -5Z" class="model"/>
+<text x="1675" y="1033" class="cap">1</text>
+</g>
+<path d="M892 1052.04L1682 1052.04" class="rule"/>
+<circle cx="898" cy="1072" r="4.7" class="source"/>
+<text x="910" y="1077" class="root">Literary director</text>
+<text x="1682" y="1077" class="muted" text-anchor="end">Literary interventions and callbacks</text>
+<g id="Find" data-from="Director" data-to="Opportunities" data-kind="Question"><title>Find · When considering a literary intervention · Literary director → Narrative opportunities · Find meaningful recurrences and unfinished business · Question and reply</title>
+<path d="M898 1081V1098q0 8 8 8H920" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="931" y="1111" class="name">Narrative opportunities</text>
+<text x="1160" y="1111" class="body">Find meaningful recurrences and unfinished business</text>
+</g>
+<g id="Unanswered" data-from="Opportunities" data-to="Omissions" data-kind="Question"><title>Unanswered · When considering a literary intervention · Narrative opportunities → Omission review · Check witnessed opportunities and expiry · Question and reply</title>
+<path d="M926 1115V1132q0 8 8 8H948" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="959" y="1145" class="name">Omission review</text>
+<text x="1160" y="1145" class="body">Check witnessed opportunities and expiry</text>
+</g>
+<g id="WitnessedDifferences" data-from="Opportunities" data-to="Irony" data-kind="Question"><title>WitnessedDifferences · When considering a literary intervention · Narrative opportunities → Dramatic irony · Compare witnessed statements with direct observations · Question and reply</title>
+<path d="M926 1140V1166q0 8 8 8H948" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="959" y="1179" class="name">Dramatic irony</text>
+<text x="1160" y="1179" class="body">Compare witnessed statements with direct observations</text>
+</g>
+<g id="Rank" data-from="Opportunities" data-to="Payoff" data-kind="Question"><title>Rank · When weighing a callback · Narrative opportunities → Narrative payoff · Weigh timing, earlier choices and unresolved promises · Question and reply</title>
+<path d="M926 1174V1200q0 8 8 8H948" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="959" y="1213" class="name">Narrative payoff</text>
+<text x="1160" y="1213" class="body">Weigh timing, earlier choices and unresolved promises</text>
+</g>
+<g id="FollowUp" data-from="Payoff" data-to="Memory" data-kind="Question"><title>FollowUp · When weighing a callback · Narrative payoff → Memory · Resume confirmed narrative handoffs · Question and reply</title>
+<path d="M954 1217V1234q0 8 8 8H976" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="987" y="1247" class="name">Memory</text>
+<text x="1160" y="1247" class="body">Resume confirmed narrative handoffs</text>
+</g>
+</g>
+<g id="flow-6" aria-label="Evidence and literary quality">
+<path d="M892 1296L1682 1296" class="bar"/>
+<text x="892" y="1332" class="index">06</text>
+<text x="934" y="1334" class="title">Evidence and literary quality</text>
+<text x="1682" y="1331" class="count" text-anchor="end">7 tasks  /  14 routes</text>
+<text x="910" y="1371" class="muted">Earlier decisions  ·  Any of four senders</text>
+<circle cx="898" cy="1398" r="4.7" class="source"/>
+<text x="910" y="1403" class="root">Continuity editor  /  Literary director  /  Character journal  /  Narrative opportunities</text>
+<g id="EarlierDecisions" data-from="Continuity,Director,Journal,Opportunities" data-to="Memory" data-kind="Question"><title>EarlierDecisions · When a passage or reflection needs evidence · Continuity editor / Literary director / Character journal / Narrative opportunities → Memory · Find relevant earlier decisions · Question and reply</title>
+<path d="M898 1407V1424q0 8 8 8H920" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="931" y="1437" class="name">Memory</text>
+<text x="1160" y="1437" class="body">Find relevant earlier decisions</text>
+</g>
+<g id="TraceCauses" data-from="Memory" data-to="Causality" data-kind="Question"><title>TraceCauses · When a passage or reflection needs evidence · Memory → Causal reasoning · Trace dependencies for this passage · Question and reply</title>
+<path d="M926 1441V1458q0 8 8 8H948" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="959" y="1471" class="name">Causal reasoning</text>
+<text x="1160" y="1471" class="body">Trace dependencies for this passage</text>
+</g>
+<path d="M892 1490.04L1682 1490.04" class="rule"/>
+<circle cx="898" cy="1510" r="4.7" class="source"/>
+<text x="910" y="1515" class="root">Literary director  /  Character journal</text>
+<text x="1682" y="1515" class="muted" text-anchor="end">Unfinished business</text>
+<g id="VisibleThreads" data-from="Director,Journal" data-to="Threads" data-kind="Question"><title>VisibleThreads · When a passage or reflection needs evidence · Literary director / Character journal → Narrative threads · Connect the current scene to unfinished business · Question and reply</title>
+<path d="M898 1519V1536q0 8 8 8H920" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="931" y="1549" class="name">Narrative threads</text>
+<text x="1160" y="1549" class="body">Connect the current scene to unfinished business</text>
+</g>
+<g id="PresentOpportunities" data-from="Threads" data-to="World" data-kind="Question"><title>PresentOpportunities · When a passage or reflection needs evidence · Narrative threads → World simulation · Check opportunities still open here · Question and reply</title>
+<path d="M926 1553V1570q0 8 8 8H948" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="959" y="1583" class="name">World simulation</text>
+<text x="1160" y="1583" class="body">Check opportunities still open here</text>
+</g>
+<path d="M892 1602.04L1682 1602.04" class="rule"/>
+<circle cx="898" cy="1622" r="4.7" class="source"/>
+<text x="910" y="1627" class="root">Literary director  /  Character journal  /  Continuity editor</text>
+<text x="1682" y="1627" class="muted" text-anchor="end">Viewpoint</text>
+<g id="CharacterVoice" data-from="Director,Journal,Continuity" data-to="Characters" data-kind="Question"><title>CharacterVoice · When a passage or reflection needs evidence · Literary director / Character journal / Continuity editor → Character simulation · Check the viewpoint’s voice · Question and reply</title>
+<path d="M898 1631V1648q0 8 8 8H920" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="931" y="1661" class="name">Character simulation</text>
+<text x="1160" y="1661" class="body">Check the viewpoint’s voice</text>
+</g>
+<path d="M892 1680.04L1682 1680.04" class="rule"/>
+<circle cx="898" cy="1700" r="4.7" class="source"/>
+<text x="910" y="1705" class="root">Literary director  /  Narrative reviewer</text>
+<text x="1682" y="1705" class="muted" text-anchor="end">Literary quality</text>
+<g id="EvaluatePassages" data-from="Director,Reviewer" data-to="Quality" data-kind="Question"><title>EvaluatePassages · When checking literary quality · Literary director / Narrative reviewer → Literary evaluator · Check recent passages for voice drift and repetition · Question and reply</title>
+<path d="M898 1709V1726q0 8 8 8H920" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="931" y="1739" class="name">Literary evaluator</text>
+<text x="1160" y="1739" class="body">Check recent passages for voice drift and repetition</text>
+</g>
+<g id="CompareChapters" data-from="Quality" data-to="LongForm" data-kind="Question"><title>CompareChapters · When checking literary quality · Literary evaluator → Long-form editor · Compare delivered scenes and chapters with the author’s voice · Question and reply</title>
+<path d="M926 1743V1760q0 8 8 8H948" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="959" y="1773" class="name">Long-form editor</text>
+<text x="1160" y="1773" class="body">Compare delivered scenes and chapters with the author’s voice</text>
+</g>
+</g>
+<path d="M1708.0 179L1708.0 1774" class="rule"/>
+<g id="flow-7" aria-label="After a confirmed turn">
+<path d="M1734 179L2524 179" class="bar"/>
+<text x="1734" y="215" class="index">07</text>
+<text x="1776" y="217" class="title">After a confirmed turn</text>
+<text x="2524" y="214" class="count" text-anchor="end">9 routes</text>
+<circle cx="1740" cy="249" r="4.7" class="source"/>
+<text x="1752" y="254" class="root">Orchestrator</text>
+<text x="2524" y="254" class="muted" text-anchor="end">Profile review</text>
+<g id="TurnCommittedSocial" data-from="Orchestrator" data-to="Social" data-kind="Notice"><title>TurnCommittedSocial · After a confirmed turn · Orchestrator → Social reasoning · Interaction confirmed · One-way notification</title>
+<path d="M1740 258V275q0 8 8 8H1762" class="link Notice" marker-end="url(#endNotice)"/>
+<text x="1773" y="288" class="event">Social reasoning</text>
+<text x="2002" y="288" class="body">Interaction confirmed</text>
+</g>
+<g id="AssessInteraction" data-from="Social" data-to="Characters" data-kind="Question"><title>AssessInteraction · After a confirmed turn · Social reasoning → Character simulation · Assess witnessed behaviour · Question and reply · Model limit 1</title>
+<path d="M1768 292V309q0 8 8 8H1790" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="1801" y="322" class="name">Character simulation</text>
+<text x="2002" y="322" class="body">Assess witnessed behaviour</text>
+<path d="M2505 312l5 5 -5 5 -5 -5Z" class="model"/>
+<text x="2517" y="322" class="cap">1</text>
+</g>
+<g id="AssessmentAccepted" data-from="Social" data-to="Orchestrator" data-kind="Notice"><title>AssessmentAccepted · After a confirmed turn · Social reasoning → Orchestrator · Apply confirmed profile evidence · One-way notification</title>
+<path d="M1768 317V343q0 8 8 8H1790" class="link Notice" marker-end="url(#endNotice)"/>
+<text x="1801" y="356" class="event">Orchestrator</text>
+<text x="2002" y="356" class="body">Apply confirmed profile evidence</text>
+</g>
+<path d="M1734 375.04L2524 375.04" class="rule"/>
+<circle cx="1740" cy="395" r="4.7" class="source"/>
+<text x="1752" y="400" class="root">Orchestrator</text>
+<text x="2524" y="400" class="muted" text-anchor="end">Journal review, with optional recall</text>
+<g id="TurnCommittedJournal" data-from="Orchestrator" data-to="Journal" data-kind="Notice"><title>TurnCommittedJournal · After a confirmed turn · Orchestrator → Character journal · Reflect on a confirmed decision · One-way notification · Model limit 1</title>
+<path d="M1740 404V421q0 8 8 8H1762" class="link Notice" marker-end="url(#endNotice)"/>
+<text x="1773" y="434" class="event">Character journal</text>
+<text x="2002" y="434" class="body">Reflect on a confirmed decision</text>
+<path d="M2505 424l5 5 -5 5 -5 -5Z" class="model"/>
+<text x="2517" y="434" class="cap">1</text>
+</g>
+<g id="RecallInteraction" data-from="Journal" data-to="Memory" data-kind="Question"><title>RecallInteraction · After a confirmed turn · Character journal → Memory · Find a witnessed connection · Question and reply · Model limit 2</title>
+<path d="M1768 438V455q0 8 8 8H1790" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="1801" y="468" class="name">Memory</text>
+<text x="2002" y="468" class="body">Find a witnessed connection</text>
+<path d="M2505 458l5 5 -5 5 -5 -5Z" class="model"/>
+<text x="2517" y="468" class="cap">2</text>
+</g>
+<g id="CheckEntry" data-from="Journal" data-to="Reviewer" data-kind="Question"><title>CheckEntry · Before accepting a journal entry · Character journal → Narrative reviewer · Verify the reflection against witnessed events · Question and reply · Model limit 1</title>
+<path d="M1768 463V489q0 8 8 8H1790" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="1801" y="502" class="name">Narrative reviewer</text>
+<text x="2002" y="502" class="body">Verify the reflection against witnessed events</text>
+<path d="M2505 492l5 5 -5 5 -5 -5Z" class="model"/>
+<text x="2517" y="502" class="cap">1</text>
+</g>
+<g id="EntryAccepted" data-from="Journal" data-to="Orchestrator" data-kind="Notice"><title>EntryAccepted · After a confirmed turn · Character journal → Orchestrator · Save reviewed reflection · One-way notification</title>
+<path d="M1768 497V523q0 8 8 8H1790" class="link Notice" marker-end="url(#endNotice)"/>
+<text x="1801" y="536" class="event">Orchestrator</text>
+<text x="2002" y="536" class="body">Save reviewed reflection</text>
+</g>
+<path d="M1734 555.04L2524 555.04" class="rule"/>
+<circle cx="1740" cy="575" r="4.7" class="source"/>
+<text x="1752" y="580" class="root">Orchestrator</text>
+<text x="2524" y="580" class="muted" text-anchor="end">Memory review without a journal</text>
+<g id="TurnCommittedMemory" data-from="Orchestrator" data-to="Memory" data-kind="Notice"><title>TurnCommittedMemory · After a confirmed turn · Orchestrator → Memory · Check earlier experiences · One-way notification · Model limit 2</title>
+<path d="M1740 584V601q0 8 8 8H1762" class="link Notice" marker-end="url(#endNotice)"/>
+<text x="1773" y="614" class="event">Memory</text>
+<text x="2002" y="614" class="body">Check earlier experiences</text>
+<path d="M2505 604l5 5 -5 5 -5 -5Z" class="model"/>
+<text x="2517" y="614" class="cap">2</text>
+</g>
+<path d="M1734 633.04L2524 633.04" class="rule"/>
+<circle cx="1740" cy="653" r="4.7" class="source"/>
+<text x="1752" y="658" class="root">Memory</text>
+<text x="2524" y="658" class="muted" text-anchor="end">Accepted memory, from either path</text>
+<g id="ConnectionAccepted" data-from="Memory" data-to="Orchestrator" data-kind="Notice"><title>ConnectionAccepted · After a confirmed turn · Memory → Orchestrator · Save reviewed connection · One-way notification</title>
+<path d="M1740 662V679q0 8 8 8H1762" class="link Notice" marker-end="url(#endNotice)"/>
+<text x="1773" y="692" class="event">Orchestrator</text>
+<text x="2002" y="692" class="body">Save reviewed connection</text>
+</g>
+</g>
+<g id="flow-8" aria-label="Future chapters">
+<path d="M1734 723L2524 723" class="bar"/>
+<text x="1734" y="759" class="index">08</text>
+<text x="1776" y="761" class="title">Future chapters</text>
+<text x="2524" y="758" class="count" text-anchor="end">9 routes</text>
+<circle cx="1740" cy="793" r="4.7" class="source"/>
+<text x="1752" y="798" class="root">Orchestrator</text>
+<text x="2524" y="798" class="muted" text-anchor="end">Local planning and review</text>
+<g id="ConfirmedHead" data-from="Orchestrator" data-to="Continuity" data-kind="Notice"><title>ConfirmedHead · When preparing future chapters · Orchestrator → Continuity editor · Reconcile upcoming chapters with the saved reading · One-way notification</title>
+<path d="M1740 802V819q0 8 8 8H1762" class="link Notice" marker-end="url(#endNotice)"/>
+<text x="1773" y="832" class="event">Continuity editor</text>
+<text x="2058" y="832" class="body">Reconcile upcoming chapters with the saved reading</text>
+</g>
+<g id="Coverage" data-from="Continuity" data-to="Director" data-kind="Question"><title>Coverage · When preparing future chapters · Continuity editor → Literary director · Select upcoming scenes for this viewpoint · Question and reply</title>
+<path d="M1768 836V853q0 8 8 8H1790" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="1801" y="866" class="name">Literary director</text>
+<text x="2058" y="866" class="body">Select upcoming scenes for this viewpoint</text>
+</g>
+<g id="Consequences" data-from="Director" data-to="Divergence" data-kind="Question"><title>Consequences · When preparing future chapters · Literary director → Divergence manager · Prioritize changed storylines across chapters · Question and reply</title>
+<path d="M1796 870V887q0 8 8 8H1818" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="1829" y="900" class="name">Divergence manager</text>
+<text x="2058" y="900" class="body">Prioritize changed storylines across chapters</text>
+</g>
+<g id="KeepRange" data-from="Director" data-to="PersonalEdition" data-kind="Question"><title>KeepRange · When preparing future chapters · Literary director → Personal edition manager · Retain and prioritize this reading’s passages · Question and reply</title>
+<path d="M1796 895V921q0 8 8 8H1818" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="1829" y="934" class="name">Personal edition manager</text>
+<text x="2058" y="934" class="body">Retain and prioritize this reading’s passages</text>
+</g>
+<g id="ExtendRange" data-from="Director" data-to="PersonalEdition" data-kind="Question"><title>ExtendRange · When preparing future chapters · Literary director → Personal edition manager · Extend this reading’s chapter coverage · Question and reply</title>
+<path d="M1796 929V955q0 8 8 8H1818" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="1829" y="968" class="name">Personal edition manager</text>
+<text x="2058" y="968" class="body">Extend this reading’s chapter coverage</text>
+</g>
+<g id="RecallChapters" data-from="Continuity" data-to="Memory" data-kind="Question"><title>RecallChapters · When preparing future chapters · Continuity editor → Memory · Locate earlier decisions that affect later passages · Question and reply</title>
+<path d="M1768 861V989q0 8 8 8H1790" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="1801" y="1002" class="name">Memory</text>
+<text x="2058" y="1002" class="body">Locate earlier decisions that affect later passages</text>
+</g>
+<g id="Openings" data-from="Continuity" data-to="World" data-kind="Question"><title>Openings · When preparing future chapters · Continuity editor → World simulation · Resolve openings against current conditions · Question and reply</title>
+<path d="M1768 997V1023q0 8 8 8H1790" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="1801" y="1036" class="name">World simulation</text>
+<text x="2058" y="1036" class="body">Resolve openings against current conditions</text>
+</g>
+<g id="Review" data-from="Continuity" data-to="Reviewer" data-kind="Question"><title>Review · When preparing future chapters · Continuity editor → Narrative reviewer · Verify changes to this chapter · Question and reply</title>
+<path d="M1768 1031V1057q0 8 8 8H1790" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="1801" y="1070" class="name">Narrative reviewer</text>
+<text x="2058" y="1070" class="body">Verify changes to this chapter</text>
+</g>
+<g id="PlanReady" data-from="Continuity" data-to="Orchestrator" data-kind="Notice"><title>PlanReady · When a chapter plan is ready · Continuity editor → Orchestrator · Private chapter plan ready · One-way notification</title>
+<path d="M1768 1065V1091q0 8 8 8H1790" class="link Notice" marker-end="url(#endNotice)"/>
+<text x="1801" y="1104" class="event">Orchestrator</text>
+<text x="2058" y="1104" class="body">Private chapter plan ready</text>
+</g>
+</g>
+<g id="flow-9" aria-label="Reader tools and endings">
+<path d="M1734 1135L2524 1135" class="bar"/>
+<text x="1734" y="1171" class="index">09</text>
+<text x="1776" y="1173" class="title">Reader tools and endings</text>
+<text x="2524" y="1170" class="count" text-anchor="end">6 routes</text>
+<circle cx="1740" cy="1205" r="4.7" class="source"/>
+<text x="1752" y="1210" class="root">Orchestrator</text>
+<text x="2524" y="1210" class="muted" text-anchor="end">Private intentions and reminders</text>
+<g id="Amend" data-from="Orchestrator" data-to="Intentions" data-kind="Question"><title>Amend · When a reader changes an intention · Orchestrator → Reader intention manager · Review this reader’s private intention · Question and reply</title>
+<path d="M1740 1214V1231q0 8 8 8H1762" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="1773" y="1244" class="name">Reader intention manager</text>
+<text x="2006" y="1244" class="body">Review this reader’s private intention</text>
+</g>
+<g id="ConsiderReminder" data-from="Orchestrator" data-to="Reflection" data-kind="Question"><title>ConsiderReminder · When a reminder is requested · Orchestrator → Reader reflection · Assess a private reminder · Question and reply</title>
+<path d="M1740 1239V1265q0 8 8 8H1762" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="1773" y="1278" class="name">Reader reflection</text>
+<text x="2006" y="1278" class="body">Assess a private reminder</text>
+</g>
+<path d="M1734 1297.04L2524 1297.04" class="rule"/>
+<circle cx="1740" cy="1317" r="4.7" class="source"/>
+<text x="1752" y="1322" class="root">Orchestrator</text>
+<text x="2524" y="1322" class="muted" text-anchor="end">Linked volumes and endings</text>
+<g id="ContinueSeries" data-from="Orchestrator" data-to="Series" data-kind="Question"><title>ContinueSeries · When continuing a linked volume · Orchestrator → Series continuity · Reconcile the approved links between volumes · Question and reply</title>
+<path d="M1740 1326V1343q0 8 8 8H1762" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="1773" y="1356" class="name">Series continuity</text>
+<text x="2006" y="1356" class="body">Reconcile the approved links between volumes</text>
+</g>
+<g id="CloseReading" data-from="Orchestrator" data-to="Ending" data-kind="Question"><title>CloseReading · At the ending · Orchestrator → Ending and epilogue · Prepare a reflection on this reading · Question and reply</title>
+<path d="M1740 1351V1377q0 8 8 8H1762" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="1773" y="1390" class="name">Ending and epilogue</text>
+<text x="2006" y="1390" class="body">Prepare a reflection on this reading</text>
+</g>
+<g id="PivotalChoices" data-from="Ending" data-to="Memory" data-kind="Question"><title>PivotalChoices · At the ending · Ending and epilogue → Memory · Find decisions that shaped the ending · Question and reply</title>
+<path d="M1768 1394V1411q0 8 8 8H1790" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="1801" y="1424" class="name">Memory</text>
+<text x="2006" y="1424" class="body">Find decisions that shaped the ending</text>
+</g>
+<path d="M1734 1443.04L2524 1443.04" class="rule"/>
+<circle cx="1740" cy="1463" r="4.7" class="source"/>
+<text x="1752" y="1468" class="root">Orchestrator</text>
+<text x="2524" y="1468" class="muted" text-anchor="end">Evaluation lab</text>
+<g id="CompareWording" data-from="Orchestrator" data-to="Evaluation" data-kind="Question"><title>CompareWording · When opening the evaluation lab · Orchestrator → Evaluation · Prepare blind comparisons of reached wording · Question and reply</title>
+<path d="M1740 1472V1489q0 8 8 8H1762" class="link Question" marker-end="url(#endQuestion)"/>
+<text x="1773" y="1502" class="name">Evaluation</text>
+<text x="2006" y="1502" class="body">Prepare blind comparisons of reached wording</text>
+</g>
+</g>
+<g id="flow-10" aria-label="Handoffs from saved turns">
+<path d="M1734 1533L2524 1533" class="bar"/>
+<text x="1734" y="1569" class="index">10</text>
+<text x="1776" y="1571" class="title">Handoffs from saved turns</text>
+<text x="2524" y="1568" class="count" text-anchor="end">5 records</text>
+<text x="1734" y="1604" class="muted">The reader reconstructs these links from confirmed turns. No message is sent.</text>
+<g id="DirectorToPayoff" data-from="Director" data-to="Payoff" data-kind="History"><title>DirectorToPayoff · From saved turns · Literary director → Narrative payoff · Avoid repeating a callback · Saved handoff</title>
+<text x="1734" y="1638" class="name">Literary director</text>
+<path d="M1900 1633H1945" class="link History" marker-end="url(#endHistory)"/>
+<text x="1958" y="1638" class="name">Narrative payoff</text>
+<text x="2164" y="1638" class="body">Avoid repeating a callback</text>
+</g>
+<g id="JournalToPayoff" data-from="Journal" data-to="Payoff" data-kind="History"><title>JournalToPayoff · From saved turns · Character journal → Narrative payoff · Allow a reflection to settle · Saved handoff</title>
+<text x="1734" y="1672" class="name">Character journal</text>
+<path d="M1900 1667H1945" class="link History" marker-end="url(#endHistory)"/>
+<text x="1958" y="1672" class="name">Narrative payoff</text>
+<text x="2164" y="1672" class="body">Allow a reflection to settle</text>
+</g>
+<g id="ContinuityToLongForm" data-from="Continuity" data-to="LongForm" data-kind="History"><title>ContinuityToLongForm · From saved turns · Continuity editor → Long-form editor · Compare the revised passage · Saved handoff</title>
+<text x="1734" y="1706" class="name">Continuity editor</text>
+<path d="M1900 1701H1945" class="link History" marker-end="url(#endHistory)"/>
+<text x="1958" y="1706" class="name">Long-form editor</text>
+<text x="2164" y="1706" class="body">Compare the revised passage</text>
+</g>
+<g id="WorldToCausality" data-from="World" data-to="Causality" data-kind="History"><title>WorldToCausality · From saved turns · World simulation → Causal reasoning · Revalidate downstream conditions · Saved handoff</title>
+<text x="1734" y="1740" class="name">World simulation</text>
+<path d="M1900 1735H1945" class="link History" marker-end="url(#endHistory)"/>
+<text x="1958" y="1740" class="name">Causal reasoning</text>
+<text x="2164" y="1740" class="body">Revalidate downstream conditions</text>
+</g>
+<g id="SocialToPayoff" data-from="Social" data-to="Payoff" data-kind="History"><title>SocialToPayoff · From saved turns · Social reasoning → Narrative payoff · Check an earlier relationship change · Saved handoff</title>
+<text x="1734" y="1774" class="name">Social reasoning</text>
+<path d="M1900 1769H1945" class="link History" marker-end="url(#endHistory)"/>
+<text x="1958" y="1774" class="name">Narrative payoff</text>
+<text x="2164" y="1774" class="body">Check an earlier relationship change</text>
+</g>
+</g>
+<path d="M50 1806L2524 1806" class="bar"/>
+<text x="50" y="1846" class="tag">SCOPE</text>
+<text x="140" y="1846" class="body">Branches show permitted contacts. The reading, viewpoint and enabled features determine which handlers participate.</text>
+<text x="2524" y="1846" class="muted" text-anchor="end">Source    AgentDirectory.cs   /   AgentActivity.cs   /   AgentBus.cs   /   AgentContinuity.cs</text>
+</svg>

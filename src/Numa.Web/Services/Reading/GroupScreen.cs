@@ -15,13 +15,16 @@ internal sealed record GroupScreen(string BookId, string Book, string Cover, str
     {
         if (room.Seat < 0 || room.State is not { } state) throw new KeyNotFoundException();
         var seats = Enumerable.Range(0, story.Roles.Length).Except(room.OpenSeats).ToArray();
+        if (state.CatchingUp)
+            state=seats.Where(state.Returning).Select(i=>state.PageFor(story,i))
+                .MinBy(snapshot=>snapshot.Positions[0].Page) ?? throw new InvalidOperationException("The shared page has changed.");
         var section = story.Sections[state.Section];
         var page = seats.Min(i => state.Positions[i].Page);
         string? CommonPage(int index) => CommonText(seats.Select(i => section.Views[i].Pages[index]).ToArray(),
             story.IsChapterReading);
         var text = room.Waiting ? null : CommonPage(page);
         return new(book.Id, book.Title, book.Cover, room.Waiting ? book.Route : section.Title, text, room.Revision,
-            state.Section, page, section.Views[0].Pages.Length, room.Waiting, room.Finished,
+            state.Section, page, section.Views[0].Pages.Length, room.Waiting, room.Finished && !room.State!.CatchingUp,
             seats.Select(i => book.Roles[i]).ToArray())
         {
             AudienceAge=book.AudienceAge,

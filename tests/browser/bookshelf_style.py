@@ -46,7 +46,7 @@ HTML = f"""<!doctype html><body class="with-backdrop">
         <input id="book-search" type="search" placeholder="Title, author, scene or role"></div>
         <a class="text-link catalogue-link" href="#shop">{ICON}<span>Shop</span></a>
     </div>
-    <div class="library-bar"><div class="library-tabs" role="group">{TABS}</div>
+    <div class="library-bar"><div class="library-tabs numa-tabs" role="group">{TABS}</div>
         <div class="library-filters"><select aria-label="Sort books"><option>Title A-Z</option>
         <option>Recently opened</option></select><span class="quiet-count">2 books</span></div>
     </div>
@@ -91,7 +91,7 @@ def check_contrast(page):
 
 def check(page):
     page.set_content(HTML)
-    for sheet in ("app", "library", "reader-tools", "bookshelf", "navigation", "backdrop"):
+    for sheet in ("numa", "app", "library", "reader-tools", "bookshelf", "navigation", "backdrop"):
         page.add_style_tag(path=WEB / f"{sheet}.css")
     cards = page.locator(".shelf-book")
     for panel in (cards.first, page.locator(".library-bar"), page.locator("#book-search"), page.locator("select")):

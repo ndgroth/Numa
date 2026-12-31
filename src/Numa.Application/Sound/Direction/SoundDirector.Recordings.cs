@@ -16,7 +16,7 @@ public sealed partial class SoundDirector
     private const string Floor =
         @"\b(?:marble|tiles?|tiled|stone|concrete|slate|granite|gravel|carpet(?:ing|ed)?|rug|runner|wood(?:en)?|hardwood|parquet|(?:floor)?boards?)\b";
     private static readonly Regex ContactSurface = Clue(
-        @"^ (?:(?:on|against|across|over|along) )?(?:(?:the|a|an|bare|polished|soft|thick|hard) )*" + Floor);
+        @"^ (?:(?:on|against|across|over|along|where) )?(?:(?:the|a|an|bare|polished|soft|thick|hard) )*" + Floor);
     private static readonly Regex FloorWord = Clue(Floor);
     private static readonly Regex HeelWord = Clue(@"\b(?:heels?|stilettos?)\b");
     private static readonly Regex SingleContact = Clue(

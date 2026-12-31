@@ -8,6 +8,7 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="../../src/Numa.Core/Numa.Core.csproj" />
+    <ProjectReference Include="../../src/Numa.Inference/Numa.Inference.csproj" />
     <Using Include="Numa.Foley" />
     <ProjectReference Include="../../src/Numa.BookStudio/Numa.BookStudio.csproj" />
     <ProjectReference Include="../../src/Numa.Web/Numa.Web.csproj" Aliases="global,reader" />

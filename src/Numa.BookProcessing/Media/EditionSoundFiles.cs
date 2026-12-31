@@ -30,8 +30,9 @@ public static class EditionSoundFiles
             if (StoryRecording.Parse(name) is not { } recording || !replacements.TryAdd(recording,(name,path)))
                 throw new InvalidDataException("Name one recording for each cue or chapter cue, such as chapter-39-footsteps.mp3.");
         }
+        var sourceAssets = StoryPackage.ContentDirectory(source,"assets");
         var files = (book.SoundFiles ?? []).Where(name => !replacements.ContainsKey(StoryRecording.Parse(name)!.Value))
-            .Select(name => (Name:name, Path:Path.Combine(source,"assets",name))).Concat(replacements.Values).ToArray();
+            .Select(name => (Name:name, Path:Path.Combine(sourceAssets,name))).Concat(replacements.Values).ToArray();
         if (files.Length > StoryRecording.MaximumFiles || files.Sum(file => new FileInfo(file.Path).Length) > StoryRecording.MaximumTotalBytes)
             throw new InvalidDataException("Use up to 64 recordings and 64 MiB total per edition.");
         var revision = Guid.NewGuid();
@@ -55,7 +56,7 @@ public static class EditionSoundFiles
     {
         var bookPath = Path.Combine(editionDirectory,"book.json");
         var book = JsonNode.Parse(await File.ReadAllTextAsync(bookPath,token))!.AsObject();
-        var assets = Directory.CreateDirectory(Path.Combine(editionDirectory,"assets")).FullName;
+        var assets = Directory.CreateDirectory(StoryPackage.ContentDirectory(editionDirectory,"assets")).FullName;
         if (book["soundFiles"] is JsonArray prior)
             foreach (var item in prior)
             {

@@ -133,7 +133,8 @@ public static partial class ProfileConduct
             if (point.Evidence is not { Length: > 0 and <= 600 } evidence) continue;
             int split = evidence.IndexOf(" · ", StringComparison.Ordinal);
             if (split < 0 ||
-                evidence[..split] is not ("Passage estimate" or "Stated value" or "Editorial interpretation" or "Ollama estimate") ||
+                (evidence[..split] is not ("Passage estimate" or "Stated value" or "Editorial interpretation") &&
+                    !LlamaProfileReader.IsEstimate(evidence)) ||
                 ProfileCharacteristic.Find(point.Trait) is not { } trait || trait.Directed != (point.TargetId != null)) continue;
             string quote = evidence[(evidence.LastIndexOf(" · ", StringComparison.Ordinal) + 3)..];
             if (quote.Length is < 4 or > 420) continue;

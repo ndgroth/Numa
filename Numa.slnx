@@ -3,6 +3,12 @@
     <Platform Name="x64" />
   </Configurations>
   <Folder Name="/Apps/">
+    <Project Path="src/Numa.Worker/Numa.Worker.csproj">
+      <Platform Project="x64" />
+    </Project>
+    <Project Path="src/Numa.Inference/Numa.Inference.csproj">
+      <Platform Project="x64" />
+    </Project>
     <Project Path="src/Numa.Web/Numa.Web.csproj" DefaultStartup="true">
       <Platform Project="x64" />
     </Project>
@@ -11,6 +17,9 @@
     </Project>
   </Folder>
   <Folder Name="/Authoring/">
+    <Project Path="src/Numa.BookStudio.UI/Numa.BookStudio.UI.csproj">
+      <Platform Project="x64" />
+    </Project>
     <Project Path="src/Numa.Art/Numa.Art.csproj">
       <Platform Project="x64" />
     </Project>
@@ -22,6 +31,9 @@
     </Project>
   </Folder>
   <Folder Name="/Engine/">
+    <Project Path="src/Numa.Intelligence/Numa.Intelligence.csproj">
+      <Platform Project="x64" />
+    </Project>
     <Project Path="src/Numa.Application/Numa.Application.csproj">
       <Platform Project="x64" />
     </Project>
@@ -33,6 +45,9 @@
     </Project>
   </Folder>
   <Folder Name="/Integrations/">
+    <Project Path="src/Numa.Learning/Numa.Learning.csproj">
+      <Platform Project="x64" />
+    </Project>
     <Project Path="src/Numa.Infrastructure/Numa.Infrastructure.csproj">
       <Platform Project="x64" />
     </Project>

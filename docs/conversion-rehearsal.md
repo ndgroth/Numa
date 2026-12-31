@@ -57,7 +57,7 @@ pwsh -File scripts/Test-Isolated.ps1 -CheckGroup '--literary-specialists,--edito
 
 The Markdown master contains the words the reader sees. The [project importer](../src/Numa.BookProcessing/Import/BookProjectImporter.cs) follows the artwork index to `artwork/inset-placements.json`. The register's SHA-256 matches the master. All 256 main-story cues occur on their recorded lines and exactly once in their chapters. The line number identifies the paragraph for editorial review. Studio matches the exact `afterText` phrase in the imported chapter, allowing changes to whitespace and soft hyphens. Import the whole project to retain these instructions.
 
-The 120 photos that originally failed belong exclusively to alternate viewpoints. They have a blank `sourceLine` and an explicit scene ID. Their paragraphs are in the project's illustrated reading export. [Studio](../src/Numa.BookProcessing/Workspace/ApprovedArtwork.Routes.cs) checks the passages against the newest local authoring package under `NumaData/books/<book-id>` (3.0.7 in this trial). Its manuscript hash must match. Studio restores 65 complete authored routes alongside 56 generated routes, giving 121 opening choices. A profile-only edit retains the illustrated references when the manuscript is unchanged.
+The 120 photos that originally failed belong exclusively to alternate viewpoints. They have a blank `sourceLine` and an explicit scene ID. Their paragraphs are in the project's illustrated reading export. [Studio](../src/Numa.BookProcessing/Workspace/ApprovedArtwork.Routes.cs) checks the passages against the newest local authoring package under `NumaData/Books/<registered-folder>/Publication` (3.0.7 in this trial). Its manuscript hash must match. Studio restores 65 complete authored routes alongside 56 generated routes, giving 121 opening choices. A profile-only edit retains the illustrated references when the manuscript is unchanged.
 
 Eight main-story images have an additional `alsoShow` instruction. Each names a second scene and a separate phrase. Studio stores the image once and checks each placement independently. An absent scene or ambiguous cue leaves that placement open for review.
 
@@ -84,8 +84,6 @@ By default the exit status covers technical checks only. Strict mode also requir
 | Local package | Openings checked | Referenced images | Shared stories |
 |---|---:|---:|---:|
 | Nika 3.0.7 | 228 | 555 | 1 |
-| War and Peace 1.3.1 | 122 | 192 | 0 |
 | Tom Sawyer 1.4.2 | 19 | 51 | 1 |
-| The Last Beacon 1.2.1 | 1 | 3 | 1 |
 
-The four packages passed the technical checks. None supplied a current digest-bound playtest. The scale test used 1,190 scenes in *War and Peace*, including 28 cast records with aliases. The short regression used five scenes in *The Last Beacon*. These results apply to the local folders inspected, independently of the PostgreSQL catalogue.
+Both listed packages passed the technical checks. Neither supplied a current digest-bound playtest. These results apply to the local folders inspected, independently of the PostgreSQL catalogue.

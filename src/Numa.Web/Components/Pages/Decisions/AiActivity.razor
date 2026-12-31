@@ -1,0 +1,506 @@
+@namespace Numa.Web.Components.Pages
+@using Microsoft.AspNetCore.Components.Sections
+@using System.Globalization
+@using Numa.Intelligence
+@inject IJSRuntime JS
+@implements IDisposable
+
+@if (Demo)
+{
+    <button class="button button-secondary" type="button" aria-haspopup="dialog" data-ai-activity-demo
+            aria-keyshortcuts="Control+Shift+A" @onclick="Open">AI activity</button>
+}
+else
+{
+    <SectionContent SectionName="ai-activity">
+        <button class="shelf-link" type="button" data-ai-activity-trigger data-close-menu
+                aria-haspopup="dialog" aria-label="AI activity" aria-keyshortcuts="Control+Shift+A"
+                title="AI activity (Ctrl+Shift+A)" @onclick="Open">
+            <ReaderIcon Name="@ReaderIconName.Review" /><span class="tool-label">AI activity</span>
+        </button>
+    </SectionContent>
+}
+
+@if (session != null)
+{
+    <dialog @ref="dialog" class="reader-tool-dialog navigation-panel ai-activity" id="ai-activity"
+            aria-labelledby="ai-activity-heading" closedby="any" @onclose="Stop">
+        <form method="dialog" class="reader-tool-heading">
+            <div>
+                <p class="eyebrow">@(Demo ? "Sample reading" : "This reading")</p>
+                <h2 id="ai-activity-heading">AI activity</h2>
+            </div>
+            <button type="submit" class="icon-button" autofocus aria-label="Close AI activity">×</button>
+        </form>
+        <div class="ai-activity-body" tabindex="0" role="region" aria-label="Activity details">
+            @if (failed)
+            {
+                <p class="feedback" role="alert">Couldn’t refresh AI activity. Trying again shortly.</p>
+            }
+            @if (activity == null && !failed)
+            {
+                <p class="desk-note" role="status">Checking tasks…</p>
+            }
+            @if (activity is { } snapshot)
+            {
+                var active = snapshot.Jobs.Where(InProgress).ToArray();
+                var recent = snapshot.Jobs.Where(job => !InProgress(job)).ToArray();
+                <dl class="ai-activity-totals">
+                    <div><dt>Running</dt><dd>@active.Count(j => j.Status == AiJobStatus.Running)</dd></div>
+                    <div><dt>Queued</dt><dd>@active.Count(j => j.Status == AiJobStatus.Queued)</dd></div>
+                    <div><dt>Waiting for replies</dt><dd>@snapshot.Exchanges.Count(e => e.Status == AgentExchangeStatus.Waiting)</dd></div>
+                    <div><dt>Spent or reserved</dt><dd>@Cost(snapshot.ReadingSpendCents)</dd></div>
+                </dl>
+                @if (notice != null) { <p class="desk-note" role="status" data-acknowledged="@acknowledged">@notice</p> }
+                <details class="ai-exchanges" data-ai-turn-times>
+                    <summary><strong>Time to readable text</strong><span>@(turns.FirstOrDefault() is { } all
+                        ? $"Median {Timing(all.P50)} · p95 {Timing(all.P95)}" : "No timings yet")</span></summary>
+                    @if (turns.Count == 0)
+                    {
+                        <p class="desk-note">No successful decisions measured in this tab yet.</p>
+                    }
+                    else
+                    {
+                        <p class="desk-note">From selecting or submitting an action to the first display of the new text. The last 64 measured turns for this reading stay in this tab. The p95 time covers 95% of the sample.</p>
+                        <ul class="ai-job-list">
+                        @foreach (var timing in turns)
+                        {
+                            <li data-ai-turn-kind="@timing.Kind">
+                                <strong>@(timing.Kind switch
+                                {
+                                    "Prepared" => "Choice with reused prose",
+                                    "Partial" => "Choice finished after selection",
+                                    "Choice" => "Choice without reused prose",
+                                    "Custom" => "Custom request",
+                                    _ => "All measured turns"
+                                })</strong>
+                                <dl class="ai-job-metrics">
+                                    <div><dt>Turns</dt><dd>@Count(timing.Count)</dd></div>
+                                    <div><dt>Median</dt><dd>@Timing(timing.P50)</dd></div>
+                                    <div><dt>p95</dt><dd>@Timing(timing.P95)</dd></div>
+                                </dl>
+                            </li>
+                        }
+                        </ul>
+                    }
+                </details>
+                <details class="ai-exchanges" data-ai-models>
+                    <summary>
+                        <strong>Model performance and cost</strong>
+                        <span>Rejected drafts · @snapshot.Models.Sum(m => m.RejectedDrafts)</span>
+                    </summary>
+                    @if (snapshot.Models.Count == 0)
+                    {
+                        <p class="desk-note">No recent model measurements.</p>
+                    }
+                    else
+                    {
+                        <p class="desk-note">For each stage, 95% of recent measurements fell at or below the p95 time. A completed request can still produce a rejected draft.</p>
+                        <ul class="ai-job-list">
+                            @foreach (var model in snapshot.Models)
+                            {
+                                <li @key="model.Model" data-ai-model>
+                                    <strong>@model.Model</strong>
+                                    <dl class="ai-job-metrics">
+                                        <div><dt>Requests</dt><dd>@Count(model.Requests)</dd></div>
+                                        <div><dt>Completed</dt><dd>@Count(model.Completed)</dd></div>
+                                        <div><dt>Cancelled</dt><dd>@Count(model.Cancelled)</dd></div>
+                                        <div><dt>Failed</dt><dd>@Count(model.Failed)</dd></div>
+                                        <div><dt>Queue p95</dt><dd>@Timing(model.QueueP95Ms)</dd></div>
+                                        <div><dt>Run p95</dt><dd>@Timing(model.RunP95Ms)</dd></div>
+                                        <div><dt>Output speed</dt><dd>@Speed(model.OutputTokensPerSecond)</dd></div>
+                                        <div><dt>Reported tokens</dt><dd>@Count(model.Tokens)</dd></div>
+                                        <div><dt>Reported cost</dt><dd>@Cost(model.CostCents)</dd></div>
+                                        <div><dt>Approved drafts</dt><dd>@Count(model.ApprovedDrafts)</dd></div>
+                                        <div><dt>Rejected drafts</dt><dd>@Count(model.RejectedDrafts)</dd></div>
+                                        <div><dt>Discarded drafts</dt><dd>@Count(model.DiscardedDrafts)</dd></div>
+                                    </dl>
+                                </li>
+                            }
+                        </ul>
+                    }
+                </details>
+                <details class="ai-exchanges" data-ai-forecast>
+                    <summary><strong>Preparation forecast</strong><span>@(snapshot.Forecast?.Reason ?? "No estimate yet")</span></summary>
+                    @if (snapshot.Forecast is { } forecast)
+                    {
+                        <p class="desk-note">The most recent estimate limits how many visible choices the local model can prepare.</p>
+                        <dl class="ai-job-metrics">
+                            <div><dt>Choice limit</dt><dd>@forecast.Choices</dd></div>
+                            <div><dt>Time available</dt><dd>@Timing(forecast.AvailableMs)</dd></div>
+                            <div><dt>Time per draft</dt><dd>@Timing(forecast.ExpectedMs)</dd></div>
+                            <div><dt>Estimated startup</dt><dd>@Timing(forecast.StartupMs)</dd></div>
+                            <div><dt>Useful time</dt><dd>@Timing(forecast.UsefulWindowMs)</dd></div>
+                            <div><dt>Jobs ahead</dt><dd>@forecast.QueueDepth</dd></div>
+                            @if (ShowPredictions)
+                            {
+                                <div><dt>Estimated queue delay</dt><dd>@Timing(forecast.QueueMs)</dd></div>
+                                <div><dt>Expected jobs</dt><dd>@(forecast.ForecastJobs?.ToString("0.#",CultureInfo.InvariantCulture) ?? "—")</dd></div>
+                                <div><dt>Expected tokens</dt><dd>@Count(forecast.ForecastTokens)</dd></div>
+                            }
+                            <div><dt>Recent drafts reused</dt><dd>@forecast.Reused</dd></div>
+                            <div><dt>Recent drafts discarded</dt><dd>@forecast.Discarded</dd></div>
+                            <div><dt>Recent model use</dt><dd>@(forecast.RecentlyUsed ? "Yes" : "No")</dd></div>
+                            <div><dt>Battery limit</dt><dd>@(forecast.OnBattery ? "On" : "Off")</dd></div>
+                        </dl>
+                    }
+                    else { <p class="desk-note">No choice preparation estimate is available for this reading.</p> }
+                </details>
+                <PageMediaPanel Report="snapshot.Media" />
+                <details class="ai-exchanges" data-ai-goals>
+                    <summary><strong>Reader wait and reuse</strong><span>@snapshot.Efficiency.Reused drafts reused</span></summary>
+                    <p class="desk-note">Targets use the last 64 interactions measured in this tab. Request length is a rough guide to complexity. A dash means no sample.</p>
+                    <dl class="ai-job-metrics">
+                        @foreach (var goal in Goals)
+                        {
+                            var observed=goals.FirstOrDefault(g=>g.Kind==goal.Kind);
+                            <div><dt>@goal.Label · under @Timing(goal.Limit)</dt>
+                            <dd>@(observed==null ? "—" : $"p95 {Timing(observed.P95)} · {observed.Count} samples · {(observed.P95<goal.Limit ? "Within target" : "Over target")}")</dd></div>
+                        }
+                    </dl>
+                    <h4>Preparation</h4>
+                    <dl class="ai-job-metrics">
+                        <div><dt>Estimated load overhead</dt><dd>@Timing(snapshot.Forecast?.StartupMs)</dd></div>
+                        <div><dt>Estimated time left on first running job</dt><dd>@Timing(snapshot.Efficiency.RemainingMs)</dd></div>
+                        <div><dt>Reused work before selection</dt><dd>@Timing((int)snapshot.Efficiency.OverlappedMs)</dd></div>
+                        <div><dt>Unused run time</dt><dd>@Timing((int)snapshot.Efficiency.UnusedMs)</dd></div>
+                        <div><dt>Unused preparations</dt><dd>@snapshot.Efficiency.Discarded</dd></div>
+                        @foreach (var item in snapshot.Efficiency.Cache)
+                        {
+                            <div><dt>@item.Agent · evidence cache</dt><dd>@item.Hits hits · @item.Misses misses</dd></div>
+                        }
+                    </dl>
+                    <p class="desk-note">Job durations can overlap. They estimate work moved out of the wait, without measuring GPU usage. Remaining time uses recent similar jobs.</p>
+                    @if (snapshot.Efficiency.Recommendation is { } recommendation) { <p>@recommendation</p> }
+                </details>
+                <AiFlow Snapshot="snapshot" Now="now" Cancel="CancelAsync"
+                        CanIssue="job => !failed && cancelling==null && !requested.Contains(job.Id)" />
+                @if (!blind)
+                {
+                    <AgentHealthPanel Items="snapshot.Health" Details="ShowPredictions" />
+                }
+                <details class="ai-exchanges" data-ai-exchanges>
+                    <summary>
+                        <strong>Agent communication</strong>
+                        <span>@snapshot.Exchanges.Count(e => e.Status == AgentExchangeStatus.Waiting) waiting · @snapshot.Exchanges.Count total</span>
+                    </summary>
+                    @if (snapshot.Exchanges.Count == 0)
+                    {
+                        <p class="desk-note">No questions or notifications yet.</p>
+                    }
+                    else
+                    {
+                        <p class="desk-note">Newest first. Only the topic and delivery details are shown. Prompts and story text stay private.</p>
+                        <ol class="ai-exchange-list">
+                            @foreach (var exchange in snapshot.Exchanges)
+                            {
+                                <li @key="exchange.Id" data-ai-exchange data-kind="@exchange.Kind" data-status="@exchange.Status">
+                                    <div class="ai-exchange-header">
+                                        <span>@exchange.Kind</span>
+                                        @if (exchange.Chapter is > 0) { <span>Chapter @exchange.Chapter</span> }
+                                        <span>Revision @exchange.Revision</span>
+                                        <strong>@exchange.Status · @Duration(exchange.StartedAt, exchange.FinishedAt ?? now)</strong>
+                                    </div>
+                                    <p class="ai-exchange-route">
+                                        <strong>@exchange.Sender</strong>
+                                        @(exchange.Kind == AgentExchangeKind.Question ? " asked " : " sent an update to ")
+                                        <strong>@exchange.Recipient</strong>
+                                    </p>
+                                    <p class="ai-exchange-topic">@exchange.Topic</p>
+                                    @if (exchange.Attempts>1 || exchange.TimedOut)
+                                    {
+                                        <p class="ai-exchange-note">@exchange.Attempts attempts@(exchange.TimedOut ? " · Timeout recorded" : "")</p>
+                                    }
+                                    @if (exchange.Kind == AgentExchangeKind.Question)
+                                    {
+                                        @if (exchange.Status == AgentExchangeStatus.Answered)
+                                        {
+                                            <p class="ai-exchange-note" data-ai-reply>Reply from @exchange.Recipient to @exchange.Sender</p>
+                                        }
+                                        else if (exchange.Status == AgentExchangeStatus.Waiting)
+                                        {
+                                            <p class="ai-exchange-note">Waiting for @exchange.Recipient to reply</p>
+                                        }
+                                        else if (exchange.Status == AgentExchangeStatus.Declined)
+                                        {
+                                            <p class="ai-exchange-note" data-ai-reply>@exchange.Recipient declined the request from @exchange.Sender</p>
+                                        }
+                                    }
+                                    @if (exchange.ParentId is Guid parentId)
+                                    {
+                                        <p class="ai-exchange-note" data-ai-parent>
+                                            @if (byId.TryGetValue(parentId, out var parent))
+                                            {
+                                                <text>Part of @parent.Topic · @parent.Sender to @parent.Recipient</text>
+                                            }
+                                            else { <text>Part of an earlier exchange</text> }
+                                        </p>
+                                    }
+                                </li>
+                            }
+                        </ol>
+                    }
+                </details>
+                @if (Inspect != null)
+                {
+                    <details @key="InspectionKey" class="ai-exchanges" data-ai-developer>
+                        <summary><strong>Developer inspection</strong><span>Private · Includes spoilers</span></summary>
+                        <AiReadingInspection Load="Inspect" BlindChanged="value=>blind=value" />
+                    </details>
+                }
+                <section data-ai-active aria-labelledby="ai-active-heading">
+                    <h3 id="ai-active-heading">Active tasks</h3>
+                    @if (active.Length == 0)
+                    {
+                        <p class="desk-note">@(Automatic ? "No tasks are running or queued." : "Automatic AI is off for this reading.")</p>
+                    }
+                    else { @Jobs(active) }
+                </section>
+                <section data-ai-recent aria-labelledby="ai-recent-heading">
+                    <h3 id="ai-recent-heading">Recent tasks</h3>
+                    @if (recent.Length == 0) { <p class="desk-note">No finished tasks yet.</p> }
+                    else { @Jobs(recent) }
+                </section>
+                <p class="desk-note">A dash means no figure was reported. Closing this window leaves tasks running.</p>
+            }
+        </div>
+    </dialog>
+}
+
+@code {
+    [Parameter, EditorRequired] public Func<CancellationToken, Task<ReadingAiActivity>> Load { get; set; } = null!;
+    [Parameter, EditorRequired] public Func<Guid, CancellationToken, Task<bool>> CancelJob { get; set; } = null!;
+    [Parameter] public Func<CancellationToken, Task<ReadingInspection>>? Inspect { get; set; }
+    [Parameter] public string? InspectionKey { get; set; }
+    [Parameter] public bool Automatic { get; set; }
+    [Parameter] public bool Demo { get; set; }
+    [Parameter] public Guid? ReadingId { get; set; }
+    [Parameter] public IReadOnlyList<TurnTiming> SampleTimings { get; set; } = [];
+    public sealed record TurnTiming(string Kind, int Count, int P50, int P95);
+    private IReadOnlyList<TurnTiming> turns = [],goals=[];
+    private static readonly (string Kind,string Label,int Limit)[] Goals=[
+        ("Page","Screen turn",100),("Journal","Open journal",250),("Map","Open map",250),
+        ("Prepared","Prepared choice",500),("Partial","Partly prepared",3000),
+        ("Custom","Typed · up to 160 characters",5000),("Long","Typed · longer",15000),
+        ("Cancel","Cancellation acknowledged",250),("Recovery","Saved passage restored",2000)];
+
+    private ElementReference dialog;
+    private CancellationTokenSource? session;
+    private ReadingAiActivity? activity;
+    private bool blind;
+    private bool ShowPredictions=>Inspect!=null && !blind;
+    private readonly Dictionary<Guid, AgentExchange> byId = [];
+    private DateTimeOffset now;
+    private Guid? cancelling;
+    private Guid? acknowledged;
+    private readonly HashSet<Guid> requested = [];
+    private bool opening, failed;
+    private string? notice;
+    private int sequence;
+
+    private RenderFragment Jobs(IReadOnlyList<AiJobSnapshot> jobs) => @<ul class="ai-job-list">
+        @foreach (var job in jobs)
+        {
+            var pending = job.Id == cancelling;
+            <li @key="job.Id" data-ai-job data-status="@job.Status">
+                <div class="ai-job-heading">
+                    <div>
+                        <h4>@job.Agent</h4>
+                        <span class="ai-job-task">@job.Task</span>
+                    </div>
+                    <span class="ai-job-status">@job.Status</span>
+                    @if (job.CanCancel && InProgress(job))
+                    {
+                        <button class="button button-secondary" type="button" data-ai-cancel data-cancel-id="@job.Id" disabled="@(failed || cancelling != null || requested.Contains(job.Id))"
+                                aria-busy="@(pending ? "true" : null)" aria-label="@($"Cancel {job.Agent} · {job.Task}")"
+                                @onclick="() => CancelAsync(job)">
+                            @(requested.Contains(job.Id) ? "Stopping…" : "Cancel")
+                        </button>
+                    }
+                </div>
+                <p class="ai-job-model">@job.Model · @job.Priority</p>
+                @if (!string.IsNullOrWhiteSpace(job.DependsOn))
+                {
+                    <p class="ai-dependency">Depends on @job.DependsOn</p>
+                }
+                @if (job.ExchangeId is Guid exchangeId && byId.TryGetValue(exchangeId, out var conversation))
+                {
+                    <p data-ai-job-exchange>For @conversation.Topic · @conversation.Sender to @conversation.Recipient
+                        @if (conversation.Chapter is > 0) { <text> · Chapter @conversation.Chapter</text> }
+                    </p>
+                }
+                <dl class="ai-job-metrics">
+                    <div><dt>Queue time</dt><dd>@Duration(job.QueuedAt, job.StartedAt ?? job.FinishedAt ?? now)</dd></div>
+                    <div><dt>Run time</dt><dd>@Duration(job.StartedAt, job.FinishedAt ?? now)</dd></div>
+                    <div><dt>Input tokens</dt><dd>@Count(job.InputTokens)</dd></div>
+                    <div><dt>Output tokens</dt><dd>@Count(job.OutputTokens)</dd></div>
+                    <div><dt>Cost</dt><dd>@Cost(job.CostCents)</dd></div>
+                </dl>
+                @if (ShowPredictions && (job.PredictedMs!=null || job.PredictedQueueMs!=null ||
+                    job.PredictedTokens!=null || job.FailureRisk!=null))
+                {
+                    <dl class="ai-job-metrics" data-job-estimates>
+                        <div><dt>Estimated queue</dt><dd>@Timing(job.PredictedQueueMs)</dd></div>
+                        <div><dt>Estimated run</dt><dd>@Timing(job.PredictedMs)</dd></div>
+                        <div><dt>Estimated tokens</dt><dd>@Count(job.PredictedTokens)</dd></div>
+                        <div><dt>Failure risk</dt><dd>@Percent(job.FailureRisk)</dd></div>
+                    </dl>
+                }
+            </li>
+        }
+    </ul>;
+
+    private static bool InProgress(AiJobSnapshot job) => job.Status is AiJobStatus.Running or AiJobStatus.Queued;
+    internal static string Cost(long? cents) => cents == null ? "—" : "€" + (cents.Value / 100m).ToString("0.00", CultureInfo.InvariantCulture);
+    internal static string Count(long? value) => value?.ToString("N0", CultureInfo.InvariantCulture) ?? "—";
+    internal static string Percent(double? value) => value is >=0 and <=1
+        ? (value.Value * 100).ToString("0.#",CultureInfo.InvariantCulture) + "%" : "—";
+    private static string Speed(double? value) => value is double speed && double.IsFinite(speed)
+        ? speed.ToString("0.#", CultureInfo.InvariantCulture) + " tokens/s" : "—";
+    internal static string Timing(long? ms) => ms switch
+    {
+        null or < 0 => "—",
+        < 1000 => $"{ms} ms",
+        _ => (ms.Value / 1000m).ToString("0.##", CultureInfo.InvariantCulture) + " s"
+    };
+    internal static string Duration(DateTimeOffset? start, DateTimeOffset end)
+    {
+        if (start == null) return "—";
+        var elapsed = end < start ? TimeSpan.Zero : end - start.Value;
+        if (elapsed.TotalSeconds < 1) return $"{(int)elapsed.TotalMilliseconds} ms";
+        return elapsed.TotalMinutes < 1 ? $"{elapsed.Seconds} s" : $"{(int)elapsed.TotalMinutes}m {elapsed.Seconds:00}s";
+    }
+
+    private void Open()
+    {
+        if (session != null) return;
+        blind = false;
+        session = new();
+        opening = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!opening || session == null) return;
+        opening = false;
+        var token = session.Token;
+        try { await JS.InvokeVoidAsync("numaPages.dialog", token, dialog, true); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+        catch (JSException) { if (!token.IsCancellationRequested) Stop(); return; }
+        if (!token.IsCancellationRequested) _ = MonitorAsync(token);
+    }
+
+    private static bool Unavailable(Exception error) => ReadingFailure.IsInterruption(error) ||
+        error is OperationCanceledException or KeyNotFoundException or AiCreditsException or InvalidOperationException or
+            UnauthorizedAccessException or HttpRequestException;
+
+    private async ValueTask<IReadOnlyList<TurnTiming>> ReadTimingsAsync(CancellationToken token)
+    {
+        if (Demo) return SampleTimings;
+        if (ReadingId is not Guid id) return [];
+        try
+        {
+            var sample = await JS.InvokeAsync<TurnTiming[]>("numaPages.turnTimings", token, id.ToString("D"));
+            if (sample is not {Length: > 0 and <= 5} || sample[0]?.Kind != "All" ||
+                sample.Any(t => t == null || t.Kind is not ("All" or "Prepared" or "Choice" or "Custom" or "Partial") ||
+                    t.Count is < 1 or > 64 || t.P50 < 0 || t.P95 < t.P50)) return [];
+            return sample;
+        }
+        catch (JSException) { return []; }
+    }
+
+    private async Task RefreshAsync(CancellationToken token)
+    {
+        var request = ++sequence;
+        try
+        {
+            var result = await Load(token);
+            if (request != sequence || token.IsCancellationRequested) return;
+            var timings = await ReadTimingsAsync(token);
+            TurnTiming[] observed=[];
+            if (!Demo && ReadingId is Guid reading)
+            {
+                try { observed=await JS.InvokeAsync<TurnTiming[]>("numaPages.goalTimings",token,reading.ToString("D")) ?? []; }
+                catch (JSException) { }
+            }
+            if (request != sequence || token.IsCancellationRequested) return;
+            goals=observed.Where(t=>t!=null && t.Count is >0 and <=64 && t.P50>=0 && t.P95>=t.P50 && t.P95<=300000)
+                .Take(Goals.Length).ToArray();
+            turns = timings;
+            now = DateTimeOffset.UtcNow;
+            activity = result;
+            byId.Clear();
+            foreach (var exchange in result.Exchanges) byId[exchange.Id] = exchange;
+            failed = false;
+            requested.RemoveWhere(id => !result.Jobs.Any(j => j.Id == id && InProgress(j)));
+        }
+        catch (Exception ex) when (Unavailable(ex))
+        {
+            if (request != sequence || token.IsCancellationRequested) return;
+            failed = true;
+            activity = null;
+            byId.Clear();
+        }
+        StateHasChanged();
+    }
+
+    private async Task MonitorAsync(CancellationToken token)
+    {
+        try
+        {
+            while (!token.IsCancellationRequested)
+            {
+                if (cancelling == null) await RefreshAsync(token);
+                await Task.Delay(TimeSpan.FromSeconds(2), token);
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    private async Task CancelAsync(AiJobSnapshot job)
+    {
+        if (session == null || cancelling != null || failed || requested.Contains(job.Id) ||
+            activity?.Jobs.Any(j => j.Id == job.Id && j.CanCancel && InProgress(j)) != true) return;
+        var token = session.Token;
+        sequence++;
+        cancelling = job.Id;
+        acknowledged=null;
+        try
+        {
+            var accepted = await CancelJob(job.Id, token);
+            if (token.IsCancellationRequested) return;
+            if (accepted)
+            {
+                requested.Add(job.Id);
+                acknowledged=job.Id;
+            }
+            notice = accepted ? "Cancellation requested." : "This task can no longer be cancelled.";
+            StateHasChanged();
+        }
+        catch (Exception ex) when (Unavailable(ex))
+        {
+            if (token.IsCancellationRequested) return;
+            notice = "Couldn’t cancel the task. Check its status and try again.";
+        }
+        finally { if (!token.IsCancellationRequested) cancelling = null; }
+        await RefreshAsync(token);
+    }
+
+    private void Stop()
+    {
+        session?.Cancel();
+        session?.Dispose();
+        session = null;
+        turns = [];
+        acknowledged=null;
+        goals = [];
+        activity = null;
+        byId.Clear();
+        notice = null;
+        cancelling = null;
+        requested.Clear();
+        opening = failed = false;
+    }
+
+    public void Dispose() => Stop();
+}

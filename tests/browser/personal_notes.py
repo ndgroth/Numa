@@ -6,7 +6,9 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
+from disposable_readers import DisposableReaders
 from first_reader import LAPTOP, PHONE, VIEWPORTS, WIDE, activate, open_book_menu, open_more_tools, register_reader, shortcuts
+from reading_tools import confirm_reading
 
 
 def check_search_annotation(notes, phrase):
@@ -50,8 +52,7 @@ def check_search_annotation(notes, phrase):
 
 
 def run(base):
-    with sync_playwright() as pw:
-        browser = pw.chromium.launch()
+    with sync_playwright() as pw, pw.chromium.launch() as browser, DisposableReaders() as readers:
         # A wide initial page includes Karla's first linked mention alongside
         # the paragraph we will track through the later phone reflow.
         page = browser.new_page(viewport=WIDE, has_touch=True)
@@ -78,8 +79,9 @@ def run(base):
         def highlighted():
             page.wait_for_function("() => CSS.highlights.get('numa-personal')?.size > 0")
 
-        register_reader(page, base, "Annotations")
+        register_reader(page, base, "Annotations", readers)
         button("Start a new reading of Nika").click()
+        confirm_reading(page)
         expect(page.locator(".reader-opening")).to_be_visible()
         activate(page, page.locator(".opening-lead"))
         expect(visible.locator(".prose-link").first).to_be_visible()
@@ -228,7 +230,6 @@ def run(base):
         expect(page.locator("#path-name")).to_have_value("")
         expect(page.locator(".path-map")).to_contain_text("A walk to the gate")
         assert not errors, errors
-        browser.close()
 
 
 if __name__ == "__main__":

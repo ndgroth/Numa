@@ -130,6 +130,8 @@ html[data-tv] .profile-picker { font-size: clamp(17px, 1.07vw, 38px); }
     color: #dfebf7;
     font: inherit;
 }
+/* The fixed status owns progress. An inline spinner would push the avatar down. */
+.startup-login .profile-grid button.profile-tile[aria-busy="true"]::before { content: none; }
 .profile-avatar {
     display: grid;
     place-items: center;

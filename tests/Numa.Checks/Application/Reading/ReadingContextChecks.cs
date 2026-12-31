@@ -14,8 +14,8 @@ internal static class ReadingContextChecks
     internal static async Task RunAsync()
     {
         await WeatherOutlookChecks.RunAsync();
-        var catalog = new BookCatalog(Program.LatestBookPath("gold-rush"));
-        var book = catalog.Current("gold-rush");
+        var catalog = new BookCatalog(Program.LatestBookPath(Program.NikaId));
+        var book = catalog.Current(Program.NikaId);
         var store = new MemoryStore();
         const string owner = "context-check";
         using var provider = new ProviderStub();
@@ -27,9 +27,9 @@ internal static class ReadingContextChecks
         Task<ReadingView> Start(string? scenario) => library.StartAsync(book.Book.Id, scenario);
         WeatherOutlook WeatherAt(string scene) => book.Metadata.WeatherByScene?.GetValueOrDefault(scene) ?? new();
 
-        var max = book.Book.Characters.Single(person => person.Name == "Max Morrow");
-        var karla = book.Book.Characters.Single(person => person.Name == "Karla");
-        var start = book.Book.Scenarios.Single(s => s.Id == "as-" + max.Id);
+        var karla = book.Book.Characters.Single(person => person.Name == NikaPlaytest.Karla);
+        // Bell has an explicit opening decision that grants a visible observation.
+        var start = NikaPlaytest.Opening(book, "Dr. Elizabeth Bell");
         var opening = await Start(start.Id);
         var untimed = start.StartMinute == 0;
         Check.That(opening.Context is { } context && context.RelativeTime == untimed &&
@@ -57,21 +57,19 @@ internal static class ReadingContextChecks
             midnight.Context.Weather == new WeatherOutlook(arrival.Tomorrow),
             "Nika uses only the arrival day's authored outlook until story midnight");
         opening = await library.ForkAsync(opening.Id, 0);
-        var sum = book.Scene(start.Scene).Actions.Single(a => a.Id == start.Scene + ".choice.1");
-        var calculated = opening.Choices.Any(c => c.Id == sum.Id)
-            ? await library.ChooseAsync(opening.Id, opening.Revision, sum.Id)
-            : await library.CustomAsync(opening.Id, opening.Revision, sum.Id);
+        var decision = book.Scene(start.Scene).Actions.Single(a => a.Label == "Remember the door");
+        var remembered = await library.ChooseAsync(opening.Id, opening.Revision, decision.Id);
         Check.That(opening.Minute == start.StartMinute && opening.Context!.Weather == arrival &&
-            calculated.Context!.Weather == WeatherAt(sum.To!),
+            remembered.Context!.Weather == WeatherAt(decision.To!),
             "an earlier fork restores the opening clock and each scene has its own outlook");
-        var rate = book.Book.Facts.Single(f => f.Id == sum.Id + ".knowledge").Label;
-        Check.That(calculated.Context!.Changes.Value.Any(change => change.Detail == rate) &&
-            calculated.Context.Decisions.Value.Single().Choice == calculated.History[^1].Title,
+        var observation = book.Book.Facts.Single(f => decision.Add.Contains(f.Id) && f.Kind == "knowledge" && f.ReaderVisible).Label;
+        Check.That(remembered.Context!.Changes.Value.Any(change => change.Detail == observation) &&
+            remembered.Context.Decisions.Value.Single().Choice == remembered.History[^1].Title,
             "new visible knowledge and the chosen action belong to the saved path");
-        var row = await store.GetAsync(owner, calculated.Id);
+        var row = await store.GetAsync(owner, remembered.Id);
         var prior = row.Save;
-        var actor = calculated.ViewpointId!;
-        var hidden = book.Book.Facts.Single(f => f.Id == start.Scene + ".explored" && !f.ReaderVisible);
+        var actor = remembered.ViewpointId!;
+        var hidden = book.Book.Facts.First(f => !f.ReaderVisible && f.Kind == "event" && !prior.State.Facts.Contains(f.Id));
         var token = new PersonalItem(Guid.NewGuid(), "Blue token", actor, prior.State.SceneId);
         var altered = prior with { State = prior.State with
         {
@@ -81,7 +79,7 @@ internal static class ReadingContextChecks
                 new(karla.Id, actor, "observed-detail", "Private observation", prior.State.SceneId, prior.State.Revision)]
         }};
         await store.WriteAsync(owner, book, altered, row.Revision);
-        var after = await library.GetAsync(calculated.Id);
+        var after = await library.GetAsync(remembered.Id);
         var changed = after.Context!.Changes.Value;
         Check.That(changed.Any(c => c.Detail == token.Name && c.Group == "Acquired") &&
             !changed.Any(c => c.Detail == "Private observation" || c.Detail == hidden.Label),
@@ -89,13 +87,13 @@ internal static class ReadingContextChecks
 
         // Keep the original reading in place while testing a decision older than
         // the first journal page. Neither elapsed time nor navigation replaces it.
-        var later = await library.ForkAsync(calculated.Id, 1);
+        var later = await library.ForkAsync(remembered.Id, 1);
         later = await library.ChooseAsync(later.Id, later.Revision, later.ContinueReading!.Id);
-        later = await library.CustomAsync(later.Id, later.Revision, "recall: the sum");
+        later = await library.CustomAsync(later.Id, later.Revision, "recall: the door");
         for (int i = 0; i < 10; i++)
             later = await library.CustomAsync(later.Id, later.Revision, "wait 1 minute");
         Check.That(later.History.Count == 14 && later.Context!.Decisions.Value is [{ Turn: 1 } original] &&
-            original.Choice == calculated.History[1].Title,
+            original.Choice == remembered.History[1].Title,
             "the last decision survives time, memory and navigation controls on later pages");
         later = await library.BookmarkAsync(later.Id, later.Revision);
         var marked = (await library.GetAsync(later.Id)).Context!.Checkpoints.Value;
@@ -114,7 +112,7 @@ internal static class ReadingContextChecks
             "a newly selected viewpoint inherits no prior actor changes or decisions");
         var maxPicker = await Start(null);
         var party = await library.ChoosePersonaAsync(maxPicker.Id, maxPicker.Revision,
-            maxPicker.Personas.Single(p => p.Name == "Max").ActionId);
+            maxPicker.Personas.Single(p => p.Name == NikaPlaytest.Max).ActionId);
 
         var manuscript = await Start("as-source-narrator");
         Check.That(manuscript.Context!.Weather == WeatherAt("role.source-narrator.1"),
@@ -132,7 +130,7 @@ internal static class ReadingContextChecks
         await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
         await renderer.Dispatcher.InvokeAsync(async () =>
         {
-            await CheckShortcutsAsync(renderer, party);
+            await CheckShortcutsAsync(renderer, party, manuscript);
             await CheckChapterBrowserAsync(renderer);
             var component = await renderer.RenderComponentAsync<ChapterCheckpoints>(ParameterView.FromDictionary(
                 new Dictionary<string, object?> { [nameof(ChapterCheckpoints.View)] = chapter }));
@@ -140,18 +138,25 @@ internal static class ReadingContextChecks
             Check.That(html.Contains("Chapter 2") && html.Contains("Opening") && !html.Contains(chapter.History.Last().Text),
                 "checkpoint previews reveal reached chapters without copying passage prose");
             var profile = await renderer.RenderComponentAsync<ViewpointProfile>(ParameterView.FromDictionary(
-                new Dictionary<string, object?> { [nameof(ViewpointProfile.View)] = calculated, [nameof(ViewpointProfile.Actor)] = calculated.Viewpoint }));
+                new Dictionary<string, object?> { [nameof(ViewpointProfile.View)] = remembered, [nameof(ViewpointProfile.Actor)] = remembered.Viewpoint }));
             var card = profile.ToHtmlString();
-            Check.That(card.Contains("What changed") && card.Contains("Open calendar") && card.Contains("Open map") &&
-                card.Contains("time-of-day") && card.IndexOf("Open calendar", StringComparison.Ordinal) <
-                card.IndexOf("<details", StringComparison.Ordinal) &&
-                !card.Contains("Current environment") && !card.Contains(rate),
-                "the portrait offers a change indicator and clock links without inventing weather or revealing closed details");
-            var returning = calculated with { Context = calculated.Context with { SavedAt = DateTimeOffset.UtcNow.AddDays(-3) } };
+            Check.That(card.Contains("What changed") && card.Contains("Open calendar") && card.Contains("viewpoint-name") &&
+                card.Contains("time-of-day") && card.Contains("numa-story-time") && card.Contains("numa-page-weather") &&
+                !card.Contains("<details") && !card.Contains("Open map") &&
+                !card.Contains("Current environment") && !card.Contains(observation),
+                "the portrait keeps the name, clock, weather and change indicator without a location disclosure");
+            var returning = remembered with { Context = remembered.Context with { SavedAt = DateTimeOffset.UtcNow.AddDays(-3) } };
             var recap = await renderer.RenderComponentAsync<ReaderRecap>(ParameterView.FromDictionary(
                 new Dictionary<string, object?> { [nameof(ReaderRecap.View)] = returning }));
-            Check.That(recap.ToHtmlString().Contains("3 days ago") && !recap.ToHtmlString().Contains("Recent decisions"),
+            Check.That(recap.ToHtmlString().Contains("Last save 3 days ago") && !recap.ToHtmlString().Contains("Recent decisions"),
                 "a returning reader can opt into a recap without opening it automatically");
+            var engaged=await renderer.RenderComponentAsync<ReaderRecap>(ParameterView.FromDictionary(
+                new Dictionary<string,object?> { [nameof(ReaderRecap.View)]=returning,
+                    [nameof(ReaderRecap.Reminder)]=new ReadingReminder(5,true,"private excerpt",DateTimeOffset.UtcNow.AddDays(-6)) }));
+            var reminderHtml=engaged.ToHtmlString();
+            Check.That(reminderHtml.Contains("Listened 6 days ago") && !reminderHtml.Contains("3 days ago") &&
+                !reminderHtml.Contains("private excerpt") && !reminderHtml.Contains("Recent decisions"),
+                "A later metadata save obscured the last engagement or opened the private recap.");
             async Task<string> Details(ReadingView view, bool complete)
             {
                 var content = await renderer.RenderComponentAsync<RecapDecisions>(ParameterView.FromDictionary(
@@ -164,7 +169,7 @@ internal static class ReadingContextChecks
                 !disclosed.Contains(hidden.Label), "the recap groups visible changes and links the current decision");
             var clipped = await Details(after, false);
             Check.That(!clipped.Contains(token.Name) && !clipped.Contains("What changed") && !clipped.Contains("Open turn") &&
-                !clipped.Contains(rate), "a partial passage discloses neither current changes nor the latest decision");
+                !clipped.Contains(observation), "a partial passage discloses neither current changes nor the latest decision");
             var previous = await Details(later, false);
             Check.That(previous.Contains("Open turn 1 in journal") && !previous.Contains("Open turn 13"),
                 "an earlier decision stays reachable while a later passage is incomplete");
@@ -237,12 +242,12 @@ internal static class ReadingContextChecks
         Console.WriteLine("Passed chapter labels, viewpoint and bookmark filters, visit order and current chapter navigation.");
     }
 
-    private static async Task CheckShortcutsAsync(HtmlRenderer renderer, ReadingView opening)
+    private static async Task CheckShortcutsAsync(HtmlRenderer renderer, ReadingView opening, ReadingView manuscript)
     {
-        async Task<string> Shortcuts(SourceSegment? segment)
+        async Task<string> Shortcuts(SourceSegment? segment, ReadingView? view = null)
         {
             var component = await renderer.RenderComponentAsync<ReadingShortcuts>(ParameterView.FromDictionary(
-                new Dictionary<string, object?> { [nameof(ReadingShortcuts.View)] = opening, [nameof(ReadingShortcuts.Segment)] = segment }));
+                new Dictionary<string, object?> { [nameof(ReadingShortcuts.View)] = view ?? opening, [nameof(ReadingShortcuts.Segment)] = segment }));
             return System.Net.WebUtility.HtmlDecode(component.ToHtmlString());
         }
 
@@ -257,7 +262,11 @@ internal static class ReadingContextChecks
                 html.Contains("data-personal-open=\"Remember\"") && html.Contains("data-personal-open=\"Recall\"") &&
                 html.Contains("<select") && html.Contains("aria-label=\"Reading as\""),
                 "Max's bookmark, recall and character selector remain accessible throughout the passage.");
-        var karla = opening.SectionPersonas.Single(p => p.Name == "Karla");
+        var karla = manuscript.SectionPersonas.First(p => p.Name == NikaPlaytest.Karla);
+        var chapterMenu = await Shortcuts(null, manuscript);
+        var beforeMarker = await Shortcuts(manuscript.SourceSegments[0], manuscript);
+        Check.That(chapterMenu.Contains($"value=\"{karla.ActionId}\"") && !beforeMarker.Contains(karla.ActionId),
+            "The complete chapter offers Karla's viewpoint only past the manuscript interruption.");
         Check.That(!full.Contains("Continue as Max") && !full.Contains($"value=\"{opening.ContinueReading!.Id}\""),
             "The character list contains only viewpoints. The chapter button is separate.");
         Check.That(Read.DraftScope(opening, 0) != Read.DraftScope(opening with { ViewpointId = "karla" }, 0) &&
@@ -265,8 +274,8 @@ internal static class ReadingContextChecks
             Read.DraftScope(opening, 0) == Read.DraftScope(opening with { Revision = opening.Revision + 1 }, 0),
             "Drafts follow a single viewpoint and passage across bookmark-only revisions.");
         Check.That(full.Contains($"aria-label=\"{forward}\"") && full.Contains($"aria-label=\"{rejoin}\"") &&
-            full.Contains($"value=\"{karla.ActionId}\"") && !full.Contains("aria-label=\"Keep reading\""),
-            "The complete opening offers chapter navigation, a return to the novel and Karla's viewpoint.");
+            !full.Contains("aria-label=\"Keep reading\""),
+            "The complete opening offers chapter navigation and a return to the novel.");
         Check.That(cut.Contains("aria-label=\"Keep reading\"") && !cut.Contains("data-scene-request") &&
             !cut.Contains(forward) && !cut.Contains(rejoin) &&
             !cut.Contains(opening.ContinueReading!.Id) && !cut.Contains(opening.RejoinBook!.Id) && !cut.Contains(karla.ActionId),

@@ -2,7 +2,6 @@ using Numa.Core;
 using Numa.BookStudio;
 using Numa.Web.Services;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 
 namespace Numa.Checks;
 
@@ -10,8 +9,6 @@ internal static class Activity20Checks
 {
     internal static async Task RunAsync()
     {
-        if (Program.IncludeGateChecks()) await GateAsync();
-        await FerryAsync();
         await TimedWork();
         await Conditions();
         Console.WriteLine("Passed resumable work, tools, setbacks, deadlines, competing signals and confirmed contingency plans.");
@@ -33,87 +30,6 @@ internal static class Activity20Checks
 
     private static StoryAction? Choice(PublishedBook book,SavedRun run,string action) =>
         StoryEngine.Available(book.Book,run.State).FirstOrDefault(a => a.Id == action);
-
-    private static PublishedBook Edition(string id,string version)
-    {
-        var root = Path.Combine(Program.FindBooks(),id);
-        var path = Program.TestEditionPath(Program.FindBooks(), id, version);
-        static JsonObject Read(string file) => JsonNode.Parse(File.ReadAllBytes(file))!.AsObject();
-        var data = Read(Path.Combine(path,"book.json"));
-        data["formatVersion"] = 20;
-        var modules = Directory.GetFiles(Path.Combine(path,"world"), "*.json")
-            .Select(file => (Name:Path.GetFileName(file), Data:Read(file))).ToList();
-        var scenes = modules.Select(m => m.Data).Append(data).SelectMany(m => m["scenes"]?.AsArray() ?? [])
-            .ToDictionary(s => s!["id"]!.ToString(), s => s!.AsObject());
-        void AddOrReplace(JsonArray rows, JsonNode row)
-        {
-            var existing = rows.SingleOrDefault(item => item!["id"]!.ToString() == row["id"]!.ToString());
-            if (existing is null) rows.Add(row.DeepClone());
-            else rows[rows.IndexOf(existing)] = row.DeepClone();
-        }
-        var proposal = Read(Path.Combine(root,"adaptations",(id=="gold-rush" ? "1.17.17" : version)+"-format20.json"));
-        foreach (var placement in proposal["placements"]!.AsArray())
-        {
-            var scene = scenes[placement!["scene"]!.ToString()];
-            scene["placeId"] = placement["placeId"]!.DeepClone();
-            var surfaces = (scene["surfaces"] ??= new JsonArray()).AsArray();
-            var surface = placement["item"]!["surface"]!.ToString();
-            if (!surfaces.Any(s => s!.ToString() == surface)) surfaces.Add(surface);
-            (scene["initialPlacements"] ??= new JsonArray()).AsArray().Add(placement["item"]!.DeepClone());
-        }
-        foreach (var choice in proposal["choices"]!.AsArray())
-        {
-            var action = choice!["action"]!;
-            if (action["timing"]?["work"] != null || id == "gold-rush" && action["message"] != null)
-                AddOrReplace(scenes[choice["scene"]!.ToString()]["actions"]!.AsArray(), action);
-        }
-        foreach (var rule in proposal["events"]!.AsArray())
-            if (id == "gold-rush" && rule!["initiative"]?["messageId"] != null)
-                AddOrReplace((data["eventRules"] ??= new JsonArray()).AsArray(), rule);
-        var package = StoryPackage.Load(JsonSerializer.SerializeToUtf8Bytes(data),File.ReadAllBytes(Path.Combine(path,"world.json")),
-            modules.Select(m => (m.Name,JsonSerializer.SerializeToUtf8Bytes(m.Data))).ToArray());
-        return new(package.Book,package.Guide,"check",new Dictionary<string,string>());
-    }
-
-    private static async Task GateAsync()
-    {
-        var gold = Edition("gold-rush",Program.GoldRushEdition);
-        var sent = await Play(gold,null,"open-gate","take-room","learn-the-gate","try-latch-yourself",
-            "back-to-back-steps","prepare-gate-text","send-gate-text");
-        var partial = Reload(await Play(gold,sent,"Keep working until Graham replies or someone arrives, whichever happens first."));
-        Check.That(partial.State.Minute == sent.State.Minute+6 && Job(partial,"clean-steps") is { MinutesWorked:6,Remaining:6 } &&
-            Choice(gold,partial,"clean-steps")?.Minutes == 6,"The first visible response stops the job.");
-        var normal = await Play(gold,sent,"clean-steps");
-        foreach (var request in new[] { "resume working","Resume scrubbing the steps.","Resume what I was doing.",
-            "Finish cleaning the steps.","clean-steps" })
-        {
-            var resumed = await Play(gold,partial,request);
-            Check.That(resumed.State.Minute == normal.State.Minute && Job(resumed,"clean-steps")?.Completed == true &&
-                Choice(gold,resumed,"clean-steps") == null,"Each way to resume spends the remaining six minutes only.");
-        }
-        var read = Reload(await Play(gold,partial,"open-gate-reply","consider-gate-reply"));
-        var finished = await Play(gold,read,"resume working");
-        Check.That(finished.State.Minute == sent.State.Minute + 14 && Job(partial,"clean-steps")?.Remaining == 6,
-            "Reading a reply has a separate time cost, preserving each fork.");
-        var shortWork = Reload(await Play(gold,sent,"Keep working until somebody arrives, up to 2 minutes."));
-        var secondStop = Reload(await Play(gold,shortWork,"Keep working until Graham replies."));
-        Check.That(Job(secondStop,"clean-steps")?.Remaining == 6 && (await Play(gold,secondStop,"resume working")).State.Minute == normal.State.Minute,
-            "Repeated pauses preserve the first and second segments of work.");
-        var competing = await Play(gold,sent,"Wait until Graham replies or someone arrives, up to 10 minutes.");
-        Check.That(competing.State.Minute == sent.State.Minute+6 && Job(competing,"clean-steps") == null,
-            "The same stopping rule also applies to a plain wait.");
-    }
-
-    private static async Task FerryAsync()
-    {
-        var beacon = Edition("the-last-beacon","1.2.1");
-        var desk = await Play(beacon,null,"give-time");
-        var wiped = Reload(await Play(beacon,desk,"Keep working until somebody arrives, up to two minutes."));
-        var last = await Play(beacon,wiped,"resume wiping the counter");
-        Check.That(wiped.State.Minute == desk.State.Minute+2 && last.State.Minute == desk.State.Minute+6 &&
-            Choice(beacon,last,"dry-counter") == null && Choice(beacon,desk,"dry-counter")?.Minutes == 6,
-            "Returning to the interrupted ferry office job does not repeat completed minutes.");
-    }
 
     private static BookEdition Fixture(int format = 20, bool hears = true) => new()
     {

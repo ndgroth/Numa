@@ -127,7 +127,7 @@ internal sealed partial class ProfileReviewIndex
             "Editorial interpretation" => "Editorial",
             "Cast assessment" or "Cast estimate" => "Cast register",
             "Introduction estimate" or "Viewpoint estimate" => "Description",
-            "Ollama estimate" => "Local model",
+            _ when Numa.BookStudio.LlamaProfileReader.IsEstimate(parts[0]) => "Local model",
             "Approved discovery" => "Discovery",
             "Relationship estimate" => "Derived",
             _ when InstallationProfiles.Measures.Any(t => t.Key == point.Trait) ||

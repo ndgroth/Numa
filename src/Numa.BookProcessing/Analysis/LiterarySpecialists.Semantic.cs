@@ -19,7 +19,7 @@ internal static partial class LiterarySpecialists
         var result=new List<float[]>(passages.Length);
         foreach (var batch in passages.Chunk(32))
         {
-            var vectors=await OllamaStoryEmbeddings.EmbedAsync(client,installed,batch,token);
+            var vectors=await LlamaStoryEmbeddings.EmbedAsync(client,installed,batch,token);
             if (vectors.Any(v=>v.Length>4096 || v.Length!=(result.Count==0 ? vectors[0].Length : result[0].Length)))
                 throw new InvalidDataException("Incompatible local vectors.");
             result.AddRange(vectors);
@@ -75,15 +75,27 @@ internal static partial class LiterarySpecialists
             var point=Centered(item);
             return topics.Select(group=>
             {
-                double nearest=group.Examples.Select(v=>OllamaStoryEmbeddings.Similarity(v,point))
+                double nearest=group.Examples.Select(v=>LlamaStoryEmbeddings.Similarity(v,point))
                     .OrderDescending().Take(3).Average();
-                return (group.Area,Score:0.65*OllamaStoryEmbeddings.Similarity(group.Center,point)+0.35*nearest);
+                return (group.Area,Score:0.65*LlamaStoryEmbeddings.Similarity(group.Center,point)+0.35*nearest);
             }).Where(x=>x.Score>0.04).OrderByDescending(x=>x.Score).ThenBy(x=>x.Area,StringComparer.Ordinal).Take(3).ToArray();
         }
     }
 
-    internal static HttpClient LocalThemeClient()=>new(new SocketsHttpHandler{UseProxy=false,AllowAutoRedirect=false})
-        {BaseAddress=new("http://127.0.0.1:11434"),Timeout=TimeSpan.FromSeconds(45),MaxResponseContentBufferSize=3*1024*1024};
+    internal static HttpClient LocalThemeClient()
+    {
+        var settings=new ConfigurationBuilder().AddEnvironmentVariables().Build();
+        using var configurationLifetime=settings as IDisposable;
+        var client=new HttpClient(new SocketsHttpHandler{UseProxy=false,AllowAutoRedirect=false,UseCookies=false});
+        try
+        {
+            LlamaServer.Configure(client,settings);
+            client.Timeout=TimeSpan.FromSeconds(45);
+            client.MaxResponseContentBufferSize=3*1024*1024;
+            return client;
+        }
+        catch { client.Dispose(); throw; }
+    }
 
     internal static async Task<ThemeReference?> ReadReferenceAsync(string path,IProgress<StudioProgress>? progress,
         CancellationToken token)
@@ -119,7 +131,7 @@ internal static partial class LiterarySpecialists
             using var client=LocalThemeClient();
             using var stop=CancellationTokenSource.CreateLinkedTokenSource(token);
             stop.CancelAfter(TimeSpan.FromMinutes(2));
-            var model=await OllamaStoryEmbeddings.InstalledAsync(client,calibration.Model,stop.Token);
+            var model=await LlamaServer.InstalledAsync(client,calibration.Model,stop.Token);
             var vectors=await EncodeAsync(client,model.Name,
                 [..calibration.Examples.Select(r=>r.Passage),..candidates.Select(c=>PairText(c.Pair))],stop.Token);
             var index=new ThemeRanker(calibration.Examples.Select((e,i)=>(e.Area,vectors[i])).ToArray());

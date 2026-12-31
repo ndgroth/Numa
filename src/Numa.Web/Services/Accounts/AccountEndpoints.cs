@@ -209,9 +209,9 @@ public static partial class AccountEndpoints
     private static IResult AccountPage(string title, string body, string links)
     {
         return Results.Content($"""
-            <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#F7F9FC"><title>{E(title)} · Numa</title>
-            <script src="/reader-text-size.js"></script><link rel="stylesheet" href="/app.css">
-            <link rel="stylesheet" href="/navigation.css"><script type="module" src="/navigation.js"></script>
+            <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#F7F6F2"><title>{E(title)} · Numa</title>
+            <script src="/reader-text-size.js"></script><link rel="stylesheet" href="/numa.css"><link rel="stylesheet" href="/app.css">
+            <link rel="stylesheet" href="/navigation.css"><script type="module" src="/navigation.js"></script><script type="module" src="/button-progress.js"></script>
             <link rel="stylesheet" href="/backdrop.css"><script type="module" src="/backdrop.js"></script></head>
             <body><main class="account-page"><a href="/bookshelf" data-remote-back>← Back to Numa</a><h1>{E(title)}</h1>
             {body}{links}</main>{ProfilePicker.Fullscreen}<numa-backdrop></numa-backdrop></body></html>

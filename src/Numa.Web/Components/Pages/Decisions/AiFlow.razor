@@ -1,0 +1,137 @@
+@namespace Numa.Web.Components.Pages
+@using Numa.Intelligence
+@using System.Globalization
+
+<details class="ai-exchanges" data-ai-network>
+    <summary><strong>Agent network</strong><span>@roles.Length agents · @Snapshot.Exchanges.Count(e=>e.Status==AgentExchangeStatus.Waiting) waiting</span></summary>
+    @if (roles.Length==0)
+    {
+        <p class="desk-note">No exchanges to connect yet.</p>
+    }
+    else
+    {
+        var routes=Connections();
+        var senders=routes.Select(r=>r.From).Distinct().ToArray();
+        var receivers=routes.Select(r=>r.To).Distinct().ToArray();
+        <label class="ai-network-filter">Focus on an agent
+            <select @bind="focus">
+                <option value="">All agents</option>
+                @foreach (var role in roles)
+                {
+                    <option value="@role">@role</option>
+                }
+            </select>
+        </label>
+        <p class="desk-note">Up to 12 recent connections, with pending work first. Arrows run from sender to recipient. A second arrow marks a reply. Dashed lines have an outstanding request.</p>
+        <div class="ai-network" role="img" aria-label="@Describe(routes)">
+            <ul aria-hidden="true" class="ai-network-senders">
+                @foreach (var sender in senders) { <li>@sender</li> }
+            </ul>
+            <div class="ai-network-links">
+                <svg aria-hidden="true" focusable="false" width="100%" height="100%">
+                    <defs>
+                        <marker id="ai-route-tip" markerWidth="7" markerHeight="7" refX="6" refY="3.5"
+                                orient="auto-start-reverse" markerUnits="userSpaceOnUse">
+                            <path d="M0 0 L7 3.5 L0 7 Z" fill="currentColor" />
+                        </marker>
+                    </defs>
+                    @foreach (var link in routes)
+                    {
+                        <line x1="3%" x2="97%" y1="@Centre(senders,link.From)" y2="@Centre(receivers,link.To)"
+                              class="ai-network-line" data-ai-link data-waiting="@(link.Waiting>0 ? "" : null)"
+                              marker-end="url(#ai-route-tip)" marker-start="@(link.Replies>0 ? "url(#ai-route-tip)" : null)" />
+                    }
+                </svg>
+            </div>
+            <ul aria-hidden="true">
+                @foreach (var recipient in receivers) { <li>@recipient</li> }
+            </ul>
+        </div>
+        <p class="desk-note">@routes.Sum(r=>r.Calls) exchanges · @routes.Sum(r=>r.Replies) replies · @routes.Sum(r=>r.Waiting) waiting</p>
+    }
+</details>
+<details class="ai-exchanges" data-ai-timeline>
+    <summary><strong>Inference timeline</strong><span>@jobs.Length tasks</span></summary>
+    @if (jobs.Length==0)
+    {
+        <p class="desk-note">No model requests to time yet.</p>
+    }
+    else
+    {
+        var start=jobs.Min(j=>j.QueuedAt);
+        var end=jobs.Max(j=>j.FinishedAt ?? Now);
+        <p class="desk-note">Up to 12 recent tasks on one time scale, including active work. Hatched bars show time in the queue. Solid bars show model execution.</p>
+        <div class="ai-inference-scale"><span>First queued</span><strong>@AiActivity.Duration(start,end) elapsed</strong></div>
+        <ol class="ai-job-list">
+            @foreach (var job in jobs)
+            {
+                var until=job.FinishedAt ?? Now;
+                var began=job.StartedAt ?? until;
+                <li @key="job.Id" data-ai-timing data-status="@job.Status">
+                    <div class="ai-job-heading">
+                        <strong>@job.Agent · @job.Task</strong>
+                        <span class="ai-job-status">@job.Status</span>
+                        @if (job.CanCancel && job.Status is AiJobStatus.Queued or AiJobStatus.Running)
+                        {
+                            <button type="button" class="button button-secondary" data-ai-timeline-stop data-cancel-id="@job.Id"
+                                    aria-label="@($"Cancel {job.Agent} on timeline")" disabled="@(!CanIssue(job))"
+                                    @onclick="()=>Cancel.InvokeAsync(job)">Cancel</button>
+                        }
+                    </div>
+                    <div class="ai-inference-bar" aria-hidden="true">
+                        @if (began>job.QueuedAt)
+                        {
+                            <span class="ai-inference-wait" style="@Segment(job.QueuedAt,began,start,end)"></span>
+                        }
+                        @if (job.StartedAt!=null)
+                        {
+                            <span class="ai-inference-run" style="@Segment(began,until,start,end)"></span>
+                        }
+                    </div>
+                    <div class="ai-inference-scale">
+                        <span>Queue @AiActivity.Duration(job.QueuedAt,began)</span>
+                        <span>Run @AiActivity.Duration(job.StartedAt,until)</span>
+                    </div>
+                </li>
+            }
+        </ol>
+    }
+</details>
+
+@code {
+    [Parameter,EditorRequired] public ReadingAiActivity Snapshot { get; set; }=null!;
+    [Parameter,EditorRequired] public DateTimeOffset Now { get; set; }
+    [Parameter,EditorRequired] public EventCallback<AiJobSnapshot> Cancel { get; set; }
+    [Parameter,EditorRequired] public Func<AiJobSnapshot,bool> CanIssue { get; set; }=null!;
+    private sealed record Link(string From,string To,int Calls,int Waiting,int Replies,DateTimeOffset Latest);
+    private string? focus;
+    private string[] roles=[];
+    private AiJobSnapshot[] jobs=[];
+
+    protected override void OnParametersSet()
+    {
+        roles=Snapshot.Exchanges.SelectMany(e=>new[]{e.Sender,e.Recipient})
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        if (focus!=null && !roles.Contains(focus,StringComparer.Ordinal)) focus=null;
+        jobs=Snapshot.Jobs.OrderByDescending(j=>j.Status is AiJobStatus.Running or AiJobStatus.Queued)
+            .ThenByDescending(j=>j.QueuedAt).Take(12).OrderBy(j=>j.QueuedAt).ToArray();
+    }
+
+    private Link[] Connections()=>Snapshot.Exchanges.Where(e=>string.IsNullOrEmpty(focus) ||
+            e.Sender==focus || e.Recipient==focus)
+        .GroupBy(e=>(e.Sender,e.Recipient))
+        .Select(g=>new Link(g.Key.Sender,g.Key.Recipient,g.Count(),
+            g.Count(e=>e.Status==AgentExchangeStatus.Waiting),g.Count(e=>e.Status==AgentExchangeStatus.Answered),
+            g.Max(e=>e.StartedAt)))
+        .OrderByDescending(l=>l.Waiting>0).ThenByDescending(l=>l.Latest).Take(12).ToArray();
+
+    private static string Describe(Link[] links)=>string.Join(". ",links.Select(link=>
+        $"{link.From} to {link.To}, {link.Calls} exchanges, {link.Replies} replies, {link.Waiting} waiting"));
+    private static string Centre(string[] roles,string role)=>Percent((Array.IndexOf(roles,role)+0.5)/roles.Length);
+    private static string Percent(double value)=>(100*Math.Clamp(value,0,1)).ToString("0.####",CultureInfo.InvariantCulture)+"%";
+    private static string Segment(DateTimeOffset from,DateTimeOffset to,DateTimeOffset start,DateTimeOffset end)
+    {
+        var span=Math.Max(1d,(end-start).TotalMilliseconds);
+        return $"left:{Percent((from-start).TotalMilliseconds/span)};width:{Percent((to-from).TotalMilliseconds/span)}";
+    }
+}

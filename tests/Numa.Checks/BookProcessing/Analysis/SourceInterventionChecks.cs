@@ -26,6 +26,11 @@ internal static class SourceInterventionChecks
             EditionCompiler.Write(dir.FullName,"paper","1.0","The crossing","Author",draft,source,[actor.Id]);
             var branch=new PreparedExploration(new("Feel the seal",["touch the seal"],"The wax warmed."),
                 new("Look at the rim",["check the rim"],"The impression was shallow."));
+            Check.That(branch.IsValid && PreparedExploration.Usable(branch.Opening with { Passage = "It’s warm.\n\nThe wax bends." }) &&
+                !PreparedExploration.Usable(branch.Opening with { Passage = "It\u0003s warm." }) &&
+                !PreparedExploration.Usable(branch.Followup with { Aliases = ["check\u0000rim"] }) &&
+                !StudioSource.Prose("I\uFFFDll remember.",400),
+                "optional text preserves paragraphs and rejects damaged punctuation in responses, aliases and memories");
             var opportunity=new ChapterOpportunity(1,"p1","Note the seal","The wax caught the light.","The seal bore a ring.",
                 "The old impression came to mind.","unspecified",true) { Exploration=branch };
             SourceOpportunities.Bind(dir.FullName,source,[opportunity with { OfferIntervention=false }]);

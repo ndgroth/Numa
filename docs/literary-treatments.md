@@ -45,5 +45,5 @@ A draft uses at most 480 output tokens. A separate review uses up to 220. Togeth
 
 ## Checks
 
-Use `--literary-treatments` to exercise the editor, validation, compilation, private notes, optional wording, simulated spending, conditional access, forks and reloads. Use `--expansion-display` for the real personal reader in Chromium with in-memory services and `--expansion-routing` for the two independent routes with mock HTTP. Use `--treatment-trial $writer $reviewer` for the independent local Ollama examples. All live services are optional for authored playback.
+Use `--literary-treatments` to exercise the editor, validation, compilation, private notes, optional wording, simulated spending, conditional access, forks and reloads. Use `--expansion-display` for the real personal reader in Chromium with in-memory services and `--expansion-routing` for the two independent routes with mock HTTP. Use `--treatment-trial $writer $reviewer` with two distinct [registered local chat models](model-manager.md). All live services are optional for authored playback.
 

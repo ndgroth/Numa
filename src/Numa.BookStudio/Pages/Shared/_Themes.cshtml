@@ -25,7 +25,7 @@
             <summary>Optional adult expansions · @t.Expansions.Count(s=>s.Status==ExpansionStatus.Approved) approved</summary>
             @if (Model.CanSearchExpansions)
             {
-                <p>Find unmarked passages about intimacy with the local embedding model. This sends excerpts to the editor’s local Ollama service. It never uses reader credits or changes any approvals.</p>
+                <p>Find unmarked passages about intimacy. The embedding model analyses excerpts on this computer. The search uses no reader credits and leaves approvals unchanged.</p>
                 <form method="post" asp-page-handler="FindExpansions" asp-fragment="expansion-review" class="actions">
                     <input type="hidden" name="digest" value="@Model.ReplayDigest" />
                     <label>Chapter (optional)

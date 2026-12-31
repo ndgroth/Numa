@@ -10,7 +10,7 @@ namespace Numa.Web.Services;
 // or grants access to another browser's library, media or saved progress.
 internal sealed class HomeReader : IDisposable
 {
-    internal const string EnvironmentName = "Home";
+    internal const string EnvironmentName = NumaLocalConnection.HomeEnvironmentName;
     private const string Cookie = "__Host-numa.device";
     private const string Landing = "/?tv=1";
     private static readonly TimeSpan DeviceLifetime = TimeSpan.FromDays(90);

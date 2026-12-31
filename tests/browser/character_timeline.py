@@ -60,7 +60,7 @@ def check(page, base, title, captures, wait_analysis=False):
         expect(analysis).to_have_attribute("aria-busy", "false", timeout=120000)
         expect(analysis.locator("[role=status]")).not_to_be_empty()
         if analysis.locator(".timeline-estimate-key").count():
-            expect(analysis.locator(".timeline-estimate-key")).to_contain_text("≈ Ollama estimate")
+            expect(analysis.locator(".timeline-estimate-key")).to_contain_text("≈ Llama estimate")
             expect(analysis.locator(".timeline-estimate-key")).to_contain_text("Saved automatically to the shared baseline")
             expect(modal.locator(".timeline-mobile select")).to_contain_text("≈")
 

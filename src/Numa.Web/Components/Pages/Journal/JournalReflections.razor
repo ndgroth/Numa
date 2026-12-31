@@ -1,0 +1,46 @@
+@namespace Numa.Web.Components.Pages
+@using Numa.Intelligence
+
+<section class="journal-reflections" aria-label="Reflections">
+    @if (Entries.Count == 0)
+    {
+        <p class="desk-note" role="status">No reflections yet for this character.
+            @if (Enabled)
+            {
+                <text>A reflection can appear after a decision is saved and reviewed.</text>
+            }
+            else
+            {
+                <text>In Live AI options, choose Fully dynamic, select a writing model and enable Character journal.</text>
+            }
+        </p>
+    }
+    else
+    {
+        <p class="desk-note">@(Entries.Count == 100 ? "The latest 100 reflections" : "Reflections") for this character, newest first. Your personal notes are in Notes.</p>
+        <ol>
+            @foreach (var entry in Entries)
+            {
+                <li @key="entry.Revision">
+                    <h3 class="journal-meta">
+                        <strong>AI-written in @(entry.Name)’s voice</strong>
+                        @if (entry.Chapter > 0) { <span>Chapter @(ChapterLabel?.Invoke(entry.Chapter) ?? entry.Chapter.ToString())</span> }
+                        <span>Turn @entry.Revision</span>
+                    </h3>
+                    <p class="reflection-prose">@entry.Text</p>
+                    <button class="text-link" type="button" disabled="@Busy" @onclick="() => Revisit.InvokeAsync(entry.Revision)">
+                        Revisit turn @entry.Revision
+                    </button>
+                </li>
+            }
+        </ol>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<CharacterEntry> Entries { get; set; } = [];
+    [Parameter, EditorRequired] public EventCallback<int> Revisit { get; set; }
+    [Parameter] public Func<int, string>? ChapterLabel { get; set; }
+    [Parameter] public bool Enabled { get; set; }
+    [Parameter] public bool Busy { get; set; }
+}

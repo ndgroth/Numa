@@ -86,6 +86,11 @@ internal static class SoundSheetPlaybackChecks
                     }
                     played++;
                 }
+                else if (entry.Parts[0].Mode is "loop" or "stop" && plan.Layers.Any(l=>
+                    l.Key==AuthoredSoundPage.BackgroundKey &&
+                    (l.Word==end-1 && l.Files.Contains(recordings[0]) ||
+                    l.Switches?.Any(s=>s.Word==end-1 && (entry.Parts[0].Mode=="stop" ?
+                        s.Files.Length==0 : s.Files.Contains(recordings[0])))==true))) played++;
                 else if (plan.Layers.Any(l=>l.Files.Contains(recordings[0]))) played++;
                 else if (key[0]=="room" && !plan.Layers.Any(l=>l.Key=="room") &&
                     plan.Layers.Any(l=>l.Kind=="background" && l.Key is "ventilation" or "rain" or "wind" or "thunderroll"))
@@ -106,7 +111,7 @@ internal static class SoundSheetPlaybackChecks
             "all eligible performances reach the reader");
     }
 
-    private sealed class Offline(SoundPerformanceSheet sheet) : ISoundPerformanceStore,IHttpClientFactory,
+    internal sealed class Offline(SoundPerformanceSheet sheet) : ISoundPerformanceStore,IHttpClientFactory,
         IHostApplicationLifetime,IGeneratedSoundCache,IReadingSoundPlanCache
     {
         public CancellationToken ApplicationStarted => default;

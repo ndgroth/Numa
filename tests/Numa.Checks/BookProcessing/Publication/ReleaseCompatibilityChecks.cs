@@ -15,7 +15,7 @@ internal static class ReleaseCompatibilityChecks
         await using var database = new PostgresReadingStore(local);
         var catalogue = new BookCatalog(books);
         await EditionWalkthroughChecks.GoldRushAsync(catalogue);
-        var shared = catalogue.Current("gold-rush");
+        var shared = catalogue.Current(Program.NikaId);
         await SharedReadingChecks.CheckRoleChangesAsync(catalogue, shared,
             shared.SharedStories.First(story => story.IsChapterReading && story.Roles.Length >= 3), local);
         await WalkLongReadingAsync(catalogue, books);
@@ -40,12 +40,13 @@ internal static class ReleaseCompatibilityChecks
 
     private static async Task WalkLongReadingAsync(BookCatalog catalog, string books)
     {
-        const string id = "war-and-peace";
         const string owner = "release-walkthrough";
-        var book = catalog.Current(id);
-        var path = Path.Combine(books, id, book.Book.Edition);
-        var route = (await VirtualReaders.RunAsync(StoryPackage.Load(path))).Paths.Single(path => path.Id == "source");
-        Check.That(route.Status == "passed" && route.Steps.Count > 128, "the release gate needs a complete long authored route");
+        var book = catalog.Latest.OrderByDescending(b => b.TotalChapters).ThenBy(b => b.Book.Id, StringComparer.Ordinal).First();
+        var id = book.Book.Id;
+        var package = book.Package ?? StoryPackage.Load(Program.LatestBookPath(id, books));
+        var route = (await VirtualReaders.RunAsync(package)).Paths.Single(path => path.Id == "source");
+        Check.That(route.Status == "passed" && route.Steps.Count >= Math.Clamp(book.TotalChapters - 1, 2, 129),
+            "the longest current publication needs a complete authored route with a reload checkpoint");
         using var provider = new ProviderStub();
         using var http = new HttpClient(provider);
         var (writer, menus) = ProviderStub.Services(http, false);

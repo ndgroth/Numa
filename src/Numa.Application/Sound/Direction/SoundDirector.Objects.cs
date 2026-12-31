@@ -73,6 +73,8 @@ public sealed partial class SoundDirector
     // specific event to be inferred at the same position.
     private static bool FitsPhysicalEvent(string passage, string audible, PassageSound cue, IReadOnlySet<string>? feminineNames, ManuscriptRules rules)
     {
+        if ((StorySound.Effects.Contains(cue.Cue) || cue.Cue == StorySound.Custom) &&
+            UnheardAction(passage, cue.Start, cue.Length)) return false;
         if (cue.Design is not null || cue.Cue is not ("swallow" or "chair" or "paper" or "snap" or "laughter" or "femalelaugh" or "keys" or "bell" or "glass" or "road" or "machine" or "washer" or
             "door" or "footsteps" or "heels" or "heeltap" or "stepstop") ||
             cue.Start<0 || cue.Length<1 || cue.Start>passage.Length-cue.Length) return true;

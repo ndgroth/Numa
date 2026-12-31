@@ -1,0 +1,114 @@
+@namespace Numa.Web.Components.Pages
+<details class="ai-exchanges evaluation-lab" data-voice-review>
+    <summary><strong>Blind voice and prose review</strong><span>@results.Count of @Samples.Count</span></summary>
+    @if (Samples.Count==0)
+    {
+        <p class="desk-note">Two identifiable speakers from earlier pages are needed. Some lines are excluded to protect viewpoint and authorship.</p>
+    }
+    else if (!started)
+    {
+        <p class="desk-note">Starting a review closes the other comparison and clears its scores. Authorship is revealed only after judging.</p>
+        <button type="button" class="button button-secondary" @onclick="Start">Start voice review</button>
+    }
+    else if (results.Count<Samples.Count && !finished)
+    {
+        var current=Samples[results.Count];
+        <h4 tabindex="-1" @ref="heading">Who said this?</h4>
+        <p class="desk-note">Judge the words alone. Scores stay in this inspection and never train or select a model.</p>
+        <blockquote>@current.Passage</blockquote>
+        <label>Speaker
+            <select @bind="speaker">
+                <option value="">Choose a speaker</option>
+                @foreach (var name in Samples.Select(s=>s.Speaker).Distinct().Order()) { <option>@name</option> }
+            </select>
+        </label>
+        <label>Where did the wording come from?
+            <select @bind="origin"><option value="">Choose a source</option><option>Author</option><option>AI</option></select>
+        </label>
+        <label>What tipped you off? (optional)
+            <input type="text" maxlength="180" autocomplete="off" @bind="cue" />
+        </label>
+        <p class="desk-note">Optional ratings from 1 (weak) to 5 (strong). Skip anything you cannot judge from the excerpt.</p>
+        @for (int i=0;i<scores.Length;i++)
+        {
+            int index=i;
+            <label>@BlindVoiceReview.Dimensions[i]
+                <select @bind="scores[index]">
+                    <option value="0">Skip</option>
+                    @for (int v=1;v<=5;v++) { <option value="@v">@v</option> }
+                </select>
+            </label>
+        }
+        <button type="button" class="button button-primary" disabled="@(speaker.Length==0 || origin.Length==0)" @onclick="Submit">Record judgment</button>
+        @if (results.Count>0)
+        {
+            <button type="button" class="button button-secondary" @onclick="Finish">Reveal results</button>
+        }
+        <button type="button" class="button button-secondary" @onclick="Clear">Discard review</button>
+    }
+    else
+    {
+        <h4 tabindex="-1" @ref="heading">Voice results</h4>
+        <p>Speaker recognized in @results.Count(r=>r.Guess==r.Sample.Speaker) of @results.Count lines.
+            Source recognized in @results.Count(r=>r.Generated==r.Sample.Generated) of @results.Count.</p>
+        @foreach (var group in results.GroupBy(r=>(r.Sample.Language,r.Sample.Chapter,r.Sample.Generated)))
+        {
+            <h4>@group.Key.Language · Chapter @group.Key.Chapter · @(group.Key.Generated ? "AI" : "Author")</h4>
+            @foreach (var pair in group.GroupBy(r=>(r.Sample.Speaker,r.Guess)))
+            {
+                <p>@pair.Key.Speaker heard as @pair.Key.Guess · @pair.Count()</p>
+                @foreach (var row in pair.Where(r=>r.Cue.Length>0)) { <p class="desk-note">@row.Cue</p> }
+            }
+            @for (var index=0;index<scores.Length;index++)
+            {
+                var rated=group.Select(r=>r.Scores[index]).Where(v=>v>0).ToArray();
+                @if (rated.Length>0)
+                {
+                    <p>@BlindVoiceReview.Dimensions[index] · @rated.Average().ToString("0.#") / 5 (@rated.Length)</p>
+                }
+            }
+        }
+        <button type="button" class="button button-secondary" @onclick="Clear">Clear judgments</button>
+    }
+</details>
+@code {
+    [Parameter,EditorRequired] public IReadOnlyList<VoiceExcerpt> Samples { get; set; }=[];
+    [Parameter] public EventCallback<bool> BlindChanged { get; set; }
+    private readonly List<VoiceJudgment> results=[];
+    private int[] scores=new int[BlindVoiceReview.Dimensions.Count];
+    private string speaker="",origin="",cue="";
+    private ElementReference heading;
+    private bool started,finished,focus;
+    private async Task Start()
+    {
+        started=focus=true;
+        await BlindChanged.InvokeAsync(true);
+    }
+    private async Task Submit()
+    {
+        if (finished || results.Count>=Samples.Count || !Samples.Any(s=>s.Speaker==speaker) ||
+            origin is not ("Author" or "AI") || scores.Any(v=>v is <0 or >5)) return;
+        results.Add(new(Samples[results.Count],speaker,origin=="AI",scores,cue[..Math.Min(cue.Length,180)]));
+        scores=new int[scores.Length];
+        speaker=origin=cue="";
+        focus=true;
+        if (results.Count==Samples.Count) await Finish();
+    }
+    private async Task Finish()
+    {
+        finished=focus=true;
+        await BlindChanged.InvokeAsync(false);
+    }
+    private async Task Clear()
+    {
+        results.Clear();
+        started=finished=focus=false;
+        scores=new int[scores.Length];
+        speaker=origin=cue="";
+        await BlindChanged.InvokeAsync(false);
+    }
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (focus) { focus=false; await heading.FocusAsync(); }
+    }
+}

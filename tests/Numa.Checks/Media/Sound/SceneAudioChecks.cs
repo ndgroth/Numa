@@ -10,18 +10,23 @@ internal static class SceneAudioChecks
 {
     public static async Task RunAsync(PublishedBook book)
     {
+        GeographicSoundChecks.Run();
+        const string taps="The crop struck once. It struck again.";
+        Check.That(SoundDirector.MergeSourceSounds(taps, [new(0,20,"crop"),new(9,11,"crop"),new(22,16,"crop")])
+            .Count(c=>c.Cue=="crop")==2,"Two spans ending on the same impact must leave the later impact intact.");
         using var director = new SoundDirector();
         using var library = new OpenSoundLibrary(null!);
         var account = book.StartReading("as-source-narrator");
-        Scene Source(string phrase) => book.Book.Scenes.Single(s=>s.ViewpointId=="source-narrator" &&
-            s.Passage.Contains(phrase,StringComparison.Ordinal));
-        var previous=Source("He swallowed twice");
-        var swallowed=PreviewNavigation.Open(book,account with { SceneId=previous.Id });
+        var sources=book.Book.Scenes.Where(s=>s.ViewpointId=="source-narrator" && !s.Ending).ToArray();
+        var swallows=sources.Where(s=>s.Passage.Contains("He swallowed twice",StringComparison.Ordinal)).ToArray();
+        Check.That(swallows.Length>0,"The manuscript includes a repeated swallow.");
         // The current edition puts the full confrontation in one section.
         // Exercise both ways of reaching it from the previous section.
         var legacy=book.Book.FindScene("baseline-48") is not null;
-        var start=legacy ? PreviewNavigation.Open(book,book.StartReading(null) with { SceneId="baseline-48" }) : swallowed;
-        var target=legacy ? null : Source("a flat close sound").Id;
+        var target=legacy ? null : sources.Single(s=>s.Passage.Contains("a flat close sound",StringComparison.Ordinal)).Id;
+        var previous=legacy ? book.Scene("baseline-48") :
+            sources.Single(s=>s.Actions.Any(a=>a.To==target && ReadingControls.Continue(a)));
+        var start=PreviewNavigation.Open(book,(legacy ? book.StartReading(null) : account) with {SceneId=previous.Id});
         var next=legacy ? "act-48" : previous.Actions.Single(a=>a.To==target && ReadingControls.Continue(a)).Id;
         var corrected = await PreviewNavigation.AdvanceAsync(book,start,next,null,()=>null);
         SavedRun alternate;
@@ -54,6 +59,9 @@ internal static class SceneAudioChecks
             await SoundPlayback.BaselineAsync(Paragraph(run,phrase),director,library,default);
 
         var clock = await Play(legacy ? start : corrected,"clock on her dressing table");
+        var clockPlan=SoundEstimator.Preview(Paragraph(legacy ? start : corrected,"clock on her dressing table"),book,default);
+        Check.That(clockPlan.Placements.Any(p=>p.Cue=="clock" && p.Repeat=="loop" &&
+            p.Word==clock.Layers.Single(l=>l.Key=="clock").Word),"The mixer lost the published clock's word anchor.");
         var prior = await Play(corrected,"There’s something I need to tell you.");
         Check.That(clock.Layers.Single(l=>l.Key=="clock") is { Repeat:"loop", Word:not null } &&
             !prior.Layers.Any(l=>l.Key.StartsWith("whip:",StringComparison.Ordinal)),
@@ -62,6 +70,10 @@ internal static class SceneAudioChecks
         {
             var strokes = (await Play(run,"a flat close sound")).Layers
                 .Where(l=>l.Key.StartsWith("whip:",StringComparison.Ordinal)).ToArray();
+            var preview=SoundEstimator.Preview(Paragraph(run,"a flat close sound"),book,default);
+            Check.That(preview.Placements.Where(p=>p.Cue=="whip" && p.Repeat=="once")
+                .Select(p=>p.Word).SequenceEqual(strokes.Select(l=>l.Word)),
+                "The estimate must match the three authorized one-shot placements on each route.");
             Check.That(strokes.Length==3 && strokes.All(l=>l is { Repeat:"once",Crisp:true,Word:not null }) &&
                 strokes.Select(layer=>layer.Word).SequenceEqual(strokes.Select(layer=>layer.Word).Distinct().Order()),
                 "the three separately described impacts produce three ordered, finite onsets on both choices");
@@ -125,11 +137,15 @@ internal static class SceneAudioChecks
             !(await SoundPlayback.BaselineAsync(physicalFrame with { AnchoredFoley=true },director,library,default))
                 .Layers.Any(l=>movements.Contains(l.Key)),
             "quoted, figurative, unconfirmed and hypothetical movements are silent");
-        var gulp = (await Play(swallowed,"He swallowed twice")).Layers
-            .Single(l=>l.Key.StartsWith("swallow:",StringComparison.Ordinal));
-        Check.That(gulp is { Word:not null, Repeat:"once", Pulses:2 } &&
-            gulp.Files.All(f=>SoundPlayback.BundledFiles.Contains(Path.GetFileName(f))),
-            "the manuscript anchors a genuine double swallow to the spoken words");
+        foreach (var scene in swallows)
+        {
+            var swallowed=PreviewNavigation.Open(book,account with { SceneId=scene.Id });
+            var gulp = (await Play(swallowed,"He swallowed twice")).Layers
+                .Single(l=>l.Key.StartsWith("swallow:",StringComparison.Ordinal));
+            Check.That(gulp is { Word:not null, Repeat:"once", Pulses:2 } &&
+                gulp.Files.All(f=>SoundPlayback.BundledFiles.Contains(Path.GetFileName(f))),
+                $"chapter {scene.Chapter} anchors a genuine double swallow to the spoken words");
+        }
         var unknown = SoundDirector.MergeSourceSounds("They could hear the valve clattering.",describeUnmatched:true);
         Check.That(unknown.Single() is { Cue:"custom",Design.Search:"valve clattering" },
             "the offline review can derive a recording query from an audible source outside the bundled catalogue");

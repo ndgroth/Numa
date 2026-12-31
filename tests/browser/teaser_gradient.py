@@ -53,8 +53,9 @@ def check(page, teaser):
         picture.evaluate("(el, opacity) => el.style.opacity = opacity", opacity)
         source = colour * opacity + 255 * (1 - opacity)
         for position, channels in samples(banner):
-            expected = source * (.5 + .5 * position)
-            assert all(abs(n - expected) <= 2 for n in channels), (
+            alpha = .5 * (1 - position)
+            expected = [source * (1 - alpha) + navy * alpha for navy in (6, 22, 42)]
+            assert all(abs(n - round(target)) <= 2 for n, target in zip(channels, expected, strict=True)), (
                 page.viewport_size, teaser, opacity, position, channels, expected)
 
 
@@ -63,7 +64,7 @@ if __name__ == "__main__":
         browser = pw.chromium.launch()
         page = browser.new_page(viewport={"width": 1280, "height": 720}, reduced_motion="reduce")
         page.set_content(HTML)
-        for sheet in ("app", "bookshelf", "navigation", "backdrop"):
+        for sheet in ("numa", "app", "bookshelf", "navigation", "backdrop"):
             page.add_style_tag(path=WEB / f"{sheet}.css")
         for tv in (True, False):
             page.locator("html").evaluate("(el, enabled) => el.toggleAttribute('data-tv', enabled)", tv)

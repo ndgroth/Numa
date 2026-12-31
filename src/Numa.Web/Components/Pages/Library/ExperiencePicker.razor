@@ -1,0 +1,43 @@
+@namespace Numa.Web.Components.Pages
+<details class="opening-experience" data-experiences>
+    <summary>Find your way into the book</summary>
+    <p class="desk-note">Choose a starting point. You can change focus, narration and AI settings while reading.</p>
+    <div class="opening-paths">
+        @foreach (var entry in Options)
+        {
+            var enabled=entry.Name switch {
+                "Read"=>Manuscript, "Participate" or "Explore"=>Character,
+                "Live"=>Character && CanUseAi, "Listen"=>CanListen && (Manuscript || Character),
+                "Together"=>!string.IsNullOrWhiteSpace(TogetherUrl),_=>false };
+            @if (entry.Name=="Together" && enabled && !Busy)
+            {
+                <a class="opening-path" data-experience="Together" href="@TogetherUrl"><span><strong>Together</strong><small>@entry.Help</small></span></a>
+            }
+            else
+            {
+                <button class="opening-path" type="button" data-experience="@entry.Name"
+                        data-scene-request="@(StartsReading && entry.Name is not ("Explore" or "Together") ? "" : null)"
+                        disabled="@(!enabled || Busy)" @onclick="()=>enabled && !Busy ? Selected.InvokeAsync(entry.Name) : Task.CompletedTask">
+                    <span><strong>@entry.Name</strong><small>@(enabled ? entry.Help : entry.Unavailable)</small></span>
+                </button>
+            }
+        }
+    </div>
+</details>
+@code {
+    [Parameter] public bool Manuscript { get; set; }
+    [Parameter] public bool Character { get; set; }
+    [Parameter] public bool CanUseAi { get; set; }
+    [Parameter] public bool CanListen { get; set; }
+    [Parameter] public string? TogetherUrl { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public bool StartsReading { get; set; }
+    [Parameter,EditorRequired] public EventCallback<string> Selected { get; set; }
+    private static readonly (string Name,string Help,string Unavailable)[] Options=[
+        ("Read","Open the novel in Focus. Press Escape to return to the tools.","No manuscript route in this edition."),
+        ("Explore","Compare characters and choose a perspective.","No alternate perspective here."),
+        ("Participate","Begin as the lead and open the available actions.","No active role here."),
+        ("Live","Begin as the lead and review AI options. Your current settings still apply.","Requires a signed-in reader and an active role."),
+        ("Listen","Open the book at the narration controls. Start playback when ready.","Read-aloud is unavailable."),
+        ("Together","Start a separate invitation for this book.","No shared route in this edition.")];
+}

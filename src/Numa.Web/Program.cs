@@ -1,10 +1,14 @@
 using Microsoft.AspNetCore.RateLimiting;
 using System.Threading.RateLimiting;
-using MudBlazor.Services;
 using Numa.BookStudio;
 using Numa.Web.Components;
 using Numa.Foley;
 using Numa.Web.Services;
+
+if (args is ["--chapter-worker", .. var workerArguments])
+    return await ChapterWorkerHost.RunAsync(workerArguments);
+if (args is ["--review-worker", .. var reviewArguments])
+    return await ChapterWorkerHost.RunAsync(reviewArguments,reviews:true);
 
 // Authoring speech runs entirely offline, before starting the host or opening
 // the catalogue. It never needs a database connection or a provider key.
@@ -25,6 +29,8 @@ if (checkDeployment && args.Skip(1).Any(option => option is not ("--replicas" or
 var builder = WebApplication.CreateBuilder(checkDeployment ? [] : args);
 var command = args.FirstOrDefault() is "--create-administrator" or "--import-edition-teaser" or "--import-project-teasers" or "--import-shop-previews" or "--import-books" or "--store-editorial" or "--publish-book" or "--refresh-package" or "--apply-sound-sheet" or "--append-sound-sheet" or "--prepare-foley" or "--cast-foley" or "--apply-reader-media";
 command |= args.FirstOrDefault() is "--save-profile-estimates" or "--profile-survey";
+command |= args.FirstOrDefault() is "--prediction-status" or "--prediction-rollback";
+command |= args.FirstOrDefault() is "--install-soundscapes" or "--sound-gaps";
 if (checkDeployment || builder.Environment.IsProduction())
 {
     var findings = command
@@ -71,7 +77,6 @@ static async Task RunReaderAsync(string[] args, WebApplicationBuilder builder, R
     else
         builder.Services.AddHostedService(sp => sp.GetRequiredService<ReaderStartup>());
     builder.Services.AddRazorComponents().AddInteractiveServerComponents();
-    builder.Services.AddMudServices();
     builder.Services.AddRateLimiter(options =>
     {
         options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -97,6 +102,7 @@ static async Task RunReaderAsync(string[] args, WebApplicationBuilder builder, R
     });
     builder.Services.AddNumaReader(builder.Configuration, builder.Environment);
     builder.Services.AddPersonalBookProcessing();
+    builder.Services.AddAuthorStudio();
     builder.Services.AddScoped<UploadService>();
     builder.Services.AddHttpClient(nameof(BookDownloads), client => client.DefaultRequestHeaders.UserAgent.ParseAdd("Numa/1.0 (book catalogue)"))
         .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
@@ -118,6 +124,16 @@ static async Task RunReaderAsync(string[] args, WebApplicationBuilder builder, R
     }
 
     app.UseReaderHost();
+    if (!app.Environment.IsDevelopment())
+    {
+        app.Use(async (context, next) =>
+        {
+            if (context.Request.Path.StartsWithSegments("/_design"))
+                context.Response.StatusCode = StatusCodes.Status404NotFound;
+            else
+                await next(context);
+        });
+    }
     app.UseApplicationImages();
     app.UseReaderStartup();
     if (journal is not null)
@@ -127,6 +143,7 @@ static async Task RunReaderAsync(string[] args, WebApplicationBuilder builder, R
         app.Lifetime.ApplicationStopping.Register(() => journal.Write("host-stop", new { }));
     }
     app.UseNumaReader();
+    app.UseAuthorStudio();
     app.UseRateLimiter();
     app.UseAntiforgery();
     app.MapStaticAssets().ShortCircuit();
@@ -145,6 +162,20 @@ static async Task RunReaderAsync(string[] args, WebApplicationBuilder builder, R
 static async Task RunMaintenanceAsync(WebApplication app, string[] args)
 {
     var store = app.Services.GetRequiredService<PostgresReadingStore>();
+    if (args.FirstOrDefault() is "--prediction-status" or "--prediction-rollback")
+    {
+        var stop=app.Lifetime.ApplicationStopping;
+        if (args is ["--prediction-rollback",var release] && Guid.TryParse(release,out var id))
+        {
+            if (!await store.RollbackPredictionsAsync(id,stop))
+                throw new InvalidOperationException("The active prediction version changed. Check --prediction-status.");
+        }
+        else if (args is not ["--prediction-status"])
+            throw new ArgumentException("Use --prediction-status or --prediction-rollback <active model id>.");
+        var current=await store.PredictionsAsync(stop);
+        Console.WriteLine($"Active model {current.Id?.ToString()??"built-in"} · Previous {current.Previous?.ToString()??"built-in"} · Evaluated through {current.TrainedThrough} of {current.Latest} batches.");
+        return;
+    }
     if (args is ["--create-administrator", var email])
     {
         await AdministratorSetup.CreateAsync(app.Services,app.Environment,email);
@@ -153,6 +184,24 @@ static async Task RunMaintenanceAsync(WebApplication app, string[] args)
     await store.InitializeCatalogAsync();
     var foley=app.Services.GetRequiredService<FoleyImporter>();
     var token=app.Lifetime.ApplicationStopping;
+    if (args is ["--install-soundscapes",var manifest])
+    {
+        var installed=await store.InstallSoundscapesAsync(manifest,token);
+        Console.WriteLine($"Installed {installed} additional soundscape recordings.");
+        return;
+    }
+    if (args is ["--sound-gaps",var soundBook,var reportFile])
+    {
+        var library=new BookCatalog();
+        library.Replace(await store.LoadTitleAsync(soundBook,token:token),token);
+        var report=await foley.AuditAsync(library.Current(soundBook),token);
+        await using var file=new FileStream(Path.GetFullPath(reportFile),FileMode.CreateNew,FileAccess.Write,
+            FileShare.None,81920,useAsync:true);
+        await System.Text.Json.JsonSerializer.SerializeAsync(file,report,
+            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web){WriteIndented=true},token);
+        Console.WriteLine(report.Summary);
+        return;
+    }
     if (args is ["--profile-survey", var surveyBook, var reportPath, .. var journals])
     {
         if (!app.Environment.IsDevelopment() ||
@@ -175,7 +224,7 @@ static async Task RunMaintenanceAsync(WebApplication app, string[] args)
             .OpenAsync(catalog.Current(profileId), token)).Edition;
         var source = app.Services.GetRequiredService<LinkedProfileAuthors>();
         await ProfileEstimateImport.SaveAsync(edition, store, source,
-            app.Services.GetRequiredService<OllamaProfileReader>(), token);
+            app.Services.GetRequiredService<LlamaProfileReader>(), token);
         return;
     }
     if (args is ["--apply-reader-media",var mediaPath])
@@ -201,6 +250,7 @@ static async Task RunMaintenanceAsync(WebApplication app, string[] args)
         catalog.Replace(await store.LoadTitleAsync(title,token:token),token);
         var book=catalog.Current(title);
         var plan=await foley.PlanAsync(book,options.Length==0,token);
+        if (plan.GapReport is {} soundGaps) Console.WriteLine(soundGaps.Summary);
         var preview=options is ["--preview",..];
         var count=preview ? plan.Additions.Count : await foley.SaveAsync(book,plan,token);
         Console.WriteLine($"{title} {book.Book.Edition} · {book.Book.Scenes.Count} scenes · {plan.Preserved.Count} retained · " +

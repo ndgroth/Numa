@@ -17,7 +17,7 @@ try {
     }
     $readerProcess = Get-NumaWebProcess
     if ($readerProcess) { Stop-NumaWeb $readerProcess }
-    else { Write-Host 'No launcher reader is running.' }
+    else { Stop-NumaPendingReader; Write-Host 'No launcher reader is running.' }
     if ($serverPid) {
         if ((Get-NumaPostmaster) -ne $serverPid) { throw 'Postmaster changed during shutdown. Stopping here.' }
         [void](Invoke-PgTool 'pg_ctl' @('stop', '-D', $numaData, '-m', 'fast', '-w', '-t', '40'))

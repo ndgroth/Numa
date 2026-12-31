@@ -7,6 +7,8 @@ internal static partial class SocialInteractions
 
     internal static string? IntentionBlock(BookEdition book, Scene here, Reading state, string id)
     {
+        if (book.AuthorPolicy!=null && !AuthorialIntegrity.CanInitiate(book,here,id))
+            return "This edition reserves the initiative for the author.";
         if (here.People.Find(p => p.Id == id && p.CanConverse) is not { } actor ||
             !Identified(here, state, actor) || DiscreetAddress.Restricted(here, state, id))
             return "Waiting for a recognised contact who can converse.";
@@ -88,17 +90,19 @@ internal static partial class SocialInteractions
             SceneContinuity.Passage(destination, state) != destination.Passage)) return state;
         var here = destination.At(state);
         bool waiting = origin.Id == here.Id && (action.PauseFor != null || ProfileIntent.ReadLabel(action.Label).Wait);
-        var candidates = new List<(ScenePerson Person, ProfileObjective Goal)>();
+        var candidates = new List<(ScenePerson Person, ProfileObjective Goal, IReadOnlyList<ProfileIntention> Plans)>();
         foreach (var actor in here.People.Where(p => p.CanConverse).Take(16))
         {
             string id = actor.Id;
             if (action.PauseFor is { } pause && pause.Actor != id || !CanRaiseIntention(book, here, state, id)) continue;
 
             var plans = ProfileTimeline.Intentions(book, state, id, here.ViewpointId);
-            if ((waiting || origin.Id != here.Id) && plans.FirstOrDefault(p =>
-                p.Status == "ready" && (action.PauseFor == null || p.Kind == "resume" && p.OriginRevision == action.PauseFor.OriginRevision) &&
-                (!continuation || p.OriginRevision < state.Revision && p.Chapter < here.Chapter)) is { } plan)
-                candidates.Add((actor, new(plan.Kind, plan.Priority, plan.Aim, plan.Motivation, [], plan.OriginRevision)));
+            foreach (var plan in plans.Where(p => p.Status == "ready" &&
+                (waiting || origin.Id != here.Id ||
+                    p.Kind == "promise" && state.Turns.Count >= 2 && turn.Minute > state.Turns[^2].Minute) &&
+                (action.PauseFor == null || p.Kind == "resume" && p.OriginRevision == action.PauseFor.OriginRevision) &&
+                (!continuation || p.OriginRevision < state.Revision && p.Chapter < here.Chapter)))
+                candidates.Add((actor, new(plan.Kind, plan.Priority, plan.Aim, plan.Motivation, [], plan.OriginRevision), plans));
 
             // The chapter link is never itself evidence of a choice,
             // interest or promise. Only a pre-existing plan can use it.
@@ -116,19 +120,33 @@ internal static partial class SocialInteractions
                     if (revision < state.Revision && origin.Id == here.Id && !waiting) continue;
                 }
                 else if (!waiting || goal.Priority < 80) continue;
-                candidates.Add((actor, goal));
-                break;
+                candidates.Add((actor, goal, plans));
             }
         }
         if (candidates.Count == 0) return state;
-        var (person, motive) = candidates.MaxBy(pair => pair.Goal.Priority);
+        // The strongest eligible reason still determines who gets the floor.
+        // Only that speaker may weigh their competing reasons for using it.
+        var (person, _, agenda) = candidates.MaxBy(pair => pair.Goal.Priority);
+        var choices = candidates.Where(c => c.Person.Id == person.Id).Select(c => c.Goal)
+            .OrderByDescending(g => g.Priority).DistinctBy(g => g.Kind).ToArray();
+        choices = ProfileTimeline.ConsiderInitiatives(book,state,person.Id,here.ViewpointId,choices,agenda);
+        var motive = choices[0];
         bool french = StoryEnvironment.French(book);
         var line = motive.Kind switch
         {
+            "recover-tool" => french ? "Il me manquait un outil pour travailler. Pouvez-vous m’aider à le retrouver ?" :
+                "I couldn’t find the tool I needed. Can you help me look?",
+            "compare-account" => french ? "Ce que j’ai constaté ne correspond pas à ce que vous m’avez dit. On peut en reparler ?" :
+                "What I found doesn’t match what you told me. Can we go over it?",
+            "reopen-inquiry" => french ? "Est-ce le bon moment pour reprendre ma question ?" :
+                "Is this a better time for the question I asked you?",
             "verify" => french ? "J’aimerais vérifier un détail avec vous. On peut en parler ?" :
                 "I wanted to check something with you. Can we talk?",
             "limit" => french ? "Je veux pouvoir répondre sans qu’on insiste." :
                 "I want a chance to answer without being pushed.",
+            "reciprocate" when ProfileTimeline.GuardedOffer(book, state, person.Id, here.ViewpointId) =>
+                french ? "Je veux bien vous aider, mais avant, qu’attendez-vous de moi ?" :
+                    "I’d like to help. What would that involve?",
             "reciprocate" => french ? "Est-ce que je peux vous aider à mon tour ?" :
                 "Is there anything I can do for you in return?",
             "reconsider" => french ? "Je ne m’attendais pas à ça. Qu’est-ce qui a changé ?" :
@@ -145,8 +163,7 @@ internal static partial class SocialInteractions
             "authority" => french ? "Dites-moi ce que vous voulez." : "Tell me what you want.",
             _ => french ? "Qu’attendez-vous de moi ?" : "What are you hoping for?"
         };
-        var alternatives = candidates.Where(c => c.Person.Id == person.Id).Select(c => c.Goal)
-            .OrderByDescending(g => g.Priority).DistinctBy(g => g.Kind).Take(4)
+        var alternatives = choices.Take(4)
             .Select(g => new ProfileAlternative(g.Kind, g.Priority, g.FromRevision == null ? "objective" : "opportunity"))
             .ToArray();
         var decision = ProfileTimeline.ReactionFor(book, state, motive) with

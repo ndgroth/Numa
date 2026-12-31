@@ -58,7 +58,7 @@
                 </p>
                 @foreach (var place in matches.Skip(indexPage * PageSize).Take(PageSize))
                 {
-                    <button type="button" class="map-index-row" @key="place" aria-pressed="@(place == selected ? "true" : "false")"
+                    <button type="button" class="map-index-row numa-row" @key="place" aria-pressed="@(place == selected ? "true" : "false")"
                             @onclick="() => Select(place)">
                         <span>@place.Name</span>
                         <small>@CountLabel(place) &middot; @(place == here ? "Here" : TurnLabel(place.Last.Turn))</small>

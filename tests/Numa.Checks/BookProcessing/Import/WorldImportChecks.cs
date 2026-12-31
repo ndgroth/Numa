@@ -249,6 +249,9 @@ internal static class WorldImportChecks
             if (json.TryGetProperty("corrections", out var corrections))
             {
                 Repairs++;
+                Check.That(instruction.Contains($"\"scene\":{scene},", StringComparison.Ordinal) &&
+                    (scene == 0 || !instruction.Contains("\"scene\":0,", StringComparison.Ordinal)),
+                    "the repair example must name the actual scene even when the first plan failed");
                 Check.That(corrections[0].GetProperty("field").GetString() == "elements",
                     "a bad detail is isolated from other fields");
                 return Reply(new { scenes = new[] { new { scene,

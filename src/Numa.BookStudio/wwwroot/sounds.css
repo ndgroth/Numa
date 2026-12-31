@@ -20,7 +20,7 @@
     overflow-wrap: anywhere;
 }
 .foley-layer audio { width: 100%; }
-.foley-keywords { color: #295e58; font-weight: 500; font-size: .9rem; }
+.foley-keywords { color: var(--success); font-weight: 500; font-size: .9rem; }
 .foley-edit { margin-block-start: .55rem; }
 .foley-edit form { margin-block-start: .75rem; }
 .sound-workbench {
@@ -56,7 +56,7 @@
 }
 .sound-clip p { margin: .25rem 0; }
 .sound-clip audio { width: 100%; }
-.sound-clip .approved { color: #236043; }
+.sound-clip .approved { color: var(--success); }
 .sound-clip > form, .sound-clip > details:not([open]) { justify-self: end; }
 .sound-clip details[open] {
     grid-column: 1 / -1;

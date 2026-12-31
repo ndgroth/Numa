@@ -1,0 +1,78 @@
+@namespace Numa.Web.Components.Pages
+
+<details class="reading-afterword" data-afterword>
+    <summary>After the last page</summary>
+    @if (Afterword.Epilogue is { Length: > 0 } epilogue)
+    {
+        <h3>Epilogue</h3>
+        <p class="desk-note">Selected for the events of this reading</p>
+        <blockquote data-afterword-epilogue>@epilogue</blockquote>
+    }
+    @if (Reflection is { } entry)
+    {
+        <h3>From @entry.Name’s journal</h3>
+        <blockquote>@entry.Text</blockquote>
+    }
+    @foreach (var piece in Afterword.Material.Where(m=>m.Kind!="reply"))
+    {
+        <h3>@(piece.Kind switch { "letter"=>"Letter", "message"=>"Message", _=>"Afterwards" })
+            @if (piece.Character!=null) { <span> · @piece.Character</span> }</h3>
+        <blockquote data-closing-material>@piece.Text</blockquote>
+    }
+    @if (Afterword.Material.Any(m=>m.Kind=="reply"))
+    {
+        <h3>Correspondence</h3>
+        <p class="desk-note">Open an author-approved reply for this reading.</p>
+        @foreach (var letter in Afterword.Material.Where(m=>m.Kind=="reply"))
+        {
+            <details data-closing-reply>
+                <summary>@letter.Question</summary>
+                <blockquote>@letter.Text</blockquote>
+                <p class="desk-note">@letter.Character</p>
+            </details>
+        }
+    }
+    @if (Afterword.Decisions.Count > 0)
+    {
+        <h3>Decisions along the way</h3>
+        <ol>
+            @foreach (var moment in Afterword.Decisions)
+            {
+                <li data-afterword-decision>
+                    <p>@moment.Outcome</p>
+                    <div class="journal-meta">
+                        @if (moment.Chapter > 0)
+                        {
+                            <span>Chapter @(ChapterLabel?.Invoke(moment.Chapter) ?? moment.Chapter.ToString())</span>
+                        }
+                        <button class="text-link" type="button" disabled="@Busy" @onclick="() => Revisit.InvokeAsync(moment.Turn)">
+                            Open turn @moment.Turn in journal
+                        </button>
+                    </div>
+                </li>
+            }
+        </ol>
+    }
+    @if (Afterword.Relationships.Count > 0)
+    {
+        <h3>Relationships</h3>
+        <ul>
+            @foreach (var item in Afterword.Relationships) { <li>@item</li> }
+        </ul>
+    }
+    @if (Afterword.OpenQuestions.Count > 0)
+    {
+        <h3>Open questions</h3>
+        <ul>
+            @foreach (var item in Afterword.OpenQuestions) { <li>@item</li> }
+        </ul>
+    }
+</details>
+
+@code {
+    [Parameter] public Numa.Intelligence.CharacterEntry? Reflection { get; set; }
+    [Parameter,EditorRequired] public ReadingAfterword Afterword { get; set; } = null!;
+    [Parameter,EditorRequired] public EventCallback<int> Revisit { get; set; }
+    [Parameter] public Func<int,string>? ChapterLabel { get; set; }
+    [Parameter] public bool Busy { get; set; }
+}

@@ -1,0 +1,192 @@
+@namespace Numa.Web.Components.Pages
+@using Numa.Intelligence
+
+<section class="journal-reflections journal-intentions" aria-label="My intentions" data-intentions>
+    <div class="journal-heading">
+        <h3 @ref="heading" tabindex="-1">My intentions</h3>
+        @if (!Draft.Editing && !Ended)
+        {
+            <button type="button" class="button button-secondary" disabled="@(Busy || Full || pending!=null)"
+                    @onclick="() => Edit(null)">Add intention</button>
+        }
+    </div>
+    <p class="desk-note">Keep track of what you want to do in this role. Saving an intention leaves the story on the same turn.</p>
+    @if (Full)
+    {
+        <p class="desk-note">Complete or abandon an intention before adding another.</p>
+    }
+    @if (Draft.Editing && !Ended)
+    {
+        <form class="personal-editor" autocomplete="off" @onsubmit="Save" @onsubmit:preventDefault>
+            <label>What do you want to do?
+                <input @ref="goal" type="text" maxlength="240" required disabled="@Busy"
+                       @bind="Draft.Goal" @bind:event="oninput" aria-describedby="intention-hint" />
+            </label>
+            <label>Keep this from (optional)
+                <input type="text" maxlength="80" disabled="@Busy" @bind="Draft.ConfidentialFrom" @bind:event="oninput" />
+            </label>
+            <small id="intention-hint" class="desk-note">You can revise this goal as the story changes. Enter a name if someone should be kept in the dark.</small>
+            @if (Stale)
+            {
+                <p class="feedback" role="alert">This intention has changed. Copy any words you want to keep, then cancel and open the latest version.</p>
+            }
+            <div class="journal-entry-tools">
+                <button class="button button-primary" type="submit"
+                        disabled="@(Busy || Stale || string.IsNullOrWhiteSpace(Draft.Goal))">Save intention</button>
+                <button class="button button-secondary" type="button" disabled="@Busy" @onclick="Cancel">Cancel</button>
+            </div>
+        </form>
+    }
+    @if (message!=null) { <p class="desk-note" role="status">@message</p> }
+    @if (Items.Count==0 && !Draft.Editing)
+    {
+        <p class="desk-note">No intentions recorded for this role.</p>
+    }
+    <ol>
+        @foreach (var entry in Items)
+        {
+            var suspended=entry.Status=="suspended";
+            <li @key="entry.Id" data-intention="@entry.Status">
+                <div class="journal-meta">
+                    <strong>@Status(entry.Status)</strong>
+                    <span>@(entry.StartedTurn==0 ? "Started at the opening" : $"Started on turn {entry.StartedTurn}")</span>
+                    @if (entry.LastProgress is int progress)
+                    {
+                        <button class="text-link" type="button" disabled="@(Busy || Draft.Editing || pending!=null)"
+                                @onclick="() => Revisit.InvokeAsync(progress)">Progress on turn @progress</button>
+                    }
+                    @if (entry.LastSetback is int setback)
+                    {
+                        <button class="text-link" type="button" disabled="@(Busy || Draft.Editing || pending!=null)"
+                                @onclick="() => Revisit.InvokeAsync(setback)">Possible setback on turn @setback</button>
+                    }
+                </div>
+                <p class="reflection-prose">@entry.Goal</p>
+                @if (entry.ConfidentialFrom is { Length:>0 } name) { <p class="desk-note">Keep from @name</p> }
+                @if (entry.Advice is { Length:>0 } note) { <p class="desk-note">@note</p> }
+                @if (entry.Status is "active" or "suspended" && !Draft.Editing)
+                {
+                    @if (pending?.Id==entry.Id)
+                    {
+                        <div class="journal-entry-tools" role="group" aria-label="Confirm intention status" data-local-escape @onkeydown="Dismiss">
+                            <span>@(pending.Operation=="complete" ? "Mark this intention complete?" : "Abandon this intention?")</span>
+                            <button @ref="keep" class="button button-secondary" type="button" disabled="@Busy" @onclick="Cancel">Cancel</button>
+                            <button class="button button-primary" type="button" disabled="@Busy" @onclick="Confirm">
+                                @(pending.Operation=="complete" ? "Mark complete" : "Confirm abandonment")
+                            </button>
+                        </div>
+                    }
+                    else if (pending==null)
+                    {
+                        <div class="journal-entry-tools" role="group" aria-label="Intention actions">
+                            @if (!Ended)
+                            {
+                                <button class="text-link" type="button" disabled="@Busy" @onclick="() => Edit(entry)">Edit</button>
+                                <button class="text-link" type="button" disabled="@Busy" @onclick="() => Pause(entry)">
+                                    @(suspended ? "Resume" : "Suspend")
+                                </button>
+                            }
+                            <button class="text-link" type="button" disabled="@Busy" @onclick='() => Review(entry,"complete")'>Complete</button>
+                            <button class="text-link" type="button" disabled="@Busy" @onclick='() => Review(entry,"abandon")'>Abandon</button>
+                        </div>
+                    }
+                }
+            </li>
+        }
+    </ol>
+</section>
+
+@code {
+    public sealed record Change(Guid? Id,string Operation,string? Goal=null,string? ConfidentialFrom=null)
+    {
+        internal bool Applied { get; set; }
+    }
+
+    // Kept only in this reader instance. Tabs and a visit to the map can
+    // remount the journal without throwing away an unfinished edit.
+    public sealed class Editor
+    {
+        internal bool Editing;
+        internal ReaderObjective? Original;
+        internal string Goal="",ConfidentialFrom="";
+    }
+
+    [Parameter,EditorRequired] public IReadOnlyList<ReaderObjective> Items { get; set; }=[];
+    [Parameter,EditorRequired] public EventCallback<Change> Submit { get; set; }
+    [Parameter,EditorRequired] public EventCallback<int> Revisit { get; set; }
+    [Parameter] public Editor Draft { get; set; }=new();
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public bool Ended { get; set; }
+    private bool Full=>Items.Count(e=>e.Status is "active" or "suspended")>=12;
+    private bool Stale=>Draft.Original is {} original && !Items.Any(e=>e.Id==original.Id &&
+        e.Goal==original.Goal && e.ConfidentialFrom==original.ConfidentialFrom && e.Status==original.Status);
+    private ElementReference heading,goal,keep;
+    private bool focus;
+    private Change? pending;
+    private string? message;
+
+    private static string Status(string value)=>value switch
+    {
+        "active"=>"Active","suspended"=>"Suspended","completed"=>"Completed","abandoned"=>"Abandoned",_=>"Recorded"
+    };
+
+    private void Edit(ReaderObjective? entry)
+    {
+        if (Busy || Ended || Draft.Editing || pending!=null) return;
+        Draft.Editing=true;
+        Draft.Original=entry;
+        Draft.Goal=entry?.Goal ?? "";
+        Draft.ConfidentialFrom=entry?.ConfidentialFrom ?? "";
+        message=null;
+        focus=true;
+    }
+
+    private void Cancel()
+    {
+        Draft.Editing=false;
+        Draft.Original=null;
+        Draft.Goal=Draft.ConfidentialFrom="";
+        pending=null;
+        message=null;
+        focus=true;
+    }
+
+    private void Dismiss(KeyboardEventArgs args)
+    {
+        if (!Busy && args.Key=="Escape") Cancel();
+    }
+
+    private void Review(ReaderObjective entry,string operation)
+    {
+        if (Busy || Draft.Editing || pending!=null) return;
+        pending=new(entry.Id,operation);
+        message=null;
+        focus=true;
+    }
+
+    private Task Confirm()=>pending is {} change ? Send(change) : Task.CompletedTask;
+    private Task Pause(ReaderObjective entry)=>Send(new(entry.Id,entry.Status=="suspended" ? "resume" : "suspend"));
+    private Task Save()=>Stale || string.IsNullOrWhiteSpace(Draft.Goal) ? Task.CompletedTask :
+        Send(new(Draft.Original?.Id,Draft.Original==null ? "add" : "edit",Draft.Goal.Trim(),
+            string.IsNullOrWhiteSpace(Draft.ConfidentialFrom) ? null : Draft.ConfidentialFrom.Trim()));
+
+    private async Task Send(Change change)
+    {
+        if (Busy) return;
+        await Submit.InvokeAsync(change);
+        if (!change.Applied) return;
+        Cancel();
+        message=change.Operation switch
+        {
+            "suspend"=>"Intention suspended.","resume"=>"Intention resumed.",
+            "complete"=>"Intention completed.","abandon"=>"Intention abandoned.",_=>"Intention saved."
+        };
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!focus || Busy) return;
+        focus=false;
+        await (Draft.Editing && !Ended ? goal : pending!=null ? keep : heading).FocusAsync();
+    }
+}

@@ -51,9 +51,8 @@ The [comparison checks](../tests/Numa.Checks/Web/Reader/RelationshipReviewChecks
 | Source reading | Speakers with at least two lines | Speakers on multiple visits | Speakers repeating a full line on different visits |
 |---|---:|---:|---:|
 | Nika 3.0.7, first 12 chapters | 16 | 4 | 1 |
-| War and Peace 1.3.1, first 35 chapters | 25 | 17 | 0 |
 
-Run the focused checks from the repository root with restored dependencies. The last two commands also use the local development editions.
+Run the focused checks from the repository root with restored dependencies. The last two commands also use the local development edition.
 
 ```powershell
 dotnet build Numa.slnx --no-restore -warnaserror

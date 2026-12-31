@@ -33,19 +33,18 @@ In two local story runs with the updated criteria, Phi fell back to prepared wor
 
 [Resolution checks](../tests/Numa.Checks/Application/Intent/ResolutionChecks.cs) use the ordinary Studio path. Previously 4 of the 12 clear requests ran directly, 4 prompted for clarification and 4 were missed. Now 7 run directly and 5 resolve after confirmation. The other 12 never silently become a single guessed choice. For a clear sequence, only the first step runs and the reader decides whether to continue.
 
-The earlier 471 requests were not retained verbatim. A fresh sample used 70 locally generated requests per edition. Both builds received identical wording, scene and menu for each of the 350 cases.
+The earlier 471 requests were not retained verbatim. A fresh sample used 70 locally generated requests per edition. Both builds received identical wording, scene and menu for each of the 280 cases summarized here.
 
 | Edition | Earlier direct matches | Updated direct matches |
 | --- | ---: | ---: |
 | Nika 1.10.3 | 3 | 4 |
 | L’île des verres | 19 | 21 |
 | The Adventures of Tom Sawyer 1.3.0 | 11 | 13 |
-| War and Peace 1.3.0 | 8 | 11 |
 | Station at Dawn | 15 | 19 |
-| **Total** | **56/350** | **68/350** |
+| **Total** | **48/280** | **57/280** |
 
-All 56 earlier direct matches retained their outcomes. Requests for clarification went from 74 to 4, while refusals rose from 220 to 278. The updated resolver avoids offering an unrelated target merely because two actions share a word. This is a measure of direct coverage. The requests were unlabelled, and some were genuinely unsupported. The small bilingual fixture was used during development. A larger independent sample with human judgments is needed to estimate how often readers can accomplish valid goals and how often the reviewer wrongly rejects good writing.
+All 48 earlier direct matches in these four editions retained their outcomes. The updated resolver avoids offering an unrelated target merely because two actions share a word. This is a measure of direct coverage. The requests were unlabelled, and some were genuinely unsupported. The small bilingual fixture was used during development. A larger independent sample with human judgments is needed to estimate how often readers can accomplish valid goals and how often the reviewer wrongly rejects good writing.
 
 ## Cost and scope
 
-OpenRouter reported US$0.130845 for the 42 GPT-5.5 comparison calls, US$0.043500 for eight cross-reviews and US$0.209394 for the 42 configured-client calls. The total was **US$0.383739 for 92 calls** against a US$2 ceiling. All paid inputs came from the synthetic English and French fixture. The five-edition replay stayed local. No saved model selections changed. The ordinary [local playtest commands](live-playtests.md) do not repeat the paid comparison.
+OpenRouter reported US$0.130845 for the 42 GPT-5.5 comparison calls, US$0.043500 for eight cross-reviews and US$0.209394 for the 42 configured-client calls. The total was **US$0.383739 for 92 calls** against a US$2 ceiling. All paid inputs came from the synthetic English and French fixture. The replay stayed local. No saved model selections changed. The ordinary [local playtest commands](live-playtests.md) do not repeat the paid comparison.

@@ -229,7 +229,7 @@ def check(page, base, captures):
         expect(scan).to_be_enabled()
         local_model = os.getenv("NUMA_DISCOVERY_LOCAL") == "1"
         if local_model:
-            discovery.locator("#discovery-ollama").check()
+            discovery.locator("#discovery-llama").check()
         scan.click()
         expect(discovery).to_contain_text("chapters checked", timeout=110000)
         if local_model:

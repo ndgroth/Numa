@@ -1,0 +1,665 @@
+@page "/_design"
+@namespace Numa.Web.Components.Pages
+@using Numa.Core
+@using Numa.Intelligence
+@inject IWebHostEnvironment Environment
+@inject IJSRuntime JS
+
+@if (Environment.IsDevelopment())
+{
+    <PageTitle>Numa · Design system</PageTitle>
+    <HeadContent>
+        <link rel="stylesheet" href="@Assets["character-timeline.css"]" />
+    </HeadContent>
+    <div class="design-lab">
+        <p class="eyebrow">Numa · Development</p>
+        <h1>Design system</h1>
+        <div class="lab-options">
+            <label>Density
+                <select @bind="density"><option value="comfortable">Reader</option><option value="compact">Studio</option><option value="tv">TV</option></select>
+            </label>
+            <label>Preview width
+                <select @bind="width"><option value="wide">Full width</option><option value="tablet">Tablet</option><option value="phone">Phone</option></select>
+            </label>
+            <label>Light
+                <select @bind="light"><option value="paper">Daylight</option><option value="night">Midnight</option></select>
+            </label>
+            <label>Content
+                <select @bind="content"><option>Typical</option><option>Long</option><option>Empty</option><option>Invalid</option></select>
+            </label>
+        </div>
+
+        <div class="lab-preview" data-density="@density" data-width="@width" data-light="@light">
+            <article class="numa-panel">
+                <p class="eyebrow">Chapter 3</p>
+                <h2>@(content == "Long" ? "The last letter from the observatory at the far end of the peninsula" : "The observatory")</h2>
+                <div class="lab-prose scene-text">
+                    <p>Ada pressed her eye to the brass tube. Where the lighthouse had stood, a small green star was rising out of the sea.</p>
+                    <figure class="passage-inset" data-side="center">
+                        <svg viewBox="0 0 300 200" role="img" aria-label="Ada’s chart of a star rising above the horizon">
+                            <rect width="300" height="200" fill="var(--navy)" />
+                            <g fill="none" stroke="var(--on-action)" stroke-width=".7">
+                                <path d="M25 160H275M50 160A100 100 0 0 1 250 160M75 160A75 75 0 0 1 225 160" opacity=".55" />
+                                <path d="M150 40V170M40 160L232 78" stroke-dasharray="3 5" />
+                                <path d="M54 112L94 78L121 105L169 75L191 92" />
+                            </g>
+                            <g fill="var(--on-action)">
+                                <circle cx="54" cy="112" r="2" /><circle cx="94" cy="78" r="3" /><circle cx="121" cy="105" r="2" />
+                                <circle cx="169" cy="75" r="2.5" /><circle cx="191" cy="92" r="2" />
+                            </g>
+                            <circle cx="208" cy="139" r="4" fill="var(--success)" stroke="var(--on-action)" stroke-width="1.5" />
+                        </svg>
+                    </figure>
+                    <p>She marked its position on the chart and waited for the next sweep of the light.</p>
+                </div>
+                <div class="numa-actions">
+                    <button class="button button-primary" @onclick="OpenDialog"><ReaderIcon Name="ReaderIconName.Settings" /> Adjust levels</button>
+                    <button class="button button-secondary" disabled="@(content == "Empty")" @onclick="PreviewIntro">Preview book intro</button>
+                    <button class="button button-secondary" @onclick="() => saved = !saved" aria-pressed="@(saved ? "true" : "false")">@(saved ? "Saved" : "Save passage")</button>
+                    <button class="button" disabled aria-busy="true">Loading…</button>
+                    <button class="button button-primary" disabled aria-busy="true"><ReaderIcon Name="ReaderIconName.Search" /> Search</button>
+                    <button class="button button-primary" disabled aria-busy="true" data-turn-pending aria-label="Next page">
+                        <span>Next</span> <ReaderIcon Name="ReaderIconName.Next" />
+                    </button>
+                </div>
+                <BookRating Title="The observatory" Average="3.6" Count="5" MyRating="rating" OnRate="value => rating = value" />
+            </article>
+            <section class="numa-panel scene-decisions" aria-label="Select an action">
+                <div class="choice-list">
+                    <DecisionButton Number="1" Label="Check the signal" Hint="SampleTiming" Busy="@(content == "Invalid")"
+                                    Selected="@(sampleAction == 1)" Select="() => ToggleAction(1)" />
+                    <DecisionButton Number="2" Label="@(content == "Long" ? "Wait for the lighthouse keeper to confirm the signal before returning to the harbour" : "Return to the harbour")"
+                                    Selected="@(sampleAction == 2)" Select="() => ToggleAction(2)" Busy="@(content == "Invalid")" />
+                </div>
+            </section>
+            <section class="numa-panel lab-navigation">
+                <h2>Navigation and selection</h2>
+                <div class="numa-tabs" role="group" aria-label="Sample views">
+                    <button type="button" aria-pressed="@(!places ? "true" : "false")" @onclick="() => places = false">People</button>
+                    <button type="button" aria-pressed="@(places ? "true" : "false")" @onclick="() => places = true">Places</button>
+                    <button type="button" disabled>Notes</button>
+                    <BrowsingMusicToggle />
+                </div>
+                <div class="lab-rows" role="group" aria-label="Sample entries">
+                    @foreach (var entry in places ? locations : people)
+                    {
+                        var selected = entry == (places ? place : person);
+                        if (selectedOnly && !selected) continue;
+                        <button type="button" class="numa-row" aria-pressed="@(selected ? "true" : "false")"
+                                @onclick="() => SelectEntry(entry)">@entry</button>
+                    }
+                </div>
+                <button type="button" class="numa-choice" aria-pressed="@(selectedOnly ? "true" : "false")"
+                        @onclick="() => selectedOnly = !selectedOnly">Show selected only</button>
+            </section>
+            <section class="numa-panel">
+                <ReadingPreferencePicker @bind-Value="samplePreference" Pattern="SamplePattern" Busy="@(content == "Invalid")" />
+            </section>
+            <section class="numa-panel reader-opening">
+                <ExperiencePicker Character='content!="Empty"' Manuscript="true" CanUseAi='content!="Empty"' CanListen='content!="Empty"'
+                                  TogetherUrl='@(content=="Empty" ? null : "#sample-ai-heading")'
+                                  Busy='content=="Invalid"' Selected="value=>experience=value" />
+                <output data-sample-experience>@experience</output>
+            </section>
+            <section class="numa-panel" data-sample-playtest>
+                <h2>Import playtest · Sample</h2>
+                <ImportReadinessPanel Report="SampleImport" />
+                @if (SampleImport==null) { <p class="desk-note">No opening report available.</p> }
+            </section>
+            <section class="numa-panel">
+                <h2>Service operations · Sample</h2>
+                <OperationsSummary Report="SampleOperations" />
+            </section>
+            <section class="numa-panel" aria-labelledby="sample-ai-heading">
+                <h2 id="sample-ai-heading">Live AI · Fully dynamic</h2>
+                <div class="generation-mode">
+                    <ReadingModelPicker @bind-Value="generation" Models="SampleModels" Busy="@(content == "Empty")" />
+                </div>
+                <AiActivity Demo="true" Load="SampleActivity" CancelJob="CancelSample" Inspect="SampleInspection"
+                            InspectionKey="@content" SampleTimings="SampleTurnTimings" Automatic="@(content != "Empty")" />
+            </section>
+            <section class="numa-panel">
+                <h2>Character journal</h2>
+                <JournalReflections Entries="SampleReflections" Enabled="generation.CharacterJournal"
+                                    Busy="@(content == "Invalid")" Revisit="turn => sampleRevisit = turn" />
+                @if (sampleRevisit is int selectedTurn && content != "Empty")
+                {
+                    <p role="status">Selected turn @selectedTurn in the sample timeline.</p>
+                }
+            </section>
+            <section class="numa-panel">
+                <JournalIntentions @key="content" Items="SampleIntentions" Busy="@(content=="Invalid")"
+                    Revisit="turn=>sampleRevisit=turn" Submit="ChangeSampleIntention" />
+            </section>
+            <section class="numa-panel" data-sample-theory>
+                <h2>Private theory</h2>
+                <TheoryEvidencePanel @key="content" Review="SampleTheory" Edit="ChangeSampleTheory"
+                    Busy="@(content=="Invalid")" Anchors="SampleEvidence" Ended="@(content=="Long")" />
+            </section>
+            <section class="numa-panel"><ReadingEnjoyment Demo="true" /></section>
+            <section class="numa-panel">
+                <ReadingPlaceControl Enabled="samplePlace" Busy="@(content=="Invalid")" Message="@samplePlaceMessage"
+                    Toggle="SetSamplePlace" Refresh="RefreshSamplePlace"
+                    KeepHere="()=>SetSamplePlace(true)" />
+            </section>
+            <section class="numa-panel" data-sample-shared-history>
+                <p class="eyebrow">Read together · Rin’s viewpoint</p>
+                <SharedHistory @key="content" Reading="SampleSharedHistory" @bind-Saved="sharedSaved" />
+            </section>
+            <section class="numa-panel" data-sample-shared-permissions>
+                <h2>Reading with a friend</h2>
+                <SharedCoordinationPanel @key="content" Reading="SamplePermissions" Busy="@(content=="Invalid")"
+                                         Online="Array.Empty<int>()" Submit="ChangeSamplePermissions" />
+                <SharedCoordinationPanel Reading="SampleReview" Busy="@(content=="Invalid")" Submit="ChangeSamplePermissions" />
+            </section>
+            @if (content != "Empty")
+            {
+                <section class="numa-panel">
+                    <h2>The ending</h2>
+                    <ReadingAfterwordPanel Afterword="SampleAfterword" Busy="@(content == "Invalid")"
+                                           Revisit="turn => sampleClosingTurn = turn" />
+                    @if (sampleClosingTurn is int closingTurn)
+                    {
+                        <p role="status">Opened turn @closingTurn from the ending.</p>
+                    }
+                </section>
+            }
+            <section class="numa-panel">
+                <h2>Dialogue cues</h2>
+                @if (content == "Empty")
+                {
+                    <p role="status">No cues in this chapter.</p>
+                }
+                else
+                {
+                    <div class="numa-table" tabindex="0" role="region" aria-label="Studio cue editor">
+                        <table>
+                            <thead><tr><th>Speaker</th><th>Offset (s)</th><th>Enabled</th></tr></thead>
+                            <tbody>
+                                <tr>
+                                    <td><input aria-label="Speaker" @bind="speaker" /></td>
+                                    <td><input aria-label="Offset in seconds" type="number" min="0" max="60" step="1" @bind="offset"
+                                               aria-invalid="@(invalid ? "true" : "false")" aria-describedby="cue-help" /></td>
+                                    <td><input aria-label="Enable cue" type="checkbox" @bind="enabled" /></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <p id="cue-help" class="@(invalid ? "error" : "desk-note")" role="status">
+                        @(invalid ? "Choose an offset between 0 and 60 seconds." : enabled ? $"{speaker} starts at {offset} s." : "Cue disabled.")
+                    </p>
+                }
+            </section>
+            <section class="numa-panel">
+                <h2>Audio review</h2>
+                <fieldset>
+                    <legend>Playback</legend>
+                    <label><input type="radio" name="playback" value="once" checked /> Play once</label>
+                    <label><input type="radio" name="playback" value="loop" /> Loop selection</label>
+                </fieldset>
+                <div class="numa-actions">
+                    <label class="lab-field">Find a cue<input type="search" placeholder="Speaker or line" /></label>
+                    <label class="lab-field">Recording<input type="file" accept="audio/*" /></label>
+                </div>
+                <label>Review progress · @chapter of 5 chapters
+                    <progress value="@chapter" max="5">@chapter of 5</progress>
+                </label>
+            </section>
+            <section class="numa-panel" data-sample-geography>
+                <h2>Story map</h2>
+                @if (content == "Empty")
+                {
+                    <p class="desk-note">No mapped places have been reached.</p>
+                }
+                else
+                {
+                    <ReaderGeography Map="SampleMap" Busy="@(content == "Invalid")" StreetTiles="false" />
+                }
+            </section>
+            <section class="numa-panel">
+                <h2>Trust across chapters</h2>
+                <CharacteristicCurve Baseline="baseline" Reading="reading" Edits="Array.Empty<ProfilePoint>()"
+                                     First="1" Last="5" Chapter="chapter" Moved="value => chapter = value" />
+            </section>
+            <section class="numa-panel">
+                <h2>Mobility observed in three chapters</h2>
+                <CharacteristicCurve Baseline="observations" Reading="observations" Edits="Array.Empty<ProfilePoint>()"
+                                     First="1" Last="9" Chapter="observationChapter" Moved="value => observationChapter = value" />
+            </section>
+            <dialog @ref="dialog" class="purchase-dialog" closedby="any" aria-labelledby="sample-heading">
+                <form method="dialog" class="purchase-content">
+                    <div class="purchase-heading">
+                        <h2 id="sample-heading">Audio levels</h2>
+                        <button class="icon-button" aria-label="Close">×</button>
+                    </div>
+                    <label class="lab-field">Channel
+                        <select @bind="channel"><option>Ambience</option><option>Dialogue</option><option>Effects</option></select>
+                    </label>
+                    <LevelField Label="@channel" Value="35" />
+                    <div class="purchase-actions"><button class="button button-primary">Done</button></div>
+                </form>
+            </dialog>
+        </div>
+    </div>
+}
+
+@code {
+    private ReadingMap SampleMap => new("Illustrative positions for the observatory story.", "hill", "Ada", ["Jo"],
+        [
+            new("hill", "Observatory", "landmark", new(50.127, -5.522), true, "here", null)
+                { Precision = "fictional", Hierarchy = ["Cornwall", "North Hill"] },
+            new("quay", content == "Long" ? "The harbourmaster’s office beside the evening ferry" : "Quay",
+                "waterfront", new(50.119, -5.523), true, "no-route", null)
+                { Precision = "approximate", Hierarchy = ["Cornwall", "Harbour"] }
+        ], [], [])
+        {
+            Connections = [new("quay", "hill", "walk", 1300, 20)],
+            LastSeen = [new("quay", "Ben", 4)]
+        };
+
+    private static readonly DecisionHint SampleTiming = new(3) { Estimate = "3 min" };
+    private int sampleAction = 1;
+    private void ToggleAction(int action) => sampleAction = sampleAction == action ? 0 : action;
+
+    private Numa.BookStudio.ImportReadiness? SampleImport=>content=="Empty" ? null :
+        new(1,3,1,2,1,7,5,1,1,1,6,3,4,8);
+    private OperationsReport SampleOperations => new(DateTimeOffset.UnixEpoch,
+        new(38,5,4,content=="Empty"?0:2,0,1,3137,194,30,0,[new("Progress","Reader","Follows the reading",923112)]),
+        3,1,2,null,content=="Empty" ? new(0,0,null,0) : new(5,6,4.2m,5))
+        {ReleaseBlockers=content=="Empty" ? null : ["Editorial approval on the intended editions"]};
+    private string? experience;
+    private ElementReference dialog;
+    private string density = "comfortable", width = "wide", light = "paper", content = "Typical";
+    private string channel = "Ambience", speaker = "Ada";
+    private ReaderPreference samplePreference = ReaderPreference.Standard;
+    private ReaderPattern SamplePattern => content == "Empty" ? new(0,0,0,0,0) : new(12,5,4,3,7);
+    private GenerationSettings generation = new(GenerationMode.FullyDynamic, 25, 100)
+        { Model = ReadingModelOption.LocalId, PrepareChoices = true };
+    private int? sampleRevisit;
+    private int? sampleClosingTurn;
+    private string? intentionSample;
+    private List<ReaderObjective> intentions=[];
+    private List<ReaderObjective> SampleIntentions
+    {
+        get
+        {
+            if (intentionSample==content) return intentions;
+            intentionSample=content;
+            return intentions=content=="Empty" ? [] :
+            [
+                new(Guid.NewGuid(),content=="Long"
+                    ? "Find the missing chart before the relief crew arrives and compare the latest readings with the figures in the observatory log."
+                    : "Find the missing chart.","Eli","active",3,7,"Consider who can hear you."),
+                new(Guid.NewGuid(),"Check the star tables.",null,"suspended",2,null,null),
+                new(Guid.NewGuid(),"Open the observatory.",null,"completed",0,1,null),
+                new(Guid.NewGuid(),"Hire a boat.",null,"abandoned",1,null,null)
+            ];
+        }
+    }
+
+    private void ChangeSampleIntention(JournalIntentions.Change change)
+    {
+        if (change.Operation=="add")
+            intentions.Insert(0,new(Guid.NewGuid(),change.Goal!,change.ConfidentialFrom,"active",12,null,null));
+        else if (intentions.FindIndex(e=>e.Id==change.Id) is var i && i>=0)
+        {
+            var old=intentions[i];
+            intentions[i]=change.Operation=="edit"
+                ? old with {Goal=change.Goal!,ConfidentialFrom=change.ConfidentialFrom}
+                : old with {Status=change.Operation switch
+                    {"resume"=>"active","suspend"=>"suspended","complete"=>"completed",_=>"abandoned"},Advice=null};
+        }
+        change.Applied=true;
+    }
+    private bool sharedSaved;
+    private bool sampleAgreed;
+    private string? sampleObjective;
+    private int? sampleChoice;
+    private SharedView SamplePermissions=>SampleSharedHistory with
+    {
+        Ending=false,Others=[new(1,0,false,true)],Choices=["Sign the receipt",content=="Long"
+            ? "Ask for the names of all passengers who boarded at the old wharf before sunrise" : "Wait on the quay"],
+        Coordination=new(sampleObjective,sampleChoice==null ? null : 1,sampleChoice,[],false,false,false,0,2,null)
+    };
+    private SharedView SampleReview=>SampleSharedHistory with
+    {
+        Others=[new(1,0,false,false)],
+        Coordination=new(null,null,null,[],false,false,sampleAgreed,sampleAgreed ? 2 : 1,2,
+            sampleAgreed ? new SharedRetrospective(2,3,1,17) {Milestones=[new("At the quay",2),new("On the ferry",1)]} : null)
+    };
+    private void ChangeSamplePermissions(SharedCommand command)
+    {
+        switch (command.Move)
+        {
+            case SharedMove.SetObjective: sampleObjective=command.Text?.Trim(); break;
+            case SharedMove.GrantMove: sampleChoice=command.Choice; break;
+            case SharedMove.RevokeMove: sampleChoice=null; break;
+            case SharedMove.JoinReview: sampleAgreed=true; break;
+            case SharedMove.LeaveReview: sampleAgreed=false; break;
+        }
+    }
+    private SharedView SampleSharedHistory => new(
+        new("crossing","The crossing","1.0","Ferry",["Rin","Mara"],"","fixture",["clerk","pilot"],1),
+        Seat:0, Invitation:false, Waiting:false, Synchronized:true, Revision:4, Section:2, Title:"The landing",
+        Together:false, Ending:true, Me:new(), OpenSeats:[], Host:true, PageCount:1,
+        Passage:"The ferry reached the far bank.", EarlierPages:[], Choices:[],
+        History:content=="Empty" ? [] : [new("At the quay",["Rin held the folded permit."],"Show the permit"),
+            new("On the ferry",["Rin waited beside the rail."],"Wait by the rail")],
+        Lines:[], Others:[], CanContinue:false)
+    {
+        StoryMinute=content=="Empty" ? 0 : 17,
+        Observations=content=="Empty" ? [] :
+            [new(0,4,"A green stamp appeared on my permit."),new(1,17,content=="Long"
+                ? "The gatekeeper collected my permit and tucked it into the grey case behind the ticket window before lowering the barrier."
+                : "The gatekeeper collected my permit.")],
+        Memories=content=="Empty" ? [] : [new("At the quay",["Rin held the folded permit."],null)]
+    };
+    private void RefreshSamplePlace()=>samplePlaceMessage="No newer position.";
+    private bool samplePlace;
+    private string? samplePlaceMessage;
+    private void SetSamplePlace(bool enabled)
+    {
+        samplePlace=enabled;
+        samplePlaceMessage=enabled ? "Saved this screen." : "Shared position removed.";
+    }
+    private bool sampleSupports=true,sampleRemind;
+    private string? sampleIdea;
+    private IReadOnlyList<ReadingExcerpt> SampleEvidence=>content=="Empty" ? [] :
+        [new(4,0,6,"The latch clicked behind the curtain.")];
+    private TheoryReview SampleTheory=>new(jobIds[0],jobIds[1],sampleIdea ?? "The visitor came by boat.",
+        content=="Empty" ? [] : [new(jobIds[2],new(2,0,5,"I noticed a wet footprint."),sampleSupports)],
+        content=="Empty" ? [] : ["I thought the door was locked."],sampleRemind);
+    private void ChangeSampleTheory(TheoryEdit edit)
+    {
+        if (edit.Change==TheoryChange.Reminders) sampleRemind=!sampleRemind;
+        if (edit.Change==TheoryChange.Reverse) sampleSupports=!sampleSupports;
+        if (edit.Change==TheoryChange.Restore) sampleIdea=SampleTheory.Earlier[edit.Index];
+    }
+
+    private ReadingAfterword SampleAfterword => new(
+        content == "Long" ? "The brass key was warm when I gave it to Eli.\n\nI put my hand into an empty pocket." : null,
+        [new(7,2,"I marked the dimmest star first."),new(12,3,"I left the observatory key with Eli.")],
+        ["Who lit the lamp on the peninsula?"],["Eli agreed to take the evening watch."])
+        {
+            Material=content=="Long" ? [new("letter","Eli","I kept the key beside the charts."),
+                new("reply","Eli","I took the evening watch, as we agreed.") {Question="Who took the evening watch?"}] : []
+        };
+    private readonly DateTimeOffset sampleStart = DateTimeOffset.UtcNow;
+    private readonly Guid[] jobIds = Enumerable.Range(0, 4).Select(_ => Guid.NewGuid()).ToArray();
+    private readonly Guid[] exchangeIds = Enumerable.Range(0, 6).Select(_ => Guid.NewGuid()).ToArray();
+    private DateTimeOffset? sampleCancelled;
+
+    private IReadOnlyList<AiActivity.TurnTiming> SampleTurnTimings => content == "Empty" ? [] :
+        [new("All", 36, 920, 14300), new("Prepared", 18, 245, 920),
+         new("Choice", 12, 3400, 8700), new("Custom", 6, 12500, 16400)];
+
+    private Task<ReadingAiActivity> SampleActivity(CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (content == "Invalid") throw new InvalidOperationException("Sample activity unavailable.");
+        if (content == "Empty") return Task.FromResult(new ReadingAiActivity([], null));
+        var model = content == "Long" ? "sample/the-observatory-lighthouse-continuity-and-dialogue-model" : "Observatory";
+        var jobs = new AiJobSnapshot[]
+        {
+            new(jobIds[0], "Prose writer", "Write the selected passage", model, "Selected turn", AiJobStatus.Running,
+                sampleStart.AddSeconds(-10), sampleStart.AddSeconds(-8), null, false, 816, null, null, null)
+                { PredictedMs=11200, PredictedQueueMs=1750, PredictedTokens=952, FailureRisk=.045 },
+            new(jobIds[1], "Character journal", "Review the latest reflection", "Almanac", "Background",
+                sampleCancelled == null ? AiJobStatus.Queued : AiJobStatus.Cancelled, sampleStart.AddSeconds(-2),
+                null, sampleCancelled, sampleCancelled == null, null, null, null, "Journal draft") { ExchangeId = exchangeIds[0] },
+            new(jobIds[2], "Character journal", "Journal draft", "Lighthouse", "Background", AiJobStatus.Completed,
+                sampleStart.AddSeconds(-12), sampleStart.AddSeconds(-11), sampleStart.AddSeconds(-2), false, 728, 48, 3, null),
+            new(jobIds[3], "Continuity editor", "Check earlier details", model, "Background", AiJobStatus.Failed,
+                sampleStart.AddMinutes(-2), sampleStart.AddSeconds(-116), sampleStart.AddSeconds(-109), false, null, null, null, null)
+                { ExchangeId = exchangeIds[5] }
+        };
+        return Task.FromResult(new ReadingAiActivity(jobs, 3)
+        {
+            Health=[
+                new("Memory",AgentState.Recovering,sampleStart,1,7,1,2,1,1700,920,30000,
+                    .1,.75,2100,.43,18.5,524288000,false,["Continuity editor · Answered"])
+                    {Progress=3,ExpectedLatencyMs=1000,TransferRisk=.15,PressureRisk=.12},
+                new("Prose writer",AgentState.Busy,sampleStart,1,4,0,0,0,null,1350,180000,
+                    .04,null,null,.43,18.5,524288000,false,[]),
+                new("Continuity editor",AgentState.Healthy,sampleStart,0,5,0,0,0,null,90,12000,
+                    null,null,null,.43,18.5,524288000,false,[])],
+            Media=new(new(0,120,280),
+                new(3,2,1,0,1,0,false,[
+                    new("rain","background","loop",null,1,.28,1,1,null,null,"Keep","A steady bed continues under speech."),
+                    new("knock","effect","once",191,3,.65,.95,1.04,.18,.32,"Review","Compare the three contacts against narration.")
+                        {Pan=-.45,Metres=3,Tracks=2}]),
+                new("Update","A changed setting needs review.",[
+                    new("Plate","Update","Setting","rail",3,123,"The scene has moved indoors."),
+                    new("Inset","Add","Object","right",6,221,"The visible detail has room beside the prose.")]),true),
+            Forecast = new(42000,12500,1,1,true,true,"Running on battery")
+            {
+                Residency=new("local","Sample writer",true,6L<<30,8L<<30,64,8,sampleStart,80,3300),
+                UsefulWindowMs=29000,Reused=6,Discarded=4,QueueMs=1750,ForecastJobs=2.4,ForecastTokens=1410
+            },
+            Models = [
+                new(model,2,0,0,1,4000,7000,null,null,null,0,0,1),
+                new("Lighthouse",1,1,0,0,1000,9000,5.33,776,3,0,1,0),
+                new("Almanac",1,0,sampleCancelled == null ? 0 : 1,0,null,null,null,null,null,0,0,0)
+            ],
+            Exchanges = [
+                new(exchangeIds[1], exchangeIds[0], "Memory", "Continuity editor", "Verify earlier events",
+                    AgentExchangeKind.Question, AgentExchangeStatus.Answered, 12, 3,
+                    sampleStart.AddMilliseconds(-1800), sampleStart.AddMilliseconds(-600)),
+                new(exchangeIds[0], null, "Character journal", "Memory", "Check the latest reflection",
+                    AgentExchangeKind.Question, sampleCancelled == null ? AgentExchangeStatus.Waiting : AgentExchangeStatus.Cancelled,
+                    12, 3, sampleStart.AddSeconds(-2), sampleCancelled),
+                new(exchangeIds[2], null, "Orchestrator", "Literary director", "Chapter plan ready",
+                    AgentExchangeKind.Notification, AgentExchangeStatus.Delivered, 12, 6,
+                    sampleStart.AddSeconds(-8), sampleStart.AddSeconds(-7)),
+                new(exchangeIds[3], null, "Orchestrator", "Prose writer", "Chapter plan ready",
+                    AgentExchangeKind.Notification, AgentExchangeStatus.Delivered, 12, 6,
+                    sampleStart.AddSeconds(-8), sampleStart.AddSeconds(-7)),
+                new(exchangeIds[4], null, "Prose writer", "Literary director", "Review pacing",
+                    AgentExchangeKind.Question, AgentExchangeStatus.Declined, 11, 3,
+                    sampleStart.AddSeconds(-48), sampleStart.AddSeconds(-45)),
+                new(exchangeIds[5], null, "Prose writer", "Continuity editor", "Check earlier details",
+                    AgentExchangeKind.Question, AgentExchangeStatus.Failed, 10, 2,
+                    sampleStart.AddMinutes(-2), sampleStart.AddSeconds(-109))
+            ]
+        });
+    }
+
+    private Task<ReadingInspection> SampleInspection(CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (content == "Empty")
+            return Task.FromResult(new ReadingInspection(jobIds[0],"1.0",0,0,true,null,null,[],[],[],[],[],[]));
+        var mind = new CharacterConsciousness("observer","keeper",12,108,62,null,"cautious",
+            [new("report","disputed",8,null)], [new("protect","active",null,72)],
+            [new("promise","remembered",7,52)], [new("compare-account","pending",8,61)],
+            [new("owed to me","due soon",7,64)])
+        {
+            Emotions=[new("gratitude",58,12,108,false),new("resentment",47,9,92,true)],
+            Plans=[new("compare-account","immediate","pending",81,8,"ask for clarification"),
+                new("cooperation","long-term","active",49,null,null)],
+            Projects=[new("honour commitment","active","fulfil the undertaking",7,12,2,120,"cooperation"),
+                new("maintain routine","blocked","recover equipment",4,9,1,null,null)]
+        };
+        var observer = new CharacterInspection("Ada","Eli",mind)
+        {
+            Journey=new("support after a breach",2,12,1,2,[2,7,9,12],null),
+            Paths=[new([new(5,46,"unlisted-sender","keeper","report"),
+                        new(8,81,"keeper","observer","different interpretation")],"in use")],
+            Accounts=[
+                new("observer",null,3,1,"observed","Direct observation",false,1,"","West tower"),
+                new("observer","keeper",8,2,"disputed","Relayed account",false,2,"","Evening watch"),
+                new("observer",null,7,2,"believed","Confidential receipt",true,1,"","Withheld example")
+            ]
+        };
+        var keeper = new CharacterInspection("Eli","Ada",new("keeper","observer",12,108,70,23,"receptive",
+            [],[],[],[],[]))
+        {
+            Journey=new("sustained support",3,11,0,3,[3,7,11],null),
+            Accounts=[new("keeper","observer",7,2,"believed","Report",false,1,"","Watch schedule")]
+        };
+        return Task.FromResult(new ReadingInspection(jobIds[0],"1.0",12,12,true,
+            new(sampleStart,31.5,12L << 30,32L << 30,4096,16384){ GpuPercent=48 },
+            new(8192,65536,12,4096,false,704){PrivateBytes=240,FeedbackBytes=80},
+            [new("promise","Return the observatory key",NarrativeThreadState.Resurfacing,7,12,2,false)
+                { Development="Eli has the only spare." },
+             new("discovery","The star in the west",NarrativeThreadState.Resolved,3,7,1,false)],
+            [observer,keeper],
+            [new(7,12,2,3,"Custody of the key changed."),new(3,7,1,2,"Ada recognized the star.")],
+            [new(3,1,0,1),new(6,3,1,2)],
+            [new(12,3,"The brass key lay in my pocket.","I put my hand into an empty pocket.")],
+            [new("Scene · Repeated phrasing","Two paragraphs open with the same phrase.","Vary the next opening.",2),
+             new("Chapter · Repeated gestures","Several passages reuse the same gesture.","Vary the visible reaction.",4),
+             new("Across chapters · Similar voices","Several speakers share a repeated phrase.","Check each speaker’s cadence.",3),
+             new("Book · Voice drift","Recent sentences have grown longer.","Check the rhythm against the original voice.",3)])
+        {
+            PlanRevision=12,PlanBytes=4096,ActiveWorkers=1,PendingReadings=2,
+            Workers=[new("review","Healthy",sampleStart,1,[new(sampleStart,"Worker restarted",2300)])],
+            Deliveries=[
+                new(exchangeIds[0],jobIds[0],null,"Orchestrator","Character journal","Reflect on a confirmed decision",
+                    12,"Pending",2,sampleStart,null),
+                new(exchangeIds[1],jobIds[0],exchangeIds[0],"Character journal","Memory","Find a witnessed connection",
+                    12,"Completed",1,sampleStart.AddSeconds(-5),sampleStart.AddSeconds(-2))],
+            Learning=new(jobIds[0],"Monitoring",1428,1398,[
+                new("Choice","LambdaMART",242,36,"In use",48,0.75,0.636,0.038,0.086,0.152,[.142,.121,.108,.089])
+                    {AccuracyHistory=[.61,.68,.71,.75],Experiments=9,Strategy="Refinement",
+                        Features=[new("Exploration",.031),new("Position",.017)]},
+                new("DraftDuration","LightGBM",256,22,"Drift warning",51,0.62,0.51,null,0.035,0.076,[.043,.061,.137]),
+                new("MemoryRelevance","Logistic regression",118,9,"Shadow test",23,.74,.57,.047,.124,.165,[])
+                    {ShadowAlgorithm="FastTree",ShadowSamples=9},
+                new("CharacterMotivation","Built-in",14,14,"Collecting",0,null,null,null,null,null,[])
+            ],[new(sampleStart,"Automatic rollback",jobIds[0],2),
+               new(sampleStart.AddHours(-2),"Deployment",jobIds[1],3)],2)
+            {
+                Health=new("Healthy",42,42,sampleStart,sampleStart,0,0,56,48),
+                Trials=[new(sampleStart,"Choice","Passed shadow test",jobIds[1],jobIds[0],"LambdaMART",25,.07,.14)
+                    {Release=jobIds[2]}]
+            },
+            PersonalPredictions=[new("Choice",16,8,11d/60,4d/15)
+                {Comparisons=6,GeneralError=.19,ReaderError=.17,ReadingError=.11},new("CharacterMotivation",null,3,0,0)],
+            Interests=new(24,2,[new("Exploration",.76,.64),new("Dialogue",.58,.65)],"Eli",3,null),
+            Outlook=new(216,3500,420000,.16,false,true,3,4000,1),
+            LearningPerformance=new(8,4,28400,12800,3100,null,[])
+                { Decisions=10,Ready=6,Partial=2,Abandoned=4,Rejected=1,Unattempted=8,WaitP95Ms=2580,EstimatedSavedMs=17800 },
+            ModelPerformance=[
+                new(content=="Long" ? "sample/the-observatory-lighthouse-continuity-and-dialogue-model" : "Observatory",
+                    14,12,1,1,750,6400,25.1,2412,8,7,1,2)
+                {
+                    Tasks=[new("Prose writer","Draft prose",10,8,1,750,6400,6,1812,7,1,true)
+                        {QualityAccuracy=.75,ComparedRoutes=5,ChangedRoutes=2,EstimatedSavingsCents=4,
+                            EstimatedAvoidedUsd=.0072m,Revisions=1},
+                        new("Memory","Review connection",4,4,0,410,1780,2,600,0,0,false)
+                        {LocalConcurrency=2,KeepWarmSeconds=60,VramPressure=.12}]
+                }
+            ],
+            Coverage=content=="Long" ? "Partial" : "Complete",
+            Alerts=[new("Warning","Chapter preparation","An idle sweep was postponed while another reading was active."),
+                new("Warning","Hosted credits","One expired hold has no confirmed settlement.")],
+            Contacts=[new("After the displayed page settles","Orchestrator","Media director","Plan media for the displayed words",AgentExchangeKind.Question,AgentExchangeStatus.Answered,1),
+                new("After the displayed page settles","Media director","Photo and inset estimator","Assess the visible scene and inset anchors",AgentExchangeKind.Question,null,0),
+                new("After mixing the approved audio","Media director","Sound mixer","Check cue placement and playback layers",AgentExchangeKind.Question,AgentExchangeStatus.Answered,2),
+                new("After a confirmed turn","Orchestrator","Character journal","Reflect on a confirmed decision",AgentExchangeKind.Notification,AgentExchangeStatus.Delivered,1)],
+            Checkpoints=[new(12,3,"Character journal","Narrative payoff","Keep a recent reflection in context"),
+                new(7,2,"Memory","Continuity editor","Check a confirmed consequence")],
+            Reconciliation=new(5,1,1,2),
+            EditionSignals=[new("Decision effects",9,12,"Choices with recorded changes."),
+                new("Physical continuity",4,10,"Scenes with a location or condition check."),
+                new("Long arcs",0,0,"Arcs with more than one beat.")],
+            IntegrationHealth=[
+                new("Memory",true,true,true,true,"Active","Checking confirmed decisions in this reading.",4,[]),
+                new("Character journal",true,true,true,true,"Waiting","Waiting for the memory check.",2,["Memory"]),
+                new("Prose writer",true,true,true,true,"Ready","Ready when a new passage needs writing.",0,["Memory","Continuity editor"]),
+                new("Media director",true,true,true,true,"Degraded","Narration is unavailable. Reading can continue.",1,["Speech"]),
+                new("Speech",false,true,true,true,"Unavailable","The local voice is offline.",0,[]),
+                new("Shared observations",true,false,true,true,"Unsupported","This edition has no shared observation rules.",0,["Chronology manager"]),
+                new("Additional dialogue",true,true,false,true,"Restricted","The author has protected this passage.",0,["Character simulation"]),
+                new("Literary director",true,true,true,false,"Disabled","The reader has turned off literary direction.",0,["Memory"]),
+                new("Continuity editor",true,true,true,true,"Ready",content=="Long"
+                    ? "The latest review linked earlier chapter decisions to this passage and kept the author’s original wording."
+                    : "No new conflicts.",3,["Narrative threads"])],
+            Horizon=34,EditionWork=[new(3,7,12,2,"Opening"),new(6,12,12,1,"Sentence evidence")],
+            Economics=new(12,3,20,3,0.25m,1,20,15),
+            Residency=new("local","Sample writer",true,6L<<30,8L<<30,64,8,sampleStart,80,3300),
+            Assessment=new(Enumerable.Range(1,12).Select(i=>new NarrativeBeat(i,1+i/5,i%6,2*i%9,
+                i is 7 or 12,true,i%2==0,i==12)).ToArray(),1,1,2,1,2,0,
+                "Give existing consequences room to register.",false),
+            Changes=[new("Physical",3,12),new("Relationships",2,12),new("Knowledge",1,7)],
+            Omissions=[
+                new(Label:"Check the tide chart",Status:"repeated",FirstTurn:6,LastTurn:9,Count:2,Chapter:2),
+                new(Label:"Take the ferry",Status:"expired",FirstTurn:8,LastTurn:8,Count:1,Chapter:2),
+                new(Label:"Join the watch",Status:"declined",FirstTurn:10,LastTurn:10,Count:1,Chapter:3)
+            ],
+            Voices=BlindVoiceReview.Prepare([new(2,"English","Eli","I’ll take the watch until the tide turns.",false),
+                new(2,"English","Rae","You can leave my coat at the landing.",true)]),
+            Evaluations=[
+                new(3,12,"Ada has handed the observatory key to Eli.",
+                    [new("Original","The brass key lay in my pocket."),
+                     new("Saved reading","I put my hand into an empty pocket.")])
+            ]
+        });
+    }
+
+    private Task<bool> CancelSample(Guid id, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (id != jobIds[1] || sampleCancelled != null) return Task.FromResult(false);
+        sampleCancelled = DateTimeOffset.UtcNow;
+        return Task.FromResult(true);
+    }
+    private IReadOnlyList<CharacterEntry> SampleReflections => content == "Empty" ? [] :
+        [new(1, 12, 3, 108, "astronomer", "Ada", content == "Long"
+            ? "I left the observatory key with Eli. All the way down the peninsula, I could feel where its teeth had pressed into my palm."
+            : "I left the observatory key with Eli. My pocket feels lighter."),
+         new(1, 7, 2, 73, "astronomer", "Ada", "I marked the dimmest star first. It was the only one I nearly missed.")];
+    private IReadOnlyList<ReadingModelOption> SampleModels => content is "Empty" or "Invalid" ? [] :
+        [new(ReadingModelOption.LocalId, "Observatory", true),
+         new("sample/writer", content == "Long" ? "The lighthouse keeper’s detailed narrative model for long passages" : "Lighthouse", false)];
+    private static readonly string[] people = ["Ada", "Eli"];
+    private static readonly string[] locations = ["Observatory", "Lighthouse"];
+    private string person = people[0], place = locations[0];
+    private bool places, selectedOnly;
+    private void SelectEntry(string entry)
+    {
+        if (places) place = entry;
+        else person = entry;
+    }
+    private bool saved, enabled = true;
+    private int chapter = 3, offset = 12;
+    private int? rating;
+    private bool invalid => content == "Invalid" || offset is < 0 or > 60;
+    private int observationChapter = 4;
+    private static readonly ProfilePoint[] observations = [Observe(1, 25), Observe(5, 75), Observe(9, 50)];
+    private static ProfilePoint Observe(int chapter, int score) =>
+        new("speaker", null, "mobility", chapter, 0, score, Step: true, ThroughChapter: chapter) { IsObservation = true };
+    private static readonly ProfilePoint[] baseline = Track(15, 42, 34, 55, 62);
+    private static readonly ProfilePoint[] reading = Track(15, 31, 59, 52, 84);
+    private static ProfilePoint[] Track(params int[] values) =>
+        values.Select((value, i) => new ProfilePoint("speaker", null, "trust", i + 1, 0, value)).ToArray();
+    private Task PreviewIntro()
+    {
+        var firstLine = content == "Long" ? "The last letter from the observatory had arrived before the tide turned." :
+            "Ada looked out over the harbour.";
+        var captions = $"""
+            WEBVTT
+
+            00:00:00.800 --> 00:00:05.300
+            {firstLine}
+
+            dialogue-1
+            00:00:06.200 --> 00:00:10.600
+            “There it is. Just above the lighthouse.”
+            """;
+        return ReadingIntro.PlayAsync(JS, [
+            new("A starry night", Assets["images/weather/starry-night.svg"])
+            {
+                Intro = new(null, null, "data:text/vtt;charset=utf-8," + Uri.EscapeDataString(captions))
+            },
+            new("Daybreak", Assets["images/weather/clear.svg"])
+        ]);
+    }
+
+    private async Task OpenDialog()
+    {
+        try { await JS.InvokeVoidAsync("numaStartup.showDialog", dialog); }
+        catch (JSDisconnectedException) { }
+    }
+}

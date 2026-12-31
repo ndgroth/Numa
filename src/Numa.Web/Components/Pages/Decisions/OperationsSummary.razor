@@ -1,0 +1,67 @@
+@namespace Numa.Web.Components.Pages
+@{
+    var store=Report.Inventory;
+    var warnings=Report.Alerts().ToArray();
+}
+<section data-operations-report>
+    <h2>Service checks</h2>
+    @if (warnings.Length==0) { <p>No alerts in this snapshot.</p> }
+    else { <ul>@foreach (var warning in warnings) { <li>@warning</li> }</ul> }
+    <h3>Workload</h3>
+    <dl class="ai-job-metrics">
+        <div><dt>Readings</dt><dd>@store.Readings</dd></div>
+        <div><dt>Book editions</dt><dd>@store.Editions</dd></div>
+        <div><dt>Chapter jobs in storage</dt><dd>@store.Pending</dd></div>
+        <div><dt>Overdue by five minutes</dt><dd>@store.Overdue</dd></div>
+        <div><dt>AI jobs in this process</dt><dd>@Count(Report.ExecutorJobs)</dd></div>
+        <div><dt>Local chapter workers active</dt><dd>@Count(Report.ActiveWorkers)</dd></div>
+        <div><dt>Local readings queued</dt><dd>@Count(Report.PendingReadings)</dd></div>
+        @if (Report.Resources is { } sample)
+        {
+            <div><dt>@(sample.ProcessCpu ? "Process CPU" : "CPU")</dt><dd>@(sample.CpuPercent is { } cpu ? $"{cpu:0.#}%" : "—")</dd></div>
+            <div><dt>RAM available</dt><dd>@Size(sample.RamAvailableBytes)</dd></div>
+            <div><dt>VRAM free</dt><dd>@Size(sample.VramFreeMiB*1048576L)</dd></div>
+        }
+    </dl>
+    <h3>AI ledger</h3>
+    <dl class="ai-job-metrics">
+        <div><dt>Recorded charges</dt><dd>@Money(store.Charges)</dd></div>
+        <div><dt>Active reservations</dt><dd>@Money(store.Held)</dd></div>
+        <div><dt>Expired holds</dt><dd>@Count(store.ExpiredHolds)</dd></div>
+    </dl>
+    <h3>Storage and retention</h3>
+    <p class="desk-note">PostgreSQL table sizes include indexes. Unreferenced payload bytes are a review estimate. Nothing is deleted here.</p>
+    <dl class="ai-job-metrics">
+        @foreach (var area in store.Areas)
+        {
+            <div><dt>@area.Name · @area.Owner</dt><dd>@Size(area.Bytes)</dd><dd>@area.Retention</dd></div>
+        }
+        <div><dt>Missing file references</dt><dd>@store.MissingMedia</dd></div>
+        <div><dt>Unreferenced payloads</dt><dd>@store.Unreferenced · @Size(store.CandidateBytes)</dd></div>
+    </dl>
+    <h3>Reader trial</h3>
+    @if (Report.Feedback is {Responses:>0} feedback)
+    {
+        <p>@feedback.Responses voluntary responses across @feedback.Readings readings · @feedback.Average / 5 enjoyment · @feedback.WantToContinue would continue.</p>
+    }
+    else { <p>@(Report.Feedback==null ? "Feedback unavailable." : "No voluntary responses yet.")</p> }
+    <p class="desk-note">A reading can contribute at multiple breaks. Release review still requires independent reader feedback, current-edition rehearsals and deployment checks.</p>
+    <details class="ai-exchanges" data-release-readiness>
+        <summary><strong>Release evidence</strong>
+            <span>@(Report.ReleaseBlockers is { } issues ? $"{issues.Count} requirements outstanding" : "Unavailable")</span></summary>
+        @if (Report.ReleaseBlockers is { Count:>0 } pending)
+        {
+            <ul>@foreach (var finding in pending) { <li>@finding</li> }</ul>
+        }
+        else if (Report.ReleaseBlockers is {Count:0})
+        {
+            <p>The supplied measurements meet the thresholds. Operator verification and release approval remain separate.</p>
+        }
+    </details>
+</section>
+@code {
+    [Parameter,EditorRequired] public OperationsReport Report { get; set; }=null!;
+    private static string Size(long? bytes)=>bytes==null ? "—" : bytes<1048576 ? $"{bytes:N0} B" : $"{bytes/1048576d:N1} MiB";
+    private static string Count(long? value)=>value?.ToString("N0") ?? "—";
+    private static string Money(long? cents)=>cents==null ? "—" : $"€{cents/100m:N2}";
+}

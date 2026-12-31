@@ -108,7 +108,9 @@ public sealed partial class ReaderLibrary
         var visible = AnnotationText.Read(view, mark.Turn, segment, seenThrough, mark.Start, mark.End).ToArray();
         if (visible.Length == 0 || visible[0].Start != mark.Start || visible[^1].End != mark.End)
             throw new InvalidOperationException("Return to the passage before saving this note.");
-        await PrivateStore.SaveMarkAsync(await OwnerAsync(), view.Id, view.Revision, mark, token);
+        if (mark.Kind==PersonalMarkKind.Theory && store is IPersonalTheoryStore theories)
+            await SaveTheoryNoteAsync(theories,view,mark,segment,seenThrough,token);
+        else await PrivateStore.SaveMarkAsync(await OwnerAsync(), view.Id, view.Revision, mark, token);
     }
 
     public async Task DeleteMarkAsync(Guid reading, Guid mark, CancellationToken token) =>

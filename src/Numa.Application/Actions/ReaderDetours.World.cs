@@ -11,12 +11,18 @@ public static partial class ReaderDetours
         save.Moments[^1].Menu?.Any(c => c.Id == ContinueChapter) == true &&
         (actionId == ContinueChapter || string.Equals(request,ChapterRequest,StringComparison.OrdinalIgnoreCase));
 
-    public static IReadOnlyList<DialoguePartner> Contacts(Scene scene, Reading state, Moment last)
+    public static IReadOnlyList<DialoguePartner> Contacts(Scene scene, Reading state, Moment last, BookEdition? book = null)
     {
         if (scene.Ending || last.Detour?.Ending == true) return [];
-        var authored = last.Detour == null ? DialoguePartner.For(scene.At(state)) : [];
-        if (state.Additions.Count == 0) return authored;
-        return [..authored,..DialoguePartner.For(ReadingWorld.Encounter(scene,state))];
+        IReadOnlyList<DialoguePartner> For(Scene encounter)
+        {
+            var contacts = DialoguePartner.For(encounter);
+            return book?.AuthorPolicy == null ? contacts : contacts.Where(c =>
+                CreativePermission.Dialogue(book,scene,CharacterReality.Contact(encounter,c.Id))).ToArray();
+        }
+        var authored = last.Detour == null ? For(scene.At(state)) : [];
+        if (state.Additions.Count == 0 || book != null && !CanDevelop(book,scene,state)) return authored;
+        return [..authored,..For(ReadingWorld.Encounter(scene,state))];
     }
 
     public static async Task<Reading?> TryWorldSpeechAsync(PublishedBook book, Reading state, string? target, string? request,
@@ -24,7 +30,8 @@ public static partial class ReaderDetours
     {
         if (state.Additions.Count == 0 || request == null) return null;
         if (target != null && !target.StartsWith("world:",StringComparison.Ordinal)) return null;
-        var encounter = ReadingWorld.Encounter(book.Scene(state.SceneId),state);
+        var scene = book.Scene(state.SceneId);
+        var encounter = ReadingWorld.Encounter(scene,state);
         if (target == null)
         {
             if (encounter.People.Count == 0) return null;
@@ -35,23 +42,32 @@ public static partial class ReaderDetours
             }
             (target,request,mode) = speech;
         }
+        if (!CanDevelop(book.Book,scene,state) || !CreativePermission.Dialogue(book.Book,scene,target))
+            throw new InvalidOperationException("The author has restricted this additional conversation.");
         var (action,next) = ReadingWorld.Speak(book.Book,state,target,request,mode);
         if (ReaderIntentions.Freedom(state)==NarrativeFreedom.Faithful ||
             action.Speech.Count != 1 || action.Speech[0].Length != action.Passage.Length ||
             !CharacterDialogue.CanReply(encounter,next,target,out _) || writerForRequest() is not { Enabled:true } writer)
             return next;
         var reply = await writer.ReplyAsync(book,next,encounter.People.Single(p => p.Id == target),request,encounter);
-        return reply is null ? next : CharacterDialogue.WithLocalReply(encounter,next,target,reply);
+        return reply is null || !CanDevelop(book.Book,scene,state) || !CreativePermission.Dialogue(book.Book,scene,target)
+            ? next : CharacterDialogue.WithLocalReply(encounter,next,target,reply);
     }
 
     private static List<ChoiceCard> Menu(PublishedBook book,Reading state,ReaderDetour detour)
     {
         if (detour.Ending) return [];
-        if (detour.Recollection) return [new(ReturnFromDetour,"Return to the story")];
-        var choices = detour.Choices.Select((c,i) => new ChoiceCard($"detour-{i}",MenuLabel(detour,c))).ToList();
-        if (!detour.Visiting && state.Branch?.Chapters.Count > 0)
+        var permitted = Authorized(book.Book,book.Scene(state.SceneId),state,detour);
+        if (detour.Recollection || !permitted && !detour.Visiting)
+            return detour.Independent ? [] : [new(ReturnFromDetour,"Return to the story")];
+        var choices = permitted ? detour.Choices.Select((c,i) => new ChoiceCard($"detour-{i}",MenuLabel(detour,c))).ToList() : [];
+        if (permitted && !detour.Visiting && (state.Branch?.Chapters.Count > 0 ||
+            detour.Goal is { Episode: < MaximumEpisodes } goal && VerifiedGoal(book,state,goal) != null))
             choices.Add(new(ContinueChapter,ChapterRequest));
         int reserved = !detour.Independent && !detour.Visiting ? 1 : 0;
+        if (reserved > 0 && detour.ReturnAction is { } route && route.Revision == state.Revision &&
+            route.SceneId == state.SceneId && choices.Count + reserved < StoryEngine.MaximumSuggestions)
+            choices.Add(new(route.ActionId,route.Label));
         var local = ReadingWorld.Available(book.Book,book.Scene(state.SceneId),state);
         if (detour.Visiting && !local.Any(a => a.WorldAction?.Kind == "back"))
             throw new InvalidOperationException("This route no longer has a safe return.");
@@ -66,11 +82,18 @@ public static partial class ReaderDetours
     {
         var turn = state.Turns[^1];
         var scene = book.Scene(state.SceneId).At(state);
+        if (book.Book.AuthorPolicy != null && (state.WorldHistory.LastOrDefault() is not { } change ||
+            change.Revision != state.Revision || change.SceneId != scene.Id || change.ActorId != scene.ViewpointId ||
+            !AuthorialIntegrity.AllowsWorldAction(book.Book,scene,state,
+                new(change.Kind,change.Target,change.Position,Relationship:change.Relationship))))
+            throw new InvalidOperationException("This additional interaction is unavailable.");
         var previous = save.Moments[^1].Detour;
         var home = previous?.Visiting == true ? previous.Home : previous;
         var location = ReadingWorld.Location(scene,state);
         var detour = ReadingWorld.Position(state) < 0 ? home : new ReaderDetour(location,location,turn.Passage,[])
             { Visiting=true, Home=home, Independent=state.Branch != null };
+        if (detour is { Visiting:false })
+            detour = detour with { ReturnAction=OfferReturn(book,save,state,detour) };
         var menu = detour == null ? await menuForScene(book,state) : Menu(book,state,detour);
         var moment = new Moment(turn.Label,scene.Id,detour?.Location ?? location,
             state.Branch?.Chapters.LastOrDefault()?.Number ?? scene.Chapter,state.Minute,[..state.Facts],

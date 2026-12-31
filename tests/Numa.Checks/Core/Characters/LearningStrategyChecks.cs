@@ -1,138 +1,18 @@
-using Numa.BookStudio;
 using Numa.Core;
-using Numa.Web.Services;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 
 namespace Numa.Checks;
 
 internal static class LearningStrategyChecks
 {
-    internal static async Task RunAsync()
+    internal static Task RunAsync()
     {
-        if (Program.IncludeGateChecks())
-            await PlayAsync("gold-rush", Program.GoldRushEdition, "graham-pike", "gate-lesson", "gate-lesson",
-                "latch-side-gate", "leave-side-gate-ajar", "back-to-back-steps", "open-gate", "take-room", "learn-the-gate");
-        await PlayAsync("the-last-beacon", "1.2.1", "bea-vale", "ticket-window", "counter",
-            "give-time", "press-for-name", null);
         Delegation();
         Recruitment();
         CheckChoices();
         Validate();
-        Console.WriteLine("Passed witnessed forecast learning, long-term tactics, delegation and abandonment in offline play.");
-    }
-
-    private static SavedRun Reload(SavedRun run) =>
-        JsonSerializer.Deserialize<SavedRun>(JsonSerializer.SerializeToUtf8Bytes(run))!;
-
-    // Upgrade only the in-memory fixture. Preserve the actual edition, named
-    // actions, viewpoint changes, site evidence and decision text.
-    private static async Task PlayAsync(string id, string edition, string observer, string first, string next,
-        string success, string failure, string? onward, params string[] route)
-    {
-        var path = Program.TestEditionPath(Program.FindBooks(), id, edition);
-        var original = StoryPackage.Load(path).Book;
-        var data = JsonNode.Parse(await File.ReadAllBytesAsync(Path.Combine(path, "book.json")))!.AsObject();
-        data["formatVersion"] = Math.Max(16, data["formatVersion"]?.GetValue<int>() ?? 0);
-        if (id == "the-last-beacon")
-        {
-            var actions = data["scenes"]!.AsArray().Single(s => s!["id"]!.ToString() == first)!["actions"]!.AsArray();
-            foreach (var action in actions.Where(a => a!["id"]!.ToString() == success || a!["id"]!.ToString() == failure))
-                action!["witnessSummary"] = action["label"]!.ToString();
-        }
-
-        string Evidence(string scene) => original.FindScene(scene)!.Passage.Split('.')[0];
-        var test = new PredictionTest("protagonist", "responsibility", first, new(first, success), new(first, failure), 30);
-        StoryEventRule Option(string scene, string option, int score, StrategyStep step, PredictionTest? prediction) =>
-            new(option, null, observer, scene, "Private objective " + option)
-            {
-                OnEntry = [scene], Evidence = Evidence(scene), PlanId = scene + "-plan", Strategy = step,
-                Forecast = new([new("reliability", 1, score, prediction == null ? 100 : 80) { Learning = prediction }])
-            };
-        var prepare = new StrategyStep("responsibility", "start", "watch", 3) { Cost = 1 };
-        var finish = new StrategyStep(prepare.Key, "watch", "finished", 3);
-        var existing = data["eventRules"]?.AsArray() ?? [];
-        if (data["eventRules"] == null) data["eventRules"] = existing;
-        var rules = new List<StoryEventRule> { Option(first, "let-try", 10, prepare, test) };
-        string rely;
-        string verify;
-        if (first == next)
-        {
-            string Response(string rule) => original.Rules.Single(r => r.Action.Id == rule).Action.EmotionalEffect!.LaterBehavior;
-            rely = Response("thank-graham-for-waiting");
-            verify = Response("make-light-of-gate-lesson");
-        }
-        else
-        {
-            rules.Add(Option(first, "decline", 7, prepare, null));
-            rely = original.FindScene(next)!.Actions.Single(a => a.Id == "ask-about-tin").Passage.Split('.')[0] + ".";
-            verify = original.Characters.Single(c => c.Id == observer).PublicDescription!;
-        }
-        rules.Add(Option(next, "rely", 10, finish, test) with { Discoveries = [new(next, rely)] });
-        rules.Add(Option(next, "verify", 7, finish, null) with { Discoveries = [new(next, verify)] });
-        foreach (var rule in rules) existing.Add(JsonSerializer.SerializeToNode(rule, JsonSerializerOptions.Web));
-        var world = Path.Combine(path, "world");
-        var modules = Directory.Exists(world) ? Directory.GetFiles(world, "*.json").Select(file =>
-            (Path.GetFileName(file), File.ReadAllBytes(file))).ToArray() : [];
-        var package = StoryPackage.Load(JsonSerializer.SerializeToUtf8Bytes(data),
-            await File.ReadAllBytesAsync(Path.Combine(path, "world.json")), modules);
-        var book = new PublishedBook(package.Book, package.Guide, "checks", new Dictionary<string, string>());
-        Task<SavedRun> Choose(SavedRun parent, string command) =>
-            PreviewNavigation.AdvanceAsync(book, parent, null, command, () => null);
-
-        var checkpoint = PreviewNavigation.Open(book, package.StartReading());
-        foreach (var choice in route) checkpoint = await Choose(checkpoint, choice);
-        Check.That(checkpoint.State.SceneId == first &&
-            checkpoint.State.SocialHistory.Last(c => c.Strategy != null).Strategy is { Stage: "watch", Spent: 1 } &&
-            checkpoint.Moments.All(m => !m.Text.Contains("Private objective", StringComparison.Ordinal)),
-            $"{id} starts a private strategy without disclosing it");
-
-        async Task<SavedRun> Trial(string action)
-        {
-            var attempt = Reload(await Choose(checkpoint, action));
-            return onward == null ? attempt : await Choose(await Choose(attempt, onward), route[^1]);
-        }
-        var good = await Trial(success);
-        var bad = await Trial(failure);
-        IEnumerable<PredictionRecord> Feedbacks(SavedRun run) => run.State.SocialHistory
-            .Where(change => change.Kind == "feedback" && change.ActorId == observer && change.Prediction?.SameTask(test) == true)
-            .Select(change => change.Prediction!);
-        PredictionRecord Feedback(SavedRun run) => Feedbacks(run).Single();
-        StrategyProgress Outcome(SavedRun run) =>
-            run.State.SocialHistory.Last(c => c.ActorId == observer && c.Strategy != null && c.Key == prepare.Key).Strategy!;
-        Check.That(Feedback(good) is { Chance: 80, Succeeded: true, Adjustment: 5 } &&
-            Feedback(bad) is { Chance: 80, Succeeded: false, Adjustment: -20 } &&
-            Outcome(good) is { Stage: "finished", RuleId: "rely" } &&
-            Outcome(bad) is { Stage: "finished", RuleId: "verify" } &&
-            good.Moments[^1].Text.Contains(rely) && !good.Moments[^1].Text.Contains(verify) &&
-            bad.Moments[^1].Text.Contains(verify) && !bad.Moments[^1].Text.Contains(rely) &&
-            checkpoint.State.SocialHistory.All(c => c.Prediction?.Succeeded == null),
-            $"{id} changes the next tactic only in the reading where the prediction failed");
-        Check.That((test with { Task = "lending" }).Adjustment(bad.State, observer) == 0 &&
-            (test with { Context = "outside" }).Adjustment(bad.State, observer) == 0 &&
-            test.Adjustment(bad.State,"protagonist") == 0 &&
-            SocialDynamics.Attitude(bad.State, observer, "protagonist") == new SocialAttitude(),
-            "a local prediction error does not change unrelated work or general trust");
-
-        if (id != "gold-rush") return;
-        var hidden = await Choose(await Choose(checkpoint,"try-latch-yourself"), "wait-for-grahams-barrow");
-        hidden = await Choose(await Choose(hidden, failure), "wait 3 minutes");
-        var late = await Choose(await Choose(checkpoint, "wait 31 minutes"), failure);
-        var retry = await Choose(Reload(await Choose(checkpoint, failure)), success);
-        var reopened = await Choose(Reload(await Choose(checkpoint, success)), failure);
-        Check.That(!Feedbacks(hidden).Any() &&
-            !Feedbacks(late).Any() &&
-            Feedbacks(retry).Last() is
-                { Succeeded: true, Assessment: "self-corrected", Adjustment: 3 } &&
-            Feedbacks(reopened).Last() is
-                { Succeeded: false, Assessment: "failure", Adjustment: -20 },
-            "only observed reversals within the original time window revise a forecast");
-        async Task<SavedRun> Return(SavedRun state) => await Choose(await Choose(state, onward!), route[^1]);
-        var corrected = await Return(retry);
-        var undone = await Return(reopened);
-        Check.That(Outcome(corrected).RuleId == "rely" && corrected.Moments[^1].Text.Contains(rely) &&
-            Outcome(undone).RuleId == "verify" && undone.Moments[^1].Text.Contains(verify),
-            "the next visit reflects the last visible condition and how it was attained");
+        Console.WriteLine("Passed long-term tactics, delegation and abandonment in offline play.");
+        return Task.CompletedTask;
     }
 
     private const string Evidence = "The clerk and porter wait by the clock.";

@@ -209,6 +209,10 @@ internal static class ReaderStartupExtensions
         app.Use(async (HttpContext context, RequestDelegate next) =>
         {
             local?.ObserveBrowser(context);
+            if (context.Request.Path=="/health/ready" && startup.Current.AccountsReady &&
+                context.Connection.RemoteIpAddress is {} peer && System.Net.IPAddress.IsLoopback(peer) &&
+                !app.Environment.IsProduction() && app.Services.GetService<ReadingPredictions>() is {} learning)
+                context.Response.Headers["X-Numa-Learning"]=learning.WorkerStatus;
             await ServeAsync(context, next, startup.Current, startup.CanServe,
                 app.Lifetime.ApplicationStopping.IsCancellationRequested, startup.SignInFirst);
         });

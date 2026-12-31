@@ -15,7 +15,7 @@ internal static class Claim21Checks
     {
         Arithmetic();
         Studio();
-        await BeaconAsync();
+        await FerryAsync();
         await WagesAsync();
         Console.WriteLine("Passed grounded calculations, separate assertions, corrections, omissions and clock variants.");
     }
@@ -147,7 +147,7 @@ internal static class Claim21Checks
     private static async Task WagesAsync()
     {
         const string max="cast-9baf3a40312f", query="How much for three days?";
-        var book=Edition(Program.LatestBookPath("gold-rush"),"role."+max+".1",site=>
+        var book=Edition(Program.LatestBookPath(Program.NikaId),"role."+max+".1",site=>
         {
             // The chapter supplies the rate. Only the test choice supplies a paid duration.
             site["actions"]!.AsArray().Add(JsonSerializer.SerializeToNode(new StoryAction
@@ -173,47 +173,41 @@ internal static class Claim21Checks
             opening.State.ExperienceHistory.All(e=>e.Kind!="calculation"),"A rate becomes a total only after the paid duration is known.");
     }
 
-    private static async Task BeaconAsync()
+    private static async Task FerryAsync()
     {
-        var root=Program.LatestBookPath("the-last-beacon");
-        PublishedBook Ferry(bool oneMinute) => Edition(root,"counter",scene=>
+        PublishedBook Ferry(bool oneMinute)
         {
-            var proposal=Path.Combine(Path.GetDirectoryName(root)!,"adaptations",Path.GetFileName(root)+"-format20.json");
-            var additions=JsonNode.Parse(File.ReadAllBytes(proposal))!;
-            foreach (var extra in additions["choices"]!.AsArray())
-                if (extra!["scene"]!.ToString()=="counter" && extra["action"]!["id"]!.ToString() is "read-fare-time"
-                    or "check-fare-rule" or "check-clock" or "read-quay-entry" or "check-landing-print" or "check-camera-clock")
-                    scene["actions"]!.AsArray().Add(extra["action"]!.DeepClone());
-            var evidence=additions["reasoning"]![0]!.AsObject();
-            var cues=evidence["impressions"]!.Deserialize<Impression[]>(JsonSerializerOptions.Web)!;
-            if (oneMinute)
-                for (int i=0;i<cues.Length;i++)
-                    if (cues[i].Key=="check-clock") cues[i]=cues[i] with { Text="The till clock runs one minute fast." };
-            scene["actions"]!.AsArray().Add(JsonSerializer.SerializeToNode(new StoryAction
-                { Id="summary",Label="Read the summary",Passage="A short account." },JsonSerializerOptions.Web));
+            static Impression Clue(string key,string text) => new(key,Viewer,"clue",text) { ActionId=key };
+            Impression[] cues=[
+                Clue("read-fare-time","The till reads 08:12."),
+                Clue("check-fare-rule","The fare is stamped at departure."),
+                Clue("check-clock",oneMinute ? "The till clock runs one minute fast." : "The till clock runs six minutes fast."),
+                Clue("read-quay-entry","By 8.10 the ferry had cast off and the landing was empty."),
+                Clue("check-landing-print","The photograph shows a traveller on the landing."),
+                Clue("check-camera-clock","The camera recorded the correct time."),
+                Clue("summary","By 8.10 the ferry had cast off.")];
             const string line="The ferry left at {value}.";
-            scene["actions"]!.AsArray().Add(JsonSerializer.SerializeToNode(new StoryAction
-            {
-                Id="send-calculation",Label="Send the adjusted time",Passage="I write the time. "+line,Minutes=1,
-                Message=new("adjustment","send","I write the time.") { FindingKey="departure",RecipientId="bea-vale",
-                    Channel="letter", Intent="information", Topic="the sailing",Text=line }
-            },JsonSerializerOptions.Web));
             var model=new CharacterRealityRules
             {
-                Impressions=[..cues,new("short",Viewer,"clue","By 8.10 the ferry had cast off.") { ActionId="summary" }],
-                Deductions=evidence["deductions"]!.Deserialize<Deduction[]>(JsonSerializerOptions.Web)!,
+                Impressions=cues,
+                Deductions=[new("camera-time",Viewer,["check-landing-print","check-camera-clock"],
+                    "The photograph may show a passenger.","Someone was still on the landing.")],
                 Calculations=[new("departure",Viewer,"subtract",new("read-fare-time","clock"),new("check-clock","minutes"),
                     "The ferry departed at {value}.") { Requires=["check-fare-rule"],Queries=[TimeQuestion] }],
                 Claims=[new("log",Viewer,"read-quay-entry",[
                     new("sailed","the ferry had cast off") { Calculation="departure",Comparison="by" },
-                    new("empty","the landing was empty") { ContradictedBy=["camera-time"],OmittedBy="short" }])
+                    new("empty","the landing was empty") { ContradictedBy=["camera-time"],OmittedBy="summary" }])
                     { Queries=[LogQuestion] }]
             };
-            scene["world"] ??=new JsonObject();
-            scene["world"]!["reality"]=JsonSerializer.SerializeToNode(model,JsonSerializerOptions.Web);
-        });
+            return CrossingFixture.Create(model,21,extra:[
+                ..cues.Select(c=>new StoryAction { Id=c.Key,Label=c.Key=="summary" ? "Read the summary" : c.Key.Replace('-',' '),
+                    Passage="I read the record." }),
+                new() { Id="send-calculation",Label="Send the adjusted time",Passage="I write the time. "+line,Minutes=1,
+                    Message=new("adjustment","send","I write the time.") { FindingKey="departure",RecipientId="agent",
+                        Channel="letter",Intent="information",Topic="the sailing",Text=line } }]);
+        }
         var book=Ferry(false);
-        var counter=await Play(book,null,"give-time","ask-about-tin","read-fare-time","check-fare-rule","read-quay-entry");
+        var counter=await Play(book,null,"Enter the office","Inspect the ledger","read-fare-time","check-fare-rule","read-quay-entry");
         var unknown=await Play(book,counter,TimeQuestion);
         var checkedTime=Reload(await Play(book,counter,"check-clock"));
         var actual=await Play(book,checkedTime,TimeQuestion);
@@ -239,7 +233,7 @@ internal static class Claim21Checks
         Check.That(summary.Moments[^1].Text.Contains("omitted in the retelling") &&
             summary.State.ExperienceHistory.Last(e=>e.Key=="log").State=="selective",
             "A witnessed omission is attributed without rewriting the original clause.");
-        var other=await Play(Ferry(true),null,"give-time","ask-about-tin","read-fare-time","check-fare-rule","check-clock","read-quay-entry",
+        var other=await Play(Ferry(true),null,"Enter the office","Inspect the ledger","read-fare-time","check-fare-rule","check-clock","read-quay-entry",
             "Send the adjusted time");
         Check.That(other.State.ExperienceHistory.Any(e=>e.Number==491 && e.Detail!.Contains("08:11")) &&
             other.State.SocialHistory.Last(h=>h.Message!=null).Message!.Text=="The ferry left at 08:11." &&

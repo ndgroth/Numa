@@ -80,7 +80,7 @@ internal sealed class LinkedProfileAuthors(IProfileAuthorStore fallback, IConfig
 
     private string SourcePath(PublishedBook book, string configured)
     {
-        if (!(host.IsDevelopment() || host.IsEnvironment(HomeReader.EnvironmentName)) ||
+        if (!(host.IsDevelopment() || host.IsEnvironment(NumaLocalConnection.HomeEnvironmentName)) ||
             !book.DatabaseBacked || book.UploadStatus != null || string.IsNullOrWhiteSpace(configured))
             throw new InvalidDataException();
         var path = Path.GetFullPath(configured, host.ContentRootPath);
@@ -274,8 +274,8 @@ internal sealed class LinkedProfileAuthors(IProfileAuthorStore fallback, IConfig
                 var pending = new HashSet<string>(withdrawn);
                 foreach (var existing in approved)
                 {
-                    var remaining = existing.Points.Where(p => p.Evidence?.StartsWith("Ollama estimate · ",
-                        StringComparison.Ordinal) != true || !pending.Remove(ProfileSurvey.Fingerprint(p))).ToArray();
+                    var remaining = existing.Points.Where(p => !Numa.BookStudio.LlamaProfileReader.IsEstimate(p.Evidence)
+                        || !pending.Remove(ProfileSurvey.Fingerprint(p))).ToArray();
                     if (remaining.Length == existing.Points.Length) continue;
                     winners[Key(existing)] = existing with { Points = remaining };
                     changed++;

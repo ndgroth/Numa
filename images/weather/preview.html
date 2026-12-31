@@ -1,29 +1,28 @@
 <!DOCTYPE html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Numa · Weather icons</title>
+<link rel="stylesheet" href="../../src/Numa.Web/wwwroot/numa.css">
 <style>
-*{box-sizing:border-box}
-body{margin:0;color:#f8fcff;background:#f7f9fc;font:15px/1.4 "Segoe UI",sans-serif}
 main{max-width:1120px;margin:auto}
-section{padding:32px 38px 26px;background:radial-gradient(ellipse at 2% 0%,#1e6486 0%,#114269 44%,#092a4f 97%)}
+section{padding:var(--panel-pad);color:var(--on-rail);background:var(--navy)}
 header,.tools{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
 header{margin:0 6px 12px;border-bottom:1px solid #ffffff36;padding-bottom:22px}
-h1{font:normal 34px/1.2 Georgia,serif;margin:0}
+h1{font:var(--title);color:inherit;margin:0}
 header span{font-size:12px;letter-spacing:.16em;font-weight:600;color:#d3ecf8}
 .grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px 0}
-button{color:inherit;background:none;border:0;font:inherit;cursor:pointer;border-radius:8px}
+button{color:inherit;background:none;border:0;font:inherit;cursor:pointer;border-radius:var(--radius)}
 .grid button{display:grid;gap:10px;padding:14px 0;justify-items:center;align-content:start}
 .grid button:hover,.grid button:focus-visible{background:#ffffff16;outline:1px solid #ffffff60}
 .grid svg{display:block;width:68px;height:68px}
 .samples{display:grid;grid-template-columns:1fr 1fr}
-.sample{padding:22px 4px 24px;text-align:center;font-size:14px;color:#526477}
+.sample{padding:22px 4px 24px;text-align:center;font-size:14px;color:var(--muted)}
 .dark{color:#bacbdc;background:#161a20}
 .pair{display:flex;align-items:center;justify-content:center;gap:5px;margin-bottom:5px}
 .pair svg{width:20px;height:20px}.pair span:first-child{margin-right:7px}
-.tools{color:#17324f;padding:18px 22px;background:white;border-top:1px solid #d5e0e9}
-.tools button{padding:7px 12px;border:1px solid #b4c6d5}
-.tools [aria-pressed=true]{color:white;background:#17324f;border-color:#17324f}
-#state{color:#405a74}
+.tools{color:var(--navy);padding:18px 22px;background:white;border-top:1px solid var(--line)}
+.tools button{min-height:var(--control);padding:7px 12px;border:1px solid var(--control-line)}
+.tools [aria-pressed=true]{color:white;background:var(--navy);border-color:var(--navy)}
+#state{color:var(--muted)}
 @media(max-width:850px){section{padding:24px 12px}.grid{grid-template-columns:repeat(4,1fr)}.grid button{font-size:14px}}
 @media(max-width:550px){.grid{grid-template-columns:repeat(3,1fr)}.samples{grid-template-columns:1fr}.grid svg{width:52px;height:52px}header{gap:6px}h1{font-size:28px}.tools{padding:14px}.grid button{padding:8px 0}}
 </style>

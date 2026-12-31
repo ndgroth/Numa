@@ -275,9 +275,39 @@ public partial class CharacterTimeline
     {
         var tracks = VisibleTracks(data);
         var previous = tracks.FirstOrDefault(t => t.Key == track?.Key);
-        if (previous != null && (picked || GroupOf(previous) == Availability.Current)) return previous;
-        return tracks.FirstOrDefault(t => GroupOf(t) == Availability.Current)
-            ?? tracks.FirstOrDefault(HasPoints) ?? previous ?? tracks.FirstOrDefault() ?? data.Tracks[0];
+        if (picked && previous != null) return previous;
+        return MostInformative(tracks, chapter, minute, author) ?? previous ?? tracks.FirstOrDefault() ?? data.Tracks[0];
+    }
+
+    internal static ProfileTrack? MostInformative(IReadOnlyList<ProfileTrack> tracks, int chapter, int minute, bool author)
+    {
+        // Prefer a changing history to the first trait in catalogue order.
+        // Count distinct chapters, so repeated observations within one scene
+        // and duplicate baseline/reading values don't dominate the selection.
+        ProfileTrack? best = null;
+        (bool ChangingLine, bool Line, bool Current, bool Changes, int Chapters) rank = default;
+        foreach (var item in tracks)
+        {
+            var curve = author ? item.Baseline : item.Reading;
+            if (curve.Count == 0 && item.Baseline.Count == 0) continue;
+            var chapters = item.Baseline.Concat(curve).Select(p => p.Chapter).Distinct().Count();
+            bool changes = Varies(item.Baseline) || Varies(curve);
+            bool line = chapters > 1 && (Sustained(item.Baseline) || Sustained(curve) ||
+                CharacteristicCurve.TrendIntervals(item.Baseline).Any());
+            var candidate = (line && changes, line, ProfileTimeline.Evaluate(curve, chapter, minute) != null,
+                changes, chapters);
+            if (best != null && candidate.CompareTo(rank) <= 0) continue;
+            rank = candidate;
+            best = item;
+        }
+        return best;
+
+        static bool Sustained(IReadOnlyList<ProfilePoint> series) =>
+            series.Any(p => p.Duration != ProfileDuration.ChapterOnly && !p.SceneOnly &&
+                (p.ThroughChapter == null || p.ThroughChapter > p.Chapter));
+
+        static bool Varies(IReadOnlyList<ProfilePoint> series) =>
+            series.Count > 1 && series.Any(p => p.Value != series[0].Value);
     }
 
     private async Task Estimate()
@@ -447,7 +477,7 @@ public partial class CharacterTimeline
         var edit = EditedPoint;
         value = edit?.Value ?? ProfileTimeline.Evaluate(Curve(track), chapter, minute);
         duration = edit?.Duration ?? ProfileDuration.UntilNextPoint;
-        step = edit?.Step ?? Curve(track).Any(p => p.Chapter == chapter && p.Minute == minute && p.Step);
+        step = edit?.Step ?? Curve(track).Any(p => p.Chapter == chapter && p.Minute == minute && p.Step && !p.IsObservation);
         original = (value, step, duration);
         message = error = null;
     }

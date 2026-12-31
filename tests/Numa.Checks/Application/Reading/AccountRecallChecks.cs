@@ -63,6 +63,19 @@ internal static class AccountRecallChecks
             second with { Revision = 7, Item = "A future report." },
             second with { Item = "Vela privately wants the council seat." }
         ] };
+        // The older letter and a later inspection can both be true. They
+        // become a contrast only when they describe the same moment.
+        var simultaneous=mixed with {CharacterMemories=[first with {ObservedAt=4,ReceivedAt=4},Observe(Open,4)]};
+        var contrast=Numa.Intelligence.DramaticIrony.Contrasts(book,scene,simultaneous);
+        Check.That(contrast is [var pair] && pair.Contains(Open) && pair.Contains(Shut) &&
+            !pair.Contains("hidden-") && !pair.Contains("council") &&
+            Numa.Intelligence.DramaticIrony.Contrasts(book,scene,conflicting).Count==0 &&
+            Numa.Intelligence.DramaticIrony.Contrasts(book,scene,mixed).Count==0 &&
+            Numa.Intelligence.DramaticIrony.Contrasts(book,scene,simultaneous with {
+                CharacterMemories=[..simultaneous.CharacterMemories,..mixed.CharacterMemories.Skip(2)] }).SequenceEqual(contrast) &&
+            Numa.Intelligence.DramaticIrony.Contrasts(book,scene,mixed with {
+                CharacterMemories=[first with { Confidential=true,ObservedAt=4,ReceivedAt=4 },Observe(Open,4)] }).Count==0,
+            "Dramatic irony needs a witnessed discrepancy and stays independent of other characters' private accounts.");
         var observed = await Ask(mixed,"What did I see for myself about the gate?");
         var reports = await Ask(mixed,"Who told me about the gate?");
         Check.That(observed.Contains(Open) && !observed.Contains(Shut) && reports.Contains(Shut) &&

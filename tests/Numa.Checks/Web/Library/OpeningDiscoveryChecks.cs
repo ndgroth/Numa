@@ -13,9 +13,10 @@ internal static class OpeningDiscoveryChecks
     internal static async Task RunAsync()
     {
         await CheckImpactAsync();
+        await CheckSectionRoutesAsync();
         var navigator = new PersonaCard("start-north", "Rosa", ["Lola"], null, 4)
         {
-            RouteLabel = "North", StartingChapter = 2,
+            RouteLabel = "North", StartingChapter = 2, Depth="Supporting",
             Introduction = new("Chef d’équipe", "The private test phrase should not match a role."),
             Coverage = new(4, 7, [new(2, 3), new(6, 7)])
         };
@@ -25,7 +26,7 @@ internal static class OpeningDiscoveryChecks
         };
         var captain = navigator with
         {
-            ActionId = "start-south", RouteLabel = "South", StartingChapter = 1,
+            ActionId = "start-south", RouteLabel = "South", StartingChapter = 1, Depth="Principal",
             Scenes = 8, Coverage = new(8, 7, [new(1, 1)]), Introduction = new("Captain", "")
         };
         var view = new ReadingView(Guid.NewGuid(), 0, "harbour", "The harbour", "Opening", "", 0, 0,
@@ -34,7 +35,12 @@ internal static class OpeningDiscoveryChecks
             TotalChapters = 7, ChapterLabels = ["A", "B", "C", "D", "E", "F", "G"],
             Personas = [navigator, engineer, captain]
         };
-        var routes = new OpeningRoutes(view) { Query = "d'equipe" };
+        var routes = new OpeningRoutes(view) { Depth="Principal" };
+        routes.Filter();
+        Check.That(routes.Matches.SequenceEqual([captain]),"Depth filters identify the route even for two roles with the same name.");
+        routes.Clear();
+        Check.That(!routes.Filtered && routes.Matches.Count==3,"Clear removes the role filter.");
+        routes.Query="d'equipe";
         routes.Filter();
         Check.That(routes.Matches.SequenceEqual([navigator]), "search the public role with plain accents and apostrophes");
         routes.Query = "test phrase";
@@ -94,9 +100,45 @@ internal static class OpeningDiscoveryChecks
             Personas = Enumerable.Range(1, 30).Select(i => navigator with { ActionId = $"role-{i}", Name = $"Navigator {i}" }).ToArray()
         };
         var large = await Render(longView);
-        Check.That(large.Split("class=\"coverage-row\"").Length == OpeningRoutes.PageSize + 1 &&
+        Check.That(large.Split("class=\"coverage-row numa-row\"").Length == OpeningRoutes.PageSize + 1 &&
             large.Contains("More characters") && large.Split("<option").Length < 10, "bound long chapter menus and large casts");
         Console.WriteLine("Passed public role search, exact chapter coverage, stable route sorting and comparison.");
+    }
+
+    internal static async Task CheckSectionRoutesAsync()
+    {
+        var book = StudioPickerChecks.Edition();
+        var ada = book.FindScene("ada")!;
+        book.Scenes.Add(new Scene
+        {
+            Id = "window", Chapter = 1, ViewpointId = "ben", ViewpointName = "Ben",
+            Title = "A destination still unseen", Location = "Station", Passage = "The window rattles.", Ending = true
+        });
+        foreach (var (id, target) in new[] { ("aisle", "ben"), ("pane", "window"), ("aisle-again", "ben") })
+            ada.Actions.Add(new StoryAction
+            {
+                Id = "switch-role-" + id, Label = "Follow Ben " + id, To = target, Passage = "The train moves."
+            });
+        var folder = Directory.CreateTempSubdirectory("numa-section-");
+        try
+        {
+            var catalog = await SocialDynamicsChecks.CouncilCatalogAsync(folder.FullName, book);
+            using var http = new HttpClient(new ProviderStub());
+            var (writer, menus) = ProviderStub.Services(http, false);
+            var reader = new ReaderLibrary(catalog, new MemoryStore(), new TestIdentity("rail-reader"), writer, menus);
+            foreach (var (index, passage) in new[] { "The train whistles.", "The window rattles." }.Index())
+            {
+                var view = await reader.StartAsync(book.Id, "as-ada");
+                var options = view.SectionPersonas.Where(p => p.Name == "Ben").ToArray();
+                Check.That(options.Length == 2 && options[0].DisplayName != options[1].DisplayName &&
+                    options.All(p => !p.DisplayName.Contains("unseen", StringComparison.Ordinal)),
+                    "distinct encounters stay selectable without exposing the destination title or duplicating a link");
+                var selected = await reader.ChoosePersonaAsync(view.Id, view.Revision, options[index].ActionId, view.SubmissionId);
+                var again = await reader.GetAsync(selected.Id);
+                Check.That(again.Passage.Any(p => p.Text == passage), "each encounter survives a reader reload");
+            }
+        }
+        finally { folder.Delete(true); }
     }
 
     private static async Task CheckImpactAsync()
@@ -151,7 +193,7 @@ internal static class OpeningDiscoveryChecks
 
     internal static async Task GoldRushAsync(BookCatalog catalog)
     {
-        var book = catalog.Current("gold-rush");
+        var book = catalog.Current(Program.NikaId);
         using var provider = new ProviderStub();
         using var http = new HttpClient(provider);
         var (writer, menus) = ProviderStub.Services(http, false);
@@ -159,30 +201,26 @@ internal static class OpeningDiscoveryChecks
         await store.GrantBookAsync("picker", book.Book.Id, CancellationToken.None);
         var reader = new ReaderLibrary(catalog, store, new TestIdentity("picker", registered: true), writer, menus);
         var view = await reader.StartAsync(book.Book.Id, PovChoices.PickerScenario(book.Book));
-        var routes = new OpeningRoutes(view) { Chapter = view.ChapterLabel(64), Query = "Nina Da Lima" };
+        const string ninaName = "Nina Da Lima";
+        var ninaStart = book.Scene(NikaPlaytest.Opening(book, ninaName).Scene);
+        var chapters = book.Book.Scenes.Where(s => s.ViewpointId == ninaStart.ViewpointId && !s.Ending && s.HistoryScope == null)
+            .Select(s => s.Chapter).Distinct().Order().ToArray();
+        var routes = new OpeningRoutes(view) { Chapter = view.ChapterLabel(ninaStart.Chapter), Query = ninaName };
         routes.Filter();
-        var nina = routes.Matches.Single(p => p.StartingChapter == 64 && p.Coverage.Count == 6);
+        var nina = routes.Matches.Single();
+        Check.That(nina.Name == ninaName && nina.StartingChapter == ninaStart.Chapter &&
+            nina.StartingChapter > view.TotalChapters / 2 && chapters.Length >= 6 &&
+            nina.Coverage.Runs.SelectMany(run => Enumerable.Range(run.First, run.Length)).SequenceEqual(chapters),
+            "Nina's late opening covers exactly her distinct published chapters, including gaps");
         routes.Toggle(nina);
-        if (Version.Parse(book.Book.Edition) >= new Version(3, 5, 0))
-        {
-            Check.That(routes.Matches.SequenceEqual([nina]) && nina.Name == "Nina Da Lima" &&
-                view.Personas.Count(p => p.Name is "Max" or "Max Morrow") == 1 &&
-                !view.Personas.Any(p => p.Name is "Sample" or "Acquisition" or "The glove"),
-                "one opening per identity, without routes for labels or objects");
-            routes.Query = "Max Morrow";
-            routes.Chapter = view.ChapterLabel(1);
-            routes.Filter();
-            Check.That(routes.Matches.Single() is { Name: "Max", StartingChapter: 1 } max &&
-                max.Coverage.Count > 90, "the full name finds Max's long route from the first chapter");
-        }
-        else
-        {
-            var chapterRoute = routes.Matches.Single(p => p.StartingChapter == 64 && p.Coverage.Count == 3);
-            routes.Toggle(chapterRoute);
-            Check.That(nina.DisplayName != chapterRoute.DisplayName && routes.Overlap() == (3, "64, 66, 72"),
-                "distinguish the authored and chapter routes for one character and compare their exact coverage");
-            routes.Toggle(chapterRoute);
-        }
+        Check.That(view.Personas.Count(p => p.Name is "Max" or NikaPlaytest.Max) == 1 &&
+            !view.Personas.Any(p => p.Name is "Sample" or "Acquisition" or "The glove"),
+            "one opening per identity, without routes for labels or objects");
+        routes.Query = NikaPlaytest.Max;
+        routes.Chapter = view.ChapterLabel(1);
+        routes.Filter();
+        Check.That(routes.Matches.Single() is { Name: NikaPlaytest.Max, StartingChapter: 1 } max &&
+            max.Coverage.Count > 90, "the full name finds Max's long route from the first chapter");
         routes.Clear();
         routes.Toggle(view.Personas.Single(p => p.IsManuscript));
         Check.That(routes.Overlap().Count == nina.Coverage.Count &&
@@ -190,9 +228,8 @@ internal static class OpeningDiscoveryChecks
             "comparing a late route with the full book leaves the live opening untouched");
         Console.WriteLine("Passed Nika filtered route comparison without taking a turn.");
 
-        if (Version.Parse(book.Book.Edition) < new Version(3, 6, 1)) return;
         var cast = new OpeningRoutes(view);
-        var adriana = cast.Matches.Single(p => p.ActionId == "follow-adriana-keane");
+        var adriana = cast.Matches.Single(p => p.Name == "Dr. Adriana Keane");
         Check.That(cast.Matches.Take(cast.Limit).Contains(adriana),
             "Adriana appears on the first page before searching or changing the sort order");
         cast.Query = "Adriana";
@@ -206,7 +243,8 @@ internal static class OpeningDiscoveryChecks
         Check.That(!cast.Filtered && cast.Matches.Take(cast.Limit).Contains(adriana) &&
             cast.Selected.SequenceEqual([adriana, nina]), "reset restores impact order and retains the comparison");
 
-        var cameo = PovChoices.ForOpening(book.Book, book.Scene("choose-viewpoint")).First(role =>
+        var picker = book.Book.Scenes.Single(s => PovChoices.IsPicker(book.Book, s));
+        var cameo = PovChoices.ForOpening(book.Book, picker).First(role =>
         {
             var actions = book.Scene(role.Action.To!).Actions;
             return book.Coverage(role.Person.Id).Scenes == 1 && actions.Any(ReadingControls.Rejoin) &&
@@ -219,14 +257,24 @@ internal static class OpeningDiscoveryChecks
             "a stale opening cannot select the incidental role");
         Check.That((await reader.GetAsync(view.Id)).Revision == view.Revision, "rejecting an incidental role costs no turn");
 
+        Task<ReadingView> Choose(ReadingView at, ChoiceCard choice) =>
+            reader.ChooseAsync(at.Id, at.Revision, choice.Id, at.SubmissionId);
         var start = await reader.ChoosePersonaAsync(view.Id, view.Revision, adriana.ActionId, view.SubmissionId);
-        var noticed = await reader.ChooseAsync(start.Id, start.Revision, "view-adriana-keane-1-b", start.SubmissionId);
-        var fork = await reader.ForkAsync(start.Id, 1);
-        var skipped = await reader.ChooseAsync(fork.Id, fork.Revision, "view-adriana-keane-1-a", fork.SubmissionId);
-        Check.That(start.ViewpointId == "adriana-keane" && noticed.Chapter == skipped.Chapter &&
-            noticed.Chapter > start.Chapter && noticed.Choices.Any(c => c.Id == "keane-second-key") &&
-            skipped.Choices.All(c => c.Id != "keane-second-key") && provider.Calls == 0,
-            "only Adriana's decision to look for the answer unlocks the later question about the key");
+        var encounter = start;
+        const string pause = "Consider the exact words";
+        while (encounter.Choices.All(c => c.Label != pause) && encounter.ContinueReading is { } next &&
+            encounter.History.Count <= adriana.Scenes)
+            encounter = await Choose(encounter, next);
+        var paused = await Choose(encounter, encounter.Choices.Single(c => c.Label == pause));
+        var fork = await reader.ForkAsync(paused.Id, paused.History.Count - 1);
+        var noticed = await Choose(paused, paused.Choices.Single(c => c.Label == "Keep the exact words in mind and continue"));
+        var skipped = await Choose(fork, fork.ContinueReading!);
+        var recall = $"Recall the moment from chapter {encounter.Chapter}";
+        Check.That(start.Viewpoint?.Name == adriana.Name && noticed.ViewpointId == start.ViewpointId &&
+            skipped.ViewpointId == start.ViewpointId && noticed.Chapter == skipped.Chapter &&
+            noticed.Chapter > encounter.Chapter && noticed.Choices.Any(c => c.Label == recall) &&
+            skipped.Choices.All(c => c.Label != recall) && provider.Calls == 0,
+            "only Adriana's decision to keep the exact words unlocks a later recollection");
         var people = cast.Matches.Where(p => !p.IsManuscript).ToList();
         Console.WriteLine($"Passed Nika ranking with {people.Count} characters. Adriana is #{people.IndexOf(adriana) + 1}. " +
             $"First five: {string.Join(", ", people.Take(5).Select(p => p.Name))}. Passed incidental role rejection and Adriana's later choice.");

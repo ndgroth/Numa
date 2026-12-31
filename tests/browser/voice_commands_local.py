@@ -41,7 +41,7 @@ def exercise(base):
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.on("request", lambda r: errors.append(r.url) if "openrouter-speech" in r.url else None)
-        page.goto(base + "/manuscripts/gold-rush/play")
+        page.goto(base + "/manuscripts/nika/play")
         page.locator('select[name="scenario"]').select_option("as-source-narrator")
         with page.expect_navigation():
             page.get_by_role("button", name="Start again", exact=True).click()

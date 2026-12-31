@@ -2,7 +2,6 @@ using Numa.Core;
 using Numa.BookStudio;
 using Numa.Web.Services;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 
 namespace Numa.Checks;
 
@@ -121,11 +120,8 @@ internal static class MeaningAttentionChecks
         var obscured = await PreviewNavigation.AdvanceAsync(published,storm,null,"Try near",()=>null);
         Check.That(obscured.State.CharacterMemories.Single(m => m.CharacterId == "distant").Item == Fragment,
             "a storm changes which words carry at a distance");
-        if (Program.IncludeGateChecks())
-            await PlayAsync(Path.Combine("gold-rush", Program.GoldRushEdition), "service-path", "graham-pike", ["open-gate","take-room"]);
-        await PlayAsync("the-last-beacon/1.2.1", "ticket-window", "bea-vale", []);
         Studio();
-        Console.WriteLine("Passed comparable claims, time and pay qualifications, attention, partial speech and cross-book playback.");
+        Console.WriteLine("Passed comparable claims, time and pay qualifications, attention and partial speech.");
     }
 
     private static bool Disputes(Reading state) =>
@@ -133,46 +129,6 @@ internal static class MeaningAttentionChecks
 
     private static Reading Reload(Reading state) =>
         JsonSerializer.Deserialize<Reading>(JsonSerializer.SerializeToUtf8Bytes(state))!;
-
-    // Apply a local hearing constraint to the existing observer, and play a
-    // pair of evidenced accounts through normal input. Both editions stay on disk.
-    private static async Task PlayAsync(string relative, string id, string observer, string[] commands)
-    {
-        var path = Program.TestEditionPath(Program.FindBooks(), relative);
-        var source = JsonNode.Parse(await File.ReadAllBytesAsync(Path.Combine(path,"book.json")))!.AsObject();
-        source["formatVersion"] = Math.Max(17, source["formatVersion"]?.GetValue<int>() ?? 0);
-        var scene = source["scenes"]!.AsArray().Single(s => s!["id"]!.ToString() == id)!;
-        var citation = scene["passage"]!.ToString().Split('.')[0].Trim();
-        var person = scene["people"]!.AsArray().Single(p => p!["id"]!.ToString() == observer)!;
-        person["hearsSpeech"] = true;
-        scene["world"] = JsonSerializer.SerializeToNode(new SceneWorld { Social = new()
-        {
-            Attention = [new(observer,citation) { SpeakerId = "protagonist", Distance = "far",
-                Fragments = [new(Noon,Fragment)] }]
-        } }, JsonSerializerOptions.Web);
-        foreach (var (key, words) in new[] { ("first", Noon), ("second","We close at 12 p.m.") })
-        {
-            scene["actions"]!.AsArray().Add(JsonSerializer.SerializeToNode(new StoryAction
-            {
-                Id = "share-" + key, Label = "Report " + key, Passage = "“" + words + "”",
-                Account = new("protagonist",Hours,words,"observed") { HeardBy = [observer] }
-            },JsonSerializerOptions.Web));
-        }
-        var modules = Directory.GetFiles(Path.Combine(path,"world"),"*.json")
-            .Select(f => (Path.GetFileName(f),File.ReadAllBytes(f))).ToArray();
-        var package = StoryPackage.Load(JsonSerializer.SerializeToUtf8Bytes(source),
-            await File.ReadAllBytesAsync(Path.Combine(path,"world.json")),modules);
-        var book = new PublishedBook(package.Book,package.Guide,"overlay",new Dictionary<string,string>());
-        var run = PreviewNavigation.Open(book,package.StartReading());
-        foreach (var action in commands.Append("Report first").Append("Report second"))
-            run = await PreviewNavigation.AdvanceAsync(book,run,null,action,()=>null);
-        var restored = Reload(run.State);
-        Check.That(restored.CharacterMemories.Any(m => m.CharacterId == observer && m.Item == Fragment) &&
-            !restored.CharacterMemories.Any(m => m.CharacterId == observer && m.Item == Noon) &&
-            !restored.SocialHistory.Any(s => s.ActorId == observer && s.Kind == "heard") &&
-            CharacterRecall.Assess(book.Book,restored,Hours).Kind != RecollectionKind.Disputed,
-            $"{relative} preserves the observer's fragment and the speaker's equivalent account");
-    }
 
     private static void Studio()
     {

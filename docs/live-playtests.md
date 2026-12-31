@@ -1,12 +1,13 @@
 # Live reader and story tests
 
-These are explicit local tests. The ordinary import playtest and stress commands stay offline. The live commands contact only the loopback Ollama service on port 11434. They check the named model against locally installed models and disable proxies and redirects. A run uses local CPU or GPU resources and sends no text to a paid provider.
+These are explicit local tests. The ordinary import playtest and stress commands stay offline. Live commands contact the [managed llama.cpp router](model-manager.md) on loopback port 18180 by default. They check the named model against locally installed models and disable proxies and redirects. A run uses local CPU or GPU resources and sends no text to a paid provider.
 
-From the Numa directory, choose a new JSON filename for each run. These examples use the locally installed model from the development checks.
+From the Numa directory, choose a new JSON filename for each run. These examples assume `phi4-mini` is registered locally and use the current Nika publication and an independent fixture. Substitute an available edition directory when necessary.
 
 ```powershell
-dotnet run -c Release --project src/Numa.Author -- live ../NumaData/books/gold-rush/2.5.6 phi4-mini:latest 100 ../NumaData/local/playtests/reader-example.json
-dotnet run -c Release --project src/Numa.Author -- live-story ../NumaData/tests/playtest-editions/ile phi4-mini:latest 24 ../NumaData/local/playtests/writer-example.json
+pwsh -File scripts/Numa-Models.ps1 Start
+dotnet run -c Release --project src/Numa.Author -- live ../NumaData/Books/Book00Nika/Publication phi4-mini 100 ../NumaData/local/playtests/reader-example.json
+dotnet run -c Release --project src/Numa.Author -- live-story ../NumaData/tests/playtest-editions/ile phi4-mini 24 ../NumaData/local/playtests/writer-example.json
 ```
 
 ## What each run measures
@@ -27,7 +28,7 @@ The `results` field groups responses by input type and status. For free requests
 | `no-verified-outcome` | Live interpretation was enabled and no outcome could be verified. |
 | `refused` | Another rule prevented the action. |
 
-For `live-story`, `writing.final` counts the last decision for each invocation of the writer. `writing.repairs` counts reasons for requesting another draft and `writing.recovered` counts approved replacements. Some actions bypass the writer entirely. See [reviewing live narration](writing-quality.md) for individual reasons. The local grammar limits passage and quote fields to 900 characters because the local service rejected a 2,400-character schema. The application still checks the full writing contract.
+For `live-story`, `writing.final` counts the last decision for each invocation of the writer. `writing.repairs` counts reasons for requesting another draft and `writing.recovered` counts approved replacements. Some actions bypass the writer entirely. See [reviewing live narration](writing-quality.md) for individual reasons. The local grammar limits passage and quote fields to 900 characters to keep schema generation bounded. The application still checks the full writing contract.
 
 The [bilingual fixture](../tests/Numa.Checks/Application/Intent/IntentCorpus.cs) and [resolution checks](../tests/Numa.Checks/Application/Intent/ResolutionChecks.cs) run offline with the normal checks. They separate clear actions from requests that cannot safely select a single outcome. [The December comparison](model-comparison.md) includes separately authorized OpenRouter calls on those synthetic scenes. Neither CLI command uses that service.
 

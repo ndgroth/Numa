@@ -188,7 +188,12 @@ internal static class HandoffPreparationChecks
                     item=existing.ValueKind==JsonValueKind.Undefined ? "new" : existing.GetProperty("id").GetString(),
                     name=existing.ValueKind==JsonValueKind.Undefined ? "second brass key" : null,
                     from=people[saturday?"Ruth":"Ada"],to=people[saturday?"Ada":"Ruth"] };
-                return Task.FromResult<JsonElement?>(JsonSerializer.SerializeToElement(new{transfers=new[]{transfer}}));
+                // An existing object can be returned by ID alone. Only a new object needs a name.
+                var options = new JsonSerializerOptions(JsonSerializerDefaults.Web)
+                {
+                    DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
+                };
+                return Task.FromResult<JsonElement?>(JsonSerializer.SerializeToElement(new{transfers=new[]{transfer}},options));
             }
             if(instruction.Contains("NUMA_SECTION_OBSERVATION_REVIEW",StringComparison.Ordinal))
                 return Task.FromResult<JsonElement?>(JsonSerializer.SerializeToElement(new{sections=new[]{

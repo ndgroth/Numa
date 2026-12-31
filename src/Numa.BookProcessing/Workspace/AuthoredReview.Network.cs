@@ -17,10 +17,19 @@ internal sealed partial class AuthoredReview
             await ReadAsync<RelationshipFile>("authoring/"+CastRelationshipReport.FileName,token)
                 is not {Version:1,Records.Count:<=2048} report) return null;
         var profiles=UniqueProfiles(files);
+        static bool ArchivedPath(CastRelationship r,SuppliedCharacter person) =>
+            r.SourcePath==person.Profile || r.SourcePath=="cast/"+person.Profile;
+        var imported=report.Records.Any(r=>r is {Actor.Length:>0} &&
+            profiles.TryGetValue(r.Actor,out var person) && !ArchivedPath(r,person))
+            ? await ImportedReferencesAsync(files,token) : null;
+        bool Verified(string? path,string? digest) => path!=null && imported!=null &&
+            imported.TryGetValue(path,out var source) && source.Path==path &&
+            source.Sha256.Equals(digest,StringComparison.OrdinalIgnoreCase);
         var bound=report.Records.Where(r=>r is {SourceSha256.Length:64,Actor.Length:>0,ActorId.Length:>0,
             Subject.Length:>0,Period.Length:>0,Levels.Count:<=64,CitedChapters.Count:<=5000} &&
             r.Levels.Keys.All(k=>k.Length>0) && profiles.TryGetValue(r.Actor,out var person) &&
-            (r.SourcePath==person.Profile || r.SourcePath=="cast/"+person.Profile) &&
+            (ArchivedPath(r,person) || Verified(r.SourcePath,r.SourceSha256) &&
+                (r.RegisterPath==null && r.RegisterSha256==null || Verified(r.RegisterPath,r.RegisterSha256))) &&
             files.Files.GetValueOrDefault(person.Profile)=="cast-"+r.SourceSha256.ToLowerInvariant()+".md").ToArray();
         if (bound.Length!=report.Records.Count)
             Findings.Add("Some relationship records could not be matched to the published profiles.");
@@ -29,6 +38,29 @@ internal sealed partial class AuthoredReview
             if (((profiles[actor].BehaviourProfile is {} profile ? ProfileAspect.Read(profile) : null)
                 ?? report.Psychology?.GetValueOrDefault(actor)) is {} aspects) notes[actor]=aspects;
         return new(1,bound,report.Findings ?? []) {Psychology=notes};
+    }
+
+    // Project imports archive the profile under a generated path. The relationship
+    // keeps its original path. Resolve that path only against this publication's
+    // receipt and still require the same actor's content-addressed archive entry.
+    private async Task<Dictionary<string,BookProjectReference>?> ImportedReferencesAsync(CastArchive files,
+        CancellationToken token)
+    {
+        if (Manifest?.Manuscript is not {Path.Length:>0} manuscript ||
+            await ReadAsync<BookProjectReceipt>("authoring/"+BookProjectImporter.ReceiptName,token,
+                BookProjectImporter.MaximumReferenceBytes) is not
+                {Version:1,References.Count:>0 and <=BookProjectImporter.MaximumReferences} receipt ||
+            receipt.Manuscript!=manuscript.Path || receipt.CastProfiles!=files.Characters.Length) return null;
+        var references=new Dictionary<string,BookProjectReference>(StringComparer.OrdinalIgnoreCase);
+        foreach (var source in receipt.References)
+        {
+            token.ThrowIfCancellationRequested();
+            if (source is not {Path.Length:>0,Sha256.Length:64} || !source.Sha256.All(char.IsAsciiHexDigit) ||
+                !references.TryAdd(source.Path,source)) return null;
+            try { BookProjectFiles.CheckPath(source.Path); }
+            catch (InvalidDataException) { return null; }
+        }
+        return references;
     }
 
     private Dictionary<string,SuppliedCharacter> UniqueProfiles(CastArchive files) =>

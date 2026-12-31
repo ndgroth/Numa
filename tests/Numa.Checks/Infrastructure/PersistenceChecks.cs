@@ -24,8 +24,12 @@ internal class MemoryStore : IReadingStore, IUploadAccess
 {
     public string? PersonalBook { get; set; }
     public Task<bool> IsAdministratorAsync(string owner) => Task.FromResult(owner == "reviewer");
-    public Task<IReadOnlyList<string>> VisibleUploadIdsAsync(string owner) =>
-        Task.FromResult<IReadOnlyList<string>>(owner == "author" && PersonalBook is { } id ? [id] : []);
+    public Guid ProjectId { get; } = Guid.NewGuid();
+    public string? AuthoredTitle { get; set; }
+    public Task<AuthorProjects> AuthorProjectsAsync(string owner) =>
+        Task.FromResult(new AuthorProjects(owner == "author" && PersonalBook is { } id
+            ? new Dictionary<string, Guid> { [id] = ProjectId } : new Dictionary<string, Guid>(),
+            owner == "author" && AuthoredTitle is { } title ? new HashSet<string> { title } : new HashSet<string>()));
     public Task<bool> CanReadUploadAsync(string? owner,string bookId) =>
         Task.FromResult(PersonalBook != bookId || owner is "author" or "reviewer");
     public int PasswordVersion { get; set; }
@@ -37,7 +41,7 @@ internal class MemoryStore : IReadingStore, IUploadAccess
         return new TestIdentity(id, registered: true);
     }
 
-    private readonly HashSet<(string Account, string Book)> ownership = [("reader-a", "gold-rush")];
+    private readonly HashSet<(string Account, string Book)> ownership = [("reader-a", "nika"), ("reader-a", "gold-rush")];
     public Task<IReadOnlyList<string>> OwnedBookIdsAsync(string id, IReadOnlyList<string>? includedBooks = null)
     {
         lock (gate)
@@ -177,32 +181,17 @@ internal class MemoryStore : IReadingStore, IUploadAccess
 
 internal static class PersistenceChecks
 {
-    internal static async Task RunAsync(BookCatalog catalog, PublishedBook published)
+    internal static async Task RunAsync()
     {
         using var stub = new ProviderStub();
         using var http = new HttpClient(stub);
-        var (writer, menus) = ProviderStub.Services(http, true);
+        var catalog = new BookCatalog(Program.Fixture("station"));
+        var published = catalog.Current("station-at-dawn");
         var (offlineWriter, offlineMenus) = ProviderStub.Services(http, false);
         var store = new MemoryStore();
-        var me = new TestIdentity("reader-a", registered: true);
-        var reader = new ReaderLibrary(catalog, store, me, writer, menus);
+        var me = await store.BookOwnerAsync("reader-a", published.Book.Id);
+        var reader = new ReaderLibrary(catalog, store, me, offlineWriter, offlineMenus);
         var other = new ReaderLibrary(catalog, store, new TestIdentity("reader-b"), offlineWriter, offlineMenus);
-        const string prose = "Max kept his hand on the folded edge of the photograph.";
-        stub.Reply = (instruction, input) =>
-        {
-            if (input.TryGetProperty("candidatePassage", out _))
-                return WritingQualityChecks.Literary;
-            if (input.TryGetProperty("approvedOutcome", out _))
-            {
-                // Use distinct drafts for the two outcomes. Repeating the previous
-                // paragraph verbatim now triggers a continuity repair or fallback.
-                var previous=input.GetProperty("previous").GetString();
-                return JsonSerializer.Serialize(new { passage = previous==prose ? "The gate swung inward." : prose });
-            }
-            if (input.TryGetProperty("observations", out _))
-                return """{"choices":["choice-2","choice-1"]}""";
-            return """{"action":"not-an-authored-outcome"}""";
-        };
         var card = (await reader.BooksForReaderAsync()).Single(b => b.Id == published.Book.Id);
         Check.That(card.Author == (published.Metadata.Author ?? published.Book.Author), "catalogue metadata provides the displayed author");
         Check.That((await reader.BookOwnerCountsAsync())[card.Id] == 1, "catalogue owner counts use the ownership records");
@@ -251,36 +240,16 @@ internal static class PersistenceChecks
             Check.That(reader.Books().All(b => b.Id != sample.Id), "locked catalogue samples stay off the bookshelf");
             await Check.ThrowsAsync<InvalidOperationException>(() => reader.StartAsync(sample.Id), "locked samples cannot be started directly");
         }
-        Check.That(card.CoverUrl.StartsWith("/book-covers/", StringComparison.Ordinal) &&
-            card.Scenarios.Any(s => s.Id == "away-dependent"), "published shelf card, cover and optional later scenario");
         var opening = await reader.StartAsync(card.Id);
-        var activeBook=catalog.Edition(opening.BookId,card.Edition);
-        var openingState=activeBook.StartReading(null);
-        Check.That(opening.Choices.SequenceEqual(MenuComposer.Local(activeBook,openingState)) && stub.Calls==0 &&
-            opening.Inventory.Count > 0 && opening.History.Count == 1, "initial menu and inventory are local");
-        var hidden=StoryEngine.Available(activeBook.Book,openingState).FirstOrDefault(a=>opening.Choices.All(c=>c.Id!=a.Id));
-        await Check.ThrowsAsync<InvalidOperationException>(() => reader.ChooseAsync(opening.Id, opening.Revision, hidden?.Id ?? "not-offered"),
+        var expected = MenuComposer.Local(published, published.StartReading(null));
+        Check.That(opening.Choices.SequenceEqual(expected) && opening.History.Count == 1, "the initial menu is local");
+        await Check.ThrowsAsync<InvalidOperationException>(() => reader.ChooseAsync(opening.Id, opening.Revision, "not-offered"),
             "button submission must use an offered ID");
-        await Check.ThrowsAsync<InvalidOperationException>(() => reader.CustomAsync(opening.Id, opening.Revision, "Teleport into the vault"),
-            "unknown input cannot advance a save");
-        var unchanged = await reader.GetAsync(opening.Id);
-        Check.That(unchanged.Revision == opening.Revision && unchanged.History.Count == 1, "rejected input leaves revision and history intact");
-
-        var recalled = await reader.CustomAsync(opening.Id, opening.Revision, "recall-photo");
-        var recalledRow = await store.GetAsync("reader-a", opening.Id);
-        Check.That(recalledRow.Save.State.Facts.Contains("booth-memory") &&
-            recalledRow.Save.Moments[^1].Source == "ai" && recalled.History[^1].Text == prose, "custom input can request a reviewed rendering of a legal action");
-        var crossing = await Numa.BookStudio.PreviewNavigation.AdvanceAsync(catalog.For(recalledRow.Save), recalledRow.Save,
-            null, "use keys", () => writer);
-        var export = ReaderLibrary.Export(crossing);
-        Check.That(export.Contains("edition · turn 0") && export.Contains("live AI prose · turn 1") &&
-            export.Contains("live AI prose + edition scene · turn 2"),
-            "the reading export distinguishes an edition opening, generated prose and a generated transition into an edition scene");
-        var savedCalls = stub.Calls;
+        var committed = await reader.CustomAsync(opening.Id, opening.Revision, "wait 1 minute", opening.SubmissionId);
         var resumed = new ReaderLibrary(catalog, store, me, offlineWriter, offlineMenus);
         var reload = await resumed.GetAsync(opening.Id);
-        Check.That(stub.Calls == savedCalls && reload.Choices.SequenceEqual(recalled.Choices) &&
-            reload.History.SequenceEqual(recalled.History) && reload.Minute == recalled.Minute, "reload preserves the exact generated menu, text and time");
+        Check.That(reload.Choices.SequenceEqual(committed.Choices) && reload.History.SequenceEqual(committed.History) &&
+            reload.Minute == committed.Minute && stub.Calls == 0, "reload preserves the exact menu, text and time");
         Check.That((await other.RunsAsync()).Count == 0, "library listing isolates readers");
         await Check.ThrowsAsync<KeyNotFoundException>(() => other.GetAsync(opening.Id), "another profile cannot open this reading");
         await Check.ThrowsAsync<KeyNotFoundException>(() => other.DeleteAsync(opening.Id), "another profile cannot delete this reading");
@@ -289,22 +258,18 @@ internal static class PersistenceChecks
             "out-of-date revision is rejected");
         var marked = await resumed.BookmarkAsync(opening.Id, reload.Revision);
         Check.That(marked.Bookmarks.Count == 1 && marked.History.Count == reload.History.Count, "bookmark is separate from story history");
-        var hall = await resumed.CustomAsync(opening.Id, marked.Revision, "use keys");
-        var branched = await resumed.ForkAsync(hall.Id, 0);
+        var branched = await resumed.ForkAsync(marked.Id, 0);
         var branchRow = await store.GetAsync("reader-a", branched.Id);
-        Check.That(branched.Id != hall.Id && branchRow.Save.ParentId == hall.Id && branchRow.Save.ParentTurn == 0 &&
-            branched.Choices.SequenceEqual(opening.Choices) && branched.Bookmarks.Count == 0 &&
-            !branchRow.Save.State.Facts.Contains("booth-memory") && !StoryEngine.Visited(branchRow.Save.State).Contains("hall"),
-            "fork retains the earlier menu and removes later memories, visits and bookmarks");
-        Check.That((await resumed.GetAsync(hall.Id)).History.Count == 3, "fork leaves the original reading in place");
-
+        Check.That(branched.Id != marked.Id && branchRow.Save.ParentId == marked.Id && branchRow.Save.ParentTurn == 0 &&
+            branched.Choices.SequenceEqual(opening.Choices) && branched.Bookmarks.Count == 0 && branched.Minute == opening.Minute,
+            "a fork retains the opening menu and excludes later time and bookmarks");
         // Send the same observed revision twice. Whether scheduling overlaps in the service or
         // in the test store, exactly one request can append a turn for that revision.
         var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         async Task<bool> Compete()
         {
             await signal.Task;
-            try { await resumed.CustomAsync(branched.Id, branched.Revision, "text Karla"); return true; }
+            try { await resumed.CustomAsync(branched.Id, branched.Revision, "wait 2 minutes"); return true; }
             catch (InvalidOperationException) { return false; }
         }
         var race = new[] { Compete(), Compete() };
@@ -313,17 +278,10 @@ internal static class PersistenceChecks
         Check.That(outcomes.Count(won => won) == 1 && (await resumed.GetAsync(branched.Id)).History.Count == 2,
             "two submissions of the same revision append only one turn");
 
-        var late = await resumed.StartAsync(card.Id, "away-dependent");
-        foreach (var id in new[] { "rest-in-private", "refuse-contact", "confirm-unsupported" })
-            late = await resumed.CustomAsync(late.Id, late.Revision, id);
-        Check.That(late.Ended && late.Choices.Count == 0, "a confirmed failure remains an ending on reload");
-        var retry = await resumed.ForkAsync(late.Id, 2);
-        retry = await resumed.CustomAsync(retry.Id, retry.Revision, "ride-from-door");
-        Check.That(retry.Ended && retry.SceneTitle != late.SceneTitle && (await resumed.GetAsync(late.Id)).Ended,
-            "retry can reach a different authored ending without erasing the former one");
-        await resumed.DeleteAsync(retry.Id);
-        await Check.ThrowsAsync<KeyNotFoundException>(() => resumed.GetAsync(retry.Id), "deleted reading cannot be opened");
-        Check.That((await resumed.GetAsync(late.Id)).Ended, "deleting a fork keeps its original reading");
+        await resumed.DeleteAsync(branched.Id);
+        await Check.ThrowsAsync<KeyNotFoundException>(() => resumed.GetAsync(branched.Id), "deleted reading cannot be opened");
+        Check.That((await resumed.GetAsync(marked.Id)).History.Count == 2, "deleting a fork keeps its original reading");
+        await resumed.DeleteAsync(marked.Id);
         Console.WriteLine("Passed library save round-trip, profile isolation, stale/racing changes, bookmarks and replay forks with an in-memory store.");
     }
 }

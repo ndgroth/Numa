@@ -12,7 +12,7 @@ public static class AudioEvidence
 
     public static bool Verify(string directory, BookEdition book)
     {
-        var path = Path.Combine(directory, "authoring", "sound-cues.json");
+        var path = Path.Combine(StoryPackage.ContentDirectory(directory, "authoring"), "sound-cues.json");
         if (!File.Exists(path)) return false;
         using var file = File.OpenRead(path);
         if (file.Length > 16 * 1024 * 1024) throw new BookValidationException("The audio register exceeds 16 MiB.");

@@ -1,0 +1,82 @@
+@namespace Numa.Web.Components.Pages
+@using Numa.Core
+
+<details class="reading-preferences" data-reading-preferences>
+    <summary><strong>Reading preferences</strong><span>@Value</span></summary>
+    <label for="reading-preference">Suggestion style</label>
+    <select id="reading-preference" @bind:get="Value" @bind:set="ChangeAsync" disabled="@(Busy || saving)"
+            aria-describedby="preference-help preference-effect">
+        @foreach (var style in Enum.GetValues<ReaderPreference>())
+        {
+            <option value="@style">@style</option>
+        }
+    </select>
+    <p id="preference-help">Saves automatically for future suggestions in this reading. Changing this setting uses no AI or credits.</p>
+    <p id="preference-effect" role="status">
+        @if (saving) { <text>Saving your preference…</text> }
+        else
+        {
+            @switch (Value)
+            {
+                case ReaderPreference.Standard:
+                    <text>Standard turns off adaptation. Choose Adaptive to follow your decisions or pick a focus yourself.</text>
+                    break;
+                case ReaderPreference.Adaptive:
+                    @if (Pattern.Decisions < ReaderPattern.MinimumDecisions)
+                    {
+                        <text>Suggestions adapt after @ReaderPattern.MinimumDecisions relevant decisions from this viewpoint. You have made @Pattern.Decisions so far.</text>
+                    }
+                    else
+                    {
+                        <text>Adaptive uses @Pattern.Decisions recent decisions from this viewpoint. Pick a focus to override it.</text>
+                    }
+                    <text> Numa uses patterns from your other Adaptive readings to predict choices and pacing and to recommend books from your library.</text>
+                    break;
+                case ReaderPreference.Conversation:
+                    <text>Give more weight to conversations and responses to other characters.</text>
+                    break;
+                case ReaderPreference.Investigation:
+                    <text>Give more weight to exploring details and following up on clues.</text>
+                    break;
+                case ReaderPreference.Journey:
+                    <text>Give more weight to moving between places.</text>
+                    break;
+                case ReaderPreference.Quiet:
+                    <text>Give more weight to quiet actions, with fewer hints.</text>
+                    break;
+            }
+        }
+    </p>
+    @if (Value == ReaderPreference.Adaptive && Pattern.Decisions > 0)
+    {
+        <dl aria-label="Recent decisions in this viewpoint">
+            <div><dt>Exploration</dt><dd>@Pattern.Exploration</dd></div>
+            <div><dt>Dialogue</dt><dd>@Pattern.Dialogue</dd></div>
+            <div><dt>Travel</dt><dd>@Pattern.Travel</dd></div>
+            <div><dt>Typed</dt><dd>@Pattern.Typed</dd></div>
+        </dl>
+        <p>A decision can count in more than one group.</p>
+    }
+    @if (!saving && !Busy && requested is { } choice && choice != Value)
+    {
+        <p class="feedback" role="alert">Couldn’t confirm the change. Check the reading and try again.</p>
+    }
+</details>
+
+@code {
+    [Parameter, EditorRequired] public ReaderPreference Value { get; set; }
+    [Parameter, EditorRequired] public ReaderPattern Pattern { get; set; } = null!;
+    [Parameter] public EventCallback<ReaderPreference> ValueChanged { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    private bool saving;
+    private ReaderPreference? requested;
+
+    private async Task ChangeAsync(ReaderPreference next)
+    {
+        if (saving || Busy || Value == next || !Enum.IsDefined(next)) return;
+        saving = true;
+        requested = next;
+        try { await ValueChanged.InvokeAsync(next); }
+        finally { saving = false; }
+    }
+}

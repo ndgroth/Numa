@@ -20,7 +20,7 @@ def choose(page, action):
 def verify(browser, studio, reader):
     context = browser.new_context()
     page = context.new_page()
-    page.goto(f"{studio}/manuscripts/gold-rush/play")
+    page.goto(f"{studio}/manuscripts/nika/play")
     for action in ("follow-protagonist", "examine-eight-keys", "open-gate", "call-gardener-from-hall"):
         choose(page, action)
 
@@ -69,7 +69,7 @@ def check_effect(page, cue):
 def verify_interactive(browser, studio):
     context = browser.new_context()
     page = context.new_page()
-    page.goto(f"{studio}/manuscripts/gold-rush/play")
+    page.goto(f"{studio}/manuscripts/nika/play")
     choose(page, "follow-protagonist")
     expect(page.locator("section.reader")).to_contain_text("By the time Max reached the house")
     check_effect(page, "keys")

@@ -15,6 +15,27 @@
         restore, forget,
         confirmBranches: () => document.documentElement.dataset.confirm !== "false"
     };
+    // Keep monitoring available while a scene request is in flight. A browser
+    // may reserve this shortcut, so the same command lives in the book menu.
+    document.addEventListener("keydown", event => {
+        if (!event.ctrlKey || !event.shiftKey || event.altKey || event.metaKey ||
+            event.key.toLowerCase() !== "a" || event.defaultPrevented || event.isComposing || event.repeat ||
+            document.querySelector("dialog[open], :popover-open:not(#book-menu)")) return;
+        const trigger = document.querySelector("[data-ai-activity-trigger]:enabled, [data-ai-activity-demo]:enabled");
+        if (!trigger) return;
+        event.preventDefault();
+        trigger.click();
+    }, true);
+    // Native dialogs restore a still-present control. The book menu may
+    // have folded away, or the selected passage may have finished opening.
+    document.addEventListener("close", event => {
+        if (event.target.id !== "ai-activity") return;
+        requestAnimationFrame(() => {
+            if (document.activeElement !== document.body || document.querySelector("dialog[open], :popover-open")) return;
+            const opener = document.querySelector("[data-book-menu], [data-ai-activity-demo], [data-ai-activity-trigger]");
+            opener?.focus({ preventScroll: true });
+        });
+    }, true);
     document.addEventListener("input", event => {
         const input = event.target;
         if (!input.matches?.("#custom-action[data-draft]")) return;
@@ -26,7 +47,7 @@
     });
 
     document.addEventListener("keydown", event => {
-        if (event.defaultPrevented || event.isComposing || event.repeat || !/^[1-4]$/.test(event.key) ||
+        if (event.defaultPrevented || event.isComposing || event.repeat || !/^[1-9]$/.test(event.key) ||
             event.ctrlKey || event.altKey || event.metaKey || event.shiftKey ||
             event.composedPath().some(el => el.isContentEditable || el.matches?.(
                 "input,textarea,select,[role=textbox],.masthead,dialog,[popover]")) ||

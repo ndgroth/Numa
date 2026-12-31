@@ -89,6 +89,7 @@ internal static partial class SocialInteractions
         foreach (var actor in scene.People.Where(p=>p.CanConverse).Take(16))
         {
             var id=actor.Id;
+            if (book.AuthorPolicy!=null && !AuthorialIntegrity.CanInitiate(book,scene,id)) continue;
             var voice=scene.VoiceFor(id);
             var aim=voice?.Aim ?? CharacterDeliberation.Policy(scene,id,scene.ViewpointId)?.Aim;
             if (PriorExchange(book,scene,state,id,pending:true) is not { Exchange:{Intention:not null,Pursuit:null} receipt } prior ||

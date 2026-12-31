@@ -130,8 +130,9 @@ public static partial class ProfileTimeline
                 int urgency = kind switch
                 {
                     "resume" => 16,
-                    "verify" or "limit" or "promise" => 15,
-                    "reciprocate" => 5 + Math.Max(0, investment - 50) / 3,
+                    "promise" => 15 + (int)Math.Min(4, age / day) * 3,
+                    "verify" or "limit" => 15,
+                    "reciprocate" => 5 + Math.Max(0, investment - 50) / 3 + Willingness(direct),
                     _ => 5
                 };
                 int priority = Math.Clamp(sample.Strength + (forecast?.Significance ?? 0) / 3 +
@@ -181,6 +182,8 @@ public static partial class ProfileTimeline
                         plans[i] = plans[i] with { Status = "pending", Explanation = "A refusal still takes priority." };
             result.AddRange(plans);
         }
+        if (targetId == null || targetId == here.ViewpointId)
+            Unfinished(book, state, here, actorId, history, fulfilled, result);
         return result.OrderBy(p => p.Status switch { "ready" => 0, "pending" => 1, _ => 2 })
             .ThenByDescending(p => p.Priority).ThenByDescending(p => p.OriginRevision).Take(12).ToArray();
     }

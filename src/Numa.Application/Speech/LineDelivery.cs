@@ -38,4 +38,40 @@ internal static partial class LineDelivery
         if (tag.Groups["hesitant"].Success) return "hesitate";
         return tag.Groups["strained"].Success ? "strain" : "interrupt";
     }
+
+    internal static string? FromReading(BookEdition book, Scene scene, Reading state, string speaker)
+    {
+        if (state.SceneId!=scene.Id || state.Branch!=null || scene.ViewpointId=="source-narrator" ||
+            ReadingWorld.Position(state)>=0 || !CharacterReality.ActorPresent(scene,state,speaker) ||
+            ReadingCast.For(book).Profile(speaker,scene.PresentationChapter).Delivery!="neutral") return null;
+
+        // A witness can affect the next reply only after the viewpoint has
+        // perceived the entrance. Never infer company from a scheduled arrival.
+        if (scene.World?.Reality?.Encounters.Count>0)
+        {
+            foreach (var seen in state.ExperienceHistory.AsEnumerable().Reverse().Take(64))
+            {
+                if (seen.Revision>=state.Revision || seen.SceneId!=scene.Id || seen.ActorId!=scene.ViewpointId) continue;
+                if (seen.Kind=="arrival" || state.Minute-seen.Minute>10) break;
+                if (seen is { Kind:"encounter", State:"enter", Detail:{Length:>0}, SubjectId:{} witness } &&
+                    witness!=speaker && seen.Minute<=state.Minute && !CharacterReality.Masked(scene,state,witness) &&
+                    CharacterReality.ActorPresent(scene,state,witness) && Attention.Sightline(scene,witness,speaker))
+                    return "indirect";
+            }
+        }
+        if (speaker!=scene.ViewpointId) return MediaContinuity.AfterPressure(scene,state,speaker) ? "measured" : null;
+        if (scene.World?.Body is {} body && Embodiment.Current(body,scene,state).Fatigue>=body.Endurance)
+            return "exhausted";
+        if (EmotionalContinuity.FeelingsFor(scene,state).Any()) return "measured";
+        // Never let a later reading-specific profile edit reinterpret an old line.
+        if (state.Revision!=state.Turns.Count || !ProfileTimeline.Enabled(book,state)) return null;
+        var cadence = ProfileTimeline.NarrativeCadence(book,scene,state);
+        if (cadence.HasFlag(ProfileCadence.Guarded)) return "indirect";
+        return (cadence & ProfileCadence.Pace) switch
+        {
+            ProfileCadence.Measured => "measured",
+            ProfileCadence.Brisk => "brisk",
+            _ => null
+        };
+    }
 }

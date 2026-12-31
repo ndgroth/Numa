@@ -1,0 +1,25 @@
+@namespace Numa.Web.Components.Pages
+<details class="section-roles" data-reading-place>
+    <summary>Reading and listening position · @(Enabled ? "Synced" : "This device")</summary>
+    <p class="desk-note">Share one position for this reading with your other signed-in devices. Turning a page or listening can update it. Opening a tab leaves it alone.</p>
+    <p class="desk-note">Numa saves a word position and time without copying the passage. Turning this off removes the shared position. Each browser keeps its own place.</p>
+    <div class="numa-actions">
+        <button type="button" class="button button-secondary" disabled="@Busy" @onclick="()=>Toggle.InvokeAsync(!Enabled)">
+            @(Enabled ? "Turn off and remove shared position" : "Sync this reading across devices")
+        </button>
+        @if (Enabled)
+        {
+            <button type="button" class="button button-secondary" disabled="@Busy" @onclick="Refresh">Check other devices</button>
+            <button type="button" class="button button-secondary" disabled="@Busy" @onclick="KeepHere">Use this screen</button>
+        }
+    </div>
+    @if (Message!=null) { <p class="desk-note" role="status">@Message</p> }
+</details>
+@code {
+    [Parameter] public bool Enabled {get;set;}
+    [Parameter] public bool Busy {get;set;}
+    [Parameter] public string? Message {get;set;}
+    [Parameter,EditorRequired] public EventCallback<bool> Toggle {get;set;}
+    [Parameter,EditorRequired] public EventCallback Refresh {get;set;}
+    [Parameter,EditorRequired] public EventCallback KeepHere {get;set;}
+}

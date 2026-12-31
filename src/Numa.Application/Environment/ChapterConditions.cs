@@ -8,6 +8,14 @@ public sealed record ChapterConditions(LightingCue Opening, WeatherOutlook Weath
 {
     private StoryCalendar? Calendar { get; init; }
     private int? StartMinute { get; init; }
+    private string? PreparedText { get; init; }
+    private IReadOnlyList<LightingCue>? PreparedCues { get; init; }
+
+    internal ChapterConditions Prepare(string text, IReadOnlyList<PassageBlock> blocks) => this with
+    {
+        PreparedText = text,
+        PreparedCues = new PassageTimeline(Opening, Calendar, StartMinute, shared: true).Read(blocks)
+    };
 
     public static ChapterConditions? For(PublishedBook edition, SharedSection section)
     {
@@ -28,6 +36,7 @@ public sealed record ChapterConditions(LightingCue Opening, WeatherOutlook Weath
     // cues already reached, including when a line is split between screens.
     public IReadOnlyList<LightingCue> Cues(string passage, IReadOnlyList<string> earlier)
     {
+        if (earlier.Count == 0 && PreparedCues != null && passage == PreparedText) return PreparedCues;
         var timeline = new PassageTimeline(Opening, Calendar, StartMinute, shared: true);
         foreach (var page in earlier)
             timeline.Read(CorrespondenceLayout.Page(page));

@@ -23,11 +23,13 @@ internal static partial class SocialInteractions
         var starter = state.Turns.LastOrDefault() is { Starter: { } proposal } arrival &&
             arrival.SceneId == scene.Id && arrival.Revision == state.Revision && arrival.FromSceneId != scene.Id
             ? proposal : null;
-        int count = OfferListening(book,scene,state,pool) ? 1 : 0;
+        int count = OfferContinuation(book,scene,state,pool) ? 1 : 0;
+        if (OfferListening(book,scene,state,pool)) count++;
         if (OfferPause(book, scene, state, pool)) count++;
         var ownSignal = CharacterDialogue.KnownSignal(scene,scene.ViewpointId);
         foreach (var partner in CharacterDialogue.Contacts(scene))
         {
+            if (book.AuthorPolicy!=null && !AuthorialIntegrity.CanConverse(book,scene,partner.Id)) continue;
             if (!Identified(scene,state,partner) || !partner.ObservesActions && !partner.HearsSpeech &&
                 partner.SpeechCue == null && ownSignal == null &&
                 !PhysicalItems.NamesItem(SceneContinuity.Passage(scene,state),partner.Name)) continue;

@@ -45,6 +45,7 @@ export function speechWindow(clip) {
 
 const cadence = /[.…?!。？！][”’"»』」)]*$/u;
 const cutOff = /[—–-][”’"»』」)]*$/u;
+const actorBeat = key => key ? ((parseInt(key.slice(-4),16) || 0) % 81 - 40) / 1000 : 0;
 
 // Target silence between spoken sounds, including the safety margins retained
 // by speechWindow. Negative values are allowed only between distinct actors.
@@ -55,6 +56,11 @@ export function turnInterval(last, next) {
         if (next.profile.delivery === "overlap") return -.125;
         if (next.profile.delivery === "interrupt" || cutOff.test(last.text)) return -.072;
     }
+    // Let an emotional line settle before narration resumes. A continuation
+    // or an attribution such as “she said” still belongs to the same breath.
+    if (last.profile.key && !next.profile.key && cadence.test(last.text) && /^\p{Lu}/u.test(next.text) &&
+        ["hesitate","exhausted","strain","indirect","embarrassed","measured"].includes(last.profile.delivery))
+        return .39+actorBeat(last.profile.key);
     if (!next.line || next.line.continued) {
         if (cadence.test(last.text)) return .235;
         if (/[,;:、，；]$/u.test(last.text)) return .123;
@@ -62,12 +68,13 @@ export function turnInterval(last, next) {
     }
     if (last.profile.key && !next.profile.key && /^[a-z]/u.test(next.text)) return .13;
     // Give each actor a stable response rhythm across saves and chapters.
-    const key = next.profile.key;
-    const beat = key ? ((parseInt(key.slice(-4),16) || 0) % 81 - 40) / 1000 : 0;
+    const beat = actorBeat(next.profile.key);
     if (next.profile.delivery === "hesitate") return .46+beat;
     if (next.profile.delivery === "embarrassed") return .38+beat;
     if (next.profile.delivery === "exhausted") return .47+beat;
     if (/[.…]{2,}|…/u.test(last.text.slice(-5))) return .52;
+    if (next.profile.delivery === "indirect") return .41+beat;
+    if (next.profile.delivery === "measured") return .38+beat;
     if (differentActors) {
         if (["angry","authoritative","brisk"].includes(next.profile.delivery)) return .165+beat;
         return (/[?？][”’"»』」)]*$/u.test(last.text) ? .33 : .265)+beat;

@@ -4,7 +4,7 @@ public enum ReadingStage
 {
     Connecting, Opening, Loading, CheckingKnowledge, Understanding, CheckingItem, WritingProse,
     WritingDialogue, CheckingContinuity, RevisingProse, ChoosingActions, Saving,
-    Bookmarking, Forking, ConsideringConsequences
+    Bookmarking, Forking, ConsideringConsequences, FinishingPassage, Directing
 }
 
 public static class ReadingStageText
@@ -18,6 +18,8 @@ public static class ReadingStageText
         ReadingStage.Understanding => "Interpreting your action…",
         ReadingStage.CheckingItem => "Checking the item…",
         ReadingStage.WritingProse => "Writing the next passage…",
+        ReadingStage.FinishingPassage => "Finishing the next passage…",
+        ReadingStage.Directing => "Checking the rhythm of the story…",
         ReadingStage.WritingDialogue => "Writing a reply…",
         ReadingStage.CheckingContinuity => "Checking story continuity…",
         ReadingStage.RevisingProse => "Revising the passage…",

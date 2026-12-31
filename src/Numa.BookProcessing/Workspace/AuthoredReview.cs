@@ -124,11 +124,12 @@ internal sealed partial class AuthoredReview(Func<string,CancellationToken,Task<
         }
     }
 
-    private async Task<T?> ReadAsync<T>(string name, CancellationToken token) where T : class
+    private async Task<T?> ReadAsync<T>(string name, CancellationToken token, int maximumBytes = int.MaxValue) where T : class
     {
         try
         {
-            return await read(name,token) is { } content ? JsonSerializer.Deserialize<T>(content,Json) : null;
+            return await read(name,token) is { } content && content.Length <= maximumBytes
+                ? JsonSerializer.Deserialize<T>(content,Json) : null;
         }
         catch (Exception ex) when (ex is System.Data.Common.DbException or JsonException)
         {

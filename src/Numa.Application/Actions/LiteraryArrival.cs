@@ -47,13 +47,13 @@ internal static class LiteraryArrival
         return WithConnections(run,comparisons);
     }
 
-    internal static IReadOnlyList<LiteraryCandidate> ForReview(PublishedBook book,SavedRun run,Scene scene)
-    {
-        if (run.Generation is not { Mode:GenerationMode.FullyDynamic, ReviewMemories:true } ||
-            scene.Passage.Length > MemoryMatch.PassageLimit || !Canonical(book,run,scene) ||
-            ReaderPlans.CompletePassage(book,run) != scene.Passage) return [];
-        return LiteraryMemory.ForReview(book.Book,run.State,scene);
-    }
+    internal static bool CanReview(PublishedBook book,SavedRun run,Scene scene) =>
+        run.Generation is { Mode:GenerationMode.FullyDynamic, ReviewMemories:true } &&
+        scene.Passage.Length <= MemoryMatch.PassageLimit && Canonical(book,run,scene) &&
+        ReaderPlans.CompletePassage(book,run)==scene.Passage;
+
+    internal static IReadOnlyList<LiteraryCandidate> ForReview(PublishedBook book,SavedRun run,Scene scene) =>
+        CanReview(book,run,scene) ? LiteraryMemory.ForReview(book.Book,run.State,scene) : [];
 
     internal static async Task<SavedRun> ReviewAsync(PublishedBook book,SavedRun run,Scene scene,
         StoryWriter writer,IReadOnlyList<LiteraryCandidate> candidates)
@@ -63,6 +63,26 @@ internal static class LiteraryArrival
         var match = await writer.ReviewConnectionAsync(scene.Passage,candidates.Select(c => c.Memory).ToArray(),
             considerBehavior:candidates.Any(c => !c.Commitment), visibleBehavior:(reading,earlier,later) =>
                 reading.Visible(book.Book,run.State,scene,earlier,later) != null);
+        return ApplyMatch(book,run,scene,candidates,match);
+    }
+
+    internal static SavedRun RestoreConnection(PublishedBook book,SavedRun run,PassageConnection connection)
+    {
+        if (run.Moments[^1].Connections!=null) return run;
+        var scene=book.Scene(run.State.SceneId).At(run.State);
+        var candidates=ForReview(book,run,scene);
+        var source=candidates.FirstOrDefault(c=>c.Chapter==connection.EarlierChapter &&
+            c.Memory.Evidence==connection.Earlier);
+        if (source==null || !MemoryMatch.ValidQuote(scene.Passage,connection.Current) ||
+            connection.Relation=="behavior" != (connection.Behavior!=null)) return run;
+        var match=new MemoryMatch(source.Memory.Revision,connection.Relation,connection.Current)
+            {Behavior=connection.Behavior};
+        return ApplyMatch(book,run,scene,candidates,match);
+    }
+
+    private static SavedRun ApplyMatch(PublishedBook book,SavedRun run,Scene scene,
+        IReadOnlyList<LiteraryCandidate> candidates,MemoryMatch? match)
+    {
         var french = StoryEnvironment.French(book.Book);
         if (match?.Heading(french) is not { } heading ||
             candidates.FirstOrDefault(c => c.Memory.Revision == match.Revision) is not { } source ||

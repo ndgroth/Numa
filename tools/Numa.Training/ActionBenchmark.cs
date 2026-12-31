@@ -11,7 +11,7 @@ namespace Numa.Training;
 
 internal static class ActionBenchmark
 {
-    internal static async Task RunAsync(string books, string directory, bool autoMl, bool ollama)
+    internal static async Task RunAsync(string books, string directory, bool autoMl, bool llama)
     {
         Directory.CreateDirectory(directory);
         var examples = ActionExamples.Load(new BookCatalog(books));
@@ -38,16 +38,16 @@ internal static class ActionBenchmark
             methods.Add(name, Interpreter(tuned));
         }
 
-        using var services = ollama ? OllamaServices() : null;
+        using var services = llama ? LlamaServices() : null;
         if (services is not null)
-            methods.Add("ollama", services.GetRequiredService<ILocalActionInterpreter>());
+            methods.Add("llama", services.GetRequiredService<ILocalActionInterpreter>());
         var modelNames = methods.Keys.ToArray();
         var results = new List<Result>();
         await EvaluateAsync(validation[0], null); // Warm framework and story resolution before timing.
         foreach (var name in modelNames)
         {
             Console.WriteLine($"Evaluating {name}.");
-            foreach (var (row, index) in examples.Where(row => row.Split is "gold-rush" or "war-and-peace")
+            foreach (var (row, index) in examples.Where(row => row.Split is not ("train" or "validation"))
                          .Select((row, i) => (row, i + 1)))
             {
                 var elapsed = Stopwatch.StartNew();
@@ -142,7 +142,7 @@ internal static class ActionBenchmark
         return row.Expected is null ? "abstained" : "missed";
     }
 
-    private static ServiceProvider OllamaServices()
+    private static ServiceProvider LlamaServices()
     {
         var services = new ServiceCollection();
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
@@ -150,7 +150,7 @@ internal static class ActionBenchmark
             DisableDefaults = true, EnvironmentName = Environments.Development
         });
         services.AddSingleton<IHostEnvironment>(builder.Environment);
-        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        services.AddSingleton<IConfiguration>(_ => new ConfigurationBuilder().AddEnvironmentVariables().Build());
         services.AddLogging();
         services.AddStudioBookProcessing();
         return services.BuildServiceProvider();

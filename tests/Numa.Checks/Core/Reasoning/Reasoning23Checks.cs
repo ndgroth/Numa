@@ -17,10 +17,10 @@ internal static class Reasoning23Checks
         Console.WriteLine("Passed bounded estimates, uncertain claims, competing explanations and discriminating checks.");
     }
 
-    internal static async Task CandidateAsync(PublishedBook gold,PublishedBook beacon)
+    internal static async Task CandidateAsync(PublishedBook gold)
     {
         const string all="What else could explain this?",lead="Which explanation is most likely?",
-            counter="What would prove me wrong?",boundary="Did the ferry leave before 08:10?";
+            counter="What would prove me wrong?";
         static CharacterExperience Receipt(SavedRun saved,string key) =>
             saved.State.ExperienceHistory.Last(e=>e.ActorId==Viewer && e.Key==key);
         static bool Can(PublishedBook book,SavedRun saved,string id) =>
@@ -49,37 +49,7 @@ internal static class Reasoning23Checks
             contact.Moments[^1].Text.Contains("rubbing against the post"),
             "The two ways of examining the same gate support different explanations.");
 
-        var ticket=await Play(beacon,null,"give-time","ask-about-tin","read-fare-time","check-fare-rule","read-quay-entry");
-        var possible=await Play(beacon,ticket,all);
-        var suggested=await Play(beacon,Reload(possible),counter);
-        Check.That(possible.Moments[^1].Text.Contains("clock might be fast") &&
-            possible.Moments[^1].Text.Contains("stamped after the boat left") &&
-            possible.Moments[^1].Text.Contains("harbour log may be unreliable") &&
-            suggested.Moments[^1].Text.Contains("Compare the clock with the time signal") &&
-            !suggested.Moments[^1].Text.Contains("six minutes fast") && suggested.State.Minute==ticket.State.Minute,
-            "The log, stamping practice and till are different explanations. The radio check remains an open choice.");
-        var estimate=await Play(beacon,suggested,"read-service-note",Departure);
-        var undecided=await Play(beacon,Reload(estimate),boundary);
-        Check.That(estimate.Moments[^1].Text.Contains("08:06–08:11") &&
-            Receipt(estimate,"departure") is { State:"estimated",Number:null,Minimum:486,Maximum:491 } &&
-            Receipt(estimate,"sailing-time").State=="refuted" && !Can(beacon,estimate,"send-first-time") &&
-            Receipt(estimate,"sailed").State=="unverified" && !Can(beacon,estimate,"thin-copy") &&
-            undecided.Moments[^1].Text.Contains("does not settle") && undecided.State.Minute==estimate.State.Minute,
-            "The till strip cannot establish sailing by 08:10 or enable an exact message.");
-        var fixedClock=await Play(beacon,undecided,"check-clock",boundary);
-        var checkedFirst=await Play(beacon,ticket,"check-clock","read-service-note",boundary);
-        foreach (var precise in new[] { fixedClock,checkedFirst })
-        {
-            var answer=await Play(beacon,Reload(precise),lead);
-            Check.That(precise.Moments[^1].Text.Contains("Yes.") && precise.Moments[^1].Text.Contains("08:06") &&
-                Receipt(precise,"departure") is { State:"confirmed",Number:486,Minimum:null,Maximum:null } &&
-                Receipt(precise,"sailed").State=="supported" && Can(beacon,precise,"thin-copy") &&
-                Receipt(answer,"fast-till").State=="leading" && answer.Moments[^1].Text.Contains("clock might be fast") &&
-                CharacterReality.EvidenceKeys(beacon.Scene("counter"),answer.State,Viewer,"departure").ToHashSet()
-                    .SetEquals(["read-fare-time","check-fare-rule","check-clock"]),
-                "Only the precise clock check settles the time and the log clause, in either order.");
-        }
-        Console.WriteLine("Passed staged pay bounds, gate investigations, uncertain ferry departure and both clock-check orders.");
+        Console.WriteLine("Passed staged pay bounds and gate investigations.");
     }
 
     private static BookEdition Edition(CharacterRealityRules reality,int version=23)

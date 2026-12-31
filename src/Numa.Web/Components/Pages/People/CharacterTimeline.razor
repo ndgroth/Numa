@@ -13,24 +13,24 @@
         <ReaderIcon Name="@ReaderIconName.Account" /><span class="tool-label">Character profile</span>
     </button>
 </SectionContent>
-<dialog @ref="dialog" id="character-timeline" class="character-timeline" aria-labelledby="timeline-heading"
+<dialog @ref="dialog" id="character-timeline" class="character-timeline reader-tool-dialog navigation-panel" aria-labelledby="timeline-heading"
         @onclose="Closed" @oncancel:preventDefault="saving" closedby="@(saving ? "none" : "any")">
     @if (session != null)
     {
-        <header class="timeline-heading">
+        <header class="timeline-heading reader-tool-heading">
             <div>
-                <p class="edition">Developer tools · @View.BookTitle · Includes spoilers</p>
+                <p class="eyebrow">Developer tools · @View.BookTitle · Includes spoilers</p>
                 <h2 id="timeline-heading">Character profile</h2>
             </div>
             @if (snapshot != null)
             {
-                <button type="button" class="timeline-review-link" aria-pressed="@(section == Section.Review ? "true" : "false")"
+                <button type="button" class="timeline-review-link numa-tab" aria-pressed="@(section == Section.Review ? "true" : "false")"
                         disabled="@Working" @onclick="() => Show(Section.Review)">Review</button>
             }
-            <button type="button" class="timeline-close" aria-label="Close character profile" disabled="@saving" @onclick="Close">×</button>
+            <button type="button" class="timeline-close icon-button" aria-label="Close character profile" disabled="@saving" @onclick="Close">×</button>
             @if (snapshot is { } active)
             {
-                <div class="timeline-scope" role="group" aria-label="Profile scope">
+                <div class="timeline-scope numa-tabs" role="group" aria-label="Profile scope">
                     @foreach (var tab in Sections)
                     {
                         <button type="button" aria-pressed="@(section == tab ? "true" : "false")"
@@ -188,7 +188,7 @@
                         <span role="status">@(analysis != null ? $"Analysing chapter {chapter}…" : analysisNote)</span>
                         @if (hasEstimates)
                         {
-                            <span class="timeline-estimate-key">≈ Ollama estimate · Saved automatically to the shared baseline</span>
+                            <span class="timeline-estimate-key">≈ Llama estimate · Saved automatically to the shared baseline</span>
                         }
                         @if (analysis != null)
                         {
@@ -289,7 +289,8 @@
                         {
                             <p class="timeline-hint">Emotional reactions can fade within a chapter. Zoom in to inspect the minutes around an event.</p>
                         }
-                        <CharacteristicCurve Baseline="selected.Baseline" Reading="curve" Edits="Edits(selected)" Author="author"
+                        <CharacteristicCurve Baseline="selected.Baseline" Manuscript="selected.Manuscript"
+                                             Reading="curve" Edits="Edits(selected)" Author="author"
                                              First="data.Chapters[0]" Last="data.Chapters[^1]" Chapter="chapter" Minute="minute"
                                              Zoomed="Zoomed" Moved="Move" />
                         <div class="timeline-heading-row">
@@ -367,7 +368,8 @@
                                 {
                                     <button type="button" class="timeline-point" @onclick="() => GoTo(point.Chapter, point.Minute)">
                                         <b>Ch. @point.Chapter · +@point.Minute min · @CharacteristicCurve.Percent(point.Value, point)</b>
-                                        @if (point.Step) { <span>Sudden</span> }
+                                        @if (point.IsObservation && point.ThroughChapter == point.Chapter) { <span>Chapter observation</span> }
+                                        else if (point.Step) { <span>Sudden</span> }
                                         @if (selected.AuthorPoints.Contains(point)) { <span>Author baseline</span> }
                                         else if (selected.Edits.Contains(point))
                                         {
@@ -414,7 +416,7 @@
 </dialog>
 
 @code {
-    private RenderFragment TraitButton(ProfileTrack item) => @<button type="button" @key="item.Key"
+    private RenderFragment TraitButton(ProfileTrack item) => @<button type="button" class="numa-row" @key="item.Key"
         aria-pressed="@(item == track ? "true" : "false")" data-trait="@item.Key" @onclick="() => TraitChanged(item.Key)">
         <span>@item.Label</span>
         @if (HasPoints(item)) { <strong>@Rating(item)</strong> }

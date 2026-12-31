@@ -8,16 +8,25 @@ public sealed partial class StoryWriter
     public async Task<ReaderDetour?> ImagineDetourAsync(PublishedBook book, SavedRun save, string? request) =>
         (await ResolveOrImagineAsync(book, save, request, [])).Detour;
 
-    internal async Task<ReaderDetour?> NextChapterAsync(PublishedBook book, SavedRun save) =>
-        save.State.Branch is { Chapters.Count:>0, EndingRevision:null } && ReadingWorld.Position(save.State) < 0
-            ? (await ResolveOrImagineAsync(book,save,null,[],nextChapter:true)).Detour : null;
+    internal async Task<ReaderDetour?> NextChapterAsync(PublishedBook book, SavedRun save)
+    {
+        if (ReadingWorld.Position(save.State) >= 0) return null;
+        if (save.State.Branch is { Chapters.Count:>0, EndingRevision:null })
+            return (await ResolveOrImagineAsync(book,save,null,[],nextChapter:true)).Detour;
+        return save.Moments[^1].Detour?.Goal is { Episode: < ReaderDetours.MaximumEpisodes }
+            ? (await ResolveOrImagineAsync(book,save,null,[],nextEpisode:true)).Detour : null;
+    }
 
     internal async Task<(StoryAction? Action, ReaderDetour? Detour)> ResolveOrImagineAsync(PublishedBook book, SavedRun save,
-        string? request, IReadOnlyList<StoryAction> eligible, bool nextChapter = false,bool considerObservation = false)
+        string? request, IReadOnlyList<StoryAction> eligible, bool nextChapter = false,bool considerObservation = false,
+        bool nextEpisode = false)
     {
         var scene = book.Scene(save.State.SceneId).At(save.State);
         var freedom=ReaderIntentions.Freedom(save.State);
         if (!Enabled || KeepAuthored(scene) || scene.Ending || save.State.Branch?.EndingRevision is not null ||
+            !ReaderDetours.CanDevelop(book.Book,scene,save.State,nextEpisode) ||
+            nextChapter && book.Book.AuthorPolicy?.AlternativeEndings == false ||
+            save.Moments[^1].Detour is { } existing && !ReaderDetours.Authorized(book.Book,scene,save.State,existing) ||
             freedom == NarrativeFreedom.Faithful || nextChapter && freedom != NarrativeFreedom.Free) return default;
         progress?.Invoke(ReadingStage.CheckingKnowledge);
         var last = save.Moments[^1];
@@ -112,12 +121,21 @@ public sealed partial class StoryWriter
         var participants=allowDiscovery || observeRule ? scene.People.Where(p=>!CharacterReality.Masked(scene,save.State,p.Id))
             .Select(p=>new { p.Id,p.Name }).Take(12).ToArray() : null;
         var rhythm = NarrativeRhythm.For(book.Book,scene,save.State);
-        var transition = nextChapter ? "branch" : recollection ? "recollection" :
+        var transition = nextEpisode ? "alternative" : nextChapter ? "branch" : recollection ? "recollection" :
             last.Detour is null ? "side-scene" : "continuation";
         var permitIntention = !recollection && !nextChapter && ReaderDetours.CanProposeIntention(book,save,request,current);
+        var aim = (request != null || nextEpisode) && !nextChapter && !recollection
+            ? ReaderDetours.GoalFor(book,save) : null;
+        var previousGoal = last.Detour?.Goal;
+        if (nextEpisode && previousGoal == null || previousGoal != null &&
+            (aim == null || previousGoal.Episode >= ReaderDetours.MaximumEpisodes)) return default;
+        var route = aim == null ? null : new { aim.Purpose, previous = previousGoal?.Progress,
+            episode = (previousGoal?.Episode ?? 0) + 1, nextEpisode };
+        var interruptedPurpose = (request != null || nextEpisode) && !nextChapter && !recollection
+            ? ReaderDetours.InterruptedPurpose(book,save) : null;
         var focus = local && !recollection && !nextChapter ? FocusForNarration(book.Book,scene,save.State,cast) : null;
         var input = new { title = last.Detour?.Title ?? scene.Title, scene.ViewpointName, location = PhysicalLocation(last.Location),
-                sceneFocus = focus,
+                sceneFocus = focus, interruptedPurpose, route,
                 allowDiscovery,observeRule,passage,participants,basis,actor=allowDiscovery || observeRule ? scene.ViewpointId : null,
                 knownMechanisms=observeRule ? ReadingConcepts.Context(scene,save.State).Take(12).ToArray() : [],
                 threads=local ? EmergentThreads.Visible(book.Book,save.State).Take(4).Select(t=>new {t.ArcTitle,t.BeatTitle}).ToArray() : [],
@@ -128,7 +146,8 @@ public sealed partial class StoryWriter
                 evidence = ReaderDetours.Evidence(current),
                 remembered = ReadingWorld.Observations(scene,save.State,book.Book).Take(6).ToArray(),
                 activeCommitment = save.State.Branch?.Commitment,
-                permitDivergence = freedom == NarrativeFreedom.Free,
+                permitDivergence = freedom == NarrativeFreedom.Free && previousGoal == null &&
+                    book.Book.AuthorPolicy?.AlternativeEndings != false,
                 transition, rhythm, permitIntention,
                 localStyle = LiteraryReview.Profile(scene,save.State),
                 technique=NarrationPatterns.Context(book.Book,scene,save.State,baseline,"",rhythm.Pace),
@@ -161,10 +180,12 @@ public sealed partial class StoryWriter
             progress?.Invoke(attempt == 0 ? stage : ReadingStage.RevisingProse);
             var directions = recollection ? RecollectionDirections : instruction + VoiceDirection + SpeechDirections +
                 (focus == null ? "" : FocusDirections) +
+                (interruptedPurpose == null ? "" : AlternativeDirections) +
+                (route == null ? "" : EpisodeDirections) +
                 (allowDiscovery ? ConceptDirections : observeRule ? ObservationDirections : "") +
                 (permitIntention ? IntentionDirections : "");
             var result = await AskWritingAsync(StoryTask.Prose, directions + phrasing + correction, evidenceForDraft,
-                recollection ? 450 : nextChapter ? 2800 : 1600);
+                recollection ? 450 : nextChapter || nextEpisode ? 2800 : 1600);
             if (result is not { ValueKind: JsonValueKind.Object } json) return default;
             if (json.TryGetProperty("concept",out var concept))
             {
@@ -200,7 +221,18 @@ public sealed partial class StoryWriter
                     transition, input.style, input.technique, memory = memories[id-1] };
             }
             else candidate = ReadLocalScene(json,cast,save.State.Branch is not null,nextChapter,permitIntention);
-            if (candidate is null) return default;
+            if (candidate is null || interruptedPurpose != null && !UsesLocalWriting &&
+                candidate.Choices.Any(c => c.Next != null)) return default;
+            if (json.TryGetProperty("progress",out _))
+            {
+                if (aim == null || !Field(json,"progress",240,out var progressLine) ||
+                    ReaderDetours.AdvanceGoal(book,save,aim,candidate,progressLine) is not { } goal) return default;
+                candidate = candidate with { Goal=goal };
+            }
+            else if (previousGoal != null) return default;
+            // A provider cannot make a forbidden branch eligible by requesting
+            // a repair or by approving its own opening in a later review.
+            if (!ReaderDetours.Authorized(book.Book,scene,save.State,candidate)) return default;
             var consistency = CharacterConsistency.Prose(candidate.Passage, reference) ??
                 candidate.Choices.Select(choice => CharacterConsistency.Prose(choice.Outcome, reference))
                     .FirstOrDefault(problem => problem != null);
@@ -237,7 +269,7 @@ public sealed partial class StoryWriter
                     continue;
                 }
                 var context = new { request, baseline, physical, conditions, input.knownConnections, input.current, recent, scene.ViewpointName, scene.Capabilities, input.senses,
-                    transition, permitIntention, input.style, input.localStyle, input.rhythm, input.speakers, input.sceneFocus,
+                    transition, permitIntention, interruptedPurpose, route, input.style, input.localStyle, input.rhythm, input.speakers, input.sceneFocus,
                     input.peoplePresent, input.visibleReactions, input.known, input.situations, input.observed, input.eligibleActions, input.environment,
                     input.evidence, input.remembered, input.memories, input.activeCommitment, input.nextChapter, input.chapters, input.principles, input.threads, input.technique };
                 // A writer may describe a decision to remember something
@@ -252,12 +284,34 @@ public sealed partial class StoryWriter
                     comparison = match;
                 var reviewed = await ReviewDetourAsync(permitted,recollectionEvidence ?? context,cast,comparison);
                 if (reviewed is null && !recollection) return default;
-                if (reviewed is not null && (reviewed.Recollection || reviewed.Choices.Count > 0)) return (null, reviewed);
+                if (reviewed is not null && (reviewed.Recollection || reviewed.Choices.Count > 0) &&
+                    ReaderDetours.Authorized(book.Book,scene,save.State,reviewed)) return (null, reviewed);
                 correction = "\nThe earlier draft failed continuity review. Keep all established details intact. Omit unsupported additions and respect any active commitment.";
             }
         }
         return default;
     }
+
+    private const string AlternativeDirections = """
+
+        interruptedPurpose describes a previously established aim whose usual means are unavailable.
+        For this request write only the present encounter. Show the consequence for this viewpoint through
+        what they can perceive and do here. Keep the current location. Leave the alternative action available
+        to the reader. Never perform, promise or predict its result. Do not write future scenes, commitments
+        or nested next choices. The engine alone decides whether the alternative remains possible.
+        """;
+
+    private const string EpisodeDirections = """
+
+        route.purpose comes from an aim whose original path is blocked. If the reader asks to develop
+        another route over several scenes, or route.previous exists, write one substantial new scene here.
+        Develop the latest choice, loss and remaining goal through the viewpoint's own actions and observations.
+        Preserve the current location. Include a top-level "progress" quoting 8–240 characters from passage
+        that demonstrate a new development, plus one present, voluntary choice. Do not generate any next
+        scene, commitment, completed objective, invented access, or later outcome. No progress can change
+        a rule, possession, role or obligation. A further scene requires a fresh reader request.
+        For a short diversion with no ongoing route, omit progress.
+        """;
 
     private const string IntentionDirections = """
 
@@ -366,9 +420,12 @@ public sealed partial class StoryWriter
         var format = hasIntention ? IntentionReview + "\nFormat: {\"intention\":boolean,\"opening\":boolean,\"choices\":[boolean,...]}" :
             comparison != null ? ComparisonReview + "\nFormat: {\"compareChoice\":number,\"opening\":boolean,\"choices\":[boolean,...]}" :
             candidate.Recollection ? "" : "\nReturn {\"opening\":true,\"choices\":[true,false]} with the other requested verdicts where applicable.";
+        if (candidate.Goal != null)
+            format += "\nAlso return progress:true only if the reader requested this route and the cited new development " +
+                "respects the loss, earlier decisions and current place without completing any reserved action or granting a prerequisite.";
         var result = await AskWritingAsync(StoryTask.Reasoning, reviewDirections + reviewVoice + format, new
             {
-                context, candidate.Title, candidate.Location, candidate.Passage, comparison,
+            context, candidate.Title, candidate.Location, candidate.Passage, comparison, progress = candidate.Goal?.Progress,
                 dialogue = DialogueForReview(candidate.Passage,candidate.Speech,cast),
                 candidate.Additions, candidate.Chapter, choices = candidate.Choices.Select(ForReview)
             }, 850);
@@ -382,6 +439,11 @@ public sealed partial class StoryWriter
         var emptyAdditions = candidate.Additions == null && review.TryGetProperty("additions",out var field) &&
             field.ValueKind == JsonValueKind.Array && field.GetArrayLength() == 0;
         var verdictCount = (candidate.Additions != null || emptyAdditions ? 3 : 2) + (candidate.Chapter == null ? 0 : 1);
+        if (candidate.Goal != null)
+        {
+            if (!Approved(review,"progress")) return null;
+            verdictCount++;
+        }
         if (hasIntention && review.TryGetProperty("intention",out _)) verdictCount++;
         var compareChoice = 0;
         if (comparison != null && review.TryGetProperty("compareChoice",out var number))
@@ -416,7 +478,7 @@ public sealed partial class StoryWriter
         bool permitIntention)
     {
         if (!json.TryGetProperty("accepted", out var accepted) || accepted.ValueKind != JsonValueKind.True ||
-            json.EnumerateObject().Any(p => p.Name is not ("accepted" or "title" or "location" or "passage" or "choices" or "objectChanges" or "speech" or "additions" or "chapter")) ||
+            json.EnumerateObject().Any(p => p.Name is not ("accepted" or "title" or "location" or "passage" or "choices" or "objectChanges" or "speech" or "additions" or "chapter" or "progress")) ||
             !Field(json, "title", 100, out var title) || !Field(json, "location", 120, out var location) || !Field(json, "passage", 2400, out var passage) ||
             !TrySpokenLines(json,passage,cast,out var speech) ||
             !json.TryGetProperty("choices",out var choices) || ReadChoices(choices,cast,independent,1,permitIntention) is not { } actions ||

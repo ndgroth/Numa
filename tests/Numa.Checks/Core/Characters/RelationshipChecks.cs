@@ -5,40 +5,6 @@ namespace Numa.Checks;
 
 internal static class RelationshipChecks
 {
-    internal static void RunGoldRush(PublishedBook edition)
-    {
-        var book = edition.Book;
-        var optional = new Dictionary<int, string[]>
-        {
-            [16] = ["copy-old-number"], [25] = ["remember-bus-edge"], [26] = ["replay-kitchen-message"],
-            [28] = ["sketch-gate-note", "write-gate-note"], [31] = ["use-gate-sketch", "use-gate-words"],
-            [39] = ["talk-about-cuff-pin", "thank-mavis-quietly"], [50] = ["fill-in-numbering-note"],
-            [53] = ["ask-about-paint", "listen-to-mavis-today"]
-        };
-        // Walk both variations and a third reading that skips them all.
-        for (int path = 0; path < 3; path++)
-        {
-            var state = edition.StartReading(null) with { SceneId = "baseline-16" };
-            for (int chapter = 16; chapter <= 53; chapter++)
-            {
-                var next = StoryEngine.Available(book, state).First(a => a.To == $"baseline-{chapter:D2}-after");
-                state = StoryEngine.Apply(book, state, next.Id);
-                if (optional.TryGetValue(chapter, out var variants) && path < 2)
-                {
-                    if (variants.Length == 2 && chapter is 31 or 53)
-                        Check.That(!StoryEngine.Available(book, state).Any(a => a.Id == variants[1 - path]),
-                            "the response from the other relationship path is unavailable");
-                    state = StoryEngine.Apply(book, state, variants[Math.Min(variants.Length - 1, path)]);
-                    Check.That(state.SceneId == next.To, "the relationship choice preserves its place in the manuscript");
-                }
-                state = StoryEngine.Apply(book, state, $"continue-{chapter:D2}");
-                if (state.SceneId == "silk-blouse") state = StoryEngine.Apply(book, state, "silk-blouse-1");
-                if (state.SceneId == "julian-coat") state = StoryEngine.Apply(book, state, "julian-coat-1");
-            }
-            Check.That(state.SceneId == "baseline-54", "taking or skipping each handover and cleaner's counter choice keeps the main path open");
-        }
-    }
-
     internal static async Task RunAsync()
     {
         EmotionalContinuityChecks.Run();

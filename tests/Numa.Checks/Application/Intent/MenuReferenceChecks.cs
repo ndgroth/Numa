@@ -7,12 +7,12 @@ internal static class MenuReferenceChecks
 {
     internal static async Task RunAsync()
     {
-        var catalog = new BookCatalog(Program.LatestBookPath("gold-rush"));
+        var catalog = new BookCatalog(Program.LatestBookPath(Program.NikaId));
         using var provider = new ProviderStub();
         using var http = new HttpClient(provider);
         var (writer, menus) = ProviderStub.Services(http, true);
         var reader = new ReaderLibrary(catalog, new MemoryStore(), new TestIdentity("reader-a", registered:true),writer,menus);
-        var opening = await reader.StartAsync("gold-rush");
+        var opening = await reader.StartAsync(Program.NikaId);
         var max = opening.Personas.Single(p => p.Name == "Max");
         var view = await reader.ChoosePersonaAsync(opening.Id,opening.Revision,max.ActionId,opening.SubmissionId);
         foreach (var (position, phrase) in new (int, string)[]

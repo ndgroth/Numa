@@ -50,9 +50,7 @@ public static partial class ProfileAnalysis
 
     private readonly record struct Finding(string Trait, int Value, bool Gradual = false, bool Local = false)
     {
-        internal bool Temporary => Local || Trait is "pain" or "energy" or "anger" or "fear" or "happiness" or
-            "grief" or "excitement" or "shame" or "anxiety" or "relief" or "amusement" or "embarrassment" or "attention" or
-            "hope" or "remorse";
+        internal bool Temporary => Local || ProfileCharacteristic.IsMomentary(Trait);
     }
 
     private static void AddPassage(Scene scene, Roles roles, List<ProfilePoint> points, CancellationToken token)
@@ -102,7 +100,11 @@ public static partial class ProfileAnalysis
                 var evidence = (reading.Exact ? "Stated value" : "Passage estimate") +
                     (ordered ? " · estimated timing" : "") + " · " + quote;
                 points.Add(new(actor, to, finding.Trait, scene.Chapter, minute, finding.Value,
-                    acute || !finding.Gradual, evidence, route, finding.Temporary ? scene.Chapter : null));
+                    acute || !finding.Gradual, evidence, route, finding.Temporary ? scene.Chapter : null)
+                {
+                    IsObservation = (finding.Local || finding.Gradual) && !acute &&
+                        !reading.Match.Groups["change"].Value.Equals("suddenly", StringComparison.OrdinalIgnoreCase)
+                });
             }
         }
     }

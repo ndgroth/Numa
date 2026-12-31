@@ -24,7 +24,7 @@
                 <button type="button" class="icon-button" autofocus aria-label="Close personal notes" @onclick="Close">×</button>
             </header>
             <p class="desk-note">Private to this reading. Characters cannot see your notes.</p>
-            <div class="personal-tabs" role="group" aria-label="Personal notes">
+            <div class="personal-tabs numa-tabs" role="group" aria-label="Personal notes">
                 @foreach (var tab in Enum.GetValues<NoteTab>())
                 {
                     <button type="button" aria-pressed="@(tab == panel ? "true" : "false")" disabled="@(busy || editor.Target != null)"
@@ -33,6 +33,12 @@
             </div>
             @if (error is not null) { <p class="feedback" role="alert">@error</p> }
             @if (notice is not null) { <p class="desk-note" role="status">@notice</p> }
+            @if (reminder is { } recalled && panel==NoteTab.New && editor.Target==null)
+            {
+                <p class="desk-note">A detail from an earlier passage has appeared again.</p>
+                <button type="button" class="button button-secondary" disabled="@busy"
+                    @onclick="()=>ShowTheories(recalled)">Revisit my theory</button>
+            }
             @if (panel == NoteTab.New)
             {
                 @if (editor.Target is null && anchors.Count == 0)
@@ -123,6 +129,8 @@
                 @foreach (var mark in marks.Take(ReaderLibrary.MarksPerPage))
                 {
                     var selection = selections[mark.Id];
+                    if (mark.Kind==PersonalMarkKind.Theory && !ReaderLibrary.VisibleTheory(View,mark,SourceSegment,context.Seen))
+                        continue;
                     <article @key="mark.Id" class="personal-mark">
                         <small>@SourceLabel(mark.Turn, selection.Source) · @KindLabel(mark.Kind)</small>
                         @if (mark.Subject.Length > 0) { <h3>@mark.Subject</h3> }
@@ -135,6 +143,17 @@
                             <p class="desk-note">Read on to see the marked words again.</p>
                         }
                         @if (mark.Body.Length > 0) { <p class="personal-body">@mark.Body</p> }
+                        @if (mark.Kind==PersonalMarkKind.Theory && Library.CanReviewTheories && selection.Complete)
+                        {
+                            <button type="button" class="button button-secondary" disabled="@busy"
+                                    aria-expanded="@(thread?.Id==mark.Id ? "true" : "false")"
+                                    @onclick="()=>ReviewTheory(mark)">@(thread?.Id==mark.Id ? "Hide evidence" : "Review evidence")</button>
+                            @if (thread?.Id==mark.Id)
+                            {
+                                <TheoryEvidencePanel @key="mark.Id" Review="thread" Anchors="theoryAnchors"
+                                    Edit="ChangeThread" Busy="busy" Ended="View.Ended" />
+                            }
+                        }
                         <div class="personal-actions">
                             @if (removing == mark.Id)
                             {
@@ -229,6 +248,10 @@
                             <div class="personal-actions">
                                 <button type="button" @ref="resultButtons[slot]" @onclick="() => ReadAround(hit.Turn, hit.Start, hit.End, hit)">Read passage</button>
                                 <button type="button" @onclick="() => Annotate(hit)">Annotate match</button>
+                                @if (Library.CanReviewTheories)
+                                {
+                                    <button type="button" disabled="@busy" @onclick="()=>LinkSearch(hit)">Link to a theory</button>
+                                }
                                 @if (CanJump(hit.Turn, hit.Start))
                                 {
                                     <button type="button" @onclick="() => Jump(hit.Start)">Go to page</button>
@@ -319,6 +342,9 @@
     private string Key => $"{View.Id:N}/{View.Revision}/{SourceSegment}";
     private int Current => View.History.Count - 1;
     private readonly List<ReadingExcerpt> anchors = [];
+    private readonly List<ReadingExcerpt> theoryAnchors=[];
+    private TheoryReview? thread;
+    private PersonalMark? reminder;
     private readonly PersonalNoteEditor editor = new();
     private PersonalNoteEditor.Draft Draft => editor.Active;
     private int noteOffset;
@@ -425,7 +451,15 @@
             anchors.Add(new(Current, page.First, page.Last, string.Join("\n\n", words.Select(b => b.Text))));
         }
         anchors.AddRange(visible.Where(b => b.Start < page.End && b.End > page.Start));
+        theoryAnchors.Clear();
+        theoryAnchors.AddRange(anchors);
         editor.Reset(page.First >= 0);
+        if (page.Requested=="Theories")
+        {
+            await ShowTheories();
+            present=true;
+            return;
+        }
         if (page.Requested == "Remember" && page.End > page.Start && page.Seen >= page.End)
         {
             var start = page.First >= page.Start && page.Last <= page.End ? page.First : page.Start;
@@ -445,6 +479,16 @@
         }
         await Switch(Enum.TryParse<NoteTab>(page.Requested, out var requested) ? requested : NoteTab.New);
         present = true;
+        if (panel==NoteTab.New && Library.CanReviewTheories && Current>0)
+        {
+            try
+            {
+                var match=await Library.TheoryReminderAsync(View,SourceSegment,page.Seen,anchors,lifetime.Token);
+                if (ReferenceEquals(context,page) && key==Key) reminder=match;
+            }
+            catch (Exception ex) when (ex is DbException or InvalidOperationException or OperationCanceledException or
+                System.Text.Json.JsonException or TimeoutException) { }
+        }
     }
 
     private async Task Switch(NoteTab next)
@@ -471,6 +515,9 @@
     private void Clear()
     {
         context = null;
+        reminder=null;
+        thread=null;
+        theoryAnchors.Clear();
         editor.Reset(false);
         noteQuery = appliedQuery = filter = "";
         noteOffset = 0;
@@ -523,6 +570,7 @@
     private async Task LoadNotes(int offset)
     {
         if (context is not { } page) return;
+        thread=null;
         var key = Key;
         var reading = View.Id;
         var queryText = appliedQuery;
@@ -563,6 +611,69 @@
         editor.Annotate(hit);
         targetSelection = search!.Describe(editor.Target!);
         ShowEditor();
+    }
+
+    private async Task ShowTheories(PersonalMark? suggested=null)
+    {
+        filter=nameof(PersonalMarkKind.Theory);
+        noteOffset=0;
+        noteQuery=appliedQuery="";
+        await Switch(NoteTab.Saved);
+        if (suggested!=null && marks.Any(m=>m.Id==suggested.Id)) await ReviewTheory(suggested);
+    }
+
+    private async Task LinkSearch(PassageMatch hit)
+    {
+        if (context==null || busy) return;
+        var excerpts=AnnotationText.Read(View,hit.Turn,SourceSegment,context.Seen,hit.Start,hit.End).ToArray();
+        if (excerpts.Length==0) return;
+        theoryAnchors.Clear();
+        theoryAnchors.AddRange(excerpts);
+        theoryAnchors.AddRange(anchors);
+        await ShowTheories();
+        if (error==null) notice="Open a theory to link this search result.";
+    }
+
+    private async Task ReviewTheory(PersonalMark mark)
+    {
+        if (busy || context is not {} page) return;
+        if (thread?.Id==mark.Id) {thread=null; return;}
+        busy=true;
+        error=notice=null;
+        try
+        {
+            var result=await Library.ReviewTheoryAsync(View,mark.Id,SourceSegment,page.Seen,lifetime.Token);
+            if (ReferenceEquals(page,context)) thread=result;
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is InvalidOperationException or DbException or System.Text.Json.JsonException or TimeoutException)
+        {
+            error="This theory could not be opened. Check the original passage and try again.";
+        }
+        finally { busy=false; }
+    }
+
+    private async Task ChangeThread(TheoryEdit edit)
+    {
+        if (busy || context is not {} page || thread is not {} current) return;
+        busy=true;
+        error=notice=null;
+        try
+        {
+            var updated=await Library.EditTheoryAsync(View,current.Id,current.Version,SourceSegment,page.Seen,edit,
+                theoryAnchors.ElementAtOrDefault(edit.Index),lifetime.Token);
+            if (!ReferenceEquals(page,context)) return;
+            thread=updated;
+            marks=marks.Select(m=>m.Id==updated.Id ? m with {Body=updated.Idea} : m).ToArray();
+            notice="Your private theory was updated.";
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is InvalidOperationException or DbException or ArgumentException or
+            System.Text.Json.JsonException or TimeoutException)
+        {
+            error=ex is ArgumentException ? ex.Message : "The theory could not be updated. Reopen it and try again.";
+        }
+        finally { busy=false; }
     }
 
     private void ShowEditor()

@@ -1,5 +1,6 @@
 using System.Net.Http.Headers;
 using System.Text.Json;
+using Numa.Intelligence;
 
 namespace Numa.Web.Services;
 
@@ -16,7 +17,16 @@ public sealed partial class OpenRouterImages
         if (creditAccess?.Current is not { } authorization || creditStore is null || config is null || cache is not IPaidImageCache paidCache)
             throw new AiCreditsException("An approved AI spending limit is required to illustrate an upload.");
         var hash = RequestHash($"paid-upload/{authorization.Operation:N}/{scope}",UploadModel,brief,null,aspectRatio,references);
-        return paidCache.GetOrCreatePaidImageAsync(hash,RenderAsync,token);
+        int? charge = null;
+        return StoreAsync();
+
+        async Task<CandidateImage> StoreAsync()
+        {
+            // The cache commits payment and image together. A hit never invokes RenderAsync.
+            var image = await paidCache.GetOrCreatePaidImageAsync(hash,RenderAsync,token);
+            if (charge is int settled && !image.Reused) AiExecutionUsage.Record(null, null, settled);
+            return image;
+        }
 
         async Task<PaidImage> RenderAsync(CancellationToken ct)
         {
@@ -32,11 +42,14 @@ public sealed partial class OpenRouterImages
                 var (image,generationId) = await GenerateCoreAsync(UploadModel,key,brief,null,aspectRatio,references,UploadProvider,ct,minimumSize);
                 if (image.CostUsd is not decimal actual || actual > quote)
                     throw new AiCreditsException("OpenRouter did not report an illustration cost within the quoted price. No AI credits were charged for this sheet.");
-                return new(image,authorization.Owner,reservation,AiCreditAccess.PriceCents(actual,rate),generationId);
+                var paid = new PaidImage(image,authorization.Owner,reservation,AiCreditAccess.PriceCents(actual,rate),generationId);
+                charge = paid.ChargedCents;
+                return paid;
             }
             catch
             {
                 await creditStore.SettleAiCreditsAsync(reservation,0,null,null);
+                AiExecutionUsage.Record(null, null, 0);
                 throw;
             }
         }

@@ -8,6 +8,7 @@ internal static class ManuscriptSoundRuleChecks
     internal static void Run()
     {
         CheckActionEvidence();
+        PhysicalSoundChecks.Run();
         var directory = Directory.CreateTempSubdirectory("numa-detection-");
         try
         {

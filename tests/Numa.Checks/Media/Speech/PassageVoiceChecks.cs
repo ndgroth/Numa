@@ -12,7 +12,7 @@ internal static class PassageVoiceChecks
     {
         await CheckProfilesAsync();
         await CheckEvidenceAsync();
-        if (catalog.Latest.FirstOrDefault(b => b.Book.Id=="gold-rush") is { } gold &&
+        if (catalog.Latest.FirstOrDefault(b => b.Book.Id==Program.NikaId) is { } gold &&
             gold.Book.Scenes.Any(s => s.NarratedQuotes is { Count:>0 }))
         {
             IReadOnlyList<PassageBlock> Account(int chapter)
@@ -48,7 +48,7 @@ internal static class PassageVoiceChecks
                 }
             }
         }
-        foreach (var book in catalog.Latest.Where(b => b.Book.FormatVersion < 5 && b.Book.Id is "tom-sawyer" or "war-and-peace"))
+        foreach (var book in catalog.Latest.Where(b => b.Book.FormatVersion < 5 && b.Book.Id == "tom-sawyer"))
         {
             var blocks = Opening(book, "as-source-narrator");
             var speakers = blocks.Where(b => b.Speaker != null).GroupBy(b => b.Speaker!).ToDictionary(g => g.Key);
@@ -59,12 +59,9 @@ internal static class PassageVoiceChecks
                 blocks.Where(b => b.Speaker == null).All(b => b.Voice == b.Narrator && b.VoicedLength == 0) &&
                 blocks.Where(b => b.Speaker != null).All(b => b.VoicedLength > 0 && b.Voice != b.Narrator),
                 "attributed speech is separated from neutral narration in legacy editions");
-            if (book.Book.Id == "tom-sawyer")
-            {
-                Check.That(Directions(speakers["Tom Sawyer"].First()) is { Range:"masculine", Age:"child", Locale:"en" } &&
-                    Directions(speakers["Aunt Polly"].First()).Range == "feminine",
-                    "the public descriptions establish an adult relative's range and a schoolboy's range and age");
-            }
+            Check.That(Directions(speakers["Tom Sawyer"].First()) is { Range:"masculine", Age:"child", Locale:"en" } &&
+                Directions(speakers["Aunt Polly"].First()).Range == "feminine",
+                "the public descriptions establish an adult relative's range and a schoolboy's range and age");
         }
         Check.That(ReadingVoice.Infer("A visitor at the gate.") == new ReadingVoice() &&
             ReadingVoice.Infer("A woman. He crosses the room.").Range == "unknown" &&

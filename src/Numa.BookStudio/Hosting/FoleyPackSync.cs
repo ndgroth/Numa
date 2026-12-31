@@ -12,12 +12,12 @@ public sealed class FoleyPackSync(IServiceProvider services, ILogger<FoleyPackSy
 
     private volatile FoleyPackIndex? databaseIndex;
     public FoleyPackIndex? DatabaseIndex => databaseIndex;
-    public bool CanSearchByMeaning => databaseIndex != null && services.GetService<IStoryMemoryRanker>() is OllamaMemoryRanker;
+    public bool CanSearchByMeaning => databaseIndex != null && services.GetService<IStoryMemoryRanker>() is LlamaMemoryRanker;
 
     internal async Task<IReadOnlyList<FoleyPackClip>?> ByMeaningAsync(string query,
         IEnumerable<FoleyPackClip> candidates, CancellationToken token)
     {
-        if (services.GetService<IStoryMemoryRanker>() is not OllamaMemoryRanker ranker) return null;
+        if (services.GetService<IStoryMemoryRanker>() is not LlamaMemoryRanker ranker) return null;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(6));
         try { return await ranker.SearchFoleyAsync(query, candidates, timeout.Token); }
@@ -50,7 +50,7 @@ public sealed class FoleyPackSync(IServiceProvider services, ILogger<FoleyPackSy
             $"{shared:N0} shared and {saved.Clips.Count - shared:N0} local only.";
         log.LogInformation("Foley sync added {Added} recordings. Total {Total}, shared {Shared}.",
             added, saved.Clips.Count, shared);
-        if (shared > 0 && services.GetService<IStoryMemoryRanker>() is OllamaMemoryRanker ranker)
+        if (shared > 0 && services.GetService<IStoryMemoryRanker>() is LlamaMemoryRanker ranker)
         {
             try
             {

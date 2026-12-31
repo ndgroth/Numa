@@ -231,8 +231,8 @@ public sealed partial class SourceOpportunities(IStoryProvider provider)
     private static bool IsValid(ChapterInput c,ChapterOpportunity o) => o.Chapter==c.Chapter &&
         c.Samples.Any(p=>p.Id==o.Anchor && p.End==o.ReviewThrough &&
             (c.Priority == null || o.InterventionQuote == null || p.Text.Contains(o.InterventionQuote,StringComparison.Ordinal)))
-        && o.Label is { Length:>0 and <=160 } && o.Outcome is { Length:>0 and <=900 } && o.Memory is { Length:>0 and <=400 }
-        && o.Recall is { Length:>0 and <=600 } && StudioSource.Short(o.Ambience, 60);
+        && StudioSource.Prose(o.Label,160) && StudioSource.Prose(o.Outcome,900) && StudioSource.Prose(o.Memory,400)
+        && StudioSource.Prose(o.Recall,600) && StudioSource.Short(o.Ambience, 60);
 
     public static void Bind(string directory, ImportedBook source, IReadOnlyList<ChapterOpportunity> opportunities,
         StudioDraft? draft = null)

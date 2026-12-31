@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Logging;
 using Numa.BookStudio;
 using Numa.Core;
+using Numa.Web.Services;
 
 namespace Numa.Checks;
 
@@ -16,6 +17,7 @@ internal static class PublicationReadinessChecks
         try
         {
             await CheckDirectoryCommitAsync(root);
+            await CheckEditorialFilesAsync(root);
             var input = Path.Combine(root.FullName, "crossing.md");
             await File.WriteAllTextAsync(input, """
                 # The crossing
@@ -146,6 +148,42 @@ internal static class PublicationReadinessChecks
         Check.That(!Directory.Exists(stage) && await File.ReadAllTextAsync(Path.Combine(existing, "item.txt")) == "existing" &&
             await File.ReadAllTextAsync(Path.Combine(destination, "item.txt")) == "ready",
             "a brief file handle leaves a single, complete package after the directory rename");
+    }
+
+    private static async Task CheckEditorialFilesAsync(DirectoryInfo root)
+    {
+        var project = root.CreateSubdirectory("Project");
+        var edition = project.CreateSubdirectory("Publication");
+        var source = Path.Combine(project.FullName, "manuscript.md");
+        var reference = Path.Combine(edition.FullName, "references.json");
+        var text = "The crossing"u8.ToArray();
+        await File.WriteAllBytesAsync(source, text);
+        await File.WriteAllTextAsync(Path.Combine(project.CreateSubdirectory("Cast").FullName, "index.md"), "Ada");
+        var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(text));
+        await File.WriteAllTextAsync(reference, JsonSerializer.Serialize(new
+            { manuscript = new { path = "manuscript.md", sha256 = hash } }));
+        Task<IReadOnlyDictionary<string, byte[]>> Read() =>
+            PostgresReadingStore.ReadEditorialSnapshotAsync(edition.FullName, project.FullName, default);
+        var snapshot = await Read();
+        Check.That(snapshot["manuscript.md"].SequenceEqual(text) && snapshot.ContainsKey("cast.md"),
+            "snapshot the registered manuscript and cast index from the project root");
+        await File.WriteAllTextAsync(source, "A later revision.");
+        await Check.ThrowsAsync<InvalidDataException>(() => Read(), "a changed manuscript cannot replace a reviewed snapshot");
+        var legacy = project.CreateSubdirectory("output");
+        await File.WriteAllBytesAsync(Path.Combine(legacy.FullName, "Old title.md"), text);
+        await File.WriteAllTextAsync(reference, """{"manuscript":{"path":"output/Old%20title.md"}}""");
+        Check.That((await Read())["manuscript.md"].SequenceEqual(text), "older output-folder references still resolve");
+
+        var report = Path.Combine(edition.FullName, "adaptation.json");
+        using (var stream = File.Create(report)) stream.SetLength(8 * 1024 * 1024 + 1);
+        void Validate(string key) => PostgresReadingStore.CheckEditorialInput(new FileInfo(report), key);
+        Validate("authoring/adaptation.json");
+        Validate("authoring/playtest.json");
+        Check.Throws<InvalidDataException>(() => Validate("authoring/cast/adaptation.json"),
+            "a matching leaf name does not raise the cast file limit");
+        using (var stream = File.Create(report)) stream.SetLength(32 * 1024 * 1024 + 1);
+        Check.Throws<InvalidDataException>(() => Validate("authoring/adaptation.json"),
+            "full adaptations still have a hard size limit");
     }
 
     private static void CheckRouteReview()

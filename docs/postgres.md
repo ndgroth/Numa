@@ -42,13 +42,17 @@ CREATE SCHEMA numa_reader AUTHORIZATION numa_reader_app;
 
 Use `numa_reader_test` or `numa_reader_prod` in place of the development database throughout the examples for those environments, including the guard. Use distinct instances and credentials across environments when needed. Grant no role memberships to the application login, including predefined monitoring or data-reader roles. On a shared server the administrator can restrict this **new login** to the Numa database and application host in the server’s authentication policy before broader permissive rules. This avoids changing grants on other databases. [PostgreSQL host authentication](https://www.postgresql.org/docs/current/auth-pg-hba-conf.html)
 
+## Background predictions
+
+The reader and review workers share [prediction storage](prediction-training.md) under `numa_reader`. The service creates its tables on first use. Three global tables hold numeric training batches, model versions and the active version with a training lease. The separate `reading_prediction_models` table links each private model to `readings.id` and deletes it with the reading. The reader estimate combines eligible contributions from the same owner's other readings. No pgvector extension is needed for prediction.
+
 ## Story memory vectors
 
 The Windows launcher enables pgvector in the dedicated Numa database when its PostgreSQL installation provides the extension. The Compose image includes it and runs the same provisioning SQL on first initialization. For an existing Compose volume or a separately managed Numa database, install pgvector on the database server, then run [memory-vectors.sql](../infra/postgres/memory-vectors.sql) as the dedicated database administrator. The script installs into the administrator-owned `numa_vector` schema and grants the application login usage. An existing installation can also serve the app if its extension schema is readable by the app and denies it CREATE. [pgvector installation](https://github.com/pgvector/pgvector#installation)
 
 When semantic recall is enabled, the reader and Book Studio use the dedicated database to cache candidate embeddings and rank eligible memories by cosine distance. The index stores an embedding, a content hash and the embedding model digest. Request text and journal prose stay out of the index. Entries expire after seven days and are pruned in batches on new writes. If pgvector is unavailable, the ranker scores the same candidates in process. [Story recall settings](evolving-concepts.md#literary-feedback-and-memory)
 
-After building Numa, run `--memory-experience --postgres` with the [checks executable](memory-retrieval-benchmark.md#reproduce) to verify vector reuse, eligible-candidate filtering and a Nika reading against the local Numa database.
+After building Numa, run `--memory-experience --postgres` with the [checks executable](memory-retrieval-benchmark.md#reproduce) to verify vector reuse, expiry and eligible-candidate filtering using independent test records in the dedicated Numa database.
 
 ## Runtime checks and concurrent saves
 

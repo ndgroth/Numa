@@ -108,7 +108,7 @@ public static partial class ProfileTimeline
         int revision)
     {
         if (revision > 0 && revision <= state.Turns.Count &&
-            state.Turns[revision - 1].ObserverOutlooks?.FirstOrDefault(o =>
+            AssessedTurn(book, state, revision - 1).ObserverOutlooks?.FirstOrDefault(o =>
                 o is { Attention: >= 0 and <= 100, Goodwill: >= -100 and <= 100 } &&
                 o.ObserverId == observerId && o.ActorId == actorId) is { } saved) return saved;
         // Legacy histories did not record the listener's outlook. Do not

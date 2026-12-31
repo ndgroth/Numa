@@ -67,7 +67,7 @@ public sealed partial class PostgresReadingStore
     private static async Task StoreTeasersAsync(NpgsqlConnection connection, NpgsqlTransaction tx,
         string folder, EditionTeaser teaser, CancellationToken token, byte[]? manifest = null)
     {
-        var files = TeaserMedia.Files(teaser.Frames).ToArray();
+        var files = TeaserMedia.Files(teaser.Frames, teaser.Intro).ToArray();
         await using var clear = new NpgsqlCommand("""
             DELETE FROM numa_reader.book_files
             WHERE book_id=$1 AND edition=$2 AND kind='teaser' AND name <> ALL($3)
@@ -103,11 +103,22 @@ public sealed partial class PostgresReadingStore
         }
     }
 
-    public async Task<byte[]?> EditionTeaserMediaAsync(string id, string edition, int index, string hash, bool video, CancellationToken token)
+    public Task<byte[]?> EditionTeaserMediaAsync(string id, string edition, int index, string hash, bool video, CancellationToken token)
     {
-        if (index is < 1 or > ShopPreviewPackage.MaxScenes) return null;
+        if (index is < 1 or > ShopPreviewPackage.MaxScenes) return Task.FromResult<byte[]?>(null);
         var extension = video ? "mp4" : "jpg";
-        var bytes = await EditionFileAsync(id, edition, "teaser", $"scene-{index}.{extension}", token);
+        return ReadTeaserMediaAsync(id, edition, $"scene-{index}.{extension}", hash, token);
+    }
+
+    public Task<byte[]?> EditionTeaserTrackAsync(string id, string edition, string name, string hash, CancellationToken token) =>
+        TeaserIntro.TrackNames.Contains(name)
+            ? ReadTeaserMediaAsync(id, edition, name, hash, token)
+            : Task.FromResult<byte[]?>(null);
+
+    private async Task<byte[]?> ReadTeaserMediaAsync(string id, string edition, string name, string hash, CancellationToken token)
+    {
+        if (hash.Length != 64 || !hash.All(Uri.IsHexDigit)) return null;
+        var bytes = await EditionFileAsync(id, edition, "teaser", name, token);
         return bytes != null && Convert.ToHexString(SHA256.HashData(bytes)).Equals(hash, StringComparison.OrdinalIgnoreCase)
             ? bytes : null;
     }

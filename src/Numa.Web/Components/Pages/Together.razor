@@ -1,6 +1,7 @@
 @page "/together/{Id:guid}"
 @using Numa.Core
 @inject SharedLibrary Shared
+@inject IJSRuntime JS
 @inject NavigationManager Navigation
 @implements IDisposable
 
@@ -134,6 +135,8 @@
             }
             @ScreenLink
         </details>
+        <SharedCoordinationPanel @key="(Id,view.Reader,view.Seat)" Reading="shown" Online="online"
+                                 Busy="busy" Submit="command=>Coordinate(shown,command)" />
         <div class="pair-progress" aria-live="polite">
             <div><strong>You</strong><progress aria-label="Your page" value="@(view.Me.Page + 1)" max="@view.PageCount"></progress>
                 <span>@Progress(view.Me.Page, view.Me.Ready)</span></div>
@@ -141,12 +144,19 @@
             {
                 var name = view.Book.Roles[other.Seat];
                 <div @key="other.Seat"><strong>@name</strong><progress aria-label="@($"{name}’s page")" value="@(other.Page + 1)" max="@view.PageCount"></progress>
-                    <span>@(online is null || online.Contains(other.Seat) ? "" : "Away · ")@Progress(other.Page, other.Ready)</span></div>
+                    <span>@(online is null || online.Contains(other.Seat) ? "" : "Away · ")@(other.Returning ? "Catching up" : Progress(other.Page, other.Ready))</span></div>
             }
         </div>
         <numa-shared-page @key="(Id, view.Seat, view.Section, view.Me.Page)">
             <article class="pair-text" tabindex="-1" aria-label="@($"{view.Title}, page {view.Me.Page + 1} of {view.PageCount}")" aria-live="polite" @ref="passage">
-                <SharedPassage Text="@view.Passage" Speech="@view.Speech" />
+                <SharedPassage Text="@view.Passage" Speech="@view.Speech" Prepared="view.Prepared" />
+                @if (view.Me.Page==0 && view.History.LastOrDefault()?.FirstPage is { } prior)
+                {
+                    @foreach (var observation in view.Observations.Where(item=>item.Section==prior.Section))
+                    {
+                        <p class="shared-observation">@observation.Text</p>
+                    }
+                }
             </article>
             <SharedScreens />
             <div class="pair-turn">
@@ -182,21 +192,26 @@
                 {
                     <button class="button button-primary" disabled="@busy" data-next-shared-page="@(!view.Synchronized && view.Me.Page + 1 < view.PageCount ? "" : null)"
                             @onclick="() => Move(shown, SharedMove.Next)">@(view.Me.Page + 1 == view.PageCount ? "Continue" : view.Synchronized ? "Ready to turn" : "Next page") →</button>
+                    @if (view.Coordination is {CanReadOn:true,Readers:>1})
+                    {
+                        <button class="button button-secondary" disabled="@busy" @onclick="() => Move(shown, SharedMove.ReadOn)">Read ahead one section</button>
+                        <small>Everyone else keeps their place. There’s no group decision on this page.</small>
+                    }
                 }
                 else { <p role="status">Waiting for @WaitingReaders to decide.</p> }
             </div>
         </numa-shared-page>
         <section class="pair-tools" data-panel="@panel" aria-label="Shared reading tools">
-            <div class="book-actions">
-                <button class="text-link" title="Revisit earlier pages and choices" aria-pressed="@Pressed(Panel.Journal)" @onclick="() => Show(Panel.Journal)">My journal</button>
+            <div class="book-actions numa-tabs">
+                <button type="button" title="Revisit earlier pages and choices" aria-pressed="@Pressed(Panel.Journal)" @onclick="() => Show(Panel.Journal)">My journal</button>
                 @if (!view.Book.IsChapterReading)
                 {
-                    <button class="text-link" aria-pressed="@Pressed(Panel.Speech)" @onclick="() => Show(Panel.Speech)">Character dialogue (@view.Lines.Count(l => l.InCharacter))</button>
+                    <button type="button" aria-pressed="@Pressed(Panel.Speech)" @onclick="() => Show(Panel.Speech)">Character dialogue (@view.Lines.Count(l => l.InCharacter))</button>
                 }
-                <button class="text-link" aria-pressed="@Pressed(Panel.Chat)" @onclick="() => Show(Panel.Chat)">Friends’ chat (@view.Lines.Count(l => !l.InCharacter))</button>
+                <button type="button" aria-pressed="@Pressed(Panel.Chat)" @onclick="() => Show(Panel.Chat)">Friends’ chat (@view.Lines.Count(l => !l.InCharacter))</button>
                 @if (view.Geography is not null)
                 {
-                    <button class="text-link" aria-pressed="@Pressed(Panel.Map)" @onclick="() => Show(Panel.Map)">Map</button>
+                    <button type="button" aria-pressed="@Pressed(Panel.Map)" @onclick="() => Show(Panel.Map)">Map</button>
                 }
             </div>
             @if (panel != Panel.None)
@@ -219,7 +234,11 @@
                 var speaking = panel == Panel.Speech;
                 <p class="desk-note">@(speaking ? "Speak as your character. Only characters within earshot hear you." : "Only readers in this group see the chat. Messages stay outside the story.")</p>
                 <SharedConversation @key="(Id, view.Reader, speaking)" Reading="view" Speaking="speaking" />
-                @if (speaking && (!view.Together || view.Ending))
+                @if (view.Coordination?.Returning==true)
+                {
+                    <p>Catch up to the group to send messages.</p>
+                }
+                else if (speaking && (!view.Together || view.Ending))
                 {
                     <p>The characters are out of earshot.</p>
                 }
@@ -362,8 +381,11 @@
     private Task Join(SharedView shown, int seat) =>
         Run(shown, token => Shared.JoinAsync(shown.RoomId, seat, token));
 
-    private Task Begin(SharedView shown) =>
-        Run(shown, token => Shared.BeginAsync(shown.RoomId, token));
+    private Task Begin(SharedView shown) => Run(shown, async token =>
+    {
+        var teasers = await Shared.BeginAsync(shown.RoomId, token);
+        if (!token.IsCancellationRequested) await ReadingIntro.PlayAsync(JS, teasers);
+    });
 
     private Task CancelInvite(SharedView shown) =>
         Run(shown, token => Shared.CancelAsync(shown.RoomId, token), leave: true);
@@ -375,6 +397,9 @@
 
     private Task Move(SharedView shown, SharedMove move, int? choice = null) =>
         Run(shown, token => Shared.MoveAsync(shown.RoomId, shown.Command(move, choice), token));
+
+    private Task Coordinate(SharedView shown,SharedCommand command) =>
+        Run(shown, token => Shared.MoveAsync(shown.RoomId,command,token));
 
     private Task ChangeMark(SharedHistory.MarkChange change) =>
         Run(change.Displayed, token => Shared.MoveAsync(change.Displayed.RoomId, change.Command, token));
@@ -396,7 +421,7 @@
         {
             await operation(room.Token);
             if (room.Token.IsCancellationRequested) return;
-            if (leave) Navigation.NavigateTo("/bookshelf");
+            if (leave) Navigation.OpenInPlace("/bookshelf");
             else await Refresh(room);
         }
         catch (OperationCanceledException) when (room.Token.IsCancellationRequested) { }

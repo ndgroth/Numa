@@ -71,7 +71,7 @@ internal sealed partial class InternetArchiveCatalogue(BookDownloads downloads)
     }
 
     private async Task<JsonDocument> MetadataAsync(string uri, CancellationToken token) =>
-        JsonDocument.Parse(await downloads.FetchAsync(uri, BookDownloads.MetadataLimit, TimeSpan.FromSeconds(15), token));
+        JsonDocument.Parse(await downloads.MetadataAsync(uri, token));
 
     private static FreeBook? ReadBook(JsonElement item)
     {

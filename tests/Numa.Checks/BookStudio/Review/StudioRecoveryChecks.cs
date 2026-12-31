@@ -8,6 +8,7 @@ using Microsoft.Extensions.Hosting;
 using Numa.BookStudio;
 using Numa.Web.Services;
 using Numa.Core;
+using Numa.Intelligence;
 using UglyToad.PdfPig.Core;
 using UglyToad.PdfPig.Fonts.Standard14Fonts;
 using UglyToad.PdfPig.Writer;
@@ -307,6 +308,29 @@ internal static class StudioRecoveryChecks
             "one completed private upload packages its source choice, timed sound, cover and scene illustration together");
     }
 
+    internal static async Task ImageExecutionUsageAsync()
+    {
+        var credits = new TestUploadCredits();
+        var access = new AiCreditAccess(credits);
+        using var grant = access.Authorize("fixture-owner",Guid.NewGuid(),20);
+        using var provider = new ImageProvider("hidden scene");
+        using var http = new HttpClient(provider);
+        var images = new OpenRouterImages(http,cache:credits,config:new ConfigurationBuilder().Build(),
+            creditAccess:access,creditStore:credits);
+        Task<CandidateImage> Render() => images.GenerateUploadImageAsync(
+            "fixture","fixture","An empty quay.","1:1",[],(16,16),default);
+        using (var usage = AiExecutionUsage.Capture())
+        {
+            Check.That(!(await Render()).Reused && credits.Charged == 7 && usage.CostCents == credits.Charged &&
+                usage.InputTokens == 11 && usage.OutputTokens == null, "Paid image usage was lost or counted twice.");
+        }
+        using (var usage = AiExecutionUsage.Capture())
+        {
+            Check.That((await Render()).Reused && provider.Renders == 1 && usage.CostCents == null &&
+                usage.InputTokens == null && usage.OutputTokens == null, "A cached image repeated provider usage.");
+        }
+    }
+
     private sealed class ImageProvider(string later) : HttpMessageHandler
     {
         internal int Renders;
@@ -332,7 +356,7 @@ internal static class StudioRecoveryChecks
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(new
             {
                 data = new[] { new { b64_json=Convert.ToBase64String(png.ToArray()), media_type="image/png" } },
-                usage = new { cost=0.04m }
+                usage = new { cost=0.04m, prompt_tokens=11 }
             }) };
         }
     }

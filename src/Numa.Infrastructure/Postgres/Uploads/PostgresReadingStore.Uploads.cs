@@ -248,19 +248,47 @@ public sealed partial class PostgresReadingStore : IUploadAccess
         return result;
     }
 
-    public async Task<IReadOnlyList<string>> VisibleUploadIdsAsync(string owner)
+    // Reading rights (including purchases and administrator previews) never grant author access.
+    private const string AuthorProject = "owner=$1 AND status IN ('private','pending','declined','approved')";
+
+    public async Task<AuthorProjects> AuthorProjectsAsync(string owner)
     {
         await using var connection = await OpenAsync();
         await EnsureAccountsAsync(connection);
-        await using var command = new NpgsqlCommand("""
-            SELECT book_id FROM numa_reader.personal_uploads
-            WHERE owner=$1 AND status IN ('private','pending','declined')
-            """, connection);
+        await using var command = new NpgsqlCommand(
+            "SELECT book_id,id FROM numa_reader.personal_uploads WHERE " + AuthorProject +
+            " UNION ALL SELECT book_id,NULL::uuid FROM numa_reader.catalogue_authors WHERE owner=$1", connection);
         command.Parameters.AddWithValue(owner);
-        var result = new List<string>();
+        var uploads = new Dictionary<string, Guid>(StringComparer.Ordinal);
+        var catalogue = new HashSet<string>(StringComparer.Ordinal);
         await using var rows = await command.ExecuteReaderAsync();
-        while (await rows.ReadAsync()) result.Add(rows.GetString(0));
-        return result;
+        while (await rows.ReadAsync())
+        {
+            if (rows.IsDBNull(1)) catalogue.Add(rows.GetString(0));
+            else uploads.Add(rows.GetString(0), rows.GetGuid(1));
+        }
+        return new(uploads, catalogue);
+    }
+
+    public async Task<bool> IsCatalogueAuthorAsync(string owner, string bookId, CancellationToken token)
+    {
+        await using var connection = await OpenAsync(token);
+        await EnsureAccountsAsync(connection, token);
+        await using var command = new NpgsqlCommand(
+            "SELECT EXISTS(SELECT 1 FROM numa_reader.catalogue_authors WHERE owner=$1 AND book_id=$2)", connection);
+        command.Parameters.AddWithValue(owner);
+        command.Parameters.AddWithValue(bookId);
+        return await command.ExecuteScalarAsync(token) is true;
+    }
+
+    public async Task<string?> AuthorBookAsync(string owner, Guid project, CancellationToken token)
+    {
+        await using var connection = await OpenAsync(token);
+        await using var command = new NpgsqlCommand(
+            "SELECT book_id FROM numa_reader.personal_uploads WHERE " + AuthorProject + " AND id=$2", connection);
+        command.Parameters.AddWithValue(owner);
+        command.Parameters.AddWithValue(project);
+        return await command.ExecuteScalarAsync(token) as string;
     }
 
     public async Task<bool> CanReadUploadAsync(string? owner, string bookId)

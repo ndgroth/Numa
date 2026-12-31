@@ -58,7 +58,7 @@ $env:NUMA_CHECK_LOCAL_POSTGRES = '0'
 $checks = 'tests/Numa.Checks/bin/Debug/net11.0/Numa.Checks.dll'
 dotnet $checks --reader-decisions
 dotnet $checks --current-edition
-dotnet $checks --reader-recall ../NumaData/books/war-and-peace/1.3.1
+dotnet $checks --reader-recall
 dotnet $checks --reader-intentions
 dotnet $checks --choice-timing
 dotnet $checks --journal-paths

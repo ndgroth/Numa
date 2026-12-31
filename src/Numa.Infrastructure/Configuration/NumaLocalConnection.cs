@@ -6,6 +6,8 @@ namespace Numa.Web.Services;
 
 public static class NumaLocalConnection
 {
+    public const string HomeEnvironmentName = "Home";
+
     public static string SolutionRoot(string start) => FindSolutionRoot(start) ??
         throw new IOException("Could not locate Numa.slnx.");
 

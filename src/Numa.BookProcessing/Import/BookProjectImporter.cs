@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Numa.Core;
+using Numa.Foley;
 using Numa.Web.Services;
 
 namespace Numa.BookStudio;
@@ -14,13 +15,14 @@ internal sealed record BookProjectReceipt(int Version, string Manuscript, IReadO
 {
     public IReadOnlyList<string> MissingArchiveReports { get; init; } = [];
     public string? HistoricalProfileReviewSha256 { get; init; }
+    public string? SoundPlacements { get; init; }
 }
 
-internal sealed class BookProjectImporter(BookProjectFiles files, string directory)
+internal sealed class BookProjectImporter(BookProjectFiles files, string directory, ISoundCatalogueStore? soundLibrary=null)
 {
     internal const string ReceiptName = "project-import.json";
-    private const int MaximumReferenceBytes = 4 * 1024 * 1024;
-    private const int MaximumReferences = 1024;
+    internal const int MaximumReferenceBytes = 4 * 1024 * 1024;
+    internal const int MaximumReferences = 1024;
     private const int MaximumWorldHintsPerChapter = 96;
     private readonly Dictionary<string, BookProjectReference> references = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, JsonElement> json = new(StringComparer.OrdinalIgnoreCase);
@@ -90,6 +92,18 @@ internal sealed class BookProjectImporter(BookProjectFiles files, string directo
             var world = String(registers, "world") ?? String(manuscript, "register");
             if (world != null)
                 await WorldAsync(world, path, token);
+            var mapReference=String(registers,"readingMap");
+            if (mapReference!=null && mapReference!=GeographyAgent.Register)
+                throw new InvalidDataException($"Expected the reading map under {GeographyAgent.Register}.");
+            if (mapReference!=null || files.Find(GeographyAgent.Register, MaximumReferenceBytes) != null)
+            {
+                var map=await JsonAsync(GeographyAgent.Register,token);
+                if (String(map,"atlas") is { } atlas)
+                {
+                    if (atlas!="locations-map.json") throw new InvalidDataException("Unexpected geographic atlas filename.");
+                    await DocumentAsync(GeographyAgent.Atlas,token);
+                }
+            }
             if (String(registers, "chapterCrosswalk") is { } crosswalk)
                 await RegisterAsync(crosswalk, "chapter-crosswalk", 2, token);
             var missingReports = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -122,6 +136,13 @@ internal sealed class BookProjectImporter(BookProjectFiles files, string directo
             }
             var artwork = String(registers, "artwork") is { } artPath
                 ? await ArtworkAsync(artPath, useArtwork, token) : 0;
+            var soundPlacements = String(registers, "sounds");
+            IReadOnlyDictionary<int,IReadOnlyList<SoundPerformance>>? reviewed=null;
+            if (soundPlacements is not null)
+            {
+                var sounds = await RegisterAsync(soundPlacements, "sound-placements", 1, token);
+                reviewed=ProjectSoundDirection.Validate(sounds, Required(index, "bookId"), path, source.Sha256, chapters, token);
+            }
             foreach (var item in Items(index, "soundFiles"))
             {
                 var name = item.GetString() ?? throw new InvalidDataException("Each sound file must be a project-relative path.");
@@ -135,11 +156,14 @@ internal sealed class BookProjectImporter(BookProjectFiles files, string directo
                 recordings.Add(new LocalRecording(target, entry.Length));
             }
             await ImportTeasersAsync(index, token);
+            if (soundLibrary!=null && Short(index,"bookId",64) is { } soundBook)
+                await AuditImportedSoundsAsync(soundBook,reviewed,soundLibrary,token);
             var receipt = new BookProjectReceipt(1, path, references.Values.ToArray(), cast.Count, worldRecords,
                 hints.Values.Sum(list => list.Count), artwork, recordings.Count)
             {
                 MissingArchiveReports = missingReports.Order(StringComparer.Ordinal).ToArray(),
-                HistoricalProfileReviewSha256 = historicalReview
+                HistoricalProfileReviewSha256 = historicalReview,
+                SoundPlacements = soundPlacements
             };
             await File.WriteAllBytesAsync(Path.Combine(directory, ReceiptName),
                 JsonSerializer.SerializeToUtf8Bytes(receipt, StudioWorkspace.Json), token);
@@ -149,6 +173,38 @@ internal sealed class BookProjectImporter(BookProjectFiles files, string directo
         catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or DecoderFallbackException)
         {
             throw new InvalidDataException($"The book project has invalid index data. {ex.Message}", ex);
+        }
+    }
+
+    private sealed record SourceSoundEdition(BookEdition Book,string Digest) : ISoundEdition;
+
+    private async Task AuditImportedSoundsAsync(string id,
+        IReadOnlyDictionary<int,IReadOnlyList<SoundPerformance>>? reviewed,ISoundCatalogueStore library,CancellationToken token)
+    {
+        // Use only the already parsed chapters and checked register. Scene IDs
+        // for the private pass have no meaning in the later compiled edition.
+        var book=new BookEdition {Id=id,Edition="source"};
+        var events=new List<SoundPerformance>();
+        foreach (var (number,passage) in chapters)
+        {
+            token.ThrowIfCancellationRequested();
+            var scene=new Scene { Id=$"section-{number}", Chapter=number, Passage=passage,
+                ViewpointId=FullBookCompiler.BaselineId };
+            book.Scenes.Add(scene);
+            if (reviewed?.GetValueOrDefault(number) is { } placements)
+                events.AddRange(placements.Select(p=>p with {SceneId=scene.Id}));
+        }
+        try
+        {
+            var report=await FoleyPreparation.AuditSourceAsync(new SourceSoundEdition(book,source.Sha256),
+                SoundDirector.ImportNeeds(book,token),events,library,token);
+            await File.WriteAllBytesAsync(Path.Combine(directory,"sound-review-import.json"),
+                JsonSerializer.SerializeToUtf8Bytes(report,StudioWorkspace.Json),token);
+        }
+        catch(Exception ex) when (FoleyImporter.Unavailable(ex))
+        {
+            // A disconnected catalogue cannot invalidate a checked project.
+            // Studio rechecks after compilation, including map and cast data.
         }
     }
 
@@ -200,7 +256,11 @@ internal sealed class BookProjectImporter(BookProjectFiles files, string directo
                     throw new InvalidDataException($"Missing reviewed film for Shop scene {frame.Image}.");
                 await StageTeaserAsync(video, $"scene-{frame.Image}.mp4", hash, token);
             }
-            var sequence = new TeaserSequence(1, Required(register, "bookId"), frames);
+            var intro = await ImportIntroAsync(Property(register, "intro"), token);
+            var sequence = new TeaserSequence(intro == null ? 1 : 2, Required(register, "bookId"), frames)
+            {
+                Intro = intro
+            };
             await sequence.WriteManifestAsync(directory, token);
             return sequence;
         }
@@ -208,6 +268,23 @@ internal sealed class BookProjectImporter(BookProjectFiles files, string directo
         {
             throw new InvalidDataException($"The project has an invalid teaser register. {ex.Message}", ex);
         }
+    }
+
+    private async Task<TeaserIntro?> ImportIntroAsync(JsonElement register, CancellationToken token)
+    {
+        if (register.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null) return null;
+        var intro = new TeaserIntro(String(register, "voiceoverSha256"), String(register, "scoreSha256"),
+            String(register, "subtitlesSha256"));
+        intro.Validate();
+        foreach (var name in TeaserIntro.TrackNames)
+        {
+            var key = Path.GetFileNameWithoutExtension(name);
+            if (intro.HashFor(name) is { } hash)
+                await StageTeaserAsync(Required(register, key), name, hash, token);
+            else if (String(register, key) != null)
+                throw new InvalidDataException($"Missing reviewed checksum for {name}.");
+        }
+        return intro;
     }
 
     private async Task StageTeaserAsync(string path, string name, string hash, CancellationToken token)
@@ -382,11 +459,7 @@ internal sealed class BookProjectImporter(BookProjectFiles files, string directo
             }
         }
         if (!stage || people.Count == 0) return (people.Count, null);
-        var blocked = Items(index, "disambiguation").SelectMany(item => Items(item, "terms"))
-            .Select(item => StudioSource.Key(item.GetString() ?? "")).ToHashSet(StringComparer.Ordinal);
-        var names = people.Select(person => StudioSource.Key(Required(person.Character, "name"))).ToHashSet(StringComparer.Ordinal);
-        var firstNames = people.Select(person => StudioSource.Key(Required(person.Character, "name").Split(' ')[0]))
-            .GroupBy(name => name).ToDictionary(group => group.Key, group => group.Count());
+        var aliasesByPerson = CastAliases(index, people.Select(p => p.Character).ToArray(), token);
         var entries = new List<object>();
         var target = Path.Combine(directory, PersonalUploadInput.CastPackage);
         using (var output = ZipFile.Open(target, ZipArchiveMode.Create))
@@ -406,12 +479,7 @@ internal sealed class BookProjectImporter(BookProjectFiles files, string directo
                 var saved = new FileInfo(SnapshotPath(references[profile].Path));
                 if (saved.Length > 128 * 1024) throw new InvalidDataException($"The profile {profile} exceeds 128 KiB.");
                 total += await AddEntryAsync(output, folder + "profile.md", new(saved.Length, saved.OpenRead), token);
-                var first = name.Split(' ')[0];
-                var key = StudioSource.Key(first);
-                var aliases = firstNames[key] == 1 && !names.Contains(key) && !blocked.Contains(key) &&
-                    Items(person, "mentions").Any(m => String(m, "kind") == "linked" && String(m, "text") is { } mention &&
-                        (mention.Equals(first, StringComparison.OrdinalIgnoreCase) || mention.Equals(name, StringComparison.OrdinalIgnoreCase)))
-                    ? new[] { first } : [];
+                var aliases = aliasesByPerson[i];
                 var portraits = new List<object>();
                 var single = String(person, "lookSelection") == "single-look";
                 var selected = single
@@ -440,12 +508,81 @@ internal sealed class BookProjectImporter(BookProjectFiles files, string directo
         return (people.Count, await CastPackage.ValidateAndIndexAsync(target, token));
     }
 
+    private List<string>[] CastAliases(JsonElement index, JsonElement[] people, CancellationToken token)
+    {
+        var names = people.Select(person => Required(person, "name")).ToArray();
+        var blocked = Items(index, "disambiguation").SelectMany(item => Items(item, "terms"))
+            .Select(item => StudioSource.Key(item.GetString() ?? "")).Concat(names.Select(StudioSource.Key))
+            .ToHashSet(StringComparer.Ordinal);
+        var firstNames = names.Select(name => name.Split(' ')[0]).ToArray();
+        var firstCounts = firstNames.CountBy(StudioSource.Key).ToDictionary(StringComparer.Ordinal);
+        var owners = new Dictionary<string, int>(StringComparer.Ordinal);
+        var aliases = new List<string>[people.Length];
+        // Resolve claims across every group before guessing any short names. Private
+        // disclosure names and chapter-specific mentions are not global aliases.
+        for (var i = 0; i < people.Length; i++)
+        {
+            token.ThrowIfCancellationRequested();
+            aliases[i] = [];
+            if (Property(people[i], "aliases") is { ValueKind: JsonValueKind.Array } supplied &&
+                supplied.GetArrayLength() > CastPackage.MaximumAliases)
+                throw new InvalidDataException($"Use up to {CastPackage.MaximumAliases} aliases for {names[i]}.");
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var item in Items(people[i], "aliases"))
+            {
+                if (item.GetString() is not { } text || !StudioSource.Short(text, 120) || text.Any(char.IsControl)) continue;
+                var alias = text.Trim();
+                var key = StudioSource.Key(alias);
+                if (key.Length == 0 || blocked.Contains(key)) continue;
+                if (!owners.TryAdd(key, i) && owners[key] != i)
+                {
+                    blocked.Add(key);
+                    continue;
+                }
+                if (seen.Contains(key) || !chapters.Values.Any(chapter => ContainsPhrase(chapter, alias))) continue;
+                seen.Add(key);
+                aliases[i].Add(alias);
+            }
+        }
+        for (var i = 0; i < people.Length; i++)
+        {
+            aliases[i].RemoveAll(alias => blocked.Contains(StudioSource.Key(alias)));
+            var first = firstNames[i];
+            var key = StudioSource.Key(first);
+            if (aliases[i].Count < CastPackage.MaximumAliases && key.Length > 0 && firstCounts[key] == 1 &&
+                !blocked.Contains(key) && !owners.ContainsKey(key) &&
+                Items(people[i], "mentions").Any(m => String(m, "kind") == "linked" && String(m, "text") is { } mention &&
+                    (mention.Equals(first, StringComparison.OrdinalIgnoreCase) || mention.Equals(names[i], StringComparison.OrdinalIgnoreCase))) &&
+                chapters.Values.Any(chapter => ContainsPhrase(chapter, first)))
+                aliases[i].Add(first);
+        }
+        return aliases;
+    }
+
+    // The artwork ZIP has one flat namespace. Count distinct archive entries,
+    // not placements, because alternate views can share one photograph.
+    internal sealed class ArtworkNames
+    {
+        private readonly HashSet<string> files = new(StringComparer.OrdinalIgnoreCase);
+
+        internal string Allocate(string image)
+        {
+            BookProjectFiles.CheckPath(image);
+            var file = Path.GetFileName(image);
+            var extension = ImageExtension(image);
+            if (ApprovedArtwork.ValidImageName(file) && files.Add(file)) return file;
+            var sequence = files.Count + 1;
+            do { file = $"project-image-{sequence++:D4}" + extension; } while (!files.Add(file));
+            return file;
+        }
+    }
+
     private async Task<int> ArtworkAsync(string path, bool stage, CancellationToken token)
     {
         var index = await RegisterAsync(path, "artwork-index", 2, token);
         var assets = new List<(string Path, string File)>();
         var pictures = new List<ApprovedArtwork.Picture>();
-        var imageNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var imageNames = new ArtworkNames();
         void Place(ApprovedArtwork.Picture picture)
         {
             if (pictures.Count >= ApprovedArtwork.MaximumPlacements || picture.Chapter is int number && !chapters.ContainsKey(number))
@@ -455,14 +592,7 @@ internal sealed class BookProjectImporter(BookProjectFiles files, string directo
         ApprovedArtwork.Picture Add(string image, int? chapter = null, string? anchor = null, string? alt = null, string? side = null,
             string? hash = null, string? viewpoint = null, IReadOnlyList<string>? sceneIds = null)
         {
-            BookProjectFiles.CheckPath(image);
-            var file = Path.GetFileName(image);
-            var extension = ImageExtension(image);
-            if (!ApprovedArtwork.ValidImageName(file) || !imageNames.Add(file))
-            {
-                var sequence = assets.Count + 1;
-                do { file = $"project-image-{sequence++:D4}" + extension; } while (!imageNames.Add(file));
-            }
+            var file = imageNames.Allocate(image);
             assets.Add((image, file));
             var picture = new ApprovedArtwork.Picture(file, hash, chapter, viewpoint, anchor, alt, side, sceneIds);
             Place(picture);
@@ -490,7 +620,8 @@ internal sealed class BookProjectImporter(BookProjectFiles files, string directo
                     String(inset, "viewpoint"), sceneIds.Length > 0 ? sceneIds : null);
                 // Each additional use has its own scene and cue, but shares the approved image.
                 foreach (var other in Items(inset, "alsoShow"))
-                    Place(primary with { SceneIds = [Required(other, "sceneId")], AfterText = Required(other, "afterText"), Viewpoint = null });
+                    Place(primary with { SceneIds = [Required(other, "sceneId")], AfterText = Required(other, "afterText"),
+                        Side = String(other, "side") ?? primary.Side, Viewpoint = null });
             }
             if (stage && String(insets, "sha256") != null && String(index, "insetReader") is { } reader &&
                 pictures.Any(p => p.SceneIds != null))
@@ -510,7 +641,7 @@ internal sealed class BookProjectImporter(BookProjectFiles files, string directo
             {
                 var entry = files.Get(image, ApprovedArtwork.MaximumImageBytes);
                 if ((total += entry.Length) > ApprovedArtwork.MaximumUploadBytes)
-                    throw new InvalidDataException("Project artwork exceeds 256 MiB.");
+                    throw new InvalidDataException($"Project artwork exceeds {ApprovedArtwork.MaximumUploadMiB} MiB.");
                 await AddEntryAsync(output, file, entry, token);
             }
             await WriteManifestAsync(output, "artwork.json", new { version = 1, pictures }, token);

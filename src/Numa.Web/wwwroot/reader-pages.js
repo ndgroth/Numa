@@ -1,5 +1,7 @@
 // Passage paging is view state. It operates on a copy of the authored text and sends no reading commands.
 let current;
+// This tab's current reading only. Never persist or send a reading-speed profile.
+let pace;
 
 // One turn per reading. A scene has at most 64 interventions and a final part.
 // The revision still protects commands, but bookmarks need not invalidate words.
@@ -65,6 +67,31 @@ function updatePosition(id, turn, part, entry) {
 // Keep page navigation local to this browser. Neither a resize nor reading past
 // an intervention commits an action or advances the story clock.
 window.numaPages = {
+    syncPlace(key, version) {
+        if (key === current?.root.dataset.pageKey) current.trackPlace(version);
+    },
+    currentPlace(key) {
+        return key === current?.root.dataset.pageKey ? current.place() : null;
+    },
+    async resumePlace(key, word, listening) {
+        for (let frame=0;frame<8;frame++) {
+            if (key !== current?.root.dataset.pageKey || document.hidden) return false;
+            if (current.seek(word,"resume")) {
+                current.root.querySelector("numa-read-aloud")?.remember?.(listening ? word : null);
+                return true;
+            }
+            await new Promise(requestAnimationFrame);
+        }
+        return false;
+    },
+    turnTimings(reading) {
+        const status = current?.root.closest("main")?.querySelector("numa-reading-status");
+        return status?.dataset.reading === reading ? status.turnTimings?.() ?? [] : [];
+    },
+    goalTimings(reading) {
+        const status = current?.root.closest("main")?.querySelector("numa-reading-status");
+        return status?.dataset.reading === reading ? status.goalTimings?.() ?? [] : [];
+    },
     restore(id, turn, revision) {
         return String(tabPositions(id, turn, revision).active);
     },
@@ -92,9 +119,9 @@ window.numaPages = {
     beforeForSpeech(root, word) {
         return root === current?.root ? current.beforeForSpeech(word) : null;
     },
-    bindProse(root, receiver, terms) {
+    bindProse(root, receiver, terms, preparation, reviewArrival) {
         findPassage();
-        if (root === current?.root) current.bindProse(receiver, terms);
+        if (root === current?.root) current.bindProse(receiver, terms, preparation, reviewArrival);
     },
     seenThrough(key) {
         return current?.root.dataset.pageKey === key ? current.seenThrough() : 0;
@@ -102,7 +129,7 @@ window.numaPages = {
     choicePage(key) {
         const data = current?.root.dataset;
         if (data?.pageKey !== key || !data.soundEnd) return null;
-        return { start: Number(data.soundStart), end: Number(data.soundEnd) };
+        return { start: Number(data.soundStart), end: Number(data.soundEnd), visibleMask: current.visibleMask };
     },
     dialog(element, open) {
         if (open && !element.open) element.showModal();
@@ -129,6 +156,7 @@ function mountPassage(root) {
     const next = controls.querySelector("[data-next-page]");
     const nextLabel = next.querySelector("span") ?? next;
     const continuation = controls.querySelector("[data-page-continue]");
+    const actionNext = controls.querySelector("[data-action-next]");
     const reread = controls.querySelector("[data-reread]");
     const article = source.parentElement;
     const narration = root.querySelector("numa-read-aloud");
@@ -171,6 +199,7 @@ function mountPassage(root) {
     let anchor = 0;
     let pageKey = root.dataset.pageKey;
     const [readingId, version, segment] = pageKey?.split("/") ?? [];
+    if (!pace || pace.reading !== readingId) pace = { reading: readingId, wpm: 200, sessions: [] };
     const turn = Number(root.dataset.pageTurn);
     // Alternate versions have different word offsets. Their navigation is
     // local and must not overwrite progress or highlights in the original.
@@ -182,6 +211,12 @@ function mountPassage(root) {
         const word = Number(link.dataset.insetWord);
         const index = tokens.findIndex(t => t.soundWord === word);
         if (index < arrival) continue;
+        // A centered plate follows its anchor block. Never shuffle it up beside
+        // an earlier paragraph, even when the anchor lands on a page boundary.
+        if (link.dataset.side === "center") {
+            insets.push({ link, index, slot: tokens[index].block.end });
+            continue;
+        }
         // A screen break or an intervention is not the end of the passage.
         if (index === tokens.length - 1 && !root.hasAttribute("data-voice-cut")) {
             insets.push({ link, index, slot: tokens.length });
@@ -199,18 +234,23 @@ function mountPassage(root) {
         insets.push({ link, index, slot: slots[(seed >>> 0) % slots.length] });
     }
 
+    let preparedInset;
     function insetCopy(photo, visible) {
         const link = photo.link.cloneNode(false);
         link.className = "passage-inset";
         if (photo.slot === tokens.length) link.dataset.side = "center";
         link.hidden = false;
-        // The empty float measures exactly the same as the loaded image.
+        // The empty inset measures exactly the same as the loaded image.
         // Never fetch art for the ruler or for the narrator's detached copy.
         if (visible) {
-            const image = new Image();
+            const ready = preparedInset?.photo === photo && preparedInset.image.src ===
+                new URL(link.dataset.photo, location.href).href;
+            const image = ready ? preparedInset.image : new Image();
+            if (ready) preparedInset = null;
             image.alt = link.dataset.alt;
             image.decoding = "async";
-            image.src = link.href = link.dataset.photo;
+            link.href = link.dataset.photo;
+            if (!ready) image.src = link.dataset.photo;
             link.append(image);
         }
         return link;
@@ -230,6 +270,47 @@ function mountPassage(root) {
         updatePosition(readingId, turn, part, { word: anchor, seen: seenThrough });
     }
 
+    // Sharing is deliberately separate from local paging. No opening,
+    // resize, foreground change or server refresh qualifies as engagement.
+    let placeVersion, placeTimer, pendingPlace, sendingPlace=false;
+    function trackPlace(version) {
+        clearTimeout(placeTimer);
+        pendingPlace=null;
+        placeVersion=version;
+    }
+
+    function place() {
+        const word=tokens[anchor]?.soundWord;
+        return Number.isSafeInteger(word) && !output.hidden ? { word, listening:narration?.anchor===word } : null;
+    }
+
+    function engaged(word,listening) {
+        if (!placeVersion || !Number.isSafeInteger(word) || !validPart(part) || document.hidden ||
+            document.hasFocus?.()===false || root.closest("[hidden]") || root.dataset.pageKey!==boundKey ||
+            root.closest(".reading-room")?.dataset.panel!=="Read") return;
+        pendingPlace={word,listening,key:boundKey};
+        if (sendingPlace) return;
+        clearTimeout(placeTimer);
+        placeTimer=setTimeout(sendPlace,listening ? 1200 : 450);
+    }
+
+    async function sendPlace() {
+        const point=pendingPlace, version=placeVersion;
+        pendingPlace=null;
+        if (!point || !version || !receiver || !root.isConnected || point.key!==root.dataset.pageKey ||
+            document.hidden || document.hasFocus?.()===false || root.closest("[hidden]") ||
+            root.closest(".reading-room")?.dataset.panel!=="Read") return;
+        sendingPlace=true;
+        try {
+            const next=await receiver.invokeMethodAsync("ReaderEngaged",point.key,version,point.word,point.listening);
+            if (placeVersion===version) placeVersion=next;
+        } catch { if (placeVersion===version) placeVersion=null; }
+        finally {
+            sendingPlace=false;
+            if (pendingPlace && placeVersion) placeTimer=setTimeout(sendPlace,450);
+        }
+    }
+
     // Audio and saved notes refer to manuscript words. Pagination uses local
     // offsets within one authorized segment. Never jump on a progress event.
     function rememberWord(word) {
@@ -237,6 +318,8 @@ function mountPassage(root) {
         for (let i = bounds[page]; i < bounds[page + 1]; i++) {
             if (tokens[i].soundWord !== word) continue;
             if (anchor !== i) saveAnchor(i);
+            root.dataset.soundAnchor = String(word);
+            engaged(word,true);
             return;
         }
     }
@@ -367,26 +450,220 @@ function mountPassage(root) {
     // something introduced later waits for that word on this screen. Its
     // shortcut and the time comparison must not give the label away either.
     const decisions = root.querySelector(".scene-decisions");
+    let visibleMask;
+    function availableHere(firstWord, lastWord, terms) {
+        if (firstWord != null) return Number(root.dataset.soundEnd) >= Number(firstWord) &&
+            Number(root.dataset.soundStart) < Number(lastWord ?? Infinity);
+        return !terms.some(term => {
+            term = term.toLowerCase();
+            const first = introduced.get(term) ?? introduced.get(term.endsWith("s") ? term.slice(0,-1) : term + "s");
+            return first >= bounds[page + 1];
+        });
+    }
+
+    const room = root.closest(".reading-room");
+    const horizon = 120000;
+    let preparation, reviewArrival, prepareTimer, idleTimer, battery, checkingPower, boundKey, screen;
+    const usingTool = () => room?.dataset.panel === "Journal" || room?.dataset.panel === "Map";
+    const onBattery = () => battery?.charging === false;
+    const suspended = () => document.hidden || root.hasAttribute("data-before-arrival") ||
+        onBattery() && battery.level <= .2 || !usingTool() && !!root.closest("[hidden]");
+    function measureReading() {
+        if (!screen?.sample || suspended() || usingTool() || narration?.hasAttribute("data-playing")) return;
+        const ms = performance.now() - screen.since;
+        const words = bounds[page + 1] - screen.word;
+        if (words > 25 && ms >= 4000 && ms < horizon) {
+            pace.wpm = .75 * pace.wpm + .25 * Math.max(65, Math.min(600, words * 60000 / ms));
+            pace.measured = true;
+        }
+    }
+
+    // Visible intervals are a local proxy for sessions. A switch of book or
+    // a reload drops the samples. No timestamps, words or URLs leave the tab.
+    const adaptive = () => preparation?.[0]?.adaptive === true;
+    function endSession() {
+        if (pace.started == null) return;
+        const duration = Math.round(performance.now() - pace.started);
+        if (duration >= 5000 && duration <= 14400000) {
+            pace.sessions.push(duration);
+            if (pace.sessions.length > 16) pace.sessions.shift();
+        }
+        pace.started = null;
+    }
+    function remainingSession() {
+        if (!adaptive() || pace.started == null) return {};
+        const elapsed = Math.round(performance.now() - pace.started);
+        const remaining = pace.sessions.map(ms => ms - elapsed).filter(ms => ms >= 0).sort((a,b) => a-b);
+        if (remaining.length < 3) return {};
+        return {
+            sessionRemainingMs: remaining[Math.floor(remaining.length / 2)],
+            stopProbability: remaining.filter(ms => ms <= 15000).length / remaining.length
+        };
+    }
+    function upcomingMedia() {
+        if (page + 2 >= bounds.length) return null;
+        const from = bounds[page+1], to = bounds[page+2];
+        const images = document.documentElement.dataset.layout !== "text";
+        const photo = images && insets.find(p => p.index >= from && p.index < to);
+        const portrait = images && tokens.slice(from,to).find(t=>t.block.dialogue)?.block.node.querySelector("img");
+        const rate = pace.voiceWpm ?? 160;
+        const listening = narration?.hasAttribute("data-playing");
+        const audioMs = listening ? Math.min(horizon,Math.round((to-from)*60000/rate)) : null;
+        return {from,to,photo,portrait,audioMs};
+    }
+    function allowAhead() {
+        return !document.hidden && !advancing() && !usingTool() && !root.closest("[hidden]") &&
+            !navigator.connection?.saveData && !onBattery() && !(remainingSession().stopProbability >= .8);
+    }
+    function forecastWindow(view,lingering) {
+        const media = upcomingMedia();
+        return {
+            wordsPerMinute: pace.measured ? Math.round(pace.wpm) : null,
+            screenMs: Math.min(horizon,Math.round((bounds[page+1]-view.word) * 60000/pace.wpm)),
+            elapsedMs: Math.min(horizon,Math.round(performance.now()-view.since)),
+            ...remainingSession(), lingering,
+            measureDecision: view.sample && !usingTool() && !narration?.hasAttribute("data-playing"),
+            audioMs: media?.audioMs ?? null,
+            pictures: Number(!!media?.photo) + Number(!!media?.portrait)
+        };
+    }
+
+    let mediaTimer, estimatedPage;
+    function scheduleMedia() {
+        clearTimeout(mediaTimer);
+        const key = root.dataset.pageKey;
+        if (!receiver || key !== boundKey || !root.hasAttribute("data-estimate-media") ||
+            !root.dataset.soundEnd || advancing() || document.hidden || usingTool() || root.closest("[hidden]")) return;
+        const start = Number(root.dataset.soundStart), end = Number(root.dataset.soundEnd);
+        const stamp = key + "/" + start + "/" + end;
+        if (stamp === estimatedPage || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
+            start < 0 || end <= start || end - start > 8192) return;
+        // Let rapid turns and changing line breaks settle before planning.
+        // This runs independently of choice speculation, narration and playback.
+        mediaTimer = setTimeout(() => {
+            if (gestures.signal.aborted || !root.isConnected || key !== boundKey || key !== root.dataset.pageKey ||
+                advancing() || document.hidden || root.closest("[hidden]") || usingTool() ||
+                start !== Number(root.dataset.soundStart) || end !== Number(root.dataset.soundEnd)) return;
+            estimatedPage = stamp;
+            receiver.invokeMethodAsync("EstimateReadingMedia", key, start, end).catch(() => {
+                if (estimatedPage === stamp) estimatedPage = undefined;
+            });
+        }, 220);
+    }
+    function schedulePreparation(reason) {
+        scheduleMedia();
+        clearTimeout(prepareTimer);
+        clearTimeout(idleTimer);
+        if (!receiver || !(preparation?.length || reviewArrival) || !root.dataset.soundEnd || advancing()) return;
+        const key = root.dataset.pageKey;
+        if (boundKey !== key) return;
+        const start = Number(root.dataset.soundStart), end = Number(root.dataset.soundEnd);
+        const id = key + "/" + start + "/" + end;
+        if (screen?.id !== id || reason === "visibility" && !document.hidden)
+            screen = { id, since: performance.now(), word: Math.max(anchor, bounds[page]), sample: reason !== "speech" };
+        const view = screen;
+        const valid = () => view === screen && !gestures.signal.aborted && root.isConnected && !advancing() &&
+            key === root.dataset.pageKey && boundKey === key;
+        if (adaptive() && !suspended()) pace.started ??= performance.now();
+        const send = (mask, limit, ms, lingering=false) => {
+            if (!valid()) return;
+            const signal = mask + "/" + limit;
+            if (view.signal === signal && ms <= view.budget) return;
+            view.signal = signal;
+            view.budget = ms;
+            if (!limit && adaptive() && (document.hidden || performance.now()-view.since >= horizon)) endSession();
+            const args = [key,start,end,mask,limit,ms,onBattery()];
+            if (limit && adaptive()) receiver.invokeMethodAsync("PrepareReadingWindow",...args,forecastWindow(view,lingering)).catch(()=>{});
+            else receiver.invokeMethodAsync("PrepareReadingPage",...args).catch(()=>{});
+        };
+        if (usingTool() || suspended() || narration?.hasAttribute("data-playing")) view.sample = false;
+        if (suspended()) return send(0,0,0);
+        if (checkingPower) return;
+        // A tool can give an already displayed choice more time. It cannot
+        // reveal an option on a page the reader never saw.
+        if (!usingTool()) {
+            view.mask = (preparation ?? []).slice(0,4).reduce((bits, option, i) =>
+                availableHere(option.window?.firstWord, option.window?.lastWord, option.terms)
+                    ? bits | (1 << i) : bits, 0);
+        }
+        if (view.mask == null || usingTool() && !view.signal) return;
+        const predict = () => {
+            if (!valid()) return;
+            const elapsed = performance.now() - view.since;
+            if (suspended() || elapsed >= horizon) return send(0,0,0);
+            // Count only this authorized segment, including its remaining
+            // screens. The server estimates actual work and owns admission.
+            const wpm = narration?.hasAttribute("data-playing") ? pace.voiceWpm ?? 160 : pace.wpm;
+            const readingMs = (tokens.length - view.word) * 60000 / wpm;
+            const idleAt = Math.max(8000, readingMs + 3000);
+            const pause = usingTool() || elapsed >= idleAt;
+            const budget = Math.min(horizon, pause ? horizon : readingMs) - elapsed;
+            send(view.mask, onBattery() ? 1 : 4, Math.max(0, Math.round(budget)), pause && !usingTool());
+            if (!view.mask) return;
+            // At most one extra opportunity while the reader deliberates.
+            // Reflows and battery reports never renew the two-minute window.
+            const extend = !pause && !onBattery() && idleAt < horizon && (view.mask & (view.mask - 1));
+            idleTimer = setTimeout(predict, Math.ceil((extend ? idleAt : horizon) - elapsed));
+        };
+        prepareTimer = setTimeout(predict,350);
+    }
     function showChoices() {
         if (!decisions || bounds.length < 2) return;
-        const end = bounds[page + 1];
-        let pending = false;
         for (const choice of decisions.querySelectorAll("[data-choice-terms]")) {
             // An authored range replaces label matching. Ambiguous words and
             // later repeated mentions cannot open or prolong a decision.
-            const unread = choice.dataset.choiceFirst !== undefined
-                ? Number(root.dataset.soundEnd) < Number(choice.dataset.choiceFirst) ||
-                    Number(root.dataset.soundStart) >= Number(choice.dataset.choiceLast ?? Infinity)
-                : choice.dataset.choiceTerms.toLowerCase().split(" ").some(term => {
-                const first = introduced.get(term) ?? introduced.get(term.endsWith("s") ? term.slice(0,-1) : term + "s");
-                return first >= end;
-            });
+            const unread = !availableHere(choice.dataset.choiceFirst, choice.dataset.choiceLast,
+                choice.dataset.choiceTerms.toLowerCase().split(" "));
             choice.toggleAttribute("data-unread", unread);
-            pending ||= unread;
         }
-        const waiting = pending || root.hasAttribute("data-voice-cut") && end < tokens.length;
-        for (const match of decisions.querySelectorAll("#action-matches option"))
-            match.disabled = waiting;
+        // Keep the original order in the mask so voice and typed references
+        // agree with the numbers shown on this particular screen.
+        let number = 0, index = 0;
+        visibleMask = 0;
+        for (const button of decisions.querySelectorAll("#reader-choices [data-choice-key]")) {
+            const shown = !button.hasAttribute("data-unread");
+            if (shown) visibleMask |= 1 << index;
+            button.dataset.choiceKey = shown ? String(++number) : "";
+            if (shown && number <= 9) button.setAttribute("aria-keyshortcuts", String(number));
+            else button.removeAttribute("aria-keyshortcuts");
+            index++;
+        }
+    }
+
+    // Only the explicit Next button can confirm a selection. Swiping, voice
+    // playback and local keyboard paging never submit a drafted action.
+    const selectedAction = () => decisions?.querySelector(".choice[aria-pressed=true], #custom-action[data-action-selected=true]");
+    function clearSelection() {
+        if (receiver && !advancing() && selectedAction())
+            receiver.invokeMethodAsync("ClearSelection", pageKey).catch(() => {});
+    }
+
+    // The browser owns which forward control is visible. A committed request
+    // can start from a choice, keyboard, voice, or a confirmation elsewhere.
+    const advancing = () => root.hasAttribute("data-advancing");
+    let pendingButton, pendingTimer, showWait = false;
+    function syncControls() {
+        const last = page === bounds.length - 2;
+        const choice = selectedAction();
+        const choosing = actionNext && choice && !choice.hasAttribute("data-unread") &&
+            !root.hasAttribute("data-before-arrival") && (last || !choice.closest(".source-intervention"));
+        const forward = choosing ? actionNext : last && continuation ? continuation : next;
+        const pending = showWait && advancing() ? forward : null;
+        if (pendingButton !== pending) {
+            pendingButton?.removeAttribute("aria-busy");
+            pendingButton?.removeAttribute("data-turn-pending");
+            pendingButton = pending;
+            pending?.setAttribute("aria-busy", "true");
+            pending?.setAttribute("data-turn-pending", "");
+        }
+        // Keep a forward indicator even on a short passage with only a Reread link.
+        const single = bounds.length <= 2;
+        controls.hidden = single && !actionNext && !continuation && !pending;
+        next.hidden = !!choosing || last && pending !== next;
+        if (actionNext) actionNext.hidden = !choosing && !(single && !continuation && !pending);
+        if (continuation) continuation.hidden = !last || !!choosing;
+        reread.hidden = !last || !!continuation || !!pending || !!choosing || single;
+        if (previous) previous.disabled = page === 0 || advancing();
     }
 
     function showPage(reason = "layout", offset = bounds[page]) {
@@ -401,29 +678,35 @@ function mountPassage(root) {
         const extended = Number(root.dataset.soundEnd) > seenThrough;
         if (extended) seenThrough = Number(root.dataset.soundEnd);
         if (reason !== "layout" || extended) saveAnchor(reason === "layout" ? anchor : offset);
+        // Share the existing local pace estimate with the player. A remembered
+        // or deliberately selected word can be partway down the new screen.
+        root.dataset.soundPace = String(Math.round(pace.wpm));
+        root.dataset.soundAnchor = String(tokens[anchor]?.soundWord ?? root.dataset.soundStart);
         root.toggleAttribute("data-before-arrival", bounds[page + 1] <= arrival);
+        root.toggleAttribute("data-before-map", seenThrough < Number(root.dataset.mapAfter ?? 0));
         annotate();
         if (reason !== "layout" && document.documentElement.dataset.motion !== "instant" &&
             !matchMedia("(prefers-reduced-motion: reduce)").matches)
             output.animate([{ opacity: .46 }, { opacity: 1 }], { duration: 180, easing: "ease-out" });
         source.hidden = true;
         output.hidden = false;
-        controls.hidden = count <= 1 && !continuation;
         root.toggleAttribute("data-more-pages", !last);
         showChoices();
-        if (previous) previous.disabled = page === 0;
+        if (reason !== "layout" || selectedAction()?.hasAttribute("data-unread")) clearSelection();
+        syncControls();
         if (chapterBreak) {
             const enteringChapter = bounds[page + 1] === arrival;
             nextLabel.textContent = enteringChapter ? "Next chapter" : "Next";
             next.setAttribute("aria-label", enteringChapter ? "Next chapter" : "Next page");
         }
-        next.hidden = last;
-        if (continuation) continuation.hidden = !last;
-        reread.hidden = !last || !!continuation;
         const first = screenLeaves[page] + 1;
         const total = leaves.length - 1;
-        position.textContent = first < screenLeaves[page + 1] ? `Pages ${first}–${first + 1} of ${total}`
+        const paired = first < screenLeaves[page + 1];
+        position.textContent = paired ? `Pages ${first}–${first + 1} of ${total}`
             : total > 1 ? `Page ${first} of ${total}` : "";
+        const mobilePosition = room?.querySelector("[data-mobile-position]");
+        if (mobilePosition) mobilePosition.textContent = total > 1
+            ? `${paired ? first + "–" + (first + 1) : first} / ${total}` : "";
         if (focus && focus !== output) {
             const target = Array.from(output.querySelectorAll(".prose-link, .passage-inset")).find(node =>
                 focus.dataset.subject ? node.dataset.subject === focus.dataset.subject :
@@ -431,7 +714,9 @@ function mountPassage(root) {
             (target ?? output).focus({preventScroll:true});
         }
         root.dispatchEvent(new CustomEvent("numa-reader-page", { bubbles: true, detail: { reason } }));
+        schedulePreparation(reason);
         if (reason === "manual") {
+            engaged(tokens[anchor]?.soundWord,false);
             output.focus({ preventScroll: true });
             if (output.getBoundingClientRect().top < 54) output.scrollIntoView({ block: "start" });
         }
@@ -454,7 +739,8 @@ function mountPassage(root) {
             if (paragraph > start && height(paragraph, end + 1) <= room) return paragraph;
             const tail = Math.max(paragraph, end + 1 - 20);
             if (tail > start && height(tail, end + 1) <= room) return tail;
-            if (displaced.slot === tokens.length) return tail > start ? tail : tokens.length;
+            if (displaced.index === tokens.length - 1 && displaced.slot === tokens.length)
+                return tail > start ? tail : tokens.length;
         }
         if (end < block.end) {
             if (block.start > start && (block.dialogue && block.end - block.start < 160 &&
@@ -494,7 +780,8 @@ function mountPassage(root) {
         const sample = source.querySelector("p");
         if (!sample) return;
         const style = getComputedStyle(sample);
-        const gap = Number.parseFloat(getComputedStyle(article).getPropertyValue("--leaf-gap")) || 0;
+        const articleStyle = getComputedStyle(article);
+        const gap = Number.parseFloat(articleStyle.getPropertyValue("--leaf-gap")) || 0;
         spread = gap > 0 && width >= 2 * Math.max(280, 15 * Number.parseFloat(style.fontSize)) + gap;
         measure.style.width = (spread ? (width - gap) / 2 : width) + "px";
         // Document coordinates keep the split stable when the reader scrolls. A short viewport can
@@ -504,12 +791,16 @@ function mountPassage(root) {
         const line = Number.parseFloat(style.lineHeight);
         // Keep the first actions within reach on taller screens. Very short
         // viewports still give all available space to the passage and pager.
-        const actionRoom = root.querySelector(".scene-decisions .custom-prompt, .scene-decisions .open-actions")
+        const actionRoom = root.querySelector(".scene-decisions .custom-prompt")
             ? Math.min(155, Math.max(0, (height - top - 360) * .38)) : 0;
         const tv = document.documentElement.dataset.tv !== undefined && window.innerWidth >= 900;
         const rem = tv ? parseFloat(getComputedStyle(document.documentElement).fontSize) : 0;
-        const footer = tv ? Math.max(75, 3.75 * rem) +
-            (root.querySelector("[data-show-choices], [data-close-choices]") ? Math.max(58, 2.7 * rem) : 0) : 78 + actionRoom;
+        // On mobile the arrows share the portrait bar. Count its measured
+        // height once, including enlarged text and any bottom safe area.
+        const dock = articleStyle.getPropertyValue("--viewpoint-dock-height") &&
+            root.closest(".scene-grid")?.querySelector(".viewpoint-context");
+        const footer = dock ? Math.max(dock.getBoundingClientRect().height, actionRoom) + 16 :
+            tv ? Math.max(75, 3.75 * rem) + actionRoom : 78 + actionRoom;
         const room = Math.max(line * 2, Math.floor(height - top - footer));
         const metrics = [width, room, spread, gap, window.innerWidth, height, style.fontFamily, style.fontSize, style.lineHeight,
             style.fontWeight, style.letterSpacing, style.wordSpacing, style.getPropertyValue("--paragraph-gap"),
@@ -571,7 +862,9 @@ function mountPassage(root) {
             screenLeaves.push(i);
         }
         bounds = screenLeaves.map(i => leaves[i]);
-        output.style.minHeight = bounds.length > 2 ? room + "px" : "";
+        // The mobile bar stays at the bottom even when this page is short.
+        // Let its actions follow the final line without a blank spacer.
+        output.style.minHeight = !dock && bounds.length > 2 ? room + "px" : "";
         page = Math.max(0, bounds.findIndex((end, i) => i > 0 && end > anchor) - 1);
         showPage();
     }
@@ -581,20 +874,28 @@ function mountPassage(root) {
         frame = requestAnimationFrame(paginate);
     }
     function advance(reason) {
-        if (page >= bounds.length - 2) return false;
+        if (advancing() || page >= bounds.length - 2) return false;
+        if (reason === "manual") measureReading();
+        if (reason === "speech" && screen && !suspended() && !usingTool()) {
+            const ms = performance.now() - screen.since;
+            const words = bounds[page+1] - screen.word;
+            if (words > 10 && ms >= 2000 && ms < horizon)
+                pace.voiceWpm = .75*(pace.voiceWpm ?? 160)+.25*Math.max(50,Math.min(450,words*60000/ms));
+        }
         page++;
         showPage(reason);
         return true;
     }
     const advanceManually = () => advance("manual");
     const goBack = () => {
-        if (page === 0) return;
+        if (advancing() || page === 0) return;
         page--;
         showPage("manual");
     };
-    const restart = () => { page = 0; showPage("manual"); };
+    const restart = () => { if (!advancing()) { page = 0; showPage("manual"); } };
     const gestures = new AbortController();
     const gestureOptions = { signal: gestures.signal };
+    document.addEventListener("visibilitychange", () => schedulePreparation("visibility"), gestureOptions);
     document.addEventListener("close", schedule, { ...gestureOptions, capture:true });
     output.addEventListener("focusin", event => {
         const link = event.target;
@@ -654,10 +955,9 @@ function mountPassage(root) {
         }
         if (target.isContentEditable || target.closest("input, textarea, select, numa-read-aloud") ||
             event.target.closest("numa-read-aloud, numa-sound, #reading-playback, #reading-sound")) return;
-        if (target.closest(".scene-decisions") && !target.matches("[data-show-choices]") ||
-            document.querySelector("html[data-tv] .scene-decisions[data-actions-open]")) return;
+        if (target.closest(".scene-decisions")) return;
         if (controls.hidden || !controls.getClientRects().length ||
-            target.closest("a, button:not([data-next-page], [data-previous-page], [data-page-continue], [data-reread], [data-show-choices]), summary, [role=slider]")) return;
+            target.closest("a, button:not([data-next-page], [data-previous-page], [data-page-continue], [data-reread], [data-action-next]), summary, [role=slider]")) return;
         if (event.key === "ArrowLeft" && page > 0) {
             event.preventDefault();
             goBack();
@@ -674,12 +974,29 @@ function mountPassage(root) {
     // and source part across reloads. New turns mount a new passage instead.
     const revision = new MutationObserver(() => {
         pageKey = root.dataset.pageKey;
+        if (advancing() || pageKey !== boundKey) {
+            clearTimeout(prepareTimer);
+            clearTimeout(idleTimer);
+            screen = undefined;
+        }
+        clearTimeout(pendingTimer);
+        showWait = false;
+        syncControls();
+        if (advancing()) pendingTimer = setTimeout(() => {
+            showWait = true;
+            syncControls();
+        },140);
     });
-    revision.observe(root, { attributes: true, attributeFilter: ["data-page-key"] });
+    revision.observe(root, { attributes: true, attributeFilter: ["data-page-key", "data-advancing"] });
+    const panel = new MutationObserver(() => schedulePreparation("panel"));
+    if (room) panel.observe(room, { attributes: true, attributeFilter: ["data-panel"] });
     const playback = new MutationObserver(schedule);
-    const menuChanges = new MutationObserver(showChoices);
+    const menuChanges = new MutationObserver(() => {
+        showChoices();
+        syncControls();
+    });
     if (decisions) menuChanges.observe(decisions, { childList: true, subtree: true, attributes: true,
-        attributeFilter: ["data-choice-terms", "data-choice-first", "data-choice-last"] });
+        attributeFilter: ["aria-pressed", "data-action-selected", "data-choice-terms", "data-choice-first", "data-choice-last"] });
     if (narration) playback.observe(narration, { attributes: true, attributeFilter: ["data-playing"] });
     document.addEventListener("keydown", onKey);
     previous?.addEventListener("click", goBack);
@@ -700,7 +1017,10 @@ function mountPassage(root) {
     schedule();
     return {
         root,
+        get visibleMask() { return visibleMask; },
         advance,
+        trackPlace,
+        place,
         rememberWord,
         seenThrough: () => seenThrough,
         confirmSpoken(key,index,label) {
@@ -709,8 +1029,24 @@ function mountPassage(root) {
                 root.hasAttribute("data-more-pages")) return false;
             return receiver.invokeMethodAsync("ConfirmSpoken",key,index,label);
         },
-        bindProse(bridge, labels) {
+        bindProse(bridge, labels, options, review) {
             receiver = bridge;
+            boundKey = root.dataset.pageKey;
+            preparation = options;
+            reviewArrival = review;
+            if (options?.length && !battery && !checkingPower && navigator.getBattery) {
+                checkingPower = true;
+                navigator.getBattery().then(status => {
+                    if (battery || gestures.signal.aborted) return;
+                    battery = status;
+                    for (const event of ["chargingchange","levelchange"])
+                        status.addEventListener(event, () => schedulePreparation("power"), gestureOptions);
+                }).catch(() => {}).finally(() => {
+                    checkingPower = false;
+                    if (!gestures.signal.aborted) schedulePreparation("power");
+                });
+            }
+            schedulePreparation("bind");
             terms = new Map(labels.map(term => [normalize(term), term]));
             if (!output.hidden) annotate();
         },
@@ -729,7 +1065,10 @@ function mountPassage(root) {
         // Only this authorized source segment is tokenized. Return detached
         // display blocks, never mount them, turn a page or request a new part.
         upcomingForSpeech() {
-            if (page + 2 >= bounds.length) return null;
+            if (page + 2 >= bounds.length || !allowAhead()) return null;
+            const audioMs = upcomingMedia()?.audioMs;
+            const remaining = remainingSession().sessionRemainingMs;
+            if (audioMs && remaining != null && remaining < Math.min(6000,audioMs)) return null;
             const fragment = document.createDocumentFragment();
             renderScreen(fragment, page + 1);
             return fragment;
@@ -743,17 +1082,45 @@ function mountPassage(root) {
             return fragment;
         },
         upcoming() {
-            if (page+2 >= bounds.length) return null;
-            const from = bounds[page+1], to = bounds[page+2];
+            if (!allowAhead()) return null;
+            const media = upcomingMedia();
+            if (!media) return null;
+            const {from,to,photo,portrait,audioMs} = media;
             // Never cross a story decision or mount the next page to prepare it.
-            const portrait = tokens.slice(from,to).find(t=>t.block.dialogue)?.block.node.querySelector("img");
-            return {start:tokens[from].soundWord, end:tokens[to-1].soundWord+1, portrait};
+            return {start:tokens[from].soundWord, end:tokens[to-1].soundWord+1, portrait,audioMs,
+                preparePicture: !photo ? undefined : (() => {
+                    if (!allowAhead() || !root.isConnected || from!==bounds[page+1] || gestures.signal.aborted) return;
+                    const url = new URL(photo.link.dataset.photo,location.href);
+                    if (url.origin !== location.origin || !/^\/readings\/[\da-f-]+\/art\/[^/]+$/i.test(url.pathname) ||
+                        url.pathname.split("/")[2].replaceAll("-","") !== readingId) return;
+                    const image = new Image();
+                    image.decoding = "async";
+                    image.fetchPriority = "low";
+                    preparedInset = {photo,image};
+                    const discard = () => {
+                        if (preparedInset?.image !== image) return;
+                        image.removeAttribute("src");
+                        preparedInset = null;
+                    };
+                    image.src = url.href;
+                    image.decode().catch(discard);
+                    return discard;
+                })
+            };
         },
         dispose() {
+            if (preparedInset) preparedInset.image.removeAttribute("src");
+            preparedInset = null;
+            trackPlace(null);
+            clearTimeout(mediaTimer);
+            clearTimeout(pendingTimer);
+            clearTimeout(prepareTimer);
+            clearTimeout(idleTimer);
             cancelAnimationFrame(frame);
             gestures.abort();
             resize.disconnect();
             revision.disconnect();
+            panel.disconnect();
             playback.disconnect();
             menuChanges.disconnect();
             document.removeEventListener("keydown", onKey);

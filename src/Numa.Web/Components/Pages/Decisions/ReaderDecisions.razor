@@ -1,10 +1,13 @@
 @namespace Numa.Web.Components.Pages
-@if (Choices.Count > 0 || MoreFollowUps || Alternatives is not null || CanBrowse)
-{
-    <section class="action-section" aria-labelledby="choices-heading">
+@{
+    var choices = Segment?.Choices ?? View.ActionChoices();
+}
+<section class="action-section @(Segment is null ? "" : "source-intervention")" aria-label="Available actions">
+    @if (Alternatives is not null)
+    {
         <div class="decision-heading">
-            <h2 id="choices-heading" @ref="heading" tabindex="-1" aria-live="polite">@(Alternatives?.Title ?? (Browser is null ? Title : "More actions"))</h2>
-            @if (Alternatives?.Request is not null)
+            <h2 id="choices-heading" @ref="heading" tabindex="-1" aria-live="polite">@Alternatives.Title</h2>
+            @if (Alternatives.Request is not null)
             {
                 <div class="clarification-tools">
                     <button type="button" class="button button-secondary" disabled="@Busy" @onclick="Revise"
@@ -13,191 +16,94 @@
                             @onclick="ToggleAlternatives" aria-controls="reader-choices">Cancel</button>
                 </div>
             }
-            else if (Alternatives is not null || Browser is not null)
-            {
-                <div class="clarification-tools">
-                    @if (Alternatives is not null)
-                    {
-                        <button type="button" class="button button-secondary" disabled="@Busy" @onclick="ToggleAlternatives"
-                                aria-controls="reader-choices">Back to choices</button>
-                    }
-                    else
-                    {
-                        <button type="button" class="button button-secondary" disabled="@Busy" @onclick="ToggleBrowser"
-                                aria-controls="reader-choices">Back to choices</button>
-                    }
-                </div>
-            }
-        </div>
-        @if (Segment is null && View.Participation is { } progress)
-        {
-            var remaining = progress.Deadline - View.Minute;
-            <p class="participation-progress" role="status">
-                <strong>@(progress.Paused ? "Paused" : "Agreed steps")</strong>
-                · @progress.Completed of @progress.Total complete · @remaining story @(remaining == 1 ? "minute" : "minutes") left
-                @if (progress.Roles is { } roles)
-                {
-                    <br /><span>Your role · @roles.ViewpointRole</span>
-                    <span> · Partner · @roles.PartnerRole</span>
-                    <br /><span>Limit · @roles.Limit</span>
-                    <span> · Stop with “@roles.StopSignal”</span>
-                }
-            </p>
-        }
-        @if (Browser is { } browser)
-        {
-            var time = browser.Time;
-            <div class="action-filters">
-                <label>Search actions
-                    <input type="search" maxlength="200" autocomplete="off" disabled="@Busy"
-                           @bind:get="browser.Query" @bind:event="oninput"
-                           @bind:set="(string? value) => Change(browser.Filter(value ?? string.Empty, browser.Person, browser.Minutes))" />
-                </label>
-                @if (browser.People.Any())
-                {
-                    <label>Person
-                        <select disabled="@Busy" @bind:get="browser.Person"
-                                @bind:set="(string? value) => Change(browser.Filter(browser.Query, value ?? string.Empty, browser.Minutes))">
-                            <option value="">Anyone</option>
-                            @foreach (var name in browser.People)
-                            {
-                                <option value="@name">@name</option>
-                            }
-                        </select>
-                    </label>
-                }
-                <label>Minutes available
-                    <input type="number" inputmode="numeric" min="0" step="1" placeholder="Any" disabled="@Busy"
-                           @bind:get="browser.Minutes" @bind:event="oninput"
-                           @bind:set="(int? value) => Change(browser.Filter(browser.Query, browser.Person, value))" />
-                </label>
-            </div>
-            <div class="action-time-filters" role="group" aria-label="Story time filters">
-                <label>
-                    <input type="checkbox" disabled="@Busy" @bind:get="time.ShortestFirst"
-                           @bind:set="(bool value) => Change(browser.Filter(time with { ShortestFirst = value }))" />
-                    Shortest first
-                </label>
-                <label>
-                    <input type="checkbox" disabled="@Busy" @bind:get="time.InstantOnly"
-                           @bind:set="(bool value) => Change(browser.Filter(time with { InstantOnly = value }))" />
-                    No story time passes
-                </label>
-                <label>
-                    <input type="checkbox" disabled="@Busy" @bind:get="time.ExcludePauses"
-                           @bind:set="(bool value) => Change(browser.Filter(time with { ExcludePauses = value }))" />
-                    Exclude scheduled pauses
-                </label>
-                <label>
-                    <input type="checkbox" disabled="@Busy" @bind:get="time.ExcludeCautions"
-                           @bind:set="(bool value) => Change(browser.Filter(time with { ExcludeCautions = value }))" />
-                    Exclude timing warnings
-                </label>
-            </div>
-            <div class="action-pages">
-                <span role="status">@(browser.Minutes < 0 ? "Enter zero or more minutes" : browser.Total == 0 ? "No matching actions" :
-                    $"{browser.Total} {(browser.Total == 1 ? "action" : "actions")} · Page {browser.Page + 1} of {browser.PageCount}")</span>
-                @if (browser.Filtered)
-                {
-                    <button class="text-link" type="button" disabled="@Busy"
-                            @onclick="() => Change(browser.Clear())">Clear filters</button>
-                }
-                @if (browser.PageCount > 1)
-                {
-                    <button type="button" class="button button-secondary" disabled="@(Busy || browser.Page == 0)"
-                            aria-controls="reader-choices" @onclick="() => Change(browser.Move(browser.Page-1))">Previous</button>
-                    <button type="button" class="button button-secondary" disabled="@(Busy || browser.Page+1 == browser.PageCount)"
-                            aria-controls="reader-choices" @onclick="() => Change(browser.Move(browser.Page+1))">Next</button>
-                }
-            </div>
-        }
-        @if (Segment is null && Alternatives is null && View.PrivateAim is {} aim &&
-            Choices.Any(c=>c.Id==aim.DecisionId))
-        {
-            <details class="interior-note" @key="(View.Id,View.Revision)">
-                <summary>What would this private aim mean?</summary>
-                <p>@aim.Aim</p>
-                <p><strong>Intended impression</strong> @aim.Impression</p>
-                <p>You can choose “@aim.Gesture” with or without this aim. You decide separately whether to act.</p>
-            </details>
-        }
-        <div class="choice-list" id="reader-choices">
-            @if (Alternatives is { } responses)
-            {
-                @for (int i = 0; i < responses.Labels.Count; i++)
-                {
-                    var response = responses.Labels[i];
-                    <DecisionButton Number="@(i+1)" Label="@response" Busy="Busy" Select="() => Run.InvokeAsync(response)" />
-                }
-            }
             else
             {
-                @for (int i = 0; i < Choices.Count; i++)
-                {
-                    var choice = Choices[i];
-                    <DecisionButton @key="choice.Id" Number="@(i+1)" Label="@choice.Label" Busy="Busy" WaitForMention="@(Segment is null)"
-                                    Window="@(View.ChoiceWindows?.GetValueOrDefault(choice.Id))"
-                                    Hint="Hint(choice)" Select="() => Select(choice)" />
-                }
+                <button type="button" class="button button-secondary" disabled="@Busy" @onclick="ToggleAlternatives"
+                        aria-controls="reader-choices">Back to choices</button>
             }
         </div>
-        @if (Browser is null && Alternatives is null && (MoreFollowUps || CanBrowse))
+    }
+    @if (Segment is null && View.Participation is { } progress)
+    {
+        var remaining = progress.Deadline - View.Minute;
+        <p class="participation-progress" role="status">
+            <strong>@(progress.Paused ? "Paused" : "Agreed steps")</strong>
+            · @progress.Completed of @progress.Total complete · @remaining story @(remaining == 1 ? "minute" : "minutes") left
+            @if (progress.Roles is { } roles)
+            {
+                <br /><span>Your role · @roles.ViewpointRole</span>
+                <span> · Partner · @roles.PartnerRole</span>
+                <br /><span>Limit · @roles.Limit</span>
+                <span> · Stop with “@roles.StopSignal”</span>
+            }
+        </p>
+    }
+    @if (Segment is null && Alternatives is null && View.PrivateAim is {} aim &&
+        choices.Any(c=>c.Id==aim.DecisionId))
+    {
+        <details class="interior-note" @key="(View.Id,View.Revision)">
+            <summary>What would this private aim mean?</summary>
+            <p>@aim.Aim</p>
+            <p><strong>Intended impression</strong> @aim.Impression</p>
+            <p>You can choose “@aim.Gesture” with or without this aim. You decide separately whether to act.</p>
+        </details>
+    }
+    @if (Segment is null && Alternatives is null && choices.Any(choice => View.HintFor(choice) is { Minutes: > 0 } or { Notices.Count: > 0 }))
+    {
+        <ChoiceComparison @key="(View.Id,View.Revision)" View="View" Choices="choices" />
+    }
+    <div class="choice-list" id="reader-choices">
+        @if (Alternatives is { } responses)
         {
-            <div class="additional-choices">
-                @if (CanBrowse)
-                {
-                    <button type="button" class="text-link" disabled="@Busy" @onclick="ToggleBrowser"
-                            aria-controls="reader-choices">Browse actions</button>
-                }
-                @if (MoreFollowUps)
-                {
-                    <button type="button" class="text-link" disabled="@Busy" @onclick="ToggleAlternatives"
-                            aria-controls="reader-choices">Follow-up actions</button>
-                }
-            </div>
+            @for (int i = 0; i < responses.Labels.Count; i++)
+            {
+                var response = responses.Labels[i];
+                <DecisionButton Number="@(i+1)" Label="@response" Busy="Busy" Selected="@(SelectedResponse == response)"
+                                Select="() => SelectResponse.InvokeAsync(response)" />
+            }
         }
-        @if (Segment is null && Alternatives is null && Choices.Any(choice => Hint(choice) is { Minutes: > 0 } or { Notices.Count: > 0 }))
+        else
         {
-            <ChoiceComparison @key="(View.Id,View.Revision,Browser is null)" View="View" Browser="Browser" />
+            @if (Segment?.Reply is { } reply)
+            {
+                <DecisionButton Label="@reply.Label" Busy="Busy" Selected="@(Selected == reply)" Select="() => SelectChoice.InvokeAsync(reply)" />
+            }
+            @for (int i = 0; i < choices.Count; i++)
+            {
+                var choice = choices[i];
+                <DecisionButton @key="choice.Id" Number="@(i+1)" Label="@choice.Label" Busy="Busy" WaitForMention="@(Segment is null)"
+                                Window="@(View.ChoiceWindows?.GetValueOrDefault(choice.Id))"
+                                Hint="View.HintFor(choice)" Selected="@(Selected == choice)" Select="() => SelectChoice.InvokeAsync(choice)" />
+            }
         }
-    </section>
-}
+    </div>
+</section>
 
 @code {
     private ElementReference heading;
     private Responses? displayed;
-    private bool browsing;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (ReferenceEquals(displayed, Alternatives) && browsing == (Browser is not null)) return;
+        if (ReferenceEquals(displayed, Alternatives)) return;
         displayed = Alternatives;
-        browsing = Browser is not null;
-        // Keep number shortcuts active when entering the browser. Editing a
-        // filter keeps focus in that field instead of selecting an action.
-        if (displayed is not null || browsing) await heading.FocusAsync();
+        if (displayed is not null) await heading.FocusAsync();
     }
 
     public sealed record Responses(string Title, IReadOnlyList<string> Labels, string? Request = null,
-        ChoiceCard? Prepared = null);
+        ChoiceCard? Prepared = null)
+    {
+        internal InterpretationConfirmation? Confirmation { get; init; }
+    }
 
     [Parameter, EditorRequired] public ReadingView View { get; set; } = null!;
     [Parameter] public SourceSegment? Segment { get; set; }
-    private IReadOnlyList<ChoiceCard> Choices => Segment?.Choices ?? Browser?.Choices ?? View.Choices;
-    private DecisionHint? Hint(ChoiceCard choice) => Browser?.Hint(choice) ?? View.DecisionHints.GetValueOrDefault(choice.Id);
-    private bool CanBrowse => Segment is null && Alternatives is null && BrowserChanged.HasDelegate && ActionBrowser.CanOpen(View);
-    private Task ToggleBrowser() => Change(Browser is null ? ActionBrowser.Open(View) : null);
-    private Task Change(ActionBrowser? browser) => BrowserChanged.InvokeAsync(browser);
-    private Task Select(ChoiceCard choice) => Browser is null ? Choose.InvokeAsync(choice.Id) : ChooseRelated.InvokeAsync(choice);
-    [Parameter] public ActionBrowser? Browser { get; set; }
-    [Parameter] public EventCallback<ActionBrowser?> BrowserChanged { get; set; }
-    [Parameter] public EventCallback<ChoiceCard> ChooseRelated { get; set; }
-    private bool MoreFollowUps => Segment is null && View.Plans?.MoreFollowUps == true;
+    [Parameter] public ChoiceCard? Selected { get; set; }
+    [Parameter] public string? SelectedResponse { get; set; }
     [Parameter] public bool Busy { get; set; }
-    [Parameter] public string Title { get; set; } = "What do you do?";
     [Parameter] public Responses? Alternatives { get; set; }
-    [Parameter, EditorRequired] public EventCallback<string> Choose { get; set; }
-    [Parameter, EditorRequired] public EventCallback<string> Run { get; set; }
+    [Parameter, EditorRequired] public EventCallback<ChoiceCard> SelectChoice { get; set; }
+    [Parameter, EditorRequired] public EventCallback<string> SelectResponse { get; set; }
     [Parameter, EditorRequired] public EventCallback ToggleAlternatives { get; set; }
     [Parameter] public EventCallback Revise { get; set; }
 }

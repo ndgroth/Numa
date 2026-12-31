@@ -10,7 +10,7 @@ else
     var offset = 0;
     var ranges = Ranges();
     <div>
-        @foreach (var block in CorrespondenceLayout.Page(Text))
+        @foreach (var block in Prepared?.ForPage(Text) ?? CorrespondenceLayout.Page(Text))
         {
             var start = Text.IndexOf(block.Text, offset, StringComparison.Ordinal);
             <p class="@(block.IsCorrespondence ? "correspondence" : null)">@Marked(block.Text, start, ranges)</p>
@@ -21,6 +21,7 @@ else
 
 @code {
     [Parameter, EditorRequired] public string Text { get; set; } = "";
+    [Parameter] public SharedChapterOpening? Prepared { get; set; }
     [Parameter] public IReadOnlyList<SpokenSpan>? Speech { get; set; }
     [Parameter] public string Query { get; set; } = "";
     [Parameter] public bool Inline { get; set; }

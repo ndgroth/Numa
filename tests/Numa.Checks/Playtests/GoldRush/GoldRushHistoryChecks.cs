@@ -22,7 +22,7 @@ internal static class GoldRushHistoryChecks
 
     internal static async Task RunAsync(BookCatalog catalog)
     {
-        var edition = catalog.Latest.FirstOrDefault(b => b.Book.Id == "gold-rush");
+        var edition = catalog.Latest.FirstOrDefault(b => b.Book.Id == Program.NikaId);
         if (edition?.Book.FindScene("view-nina-da-lima-84") is null ||
             edition.Book.FindScene("role.source-narrator.1") is null) return;
         foreach (var pair in Cases) await CheckPairAsync(catalog, edition, pair);

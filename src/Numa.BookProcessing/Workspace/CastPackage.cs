@@ -15,6 +15,7 @@ namespace Numa.BookStudio;
 public sealed partial class CastPackage
 {
     public const long MaximumUploadBytes = 128L * 1024 * 1024;
+    internal const int MaximumAliases = 32;
     private const int MaximumProfileBytes = 128 * 1024;
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
@@ -200,7 +201,7 @@ public sealed partial class CastPackage
             var text = Utf8.GetString(files[path]).TrimStart('\uFEFF');
             var heading = text.Split('\n', 2)[0].Trim();
             if (!heading.StartsWith("# ", StringComparison.Ordinal) || text.Contains('\0') ||
-                entry.Aliases is { Length: > 32 } || entry.Introduction is not null && !StudioSource.Short(entry.Introduction, 600))
+                entry.Aliases is { Length: > MaximumAliases } || entry.Introduction is not null && !StudioSource.Short(entry.Introduction, 600))
                 throw new InvalidDataException($"Start {path} with # Character name and supply short aliases and introduction.");
             var name = heading[2..].Trim();
             var prefix = path[..(path.LastIndexOf('/') + 1)];

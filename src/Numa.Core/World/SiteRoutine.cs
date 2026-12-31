@@ -28,23 +28,28 @@ public sealed record SiteRoutine(string Sense, string? ToolId = null, string? Cl
             throw new BookValidationException($"'{rule.Id}' needs a cited local routine, one private ledger and a valid reporting channel.");
     }
 
-    private bool Ready(Scene site, Reading state, string actor)
+    private bool Ready(Scene site, Reading state, string actor, out bool missingTool)
     {
+        missingTool = false;
         if (ClosedBy != null && WorldRules.Active(state,ClosedBy)) return false;
         if (ToolId == null) return true;
         if (WorldRules.ItemCondition(state,ToolId) != null) return false;
-        if (site.Possessions.Any(p => p.Id == ToolId))
-            return state.PersonalItems.Any(i => i.SourceId == ToolId && i.HolderId == actor &&
-                !i.Consumed && i.Placement == null && i.Container == null);
-        // An unattended tool must still be at the original station. A reader
-        // cannot carry it away and keep the operation running simultaneously.
-        return WorldRules.AtInitialSurface(site,state,ToolId);
+        var inPlace = site.Possessions.Any(p => p.Id == ToolId)
+            ? state.PersonalItems.Any(i => i.SourceId == ToolId && i.HolderId == actor &&
+                !i.Consumed && i.Placement == null && i.Container == null)
+            : WorldRules.AtInitialSurface(site,state,ToolId);
+        // The worker can notice the absence, never the new holder, location
+        // or reason. No receipt is earned for weather, damage or a missed shift.
+        missingTool = !inPlace && WorldRules.CanSense(site, actor, "sight") &&
+            state.PersonalItems.Any(i => i.SourceId == ToolId && i.HolderId != actor);
+        return inPlace;
     }
 
     internal Reading? Perform(BookEdition book, StoryEventRule rule, Scene site, Scene destination,
-        Reading state, int minute, bool travelling)
+        Reading state, int minute, bool travelling, out bool missingTool)
     {
-        if (!Ready(site,state,rule.ActorId) || destination.ViewpointId == rule.ActorId) return null;
+        missingTool = false;
+        if (destination.ViewpointId == rule.ActorId || !Ready(site,state,rule.ActorId,out missingTool)) return null;
         var observer = site.ViewpointId;
         var local = !travelling && state.Branch == null && ReadingWorld.Position(state) < 0 &&
             destination.Id == site.Id && WorldRules.CanSense(site,observer,Sense);
@@ -59,6 +64,12 @@ public sealed record SiteRoutine(string Sense, string? ToolId = null, string? Cl
             rule = rule with { SituationChanges=[change] };
         }
         return Situations.ApplyEvent(book,state,rule,minute);
+    }
+
+    internal bool MissingAt(Scene site, Reading state, string actor)
+    {
+        Ready(site,state,actor,out var missing);
+        return missing;
     }
 
     // A long transaction may finish after a scheduled debit. Reuse the normal

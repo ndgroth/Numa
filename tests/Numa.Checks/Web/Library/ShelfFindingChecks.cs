@@ -77,6 +77,11 @@ internal static class ShelfFindingChecks
         }).ToArray();
         var home = new HomeShelf([.. more, shared], new Dictionary<string, BookFeedback>());
         var suggested = home.Rows.Single(row => row.Title == "You might like");
+        var adaptive=new HomeShelf([.. more,shared],new Dictionary<string,BookFeedback>(),
+            new Dictionary<string,double> { [more[10].Book.Id]=.65,[more[^1].Book.Id]=-.25 });
+        Check.That(adaptive.Featured==home.Featured &&
+            Array.FindIndex(adaptive.Rows.Single(r=>r.Title=="You might like").Entries,e=>e.Book.Id==more[10].Book.Id) is >=0 and <10,
+            "Personal recommendations must help order the unread row without replacing Resume.");
         Check.That(home.Featured.Target.Link == room.Link && suggested.Entries.Length == 12 &&
             suggested.Entries[0].Book == more[^1].Book &&
             home.Rows.All(row => row.Entries.Length <= 12 && !row.Entries.Contains(home.Featured)),
@@ -87,11 +92,22 @@ internal static class ShelfFindingChecks
         var groups = HomeShelf.GenreRows([book with { Genres = ["A", "B", "a"] },
             book with { Id = "other", Genres = ["A", "B"] }]).ToArray();
         Check.That(groups.Length == 1 && groups[0].Books.Length == 2, "duplicate genre shelves are suppressed");
-        var edition = new BookCatalog(Program.Fixture("station")).Latest.First().Book;
+        var station = new BookCatalog(Program.Fixture("station")).Latest.First();
+        var edition = station.Book;
         var listingMetadata = new CatalogMetadata { Presentation = new(1, [new("Welcome", edition.Cover)]) };
         listingMetadata.ValidateReaderMetadata(edition);
         Check.That(new PresentationSlide("Public").Public && !new PresentationSlide("Later", Chapter: 2).Public &&
             !new PresentationSlide("Private", Viewpoint: "guide").Public, "only unrestricted slides are public");
+        var legacy = station with
+        {
+            Metadata = listingMetadata with { Presentation = new(1, [
+                new("Later", Chapter: 2), new("Platform", edition.Cover) { Video = "teaser-2.mp4" },
+                new("Private", Viewpoint: "guide"), new("Train", edition.Cover)
+            ]) }
+        };
+        Check.That(legacy.PublicTeasers is [{ Text: "Platform", VideoUrl: { } film }, { Text: "Train", ImageUrl: var image }] &&
+            film.EndsWith("?slide=1&preview=clip", StringComparison.Ordinal) && image.EndsWith("?slide=3", StringComparison.Ordinal),
+            "opening teasers preserve the public media order and source indexes without revealing later or private scenes");
         foreach (var invalid in new BookPresentation[] { new(2, []), new(1, [new("Missing", "../unpublished.jpg")]),
             new(1, [new("Wrong viewpoint", Viewpoint: "unknown-role")]), new(1, [], new string('x', 4001)) })
         {

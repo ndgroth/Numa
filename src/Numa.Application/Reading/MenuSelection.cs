@@ -9,7 +9,7 @@ public sealed record MenuSelection(string Message, string? Label = null, ChoiceC
 public sealed partial class ReaderLibrary
 {
     public MenuSelection? ReviewMenuRequest(ReadingView view, string input, int segment,
-        ActionBrowser? browser = null, IReadOnlyList<string>? answers = null)
+        ActionBrowser? browser = null, IReadOnlyList<string>? answers = null, ChoicePage? page = null)
     {
         if (MenuReference.Parse(ReaderIntentions.Normalize(input.Trim())) is not { } reference) return null;
         if (view.Ended || view.Personas.Count != 0 || view.Snapshot is not { } row ||
@@ -32,8 +32,9 @@ public sealed partial class ReaderLibrary
         }
 
         var part = view.SourceSegments.ElementAtOrDefault(segment);
-        var menu = part?.AfterParagraph != null ? part.Choices : browser?.Choices ?? view.Choices;
-        var choice = reference.Select(menu);
+        var menu = part?.AfterParagraph != null ? part.Choices : browser?.Choices;
+        var choice = menu is not null ? reference.Select(menu) :
+            reference.Select(view.ActionChoices(page), StoryEngine.MaximumSuggestions + ReaderSubjects.MaximumAdditionalChoices);
         return choice == null ? new(reference.Missing) : new(reference.Question, choice.Label, choice);
     }
 }

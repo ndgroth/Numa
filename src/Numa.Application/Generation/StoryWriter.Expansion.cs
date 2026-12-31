@@ -99,19 +99,22 @@ public sealed partial class StoryWriter
         // One independent decision before composition, then a different
         // model from the writer must also review the actual paragraph.
         progress?.Invoke(ReadingStage.CheckingKnowledge);
-        var assessment=await provider.AskExpansionAsync(StoryTask.Reasoning,AssessExpansion,evidence,SuitabilitySchema,140,token);
+        Task<JsonElement?> Send(StoryTask task,string label,string prompt,object data,JsonElement schema,int tokens)=>
+            ReadingWork.InferAsync("Passage expansion",label,false,"Hosted · specialist",ReadingPriority.Foreground,
+                ct=>provider.AskExpansionAsync(task,prompt,data,schema,tokens,ct),token);
+        var assessment=await Send(StoryTask.Reasoning,"Check eligibility",AssessExpansion,evidence,SuitabilitySchema,140);
         if (!Positive(assessment,Suitability)) return null;
         progress?.Invoke(ReadingStage.WritingProse);
         var phrasing = Phrasing(ProfileTimeline.NarrativeCadence(book.Book, target.Scene, state)) +
             ViewpointPhrasing(ProfileTimeline.WritingView(book.Book, target.Scene, state));
-        var draft=await provider.AskExpansionAsync(StoryTask.Prose,WriteExpansion+phrasing,evidence,ParagraphSchema,440,token);
+        var draft=await Send(StoryTask.Prose,"Draft expansion",WriteExpansion+phrasing,evidence,ParagraphSchema,440);
         if (draft is not {ValueKind:JsonValueKind.Object} data || data.EnumerateObject().Count()!=1 ||
             !data.TryGetProperty("paragraph",out var field) || field.ValueKind!=JsonValueKind.String ||
             field.GetString() is not {} candidate || !ValidExpansion(book,state,target,candidate) ||
             CharacterConsistency.Prose(candidate, paragraph) != null) return null;
         progress?.Invoke(ReadingStage.CheckingContinuity);
-        var review=await provider.AskExpansionAsync(StoryTask.Reasoning,CheckExpansion,
-            new {evidence,candidate},FidelitySchema,220,token);
+        var review=await Send(StoryTask.Reasoning,"Review expansion",CheckExpansion,
+            new {evidence,candidate},FidelitySchema,220);
         return Positive(review,Fidelity) ? candidate : null;
     }
 }

@@ -23,9 +23,10 @@ def picker(count):
         </button>""" for index, name in enumerate(names[:count]))
     return f"""<!doctype html><meta charset="utf-8">
         <script src="/reader-text-size.js"></script>
-        <link rel="stylesheet" href="/startup.css"><link rel="stylesheet" href="/app.css">
-        <link rel="stylesheet" href="/navigation.css">
+        <link rel="stylesheet" href="/startup.css"><link rel="stylesheet" href="/numa.css"><link rel="stylesheet" href="/app.css">
+        <link rel="stylesheet" href="/navigation.css"><link rel="stylesheet" href="/reading-status.css">
         <link rel="stylesheet" href="/startup-login.css"><script type="module" src="/navigation.js"></script>
+        <script type="module" src="/button-progress.js"></script><script type="module" src="/reading-status.js"></script>
         <script type="module" src="/fullscreen.js"></script>
         <body class="startup-login">
         <button type="button" class="fullscreen-toggle" data-fullscreen-toggle hidden>
@@ -37,11 +38,12 @@ def picker(count):
                 <img class="brand-wordmark" src="/images/corporate/numa-wordmark.svg" alt="Numa" width="645" height="92">
             </header>
             <h1 id="profiles-heading">Who’s reading?</h1>
-            <form class="profile-grid">{tiles}
+            <form class="profile-grid" method="post">{tiles}
                 <a class="profile-tile profile-add" href="/account/register">
                     <span class="profile-avatar"><svg viewBox="0 0 48 48"><path d="M24 8v32M8 24h32"/></svg></span>
                     <span class="profile-name">Add profile</span>
                 </a>
+                <numa-reading-status data-submit-stage="Opening profile…"></numa-reading-status>
             </form>
             <footer class="profile-controls">
                 <a class="profile-sign-in" href="/account/sign-in">Sign in</a>
@@ -135,14 +137,40 @@ def check_layout(page, count, tv=False, wrap=False):
     expect(page.locator(".profile-sign-in")).to_be_focused()
 
 
+def check_pending_profile(page, touch):
+    page.evaluate("""() => window.addEventListener("submit", e => {
+        e.preventDefault();
+        window.profile = new FormData(e.target, e.submitter).get("profile");
+    }, {once:true})""")
+    button = page.locator("button.profile-tile").first
+    avatars = page.locator(".profile-avatar")
+    before = [avatar.bounding_box() for avatar in avatars.all()]
+    button.tap() if touch else button.press("Enter")
+    expect(button).to_have_attribute("aria-busy", "true")
+    assert page.evaluate("window.profile") == "0"
+    status = page.locator("numa-reading-status[data-active]")
+    expect(status).to_have_text("Opening profile…")
+    expect(status).to_have_css("position", "fixed")
+    assert status.evaluate("""el => {
+        const box = el.getBoundingClientRect();
+        return box.left < 50 && innerHeight - box.bottom <= 16 &&
+            getComputedStyle(el, "::before").content !== "none";
+    }""")
+    assert before == [avatar.bounding_box() for avatar in avatars.all()]
+    page.evaluate("window.dispatchEvent(new Event('pageshow'))")
+    expect(status).to_have_count(0)
+    expect(button).not_to_have_attribute("aria-busy", "true")
+
+
 if __name__ == "__main__":
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
         for viewport in (TV, LAPTOP, PHONE):
-            page = browser.new_page(viewport=viewport)
+            page = browser.new_page(viewport=viewport, has_touch=viewport == PHONE)
             page.route("**/*", serve)
             for count in (2, 3, 5):
                 check_layout(page, count, tv=viewport == TV, wrap=viewport == PHONE)
+            check_pending_profile(page, touch=viewport == PHONE)
             if viewport == LAPTOP:
                 toggle = page.locator("[data-fullscreen-toggle]")
                 expect(toggle).to_be_in_viewport(ratio=1)

@@ -210,6 +210,8 @@ public sealed record AdaptedScene(int Order, int Chapter, string Viewpoint, stri
 
 public sealed record StudioDraft(SettingProfile Setting, List<CastProfile> Cast, List<AdaptedScene> Scenes)
 {
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public AuthorPolicy? AuthorPolicy { get; init; }
     // Editorial evidence belongs to the source draft. It grants no facts to a reading.
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public LiteraryReading? Literary { get; init; }

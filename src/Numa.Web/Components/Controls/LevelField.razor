@@ -1,0 +1,14 @@
+@namespace Numa.Web.Components
+<numa-level>
+    <label for="@id">@Label</label>
+    <input id="@id" type="range" min="0" max="100" step="1" value="@Value" data-appearance="@Appearance" />
+    <input type="number" aria-label="@($"{Label} percent")" min="0" max="100" step="1" value="@Value" required />
+    <span aria-hidden="true">%</span>
+</numa-level>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public int Value { get; set; }
+    [Parameter] public string? Appearance { get; set; }
+    private readonly string id = $"level-{Guid.NewGuid():N}";
+}

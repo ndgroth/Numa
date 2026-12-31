@@ -72,7 +72,7 @@ internal static partial class EditorialTrial
         string name="Independent editorial exchange", digest="exchange-v1";
         if (!exchange)
         {
-            var installed = await OllamaStoryEmbeddings.InstalledAsync(http,model);
+            var installed = await LlamaServer.InstalledAsync(http,model,default);
             name=installed.Name;
             digest=installed.Digest;
         }

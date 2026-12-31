@@ -17,6 +17,10 @@ public sealed record ProfilePoint(string ActorId, string? TargetId, string Trait
     // A projected discovery can be about a particular scene, rather than a
     // standing trait. This ephemeral restriction is never an author edit.
     [JsonIgnore] public bool SceneOnly { get; init; }
+
+    // A measurement or observed action, distinct from an explicit change.
+    // Chapter snapshots use Step for validity even without a sudden event.
+    [JsonIgnore] public bool IsObservation { get; init; }
 }
 
 public static partial class ProfileTimeline

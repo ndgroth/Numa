@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Numa.BookStudio;
 using Numa.Core;
+using Numa.Foley;
 using Numa.Web.Services;
 
 namespace Numa.Checks;
@@ -26,10 +27,12 @@ internal static class BookProjectImportChecks
             var studio = host.Services.GetRequiredService<StudioWorkspace>();
             CheckMarkdownTable();
             await CheckWordAsync(studio);
+            await CheckSoundDirectionAsync(studio, root.FullName);
             await CheckProjectAsync(studio, root.FullName, authoredProject, published, editionPath);
             await CheckTeasersAsync(studio, root.FullName);
             await CheckProfileReviewAsync(studio, root.FullName);
             await CheckRevisionAsync(studio, root.FullName);
+            await CheckCastAliasesAsync(studio, root.FullName);
             await CheckRelationshipsAsync(studio, root.FullName);
         }
         finally { root.Delete(recursive: true); }
@@ -54,6 +57,140 @@ internal static class BookProjectImportChecks
         Check.That(source.Chapters.Single().Paragraphs.Select(p => p.Text).SequenceEqual(
             ["She checked the board.", "Train · Platform · Time", "Express · 4 · 12:30", "Local ·  · 12:45",
              "| A | B | | perhaps | later | | C | D |"]), "Preserve table rows, empty cells and ordinary pipes.");
+    }
+
+    private static async Task CheckSoundDirectionAsync(StudioWorkspace studio, string root)
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(root, "station-sounds")).FullName;
+        var sounds = Directory.CreateDirectory(Path.Combine(folder, "Sounds")).FullName;
+        const string manuscript = """
+            # The Station
+
+            ## Chapter 1: Arrival
+            Rain began. A 🚂 passed. The *bell* rang. The rain ceased.
+
+            ## Chapter 2: Departure
+            A door shut.
+            """;
+        const string path = "Sounds/index.json";
+        const string bookId = "station-sounds";
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(manuscript)));
+        var bed = new string('a', 64);
+        var bell = new string('b', 64);
+        static object Cue(int chapter, string afterText, string id, string? mode = "once") =>
+            new { chapter, afterText, parts = new[] { new SoundPart(0, 0, id, .6, 1, 0, 0, 1, 1, "neutral") { Mode = mode } } };
+        JsonElement Register(params object[] events) => JsonSerializer.SerializeToElement(new
+        {
+            schema = "numa.sound-placements", version = 1, bookId, pathBase = "project-root",
+            source = new { path = "master.md", sha256 = hash }, markdownView = "Sounds/index.md", events
+        }, StudioWorkspace.Json);
+        var loop = Cue(1, "Rain began.", bed, "loop");
+        var strike = Cue(1, "bell rang.", bell, "once");
+        var stop = Cue(1, "rain ceased.", bed, "stop");
+        var directions = Register(stop, loop, strike, Cue(2, "door shut.", bell));
+        File.WriteAllText(Path.Combine(folder, "index.json"), """
+            {"schema":"numa.project-index","version":2,"title":"The Station","bookId":"station-sounds",
+             "source":{"path":"master.md"},"registers":{"sounds":"Sounds/index.json"}}
+            """);
+        File.WriteAllText(Path.Combine(folder, "master.md"), manuscript);
+        File.WriteAllText(Path.Combine(sounds, "index.md"), "# Private station sound notes");
+        File.WriteAllText(Path.Combine(sounds, "index.json"), directions.GetRawText());
+        var project = await studio.ImportAsync(null, default, projectFolder: folder);
+        var receipt = studio.ProjectImport(project.Id)!;
+        Check.That(receipt.SoundPlacements == path && receipt.Recordings == 0 &&
+            receipt.References.Any(r => r.Path == "Sounds/index.md") && receipt.References.Any(r => r.Path == path),
+            "project sound direction and notes stay in the checked private snapshot without uploading recordings");
+        var chapters = studio.Source(project.Id).Chapters.ToDictionary(c => c.Number,
+            c => string.Join("\n\n", c.Paragraphs.Select(p => p.Text)));
+        var passage = chapters[1];
+        static Scene Narration(string text) => new()
+        {
+            Id = "stop-platform", Chapter = 1, ViewpointId = FullBookCompiler.BaselineId, Passage = text
+        };
+        var book = new BookEdition { Id = bookId, Edition = "1.0", Scenes =
+            [new() { Id = "conductor", Chapter = 1, ViewpointId = "guard", Passage = passage }, Narration(passage)] };
+        var edition = new PublishedBook(book, new(), "station-build", new Dictionary<string, string>());
+        var workspace = studio.Folder(project.Id);
+        File.WriteAllText(Path.Combine(sounds, "index.json"), "{}");
+        var binding = await ProjectSoundDirection.BindAsync(workspace, receipt, edition, default);
+        Check.That(binding.Length == 3 && binding.All(p => p.SceneId == "stop-platform") &&
+            binding.Select(p => p.Parts[0].Mode).SequenceEqual(["loop", "once", "stop"]) &&
+            binding[1].Key == $"custom:{passage.IndexOf("bell rang.", StringComparison.Ordinal)}:10",
+            "a selected chapter uses exact UTF-16 visible cues, in narrative order, on the complete-book route only");
+        void Invalid(JsonElement data, string message) => Check.Throws<InvalidDataException>(
+            () => ProjectSoundDirection.Validate(data, bookId, "master.md", hash, chapters, default), message);
+        Invalid(Register(strike, strike), "reject duplicate sound anchors");
+        Invalid(Register(Cue(1, "bell rang.", bell, null)), "require explicit playback modes in new project registers");
+        Invalid(Register(Cue(1, "The", bell)), "reject ambiguous visible anchors");
+        Invalid(Register(Cue(3, "door shut.", bell)), "reject an unknown chapter even when its phrase exists elsewhere");
+        Invalid(Register(Cue(1, "bell rang.", bell, "repeat")), "reject unsupported playback modes");
+        Invalid(Register(Cue(1, "bell rang.", "not-a-recording")), "reject invalid sound parts");
+        Invalid(Register(loop, Cue(1, "rain ceased.", bell, "stop")), "a stop must name the active loop");
+        Invalid(Register(loop, Cue(2, "door shut.", bed, "stop")), "loops cannot carry across chapters");
+        Check.Throws<InvalidDataException>(() => ProjectSoundDirection.Validate(directions, bookId, "master.md",
+            new string('0', 64), chapters, default), "reject another source revision");
+        book.Scenes.Add(new() { Id = "ambiguous", Chapter = 1, ViewpointId = FullBookCompiler.BaselineId, Passage = passage });
+        await Check.ThrowsAsync<InvalidDataException>(() => ProjectSoundDirection.BindAsync(workspace, receipt, edition, default),
+            "duplicate source narration is not a deterministic sound target");
+        book.Scenes.RemoveAt(2);
+        book.Scenes[1] = Narration("Rain began. A bell tolled. The rain ceased.");
+        await Check.ThrowsAsync<InvalidDataException>(() => ProjectSoundDirection.BindAsync(workspace, receipt, edition, default),
+            "an exact phrase in another viewpoint cannot stand in for stale narration");
+        book.Scenes[1] = Narration(passage);
+        File.AppendAllText(Path.Combine(workspace, "project-input", path), " ");
+        await Check.ThrowsAsync<InvalidDataException>(() => ProjectSoundDirection.BindAsync(workspace, receipt, edition, default),
+            "reject a changed snapshot even if its JSON would still parse");
+    }
+
+    private static async Task CheckCastAliasesAsync(StudioWorkspace studio, string root)
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(root, "aliases")).FullName;
+        void WriteFile(string file, string text) => File.WriteAllText(Path.Combine(folder, file), text);
+        WriteFile("index.json", """
+            {"schema":"numa.project-index","version":2,"title":"The signal",
+             "source":{"path":"text.md"},"registers":{"cast":"cast.json"}}
+            """);
+        WriteFile("text.md", """
+            # The signal
+            ## Chapter 1: Arrival
+            Ms. Vale took the key. Rook opened the gate. Rook Bridge followed Ivo Dane.
+
+            Crow and Lark waited at the signal. The keeper answered to Finch.
+            """);
+        WriteFile("cast.json", """
+            {"schema":"numa.cast-index","version":2,"groups":[{"register":"crew.json"},{"register":"others.json"}],
+             "disambiguation":[{"terms":["Lárk"]}]}
+            """);
+        WriteFile("crew.json", """
+            {"schema":"numa.cast-group","version":2,"characters":[
+              {"name":"Rook Bridge","profile":"bridge.md","aliases":["Crów"],
+               "mentions":[{"kind":"linked","text":"Rook Bridge","chapters":[1]}]},
+              {"name":"Ivo Dane","profile":"dane.md","mentions":[{"kind":"linked","text":"Ivo","chapters":[1]}]}]}
+            """);
+        void SetAliases(string[] aliases) => WriteFile("others.json", $$$"""
+            {"schema":"numa.cast-group","version":2,"characters":[
+              {"name":"Mara Vale","profile":"vale.md","aliases":{{{JsonSerializer.Serialize(aliases)}}},
+               "mentions":[{"kind":"linked","text":"the keeper","chapters":[1]}],
+               "identityDisclosure":{"editorialAliases":["Finch"]}}]}
+            """);
+        SetAliases(["Ms Vale", " Ms. Vale ", "MS. VALE", "Rook", "Lark", "Crow", "Ivo Dane", "Absent",
+            "keep", "!!!", "Finch\t", new string('x', 121)]);
+        WriteFile("bridge.md", "# Rook Bridge");
+        WriteFile("dane.md", "# Ivo Dane");
+        WriteFile("vale.md", "# Mara Vale");
+        var project = await studio.ImportAsync(null, default, projectFolder: folder);
+        var path = studio.Folder(project.Id);
+        var cast = await CastPackage.LoadAsync(Path.Combine(path, PersonalUploadInput.CastPackage), project.CastDigest!, default);
+        var source = studio.Source(project.Id);
+        cast.WriteIdentities(path, source, default);
+        var people = FullBookCompiler.ReadCastIdentities(path, source).Characters.ToDictionary(c => c.Name);
+        Check.That(people["Mara Vale"].Aliases.SequenceEqual(["Ms. Vale", "Rook"]) &&
+            people["Mara Vale"].Evidence.Single().Quote == "Ms. Vale" &&
+            people["Rook Bridge"].Aliases.Count == 0 && people["Ivo Dane"].Aliases.SequenceEqual(["Ivo"]),
+            "global aliases use cited spellings, outrank guessed names and exclude blocked, shared, private and chapter-only labels");
+        SetAliases(Enumerable.Range(1, CastPackage.MaximumAliases + 1).Select(i => $"Signer {i}").ToArray());
+        await Check.ThrowsAsync<InvalidDataException>(() => studio.ImportAsync(null, default, projectFolder: folder),
+            "the project importer bounds alias claims before searching the manuscript");
     }
 
     private static async Task CheckRelationshipsAsync(StudioWorkspace studio, string root)
@@ -400,9 +537,23 @@ internal static class BookProjectImportChecks
         var videoHash = Convert.ToHexString(SHA256.HashData(video));
         File.WriteAllBytes(Path.Combine(folder, "platform.jpg"), poster);
         File.WriteAllBytes(Path.Combine(folder, "departure.mp4"), video);
+        using var voice = new StreamContent(SoundPlayback.OpenBundled("heeltap-1.mp3")!);
+        using var music = new StreamContent(SoundPlayback.OpenBundled("doorknock-1.mp3")!);
+        var voiceover = await voice.ReadAsByteArrayAsync();
+        var score = await music.ReadAsByteArrayAsync();
+        var captions = "WEBVTT\n\n1\n00:00:00.250 --> 00:00:03.550\nLe dernier train\nest parti à l’aube."u8.ToArray();
+        var voiceHash = Convert.ToHexString(SHA256.HashData(voiceover));
+        var scoreHash = Convert.ToHexString(SHA256.HashData(score));
+        var captionHash = Convert.ToHexString(SHA256.HashData(captions));
+        File.WriteAllBytes(Path.Combine(folder, "reading.mp3"), voiceover);
+        File.WriteAllBytes(Path.Combine(folder, "overture.mp3"), score);
+        File.WriteAllBytes(Path.Combine(folder, "departure.vtt"), captions);
         var approved = $$"""
             {"schema":"station.teaser-index","version":1,"pathBase":"project-root","bookId":"station",
              "films":[{"number":2,"shopVideo":"unreviewed.mp4"},{"number":7,"master":"private.mp4","shopVideo":"departure.mp4"}],
+             "intro":{"voiceover":"reading.mp3","voiceoverSha256":"{{voiceHash}}",
+                      "score":"overture.mp3","scoreSha256":"{{scoreHash}}",
+                      "subtitles":"departure.vtt","subtitlesSha256":"{{captionHash}}"},
              "shop":[{"image":7,"text":"Departure","poster":"platform.jpg","sha256":"{{photoHash}}","videoSha256":"{{videoHash}}"},
                      {"image":2,"text":"Arrival","poster":"platform.jpg","sha256":"{{photoHash}}"}]}
             """;
@@ -414,9 +565,14 @@ internal static class BookProjectImportChecks
         foreach (var project in new[] { local, zipped })
         {
             var staged = Path.Combine(studio.Folder(project.Id), TeaserSequence.DirectoryName);
-            Check.That(TeaserSequence.Read(studio.Folder(project.Id))?.Frames is
+            var sequence = TeaserSequence.Read(studio.Folder(project.Id));
+            Check.That(sequence is { Version: 2 } && sequence.Intro == new TeaserIntro(voiceHash, scoreHash, captionHash) &&
+                sequence.Frames is
                 [{ Image: 7, Text: "Departure", VideoSha256: var hash }, { Image: 2, Text: "Arrival", VideoSha256: null }] &&
-                hash == videoHash && Directory.GetFiles(staged).Length == 4 &&
+                hash == videoHash && Directory.GetFiles(staged).Length == 7 &&
+                File.ReadAllBytes(Path.Combine(staged, "voiceover.mp3")).SequenceEqual(voiceover) &&
+                File.ReadAllBytes(Path.Combine(staged, "score.mp3")).SequenceEqual(score) &&
+                File.ReadAllBytes(Path.Combine(staged, "subtitles.vtt")).SequenceEqual(captions) &&
                 File.ReadAllBytes(Path.Combine(staged, "scene-7.mp4")).SequenceEqual(video) &&
                 File.ReadAllBytes(Path.Combine(staged, "scene-7.jpg")).SequenceEqual(poster) &&
                 File.ReadAllBytes(Path.Combine(staged, "scene-2.jpg")).SequenceEqual(poster),
@@ -433,14 +589,32 @@ internal static class BookProjectImportChecks
         var original = BookCatalog.LoadEditionFolder(edition).Edition;
         await TeaserSequence.CopyAsync(studio.Folder(revised.Id), edition, revised.BookId, default);
         var published = BookCatalog.LoadEditionFolder(edition).Edition;
-        Check.That(published.Teaser?.Frames is [{ Image: 7 }, { Image: 2 }] &&
-            published.TeaserSlides is [{ Text: "Arrival", VideoUrl: null }, { Text: "Departure", VideoUrl: not null }] &&
+        var introPath = $"/edition-teasers/{revised.BookId}/{revised.Edition}/intro";
+        Check.That(published.Teaser is { Version: 3, Frames: [{ Image: 7 }, { Image: 2 }] } &&
+            published.TeaserSlides is [{ Text: "Arrival", VideoUrl: null, Intro: { } tracks },
+                { Text: "Departure", VideoUrl: not null, Intro: null }] &&
+            tracks.VoiceoverUrl == $"{introPath}/{voiceHash}/voiceover.mp3" &&
+            tracks.ScoreUrl == $"{introPath}/{scoreHash}/score.mp3" &&
+            tracks.SubtitlesUrl == $"{introPath}/{captionHash}/subtitles.vtt" &&
             published.Digest == original.Digest && published.PublicationFingerprint() != original.PublicationFingerprint() &&
             !File.ReadAllText(Path.Combine(edition, TeaserSequence.DirectoryName, TeaserSequence.Manifest)).Contains("private"),
             "manuscript revisions retain reviewed teaser files and bind them to the new edition only at build time");
         File.WriteAllBytes(Path.Combine(edition, TeaserSequence.DirectoryName, "scene-7.mp4"), "....ftypedit"u8.ToArray());
         Check.Throws<InvalidDataException>(() => BookCatalog.LoadEditionFolder(edition),
             "an altered teaser is rejected even when its MP4 header is intact");
+
+        foreach (var cue in new[]
+        {
+            "00:00:02.000 --> 00:00:01.000\nReversed.",
+            "00:00:00.000 --> 00:00:02.000\nFirst.\n\n00:00:01.000 --> 00:00:03.000\nOverlapping.",
+            "00:00:00.000 --> 00:00:01.000\n<b>Markup.</b>"
+        })
+        {
+            var bytes = Encoding.UTF8.GetBytes("WEBVTT\n\n" + cue);
+            Check.Throws<InvalidDataException>(() =>
+                TeaserMedia.Check(bytes, Convert.ToHexString(SHA256.HashData(bytes)), "subtitles.vtt"),
+                "a valid checksum cannot authorize invalid WebVTT timings or markup");
+        }
 
         foreach (var invalid in new[]
         {
@@ -451,6 +625,9 @@ internal static class BookProjectImportChecks
             approved.Replace("\"number\":2", "\"number\":7"),
             approved.Replace("\"number\":7", "\"number\":1"),
             approved.Replace("platform.jpg", "../platform.jpg"),
+            approved.Replace("reading.mp3", "../reading.mp3"),
+            approved.Replace(scoreHash, voiceHash),
+            approved.Replace(captionHash, "unverified"),
             approved.Replace(photoHash, videoHash),
             approved.Replace(videoHash, photoHash)
         })
@@ -517,6 +694,36 @@ internal static class BookProjectImportChecks
             resume.SceneId == chapters[2]["id"]!.ToString(), "restore picker, initial state, illustration, section entry and return");
     }
 
+    private static void CheckNestedInsetRefresh(string digest)
+    {
+        var book = JsonNode.Parse($$"""
+            {"scenes":[
+             {"id":"pier","chapter":1,"passage":"A boat left.","insets":[{"file":"approved-Inset01.jpg","sha256":"{{digest}}"}]},
+             {"id":"bay","chapter":2,"passage":"A boat returned.","insets":[{"file":"approved-project-image-0005.jpg","sha256":"{{digest}}"}]}]}
+            """)!.AsObject();
+        var register = JsonNode.Parse($$"""
+            {"insets":[
+             {"chapter":1,"image":"Covers/Chapter001/Insets/Inset01.jpg","sha256":"{{digest}}","alt":"Pier","side":"left","afterText":"A boat left."},
+             {"chapter":2,"image":"Covers/Chapter002/Insets/Inset01.jpg","sha256":"{{digest}}","alt":"Bay","side":"center","afterText":"A boat returned."}]}
+            """)!.AsObject();
+        AdditiveEdition.RefreshInsets(book, register);
+        var first = book["scenes"]![0]!["insets"]![0]!;
+        var second = book["scenes"]![1]!["insets"]![0]!;
+        Check.That(first["side"]!.ToString() == "left" && second["side"]!.ToString() == "center" &&
+            second["afterText"]!.ToString() == "A boat returned." && second["alt"]!.ToString() == "Bay",
+            "a repeated nested filename retains the intended chapter and centered placement after ZIP renaming");
+        var rows = register["insets"]!.AsArray();
+        var duplicate = rows[1]!.DeepClone();
+        duplicate["image"] = "Covers/Chapter002/Insets/Inset02.jpg";
+        rows.Add(duplicate);
+        Check.Throws<InvalidDataException>(() => AdditiveEdition.RefreshInsets(book, register),
+            "a numbered asset cannot choose between two cues for the same bytes in one chapter");
+        rows.RemoveAt(2);
+        rows[1]!["sha256"] = new string('0', 64);
+        Check.Throws<InvalidDataException>(() => AdditiveEdition.RefreshInsets(book, register),
+            "changed artwork requires review even when the previous image still occurs in another chapter");
+    }
+
     private static async Task CheckProjectAsync(StudioWorkspace studio, string root, string? authoredProject, BookCatalog? published, string? editionPath)
     {
         const string article = """
@@ -576,7 +783,7 @@ internal static class BookProjectImportChecks
             ["art/insets.json"] = $$"""
                 {"version":2,"sha256":"{{sha}}","insets":[{"chapter":1,"image":"inset.png","sourceLine":8,
                  "afterText":"rain drumming on the roof","alt":"Rain over the gate","side":"right",
-                 "alsoShow":[{"sceneId":"watch","afterText":"A drop fell."}]},
+                 "alsoShow":[{"sceneId":"watch","afterText":"A drop fell.","side":"center"}]},
                  {"chapter":1,"image":"inset.png","sceneIds":["other"],"afterText":"rain drumming on the roof","alt":"Rain over the gate"}]}
                 """
         };
@@ -641,14 +848,22 @@ internal static class BookProjectImportChecks
             """);
         var placements = await ApprovedArtwork.ApplyAsync(Path.Combine(studio.Folder(local.Id), ApprovedArtwork.InputName), edition, default);
         var refresh = JsonNode.Parse(File.ReadAllBytes(Path.Combine(edition, "book.json")))!.AsObject();
+        Check.That(refresh["scenes"]![0]!["insets"]![0]!["side"]!.ToString() == "right" &&
+            refresh["scenes"]![1]!["insets"]![0]!["side"]!.ToString() == "center",
+            "an alternate viewpoint can center the same image independently of the primary placement");
         var imageHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(folder, "art", "inset.png"))));
+        CheckNestedInsetRefresh(imageHash);
+        Check.That(ProjectPictures(folder).Select(p => p.File).SequenceEqual(placements.Select(p => p.File)) &&
+            placements[3].File == "project-image-0003.png",
+            "a reused placement shares its asset and a repeated filename gets the next distinct ZIP entry");
         var shared = JsonNode.Parse($$$"""
             {"insets":[{"image":"inset.png","sha256":"{{{imageHash}}}","alt":"Rain over the gate",
-             "afterText":"rain drumming on the roof","alsoShow":[{"sceneId":"watch","afterText":"A drop fell."}]}]}
+             "afterText":"rain drumming on the roof","alsoShow":[{"sceneId":"watch","afterText":"A drop fell.","side":"center"}]}]}
             """)!.AsObject();
         AdditiveEdition.RefreshInsets(refresh, shared);
         Check.That(refresh["scenes"]![0]!["insets"]![0]!["afterText"]!.ToString() == "rain drumming on the roof" &&
-            refresh["scenes"]![1]!["insets"]![0]!["afterText"]!.ToString() == "A drop fell.",
+            refresh["scenes"]![1]!["insets"]![0]!["afterText"]!.ToString() == "A drop fell." &&
+            refresh["scenes"]![1]!["insets"]![0]!["side"]!.ToString() == "center",
             "an edition refresh preserves the viewpoint-specific citation for a shared picture");
         Check.That(placements.Select(item => item.Scene).SequenceEqual(["arrive", "arrive", "watch", "other"]) &&
             placements[1].File == placements[2].File &&
@@ -675,6 +890,7 @@ internal static class BookProjectImportChecks
             !JsonSerializer.Serialize(legacy, JsonSerializerOptions.Web).Contains("intendedSceneIds"),
             "older placement reports retain their viewpoint labels and serialization shape");
 
+        var existingProjects = studio.Projects().Select(p => p.Id).ToHashSet();
         File.AppendAllText(Path.Combine(folder, "text", "master.md"), "\nA stale index.");
         await Check.ThrowsAsync<InvalidDataException>(() => studio.ImportAsync(null, default, projectFolder: folder),
             "a stale project checksum cannot stage a manuscript");
@@ -683,7 +899,8 @@ internal static class BookProjectImportChecks
             Write(zip, "../index.json", tree["index.json"]);
         await Check.ThrowsAsync<InvalidDataException>(() => studio.ImportAsync(null, default, projectZip: Upload(unsafeBytes, "book.zip")),
             "an archive path cannot escape the project folder");
-        Check.That(studio.Projects().Count() == 3, "failed imports leave no open projects");
+        Check.That(existingProjects.SetEquals(studio.Projects().Select(p => p.Id)),
+            "failed imports must preserve exactly the projects that were already open");
         if (authoredProject is null) return;
 
         var authored = await studio.ImportAsync(null, default, projectFolder: authoredProject);
@@ -726,7 +943,8 @@ internal static class BookProjectImportChecks
         }
         if (TeaserSequence.Read(studio.Folder(authored.Id)) is { } sequence)
         {
-            Check.That(editionBook.Teaser != null && editionBook.Teaser.Frames.SequenceEqual(sequence.Frames),
+            Check.That(editionBook.Teaser != null && editionBook.Teaser.Frames.SequenceEqual(sequence.Frames) &&
+                editionBook.Teaser.Intro == sequence.Intro,
                 "the compiled project carries its approved teasers in presentation order");
             Console.WriteLine($"Verified {sequence.Frames.Length} authored teaser scenes through Studio and package load.");
         }
@@ -781,17 +999,18 @@ internal static class BookProjectImportChecks
         }
         var index = Read(Read("index.json").GetProperty("registers").GetProperty("artwork").GetString()!);
         var pictures = new List<ApprovedArtwork.Picture>();
+        var imageNames = new BookProjectImporter.ArtworkNames();
         string Digest(string path)
         {
             using var stream = files.Get(path, ApprovedArtwork.MaximumImageBytes).Open();
             return Convert.ToHexString(SHA256.HashData(stream));
         }
         if (index.TryGetProperty("cover", out var cover) && cover.GetString() is { } path)
-            pictures.Add(new(Path.GetFileName(path), Digest(path)));
+            pictures.Add(new(imageNames.Allocate(path), Digest(path)));
         foreach (var plate in index.GetProperty("chapterPlates").EnumerateArray())
         {
             var image = plate.GetProperty("image").GetString()!;
-            pictures.Add(new(Path.GetFileName(image), Digest(image), plate.GetProperty("chapter").GetInt32(),
+            pictures.Add(new(imageNames.Allocate(image), Digest(image), plate.GetProperty("chapter").GetInt32(),
                 plate.TryGetProperty("viewpoint", out var pov) ? pov.GetString() : null));
         }
         var register = index.GetProperty("insetPlacements").GetString()!;
@@ -799,7 +1018,7 @@ internal static class BookProjectImportChecks
         {
             var image = BookProjectFiles.RelativeTo(register, inset.GetProperty("image").GetString()!);
             var manuscript = inset.TryGetProperty("sourceLine", out var line) && line.ValueKind == JsonValueKind.Number;
-            var primary = new ApprovedArtwork.Picture(Path.GetFileName(image), Digest(image), inset.GetProperty("chapter").GetInt32(),
+            var primary = new ApprovedArtwork.Picture(imageNames.Allocate(image), Digest(image), inset.GetProperty("chapter").GetInt32(),
                 inset.TryGetProperty("viewpoint", out var pov) ? pov.GetString() : null,
                 inset.GetProperty("afterText").GetString(), inset.GetProperty("alt").GetString(),
                 inset.TryGetProperty("side", out var side) ? side.GetString() : null,
@@ -808,6 +1027,7 @@ internal static class BookProjectImportChecks
             if (inset.TryGetProperty("alsoShow", out var additional))
                 foreach (var use in additional.EnumerateArray())
                     pictures.Add(primary with { SceneIds = [use.GetProperty("sceneId").GetString()!],
+                        Side = use.TryGetProperty("side", out var alternateSide) ? alternateSide.GetString() ?? primary.Side : primary.Side,
                         AfterText = use.GetProperty("afterText").GetString(), Viewpoint = null });
         }
         return pictures;

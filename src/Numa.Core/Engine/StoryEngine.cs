@@ -88,6 +88,7 @@ public static class StoryEngine
             choices.RemoveAll(a => !HistoryReturn.Eligible(book,scene,reading,a,visited));
         ParticipationRules.Filter(reading, choices);
         book.Continuations?.Append(book, scene, reading, choices);
+        EncounterMemory.KeepSoleExit(book, scene, reading, choices);
         return choices;
     }
 
@@ -182,7 +183,8 @@ public static class StoryEngine
 
         var due = ReaderIntentions.Visible(book,scene,reading,choices).Select(card => card.ReadyAction).OfType<string>()
             .ToHashSet(StringComparer.Ordinal);
-        var pattern=ReaderPattern.Learn(reading);
+        var pattern=ReaderPattern.Learn(book,reading);
+        var alternatives=ReadingWorld.PurposeAlternatives(book,scene,reading,choices);
         var profile = choices.Count > 1 ? ProfileChoiceRanking.For(book, scene, reading) : null;
         var ranked = choices.Select(action =>
         {
@@ -214,6 +216,7 @@ public static class StoryEngine
           .ThenByDescending(choice => choice.Action.Forecast?.Evaluate(reading, scene.ViewpointId).Score ?? 0)
           .ThenByDescending(choice => EncounterChoices.IsResponse(choice.Action))
           .ThenByDescending(choice => choice.BuildsOnDecision)
+          .ThenByDescending(choice => alternatives?.Contains(choice.Action.Id)==true)
           .ThenByDescending(choice => choice.Action.SourceUse?.Discovered == true || choice.Action.IsConcept)
           .ThenByDescending(choice => choice.Interest)
           .ThenByDescending(choice => choice.Quiet)
@@ -362,6 +365,20 @@ public static class StoryEngine
         BranchTurn? branch = null)
     {
         var scene = CurrentScene(book, reading);
+        if (book.AuthorPolicy != null && (!AuthorialIntegrity.CanInventSequence(book,scene) ||
+            branch != null && !book.AuthorPolicy.AlternativeEndings))
+            throw new InvalidOperationException("This edition does not allow that side scene.");
+        return RecordSideTurn(book,reading,scene,label,passage,remember,branch);
+    }
+
+    // Leaving an optional encounter must remain possible when additional
+    // writing is disabled. Neither wording nor a branch can be supplied here.
+    internal static Reading ResumeDetour(BookEdition book,Reading reading) =>
+        RecordSideTurn(book,reading,CurrentScene(book,reading),"Return to the story","Return to the story",false,null);
+
+    private static Reading RecordSideTurn(BookEdition book,Reading reading,Scene scene,
+        string label,string passage,bool remember,BranchTurn? branch)
+    {
         if (scene.Ending || string.IsNullOrWhiteSpace(label) || string.IsNullOrWhiteSpace(passage) || label.Length > 600 ||
             passage.Length > 4000 && (remember || passage != SceneContinuity.Passage(scene,reading)))
             throw new InvalidOperationException("This side scene is unavailable.");
@@ -394,6 +411,8 @@ public static class StoryEngine
             action.Id != "reader-detour" && action.WorldAction == null)
             throw new InvalidOperationException("Fork before this decision to follow the original route.");
         var scene = CurrentScene(book, reading);
+        if (action.WorldAction is { } world && !AuthorialIntegrity.AllowsWorldAction(book,scene,reading,world))
+            throw new InvalidOperationException("This edition does not allow that additional action.");
         ContinuationIndex.Verify(book, reading, action);
         if (!HistoryReturn.Eligible(book,scene,reading,action))
             throw new InvalidOperationException("The reading has no verified return to this encounter.");

@@ -71,8 +71,8 @@ internal static class ProfileAnalysisChecks
         Check.That(defaults.All(t => ProfileCharacteristic.ValidKey(t.Key) && !string.IsNullOrWhiteSpace(t.Description)
                 && ProfileCharacteristic.Find(t.Label) == t) &&
             defaults.DistinctBy(t => t.Key, StringComparer.OrdinalIgnoreCase).Count() == defaults.Count &&
-            OllamaProfileReader.Candidates(null).Count() <= ProfilePointValidator.EstimateLimit &&
-            OllamaProfileReader.Candidates("other").Count() <= ProfilePointValidator.EstimateLimit,
+            LlamaProfileReader.Candidates(null).Count() <= ProfilePointValidator.EstimateLimit &&
+            LlamaProfileReader.Candidates("other").Count() <= ProfilePointValidator.EstimateLimit,
             "Each scope's model candidates fit one batch and each English definition leads back to a unique editable key.");
 
         var book = Lagoon();
@@ -277,6 +277,38 @@ internal static class ProfileAnalysisChecks
             "private profile assessments retain the edition's scales, names, direction and expiry, leaving unknown distinct from zero");
         files[report] = Json(new { version = 1, records = new[] { record with { SourceSha256 = new string('0', 64) } } });
         Check.That((await Read()).Length == 0, "a different source profile cannot authorize a rating");
+
+        const string imported = "authoring/" + BookProjectImporter.ReceiptName;
+        var profile = new BookProjectReference("Crew/Pilots/Vale/Profile.md", digest.ToUpperInvariant());
+        var register = new BookProjectReference("Crew/Pilots/index.json", new string('b', 64));
+        var project = new BookProjectReceipt(1, "source.md", [profile, register], 1, 0, 0, 0, 0);
+        var original = record with
+        {
+            SourcePath = profile.Path, RegisterPath = register.Path, RegisterSha256 = register.Sha256
+        };
+        files[report] = Json(new { version = 1, records = new[] { original } });
+        Check.That((await Read()).Length == 0, "an alternate source path needs the published project's receipt");
+        files[imported] = Json(project);
+        Check.That((await Read()).SequenceEqual(cast),
+            "a verified project source retains the same assessments as its archived profile");
+        foreach (var invalid in new[]
+        {
+            project with { Version = 2 },
+            project with { Manuscript = "different.md" },
+            project with { References = [profile with { Path = profile.Path.ToLowerInvariant() }, register] },
+            project with { References = [profile with { Sha256 = new string('c', 64) }, register] },
+            project with { References = [profile, register with { Sha256 = new string('c', 64) }] },
+            project with { References = [profile, register, profile] }
+        })
+        {
+            files[imported] = Json(invalid);
+            Check.That((await Read()).Length == 0,
+                "mismatched or ambiguous project references cannot authorize a rating");
+        }
+        var forged = profile with { Sha256 = new string('c', 64) };
+        files[imported] = Json(project with { References = [forged, register] });
+        files[report] = Json(new { version = 1, records = new[] { original with { SourceSha256 = forged.Sha256 } } });
+        Check.That((await Read()).Length == 0, "a receipt cannot override the actor's archived profile digest");
     }
 
     internal static async Task PublishedAsync(BookEdition book, string directory,

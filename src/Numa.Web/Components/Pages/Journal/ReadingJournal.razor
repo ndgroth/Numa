@@ -10,7 +10,7 @@
         </a>
     </div>
     <div class="journal-tools">
-        <div class="journal-filter" role="group" aria-label="Show entries">
+        <div class="journal-filter numa-tabs" role="group" aria-label="Show entries">
             <button type="button" data-observe="journal-timeline" aria-pressed="@(tab == JournalTab.Timeline ? "true" : "false")" @onclick="() => Filter(JournalTab.Timeline)">
                 Timeline <span>@View.History.Count</span>
             </button>
@@ -18,6 +18,13 @@
             {
                 <button type="button" aria-pressed="@(tab == JournalTab.Decisions ? "true" : "false")"
                         @onclick="() => Filter(JournalTab.Decisions)">Decisions</button>
+                <button type="button" aria-pressed="@(tab == JournalTab.Reflections ? "true" : "false")"
+                        @onclick="() => Filter(JournalTab.Reflections)">Reflections</button>
+                @if (HasIntentions)
+                {
+                    <button type="button" aria-pressed="@(tab == JournalTab.Intentions ? "true" : "false")"
+                            @onclick="() => Filter(JournalTab.Intentions)">My intentions</button>
+                }
             }
             <button type="button" @ref="bookmarkTab" data-observe="journal-bookmarks" aria-pressed="@(tab == JournalTab.Bookmarks ? "true" : "false")" @onclick="() => Filter(JournalTab.Bookmarks)">
                 Bookmarks <span>@View.Bookmarks.Count</span>
@@ -78,6 +85,16 @@
     {
         <JournalDecisions @key="(View.Id,View.Revision)" View="View" Busy="Busy" Revisit="Revisit" Fork="Fork" />
     }
+    else if (tab == JournalTab.Reflections)
+    {
+        <JournalReflections Entries="ReaderLibrary.Reflections(View)" Enabled="View.Generation.CharacterJournal"
+                            ChapterLabel="View.ChapterLabel" Busy="Busy" Revisit="Revisit" />
+    }
+    else if (tab==JournalTab.Intentions)
+    {
+        <JournalIntentions Items="View.Intentions" Busy="Busy" Ended="View.Ended" Draft="IntentionDraft"
+                           Submit="Intention" Revisit="Revisit" />
+    }
     else if (tab == JournalTab.Paths)
     {
         <JournalPaths @key="(View.Id,View.Revision)" View="View" SourceSegment="SourceSegment" MediaToken="@MediaToken" Revisit="Revisit" />
@@ -128,7 +145,19 @@
                             </span>
                         </button>
                     </h3>
-                    @if (turn.EarlierChoiceTurn is int cause && cause > 0 && cause < turn.Index)
+                    @if (turn.SupportingTurns.Count>1)
+                    {
+                        <details>
+                            <summary>Why this mattered</summary>
+                            @foreach (var prior in turn.SupportingTurns)
+                            {
+                                <button class="text-link" type="button" disabled="@Busy" @onclick="() => Follow(turn.Index, prior)">
+                                    <ReaderIcon Name="@ReaderIconName.Previous" /> Revisit turn @prior
+                                </button>
+                            }
+                        </details>
+                    }
+                    else if (turn.EarlierChoiceTurn is int cause && cause > 0 && cause < turn.Index)
                     {
                         <button class="text-link" type="button" disabled="@Busy" @onclick="() => Follow(turn.Index, cause)">
                             <ReaderIcon Name="@ReaderIconName.Previous" /> Revisit the choice that led here (turn @cause)
@@ -187,13 +216,16 @@
     [Parameter] public string? MediaToken { get; set; }
     [Parameter, EditorRequired] public EventCallback<int> Fork { get; set; }
     [Parameter] public EventCallback<BookmarkChange> Bookmark { get; set; }
+    [Parameter] public EventCallback<JournalIntentions.Change> Intention { get; set; }
+    [Parameter] public JournalIntentions.Editor IntentionDraft { get; set; }=new();
 
     private readonly ElementReference[] summaries = new ElementReference[JournalNavigation.PageSize];
     private ElementReference bookmarkTab;
-    private enum JournalTab { Timeline, Decisions, Bookmarks, Paths }
+    private enum JournalTab { Timeline, Decisions, Reflections, Intentions, Bookmarks, Paths }
     private JournalTab tab;
     private JournalNavigation navigation = null!;
     private bool bookmarksOnly => tab == JournalTab.Bookmarks;
+    private bool HasIntentions=>Intention.HasDelegate && View.Personas.Count==0 && View.CanManageIntentions;
     private int? focusSlot, jump;
     private BookmarkChange? pendingBookmark;
     private IReadOnlyList<JournalEntryView> timeline = [];
@@ -205,10 +237,12 @@
     {
         navigation = new(View);
         if (InitialTurn is int turn && navigation.Open(turn)) focusSlot = navigation.ExpandedSlot;
+        else if (IntentionDraft.Editing && HasIntentions && !View.Ended) tab=JournalTab.Intentions;
     }
 
     protected override Task OnParametersSetAsync()
     {
+        if (tab==JournalTab.Intentions && !HasIntentions) tab=JournalTab.Timeline;
         var priorSlot = navigation.ExpandedSlot;
         navigation.Refresh(View);
         // The parent can supply the saved view after the event callback

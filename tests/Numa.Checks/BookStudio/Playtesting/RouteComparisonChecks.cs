@@ -10,7 +10,7 @@ internal static class RouteComparisonChecks
     internal static async Task RunAsync(PublishedBook edition)
     {
         await ObservationAndCallbackAsync();
-        if (edition.Book.Id != "gold-rush") return;
+        if (edition.Book.Id != Program.NikaId) return;
         const string max = "cast-9baf3a40312f";
         if (edition.Book.FindScene($"role.{max}.89") is { } signature &&
             signature.Actions.Any(a => a.Id == "max-copy-signature"))

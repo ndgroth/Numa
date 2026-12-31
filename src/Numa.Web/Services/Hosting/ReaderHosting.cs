@@ -1,18 +1,13 @@
 using System.Net;
-using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
+using static Numa.Web.Services.ReaderTicketKeys;
 
 namespace Numa.Web.Services;
 
 internal static class ReaderHosting
 {
-    private const string KeyDirectory = "Numa:Hosting:KeyRingPath";
-    private const string ApplicationName = "Numa:ReaderCookieApplication";
-    private const string Certificate = "Numa:Hosting:KeyCertificateThumbprint";
-
     internal static void ConfigureReaderHost(this WebApplicationBuilder builder)
     {
-        var config = builder.Configuration;
         var production = builder.Environment.IsProduction();
         var home = builder.Environment.IsEnvironment(HomeReader.EnvironmentName);
         if (home)
@@ -28,30 +23,7 @@ internal static class ReaderHosting
             builder.Services.AddAntiforgery(options => options.Cookie.SecurePolicy = CookieSecurePolicy.Always);
         }
 
-        var protection = builder.Services.AddDataProtection();
-        if (!string.IsNullOrWhiteSpace(config[ApplicationName])) protection.SetApplicationName(config[ApplicationName]!);
-        else if (home) protection.SetApplicationName("Numa.Home");
-        if (!string.IsNullOrWhiteSpace(config[KeyDirectory]))
-        {
-            var folder = KeyFolder(config[KeyDirectory]!, builder.Environment.ContentRootPath);
-            if (string.IsNullOrWhiteSpace(config[ApplicationName]))
-                throw new InvalidOperationException("Set Numa:ReaderCookieApplication for the shared reader key ring.");
-            var thumbprint = config[Certificate];
-            if (production && string.IsNullOrWhiteSpace(thumbprint))
-                throw new InvalidOperationException("Configure the certificate protecting the shared production key ring.");
-            protection.PersistKeysToFileSystem(folder);
-            if (!string.IsNullOrWhiteSpace(thumbprint)) protection.ProtectKeysWithCertificate(thumbprint);
-        }
-    }
-
-    private static DirectoryInfo KeyFolder(string path, string contentRoot)
-    {
-        if (!Path.IsPathFullyQualified(path) || !Directory.Exists(path))
-            throw new InvalidOperationException("Set Numa:Hosting:KeyRingPath to an existing absolute directory.");
-        var relative = Path.GetRelativePath(contentRoot, path);
-        if (!Path.IsPathRooted(relative) && relative != ".." && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
-            throw new InvalidOperationException("The shared reader key directory must be outside the application.");
-        return new DirectoryInfo(path);
+        builder.ConfigureReaderTickets(home ? "Numa.Home" : null);
     }
 
     internal static ForwardedHeadersOptions? ProxyOptions(IConfiguration config)

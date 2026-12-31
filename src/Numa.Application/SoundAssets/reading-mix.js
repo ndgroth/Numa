@@ -103,7 +103,7 @@ function place(voice, position, when, duration = 0) {
     move(voice.range.gain, distance, when, duration);
     move(voice.filter.frequency, frequency, when, duration);
     const floor = voice.part ? floorShelf[voice.part.material] ?? 0 : 0;
-    move(voice.filter.gain, attenuation + floor - Math.min(12, (metres - near) * .1), when, duration);
+    move(voice.filter.gain, attenuation + floor + voice.tone - Math.min(12, (metres - near) * .1), when, duration);
 }
 
 function levelAt(voice, t) {
@@ -154,6 +154,24 @@ function joinedBuffer(ctx, original, dedicatedLoop) {
     const joined = {buffer,peak,loopStart:n/original.sampleRate};
     loopBuffers.set(original,joined);
     return joined;
+}
+
+// Slow, independent changes in level keep the bed stable while nearer
+// textures come forward and recede. The source, room and listener trims use
+// separate nodes, so neither repositioning nor a slider resets these ramps.
+function atmosphereMotion(ctx, role, floor, when, duration) {
+    if (!role || !(floor < 1)) return null;
+    const motion = ctx.createGain();
+    const low = Math.max(role === "bed" ? .82 : .4, floor);
+    const span = role === "bed" ? [11,23] : [4,13];
+    let up = Math.random() < .5;
+    motion.gain.setValueAtTime(vary([low,1]),when);
+    for (let t = 0; t < Math.min(320,duration); t += vary(span)) {
+        const mid = (low+1)/2;
+        motion.gain.setTargetAtTime(vary(up ? [mid,1] : [low,mid]),when+t,vary(span)/3);
+        up = !up;
+    }
+    return motion;
 }
 
 // Matched sine/cosine ramps maintain power across independent recordings.
@@ -391,7 +409,8 @@ export class ReadingMix {
 
     start(buffer, kind, when = this.ctx.currentTime, external = false, key = kind, gain = 1, space,
         { steady = false, texture = false, crisp = false, offset = 0, intensity = 1, rate = 1,
-          loop = false, dedicatedLoop = false, previous = null, part = null, owner = key, until = Infinity } = {}) {
+          loop = false, dedicatedLoop = false, previous = null, part = null, owner = key, until = Infinity,
+          soundscape = null, tone = 0, floor = 1 } = {}) {
         if (loop && this.admissionDelay(kind,when,key,Infinity)>0) return null;
         // Preparing a long recording can take many audio frames. Read the
         // clock afterwards so both envelopes start on the same live sample.
@@ -408,14 +427,18 @@ export class ReadingMix {
         const handoff = loop && previous?.loop && previous.end === Infinity;
         // A page can change both the key and recording. Native loops can wrap
         // during the transition, even when the new sample is very short.
+        const detail = soundscape === "detail";
         const attack = handoff ? Math.max(1.6,Math.min(crossfade,previous.fade)) :
-            loop ? Math.min(1.35,crossfade) : steady ? crossfade : Math.min(duration * .27, crisp ? .003 : vary(lane.attack));
-        const release = loop || steady ? crossfade : Math.min(duration * .37, crisp ? .012 : vary(lane.release));
+            loop ? Math.min(1.35,crossfade) : steady ? crossfade :
+                Math.min(duration * .27, crisp ? .003 : detail ? vary([.025,.12]) : vary(lane.attack));
+        const release = loop || steady ? crossfade :
+            Math.min(duration * .37, crisp ? .012 : detail ? vary([.16,.35]) : vary(lane.release));
         const source = this.ctx.createBufferSource();
         source.playbackRate.value = rate;
         const envelope = this.ctx.createGain();
         const trim = this.ctx.createGain();
         trim.gain.value = gain * (part?.gain ?? 1);
+        const motion = loop ? atmosphereMotion(this.ctx,soundscape,floor,when,duration) : null;
         const pan = this.ctx.createStereoPanner();
         const stereo = this.ctx.createGain();
         const route = steady ? this.background : kind === "background" ? this.bed : this.effects;
@@ -424,7 +447,7 @@ export class ReadingMix {
         filter.type = "highshelf";
         space = trackSpace(space,part);
         const voice = { source, envelope, trim, pan, stereo, range, route, owner, part, positioned:!!space?.from,
-            filter, kind, level, key, steady, crisp, start: when, attackEnd: when + attack,
+            filter, kind, level, key, steady, crisp, tone, motion, start: when, attackEnd: when + attack,
             releaseStart: end - release, end:loop ? Infinity : end, naturalEnd: end, loop, fade:crossfade };
         output(voice, this.headphones, when, 0);
         place(voice, space?.from, when);
@@ -454,7 +477,10 @@ export class ReadingMix {
             envelope.gain.setValueAtTime(level, voice.releaseStart);
             envelope.gain.linearRampToValueAtTime(0, end);
         }
-        source.connect(envelope).connect(trim).connect(filter).connect(range).connect(pan).connect(stereo).connect(route);
+        source.connect(envelope).connect(trim);
+        if (motion) trim.connect(motion).connect(filter);
+        else trim.connect(filter);
+        filter.connect(range).connect(pan).connect(stereo).connect(route);
         this.voices.add(voice);
         this.balance(when);
         source.onended = () => {
@@ -463,6 +489,7 @@ export class ReadingMix {
             source.disconnect();
             envelope.disconnect();
             trim.disconnect();
+            motion?.disconnect();
             pan.disconnect();
             range.disconnect();
             filter.disconnect();
@@ -480,7 +507,7 @@ export class ReadingMix {
         let longest = 0;
         for (const voice of this.voices) {
             if (voice.end <= when || key && voice.owner !== key) continue;
-            const duration = reason === "mute" ? .035 : reason === "leave" ? .075 :
+            const duration = reason === "mute" ? .035 : reason === "leave" ? .075 : reason === "cut" ? .24 :
                 voice.kind === "background" ? vary([2.2, 3.2]) : voice.crisp ? .22 : vary([.35, .6]);
             const end = Math.min(when + duration, voice.end);
             longest = Math.max(longest, end - when);

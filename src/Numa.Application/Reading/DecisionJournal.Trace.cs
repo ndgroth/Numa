@@ -165,7 +165,7 @@ public sealed partial class DecisionJournal
     {
         step = default;
         if (Transition(n) is not { } record || record.Number != n ||
-            record.Origin.ViewpointId == "source-narrator" || record.Before.ViewpointId != record.Origin.ViewpointId ||
+            record.Origin.ViewpointId == "source-narrator" || !record.HasVerifiedOrigin(book,save) ||
             record.Origin.HistoryScope != record.Destination.HistoryScope ||
             record.Origin.Interventions.Count != 0 || record.Destination.Interventions.Count != 0 ||
             record.Before.Detour != null || record.After.Detour != null || record.After.Sequence != null ||

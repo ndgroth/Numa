@@ -25,20 +25,18 @@ internal static class ExperienceChecks
 
     private static async Task TimeAndMemory()
     {
-        foreach (var (id, version, prefix, subject) in new[]
         {
-            ("gold-rush",Program.GoldRushEdition, new[] { "open-gate","take-room","reach-thursday","read-letter","photograph-letter" },
-                "photograph of the letter"),
-            ("the-last-beacon","1.2.1", new[] { "give-time","ask-about-tin" }, "inside the tin")
-        })
-        {
-            if (id == "gold-rush" && !Program.IncludeGateChecks()) continue;
-            var package = StoryPackage.Load(Program.TestEditionPath(Program.FindBooks(), id, version));
+            const string subject="rye bread";
+            string[] prefix=["bread"];
+            var independent=Mail();
+            independent.Scenes[0].Actions.Add(new() { Id="bread", Label="Buy rye bread", Passage="The rye loaf was still warm.",
+                Episode=new("Breakfast","rye loaf") {Importance=2} });
+            var package=Load(independent);
             var book = package.Book;
             var at = package.StartReading();
             foreach (var action in prefix) at = StoryEngine.Apply(book,at,action);
             var expected = CharacterRecall.Assess(book,at,subject);
-            Check.That(expected.Kind != RecollectionKind.Unknown, $"{id} has a specific recollection");
+            Check.That(expected.Kind != RecollectionKind.Unknown, $"{book.Id} has a specific recollection");
             var longWait = PhysicalItems.Wait(book,at,"wait 512 minutes")!.Value.State;
             var many = at;
             for (int i = 0; i < 512; i++) many = PhysicalItems.Wait(book,many,"wait 1 minute")!.Value.State;
@@ -80,7 +78,7 @@ internal static class ExperienceChecks
             "elapsed time, rehearsal, emotional significance and personal importance affect recall separately");
     }
 
-    private static BookEdition Mail(int version = 17)
+    internal static BookEdition Mail(int version = 17)
     {
         static StoryAction Step(string key, string kind, string message, string outcome,
             string? text = null, string? target = null, string? source = null, int delay = 0) => new()

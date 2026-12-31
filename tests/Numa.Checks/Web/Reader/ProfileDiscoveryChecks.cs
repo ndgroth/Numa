@@ -14,14 +14,18 @@ internal static class ProfileDiscoveryChecks
     {
         internal int Second = 2;
         internal bool Directed;
-        internal string Endpoint = "http://127.0.0.1:11434/";
+        internal string Endpoint = "http://127.0.0.1:18180/";
         internal int Calls;
         public HttpClient CreateClient(string name) => new(this, false) { BaseAddress = new Uri(Endpoint) };
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
+            if (request.Method == HttpMethod.Get && request.RequestUri?.AbsolutePath == "/v1/models")
+                return new() { Content = JsonContent.Create(LlamaFixture.Catalog("qwen35-9b")) };
+            Check.That(request.Method == HttpMethod.Post && request.RequestUri?.AbsolutePath == "/v1/chat/completions",
+                "The local model receives only a chat request after model discovery.");
             Calls++;
             var input = await request.Content!.ReadFromJsonAsync<JsonElement>(token);
-            var prompt = input.GetProperty("prompt").GetString()!;
+            var prompt = input.GetProperty("messages")[1].GetProperty("content").GetString()!;
             Check.That(request.RequestUri!.IsLoopback && prompt.Contains("Mira prayed") &&
                 !prompt.Contains("never") && !prompt.Contains("unknown") && !prompt.Contains("private-register") &&
                 !prompt.Contains("unplayed"), "Discovery sends only bounded named events from the publication.");
@@ -29,8 +33,8 @@ internal static class ProfileDiscoveryChecks
             var suggestion = new { label = "Ritual diligence", instances = new[] { Example(1), Example(Second) } };
             return new(HttpStatusCode.OK)
             {
-                Content = JsonContent.Create(new { done = true, done_reason = "stop",
-                    response = JsonSerializer.Serialize(new { traits = new[] { suggestion } }) })
+                Content = JsonContent.Create(LlamaFixture.Completion("qwen35-9b",
+                    JsonSerializer.Serialize(new { traits = new[] { suggestion } })))
             };
         }
     }
@@ -89,7 +93,7 @@ internal static class ProfileDiscoveryChecks
             local.Sample.Count == 18 && local.Sample.Count(c => c.Text.Contains("quittance")) == 2,
             "The local review keeps repeated actions in an unfamiliar French title and preserves their direction.");
         using var model = new Model();
-        var reader = new OllamaProfileReader(model, new ConfigurationBuilder().Build());
+        var reader = new LlamaProfileReader(model, new ConfigurationBuilder().Build());
         Check.That(await reader.DiscoverAsync(scan, default) is [{ Label: "Ritual diligence", Evidence.Count: 2 }],
             "A local suggestion reuses the supplied event coordinates.");
         model.Directed = true;

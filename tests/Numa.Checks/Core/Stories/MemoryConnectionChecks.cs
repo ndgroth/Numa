@@ -236,7 +236,7 @@ internal static class MemoryConnectionChecks
     internal static async Task LocalAsync(string model)
     {
         using var http = LiteraryAudit.LocalClient();
-        var installed = await OllamaStoryEmbeddings.InstalledAsync(http,model);
+        var installed = await LlamaStoryEmbeddings.InstalledAsync(http,model);
         var writer = new StoryWriter(new LiteraryAudit.LocalAnalysis(http,installed.Name));
         Example[] trials =
         [

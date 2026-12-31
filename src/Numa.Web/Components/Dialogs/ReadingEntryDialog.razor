@@ -1,0 +1,47 @@
+@namespace Numa.Web.Components
+@inject IJSRuntime JS
+@inject NavigationManager Navigation
+
+@if (Show)
+{
+    <dialog @ref="dialog" class="purchase-dialog navigation-panel reading-entry @Class"
+            aria-labelledby="@Heading" closedby="@(Busy ? "none" : "any")" @onclose="ReturnToLibrary">
+        <div class="purchase-content">
+            <form method="dialog" class="entry-dismiss">
+                <button type="submit" class="icon-button" disabled="@Busy" aria-label="Close and return to library">&times;</button>
+            </form>
+            @ChildContent
+        </div>
+    </dialog>
+}
+else
+{
+    @ChildContent
+}
+
+@code {
+    [Parameter] public bool Show { get; set; } = true;
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public EventCallback Dismiss { get; set; }
+    [Parameter] public string? Class { get; set; }
+    [Parameter, EditorRequired] public string Heading { get; set; } = "";
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
+    private ElementReference dialog;
+    private bool shown;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (shown == Show) return;
+        shown = Show;
+        if (!Show) return;
+        try { await JS.InvokeVoidAsync("numaStartup.showDialog", dialog); }
+        catch (JSDisconnectedException) { }
+    }
+
+    private async Task ReturnToLibrary()
+    {
+        if (!Show || Busy) return;
+        await Dismiss.InvokeAsync();
+        Navigation.OpenInPlace("/bookshelf");
+    }
+}

@@ -132,7 +132,7 @@ internal static class ConversationHistoryChecks
         using var http = new HttpClient(provider);
         var (writer, menus) = ProviderStub.Services(http, false);
         var reader = new ReaderLibrary(catalog, new MemoryStore(), new TestIdentity("reader-a", registered: true), writer, menus);
-        var run = await reader.StartAsync("gold-rush", "as-source-narrator");
+        var run = await reader.StartAsync(Program.NikaId, "as-source-narrator");
         for (int i = 1; i < 12; i++)
             run = await reader.ChooseAsync(run.Id, run.Revision, run.ContinueReading!.Id, run.SubmissionId);
         CheckEdition(await reader.GetAsync(run.Id), "Nika");

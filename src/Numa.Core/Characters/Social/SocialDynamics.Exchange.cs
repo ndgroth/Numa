@@ -42,6 +42,10 @@ public static partial class SocialDynamics
             if (!people.ContainsKey(speaker) || listener!=viewpoint && !people.ContainsKey(listener)) return null;
             if(scheduled && (speaker==current.ViewpointId || listener==current.ViewpointId ||
                 listener==viewpoint || !people[speaker].CanConverse || !people[listener].CanConverse))return null;
+            if (scheduled && !report && book.FormatVersion>=BookEdition.DeliberationFormat &&
+                book.EventsById.GetValueOrDefault(rule.Key)?.Exchange!=null &&
+                (!PeerDialogue.Available(book,scene,state,speaker) || !PeerDialogue.Available(book,scene,state,listener)))
+                return null;
             if (informed.Count > 0 && !informed.Contains(speaker)) return null;
             int priorMemories = memories.Count;
             string? language = beat.Language;
@@ -103,7 +107,10 @@ public static partial class SocialDynamics
                 // A bystander can learn a public claim but a personal promise
                 // or an attempt to influence another listener is not theirs.
                 if (witness && beat.Intent is "support" or "betray" or "persuade" or "manipulate") return;
-                var outcome = Respond(scene,state,rule,beat,id,witness,language,changes,memories,absent,rememberedName);
+                var delivered=scheduled && !report && !witness && ReferenceEquals(rule.Beats[0],beat) &&
+                    PeerDialogue.RepeatedPressure(book,scene,state,rule)
+                    ? beat with { Resistance=Math.Min(10,beat.Resistance+1) } : beat;
+                var outcome = Respond(scene,state,rule,delivered,id,witness,language,changes,memories,absent,rememberedName);
                 if (book.FormatVersion >= 16 && beat.Intent is "deceive" or "inform" or "correct")
                     EvidenceHistory.RecordClaim(scene, state, changes, speaker, id, rule.Topic, beat.Text,
                         witness, beat.Intent == "deceive", beat.Intent == "correct",

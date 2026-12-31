@@ -159,7 +159,7 @@ internal static partial class InitiativeImportChecks
     internal static async Task SocietyLocalAsync(string model,bool discover)
     {
         using var http = LiteraryAudit.LocalClient();
-        var installed = await OllamaStoryEmbeddings.InstalledAsync(http,model);
+        var installed = await LlamaServer.InstalledAsync(http,model,default);
         var local = new LiteraryAudit.LocalAnalysis(http,installed.Name);
         if (discover)
         {

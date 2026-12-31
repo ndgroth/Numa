@@ -65,6 +65,6 @@ dotnet $checks --gold-rush-walkthrough $edition
 dotnet $checks --character-responses $edition
 dotnet $checks --route-review $edition
 dotnet $checks --editorial-review
-dotnet $checks --project-import '../../Prv/Nika' $edition
+dotnet $checks --project-import '../NumaData/Books/Book00Nika' $edition
 ```
 

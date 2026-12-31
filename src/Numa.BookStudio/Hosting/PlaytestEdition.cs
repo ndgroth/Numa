@@ -12,7 +12,7 @@ public sealed class PlaytestEdition
     private readonly IEditionEditorialFiles editorial;
     private long revision = -1;
     public PublishedBook? Current { get; private set; }
-    internal string? BookId { get; }
+    internal string? BookId { get; private set; }
     internal string? BenchmarkBookId { get; }
     internal string? LoadError { get; private set; }
 
@@ -36,6 +36,15 @@ public sealed class PlaytestEdition
         if (environment?.IsDevelopment()==true &&
             configuration["Numa:Studio:ResponseRehearsal"] is {Length:>0} path)
             RehearsalPath=Path.GetFullPath(path,environment.ContentRootPath);
+    }
+
+    // Called on the web host's request-scoped instance only after checking the author grant.
+    public void SelectPublishedEdition(PublishedBook edition)
+    {
+        if (BookId is not null || edition.UploadStatus is not null)
+            throw new InvalidOperationException("Select one catalogue edition for this request.");
+        BookId = edition.Book.Id;
+        Current = edition;
     }
 
     public void Load(IReadOnlyList<StoredEdition> editions)

@@ -1,0 +1,135 @@
+@namespace Numa.Web.Components.Pages
+@inject ReaderLibrary Library
+@implements IDisposable
+
+<details class="section-roles" data-reading-enjoyment>
+    <summary>@(AtBreak ? "How was your reading? · Optional" : "My reading feedback")</summary>
+    <p class="desk-note">@(Demo ? "This example stays in the gallery." :
+        "Sharing is optional. Your answers stay linked to this reading until you remove them or delete it. Administrators see combined results.")</p>
+    @if (message!=null) { <p class="desk-note" role="status">@message</p> }
+    @if (error!=null) { <p class="feedback" role="alert">@error</p> }
+    @if (answers==null)
+    {
+        <button type="button" class="button button-secondary" disabled="@busy" @onclick="Open">
+            @(AtBreak ? "Review or share feedback" : "Review my feedback")
+        </button>
+    }
+    else
+    {
+        @if (answers.Count>0)
+        {
+            <label>Reading point
+                <select @bind="selected" @bind:after="Select" disabled="@busy">
+                    @if (CanAdd) { <option value="">This reading break</option> }
+                    @foreach (var entry in answers)
+                    {
+                        <option value="@entry.Version.ToString("N")">Chapter @entry.Chapter · Turn @entry.Turn</option>
+                    }
+                </select>
+            </label>
+        }
+        @if (CanAdd || Current!=null)
+        {
+            <label>How much did you enjoy this part?
+                <select @bind="rating" disabled="@busy">
+                    <option value="0">Choose a rating</option>
+                    <option value="1">1 · Not at all</option><option value="2">2 · A little</option>
+                    <option value="3">3 · Somewhat</option><option value="4">4 · Quite a bit</option>
+                    <option value="5">5 · Very much</option>
+                </select>
+            </label>
+            <label>Did you want to keep reading?
+                <select @bind="more" disabled="@busy">
+                    <option value="">Choose an answer</option>
+                    <option value="yes">Yes</option><option value="no">No</option>
+                </select>
+            </label>
+            <div class="numa-actions">
+                @if (confirm)
+                {
+                    <button type="button" class="button button-secondary" disabled="@busy" @onclick="()=>Save(true)">Confirm withdrawal</button>
+                    <button type="button" class="text-link" disabled="@busy" @onclick="()=>confirm=false">Keep my answer</button>
+                }
+                else
+                {
+                    <button type="button" class="button button-secondary" disabled="@(busy || rating==0 || string.IsNullOrEmpty(more))"
+                            @onclick="()=>Save(false)">@(Current==null ? "Share my rating" : "Update my rating")</button>
+                    @if (Current!=null)
+                    {
+                        <button type="button" class="text-link" disabled="@busy" @onclick="()=>confirm=true">Withdraw my rating</button>
+                    }
+                }
+            </div>
+            @if (answers.Count==ReaderLibrary.EnjoymentLimit)
+            {
+                <p class="desk-note">Withdraw an earlier rating to make room for a new one.</p>
+            }
+        }
+        else { <p class="desk-note">No feedback shared from this viewpoint.</p> }
+    }
+</details>
+@code {
+    [Parameter] public ReadingView? View {get;set;}
+    [Parameter] public bool Demo {get;set;}
+    private readonly CancellationTokenSource stop=new();
+    private IReadOnlyList<EnjoymentAnswer>? answers;
+    private string selected="",more="";
+    private string? message,error;
+    private bool busy,confirm;
+    private int rating;
+    private bool AtBreak=>Demo || View!=null && ReaderLibrary.FeedbackBreak(View);
+    private int Turn=>Demo ? 7 : (View?.History.Count ?? 1)-1;
+    private EnjoymentAnswer? Current=>answers?.FirstOrDefault(e=>e.Version.ToString("N")==selected);
+    private bool CanAdd=>AtBreak && answers is {Count:<ReaderLibrary.EnjoymentLimit} && !answers.Any(a=>a.Turn==Turn);
+
+    private void Select()
+    {
+        var current=Current;
+        rating=current?.Rating ?? 0;
+        more=current==null ? "" : current.Continue ? "yes" : "no";
+        error=message=null;
+        confirm=false;
+    }
+
+    private async Task Open()=>await Change(null);
+    private async Task Save(bool remove)=>await Change(remove);
+    private async Task Change(bool? remove)
+    {
+        if (busy || !Demo && View==null) return;
+        busy=true;
+        var token=stop.Token;
+        try
+        {
+            var turn=Current?.Turn ?? Turn;
+            if (remove!=null)
+            {
+                if (Demo)
+                {
+                    answers=remove.Value ? [] : [new(Guid.NewGuid(),turn,2,"sample",rating,more=="yes")];
+                }
+                else if (remove.Value && Current!=null)
+                    await Library.WithdrawFeedbackAsync(View!,Current.Version,token);
+                else if (!remove.Value)
+                    await Library.RateReadingAsync(View!,Current?.Version ?? Guid.Empty,rating,more=="yes",token);
+            }
+            answers=Demo ? answers ?? [] : await Library.ReadingFeedbackAsync(View!,token);
+            var prior=answers.FirstOrDefault(e=>e.Turn==turn) ?? (CanAdd ? null : answers.FirstOrDefault());
+            selected=prior?.Version.ToString("N") ?? "";
+            Select();
+            if (remove!=null)
+                message=remove.Value ? "Rating withdrawn." : Demo ? "Sample updated." : "Thank you. Your rating was saved.";
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or System.Data.Common.DbException or TimeoutException)
+        {
+            error="Feedback is unavailable or changed elsewhere. Reopen this reading and try again.";
+        }
+        finally { busy=false; }
+    }
+
+    public void Dispose()
+    {
+        stop.Cancel();
+        stop.Dispose();
+    }
+}

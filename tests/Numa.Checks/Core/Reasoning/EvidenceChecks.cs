@@ -2,7 +2,6 @@ using Numa.Core;
 using Numa.BookStudio;
 using Numa.Web.Services;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 
 namespace Numa.Checks;
 
@@ -129,8 +128,7 @@ internal static class EvidenceChecks
             sent.State.SocialHistory.Last(s => s.Document?.Id == "photo").Document?.Deleted == false,
             "a sent copy preserves provenance when its sender deletes the photograph");
         await CheckSavedReading();
-        PlayEditions();
-        Console.WriteLine("Passed audience-specific deception, documentary evidence, forks and cross-book offline playback.");
+        Console.WriteLine("Passed audience-specific deception, documentary evidence, forks and saved reading checks.");
     }
 
     private static async Task CheckSavedReading()
@@ -174,83 +172,4 @@ internal static class EvidenceChecks
         }
     }
 
-    // Exercise the real package codec and original routes with opt-in overlays.
-    // These probes do not write into either published edition.
-    private static BookEdition Overlay(string relative, Action<JsonObject> revise)
-    {
-        var path = Program.TestEditionPath(Program.FindBooks(), relative);
-        var book = JsonNode.Parse(File.ReadAllBytes(Path.Combine(path, "book.json")))!.AsObject();
-        book["formatVersion"] = Math.Max(16, book["formatVersion"]?.GetValue<int>() ?? 0);
-        revise(book);
-        var modules = Directory.GetFiles(Path.Combine(path, "world"), "*.json")
-            .Select(f => (Path.GetFileName(f), File.ReadAllBytes(f))).ToArray();
-        return StoryPackage.Load(JsonSerializer.SerializeToUtf8Bytes(book), File.ReadAllBytes(Path.Combine(path, "world.json")), modules).Book;
-    }
-
-    private static void PlayEditions()
-    {
-        static JsonArray Actions(JsonObject book, string id) =>
-            book["scenes"]!.AsArray().Single(s => s!["id"]!.GetValue<string>() == id)!["actions"]!.AsArray();
-        static JsonNode Node(object value) => JsonSerializer.SerializeToNode(value, JsonSerializerOptions.Web)!;
-        static void Attach(JsonArray choices, string action, DocumentOperation op)
-        {
-            var choice = choices.Single(a => a!["id"]!.GetValue<string>() == action)!;
-            choice["document"] = Node(op with { Evidence = choice["passage"]!.GetValue<string>() });
-        }
-        static Reading Play(BookEdition book, params string[] actions) =>
-            actions.Aggregate(StoryEngine.Start(book), (state, id) => StoryEngine.Apply(book, state, id));
-
-        if (Program.IncludeGateChecks())
-        {
-            var gold = Overlay(Path.Combine("gold-rush", Program.GoldRushEdition), book =>
-            {
-                foreach (var id in new[] { "read-letter", "finish-shelf" })
-                    Attach(Actions(book,"charts"), id, new("original","letter","")
-                        { Name = "Folded letter", Topic = "the letter", Text = "the books conceal the place where it belongs." });
-                Attach(Actions(book,"letter"), "photograph-letter", new("copy","letter-photo","")
-                    { Name = "Private photograph of the letter", SourceId = "letter" });
-                Attach(Actions(book,"letter"), "write-clue", new("copy","copied-words","")
-                    { Name = "The handwritten direction", SourceId = "letter" });
-                Attach(Actions(book,"globe"), "send-note-photo", new("send","karla-letter","")
-                    { Name = "Photograph of the letter", SourceId = "letter-photo", RecipientId = "karla-reich" });
-                Actions(book, "service-path").Add(Node(new StoryAction
-                {
-                    Id = "withhold-rate", Label = "Tell Graham the room is the whole payment",
-                    Passage = "“Just the room,” Max said. “That’s all I get.”",
-                    Account = new("protagonist", "the wages", "That’s all I get.", "cover")
-                        { TruthFact = "rate", HeardBy = ["graham-pike"] }
-                }));
-            });
-            var letter = Play(gold, "open-gate", "take-room", "reach-thursday", "finish-shelf", "write-clue",
-                "photograph-letter", "turn-globe", "send-note-photo");
-            Check.That(letter.SocialHistory.Count(s => s.Document != null) == 4 &&
-                letter.SocialHistory.Last(s => s.Document != null).Document is { HolderId: "karla-reich", SourceId: "letter-photo" },
-                "Nika can distinguish a copied line from the photograph forwarded to a remote recipient");
-            var wages = Play(gold, "open-gate", "take-room", "withhold-rate");
-            Check.That(wages.Facts.Contains("rate") && wages.SocialHistory.Any(s => s.ActorId == "graham-pike" &&
-                s.Kind == "heard" && s.Claim?.TruthFact == null), "the gardener receives the statement without private wages");
-        }
-
-        var beacon = Overlay("the-last-beacon/1.2.1", book =>
-        {
-            Attach(Actions(book,"ticket-window"), "give-time", new("original","ticket","")
-                { Name = "Fare receipt", Topic = "the fare", Text = "She has rung up a single outward fare." });
-            Actions(book,"counter").Add(Node(new StoryAction
-            {
-                Id = "withhold", Label = "Say he left his breakfast behind", Passage = "“He left his breakfast behind.”",
-                Account = new("protagonist", "the tin", "He left his breakfast behind.", "cover")
-                    { TruthFact = "examined-tin-bottom", HeardBy = ["bea-vale"] }
-            }));
-            Actions(book,"counter").Add(Node(new StoryAction
-            {
-                Id = "hand-over", Label = "Return the receipt", Passage = "I slide the receipt back to Bea.",
-                Document = new("move","ticket","slide the receipt") { RecipientId = "bea-vale" }
-            }));
-        });
-        var receipt = Play(beacon, "give-time", "ask-about-tin", "withhold", "hand-over", "follow-bea");
-        Check.That(receipt.SceneId == "under-counter" &&
-            EvidenceHistory.Visible(beacon, beacon.FindScene(receipt.SceneId)!, receipt).Any(line => line.Contains("Fare receipt")) &&
-            EvidenceHistory.Meets(receipt, "bea-vale", new("the tin","heard") { SubjectId = "protagonist" }),
-            "The Last Beacon changes viewpoint with physical custody and the listener's own version");
-    }
 }

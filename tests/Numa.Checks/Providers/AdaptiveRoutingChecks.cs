@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
+using Numa.Intelligence;
 using Numa.Web.Services;
 
 namespace Numa.Checks;
@@ -57,6 +58,7 @@ internal static partial class AdaptiveRoutingChecks
         public readonly List<(Guid Operation,int Maximum,int Reserved)> Holds=[];
         public readonly List<(int Charged,string? Generation)> Settled=[];
         public bool RefuseNext;
+        public bool FailSettlement;
         public Task<IAsyncDisposable?> TryLockAiOperationAsync(string owner,Guid operation) => throw new NotSupportedException();
         public Task<Guid?> ReserveAiCreditsAsync(string owner,Guid operation,int maximum,int reserve,CancellationToken token)
         {
@@ -69,6 +71,7 @@ internal static partial class AdaptiveRoutingChecks
         public Task SettleAiCreditsAsync(Guid reservation,int charged,string? generation,decimal? cost)
         {
             Check.That(charged<=Holds[^1].Reserved,"the provider cannot exceed its reservation");
+            if (FailSettlement) throw new AiCreditsException("Fixture settlement failed.");
             Settled.Add((charged,generation));
             Total+=charged;
             return Task.CompletedTask;
@@ -77,6 +80,60 @@ internal static partial class AdaptiveRoutingChecks
 
     private static Task<JsonElement?> Ask(OpenRouterClient client,CancellationToken token=default,StoryTask task=StoryTask.Prose) =>
         client.AskAsync(task,"Answer.",new { passage="A bell rang.",model="reader/untrusted" },128,token);
+
+    internal static async Task ExecutionUsageAsync()
+    {
+        using var transport = new Transport();
+        using var http = new HttpClient(transport);
+        var credits = new Credits();
+        var access = new AiCreditAccess(credits);
+        var client = new OpenRouterClient(http,Config(),Models,NullLogger<OpenRouterClient>.Instance,
+            creditAccess:access,creditStore:credits);
+        using var grant = access.Authorize("owner",Guid.NewGuid(),10);
+        transport.Respond = (attempt,_) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = JsonContent.Create(new
+            {
+                usage = new { prompt_tokens = 20 + attempt, completion_tokens = 3, cost = .001m },
+                choices = new[] { new { message = new { content = attempt == 1 ? "invalid" : "{}" } } }
+            })
+        });
+        using (var usage = AiExecutionUsage.Capture())
+        {
+            Check.That((await Ask(client)).HasValue && transport.Sent.Count == 2 && credits.Total == 2 &&
+                usage.InputTokens == 43 && usage.OutputTokens == 6 && usage.CostCents == credits.Total &&
+                usage.CostCents < credits.Holds.Sum(hold => hold.Reserved),
+                "The first answer and its fallback must each contribute their tokens and settled charge once.");
+        }
+        using (var usage = AiExecutionUsage.Capture())
+        {
+            credits.FailSettlement = true;
+            await Check.ThrowsAsync<AiCreditsException>(() => Ask(client), "Settlement failure was hidden.");
+            Check.That(usage.InputTokens == 23 && usage.OutputTokens == 3 && usage.CostCents == null && credits.Total == 2,
+                "Unsettled credit was reported or the completed provider request was lost.");
+        }
+        using (var usage = AiExecutionUsage.Capture())
+        {
+            credits.RefuseNext = true;
+            await Check.ThrowsAsync<AiCreditsException>(() => Ask(client), "A denied reservation allowed generation.");
+            Check.That(transport.Sent.Count == 3 && usage.InputTokens == null && usage.OutputTokens == null &&
+                usage.CostCents == null, "A rejected request acquired usage before dispatch.");
+        }
+        using (var usage = AiExecutionUsage.Capture())
+        {
+            var free = new OpenRouterClient(http,Config(),Models,NullLogger<OpenRouterClient>.Instance);
+            transport.Respond = (_,_) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new
+                {
+                    usage = new { prompt_tokens = "50", completion_tokens = 0, cost = .001m },
+                    choices = new[] { new { message = new { content = "{}" } } }
+                })
+            });
+            Check.That((await Ask(free)).HasValue && usage.InputTokens == null && usage.OutputTokens == 0 &&
+                usage.CostCents == null, "A vendor price became a credit charge or an unknown count became zero.");
+        }
+    }
 
     internal static async Task CheckJournalAsync()
     {

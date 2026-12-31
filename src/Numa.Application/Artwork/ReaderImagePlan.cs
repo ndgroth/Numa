@@ -91,6 +91,14 @@ public sealed partial record ReaderImagePlan(string Brief, string? Reference)
     [GeneratedRegex(@"\b(?:read(?:s|ing)?\s+(?:[\p{L}’'’-]+\s+){0,4}(?:note|letter|paper|page|writing|book|chart|card|sign|screen|message|report)|inspect(?:s|ed|ing)?|examin(?:e|es|ed|ing)|look(?:s|ed|ing)?\s+(?:at|through|inside|under)|unfold\w*|open\w*\s+(?:the|a|an|his|her|their)\s+(?:note|letter|door|box|drawer|window|book|envelope)|photograph\w*|draws?\s+back|switch\w*\s+(?:the\s+)?(?:light|lamp)|set\w*\s+(?:the|a|an|his|her|their)\s+\p{L}+(?:\s+\p{L}+)?\s+(?:on|in|down)|pick\w*\s+up|lay(?:s|ing)?\s+out|watch\w*\s+(?:the|a|an)|peer\w*|reveal\w*)\b",RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex VisualAction();
 
+    // The local placement estimator needs only the evidence boundary. It
+    // must not compose a provider brief or include words from other pages.
+    internal static int? VisualActionEnd(ReadOnlySpan<char> passage)
+    {
+        foreach (var match in VisualAction().EnumerateMatches(passage)) return match.Index+match.Length;
+        return null;
+    }
+
     [GeneratedRegex(@"^(?:wait\b|keep reading\b|continue reading\b|think\b|remember\b|recall\b)",RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex QuietAction();
 }

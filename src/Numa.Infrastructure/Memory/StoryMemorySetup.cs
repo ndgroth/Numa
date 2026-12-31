@@ -12,13 +12,15 @@ public static class StoryMemorySetup
         if (config.GetValue<bool?>("Numa:Ai:SemanticRecall:Enabled") ??
             (development && config.GetValue<bool>("Numa:Ai:Enabled")))
         {
-            services.AddHttpClient(OllamaMemoryRanker.ClientName, http =>
+            services.AddHttpClient(LlamaMemoryRanker.ClientName, http =>
             {
-                http.BaseAddress = new Uri("http://127.0.0.1:11434");
-                http.Timeout = TimeSpan.FromSeconds(15);
-            }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false });
-            services.AddSingleton<IStoryMemoryRanker>(sp => new OllamaMemoryRanker(sp.GetRequiredService<IHttpClientFactory>(),
-                config["Numa:Ai:SemanticRecall:Model"] ?? "bge-m3", sp.GetRequiredService<ILogger<OllamaMemoryRanker>>(),
+                LlamaServer.Configure(http,config);
+                http.Timeout = TimeSpan.FromSeconds(45);
+            }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+                { AllowAutoRedirect=false,UseProxy=false,UseCookies=false }).RemoveAllLoggers();
+            services.AddSingleton<IStoryMemoryRanker>(sp => new LlamaMemoryRanker(sp.GetRequiredService<IHttpClientFactory>(),
+                LlamaServer.Model(config,"SemanticRecall",config["Numa:Ai:SemanticRecall:Model"]??"bge-m3")??"",
+                sp.GetRequiredService<ILogger<LlamaMemoryRanker>>(),
                 sp.GetService<PostgresReadingStore>()));
         }
         if (writingProvider == null) services.AddScoped<StoryWriter>();

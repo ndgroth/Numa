@@ -9,7 +9,7 @@ internal sealed record JumpViewpoint(string Id, string Name);
 internal sealed class ChapterJumpService(ReaderLibrary library, IReadingStore store, BookCatalog catalog,
     AuthenticationStateProvider identity, IProfileEditionSource? profiles = null)
 {
-    internal const string LocalDeveloper = "numa.local-developer";
+    internal const string LocalDeveloper = ReaderLibrary.LocalDeveloperClaim;
 
     internal static bool Available(HttpContext context) => ReadingDiagnostics.IsLocal(context) &&
         context.RequestServices.GetRequiredService<IWebHostEnvironment>().IsDevelopment();

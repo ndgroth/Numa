@@ -31,7 +31,7 @@ internal static class ReaderMediaGuideChecks
             { ReaderMedia=bytes };
         var catalog = new BookCatalog();
         catalog.Replace([record]);
-        var edition = catalog.Current("gold-rush");
+        var edition = catalog.Current(source.Book.Id);
         var book = edition.Book;
         Check.That(ReaderName.Display("the cashier")=="The Cashier" &&
             ReaderName.Display("the woman at the checkout")=="The Woman at the Checkout" &&

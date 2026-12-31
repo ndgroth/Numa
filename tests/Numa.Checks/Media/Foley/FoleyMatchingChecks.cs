@@ -5,8 +5,56 @@ namespace Numa.Checks;
 
 internal static class FoleyMatchingChecks
 {
+    internal static void CheckReusedSceneIds()
+    {
+        const string closing = "closed the gate";
+        const string name = "Mira";
+        const string phrase = "He was waiting";
+        const string original = "Mira packed the skiff and closed the gate before the wind rose. He was waiting outside the harbour office.";
+        const string other = "Mira called from the hill. The guard closed the gate after lunch. He was waiting near the ruined tower.";
+        static BookEdition Edition(string text, int chapter) => new()
+        {
+            Id = "harbour",
+            Scenes = [new Scene
+            {
+                Id = "crossing", Chapter = chapter, ViewpointId = "pilot", Passage = text,
+                PassageSounds = [new PassageSound(text.IndexOf(closing, StringComparison.Ordinal), closing.Length, "door")]
+            }]
+        };
+        SoundPart[] parts = [new(0, 0, new string('a', 64), .65, 1, 0, 0, 1, 1, "wood")];
+        var source = Edition(original, 3);
+        SoundPerformance[] events =
+        [
+            new("crossing", $"room:0:{name.Length}", parts),
+            new("crossing", $"door:{original.IndexOf(closing, StringComparison.Ordinal)}", parts),
+            new("crossing", $"custom:{original.IndexOf(phrase, StringComparison.Ordinal)}:{phrase.Length}", parts)
+        ];
+        foreach (var chapter in new[] { 3, 5 })
+        {
+            var reused = SoundCarryover.Match(source, Edition(other, chapter), events);
+            Check.That(reused.Matched.Length == 0 && reused.Unresolved.Select(r => r.Event).SequenceEqual(events),
+                "A reused scene ID, shared name and short recurring actions do not identify the original encounter.");
+        }
+
+        const string prefix = "⚓\U0001F30A\n\n";
+        var shifted = Edition(prefix + original.Replace("office.", "office, alone."), 6);
+        var carried = SoundCarryover.Match(source, shifted, events);
+        Check.That(carried.Unresolved.Length == 0 && carried.Matched.Length == events.Length &&
+            carried.Matched.Zip(events).All(pair => pair.First.Parts.SequenceEqual(pair.Second.Parts) &&
+                int.Parse(pair.First.Key.Split(':')[1]) == prefix.Length + int.Parse(pair.Second.Key.Split(':')[1])),
+            "Revised chapters keep a unique local context and use UTF-16 offsets after a supplementary character.");
+        var shortScene = Edition(closing, 1);
+        var single = new SoundPerformance("crossing", "door:0", parts);
+        var longer = Edition(prefix + closing, 2);
+        var moved = SoundCarryover.Match(shortScene, longer, [single]);
+        Check.That(moved.Matched.Single().Key == $"door:{prefix.Length}" &&
+            SoundCarryover.Match(longer, shortScene, moved.Matched).Matched.Single().Key == single.Key,
+            "A complete short paragraph can gain and lose a preceding paragraph without losing its sound.");
+    }
+
     internal static async Task RunAsync(string folder,string sheetPath,string previousFolder)
     {
+        CheckReusedSceneIds();
         var source=BookCatalog.LoadEditionFolder(folder).Edition;
         var sheet=await SoundPerformanceSheet.ReadAsync(sheetPath,default);
         sheet.Validate(source);

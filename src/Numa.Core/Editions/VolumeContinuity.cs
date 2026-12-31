@@ -4,10 +4,17 @@ namespace Numa.Core;
 
 public sealed record VolumeReference(string BookId, string Edition);
 
+// Each end approves the same edge. An heir receives only the new local fact,
+// never a copy of the predecessor's private memories, name or knowledge.
+public sealed record VolumeLegacy(VolumeReference Source,VolumeReference Target,string Kind,
+    string Predecessor,string Successor,string Trigger,string Result);
+
 // Both packages opt into the same identifiers. A title, display name or matching
 // chapter number is never evidence that two characters or objects are the same.
 public sealed record VolumeLinks
 {
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<VolumeLegacy>? Legacies { get; init; }
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
     public int? StoryOrder { get; init; }
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
@@ -40,6 +47,8 @@ public sealed record VolumeOrigin(VolumeReference Volume, Guid ReadingId, int Re
     public IReadOnlyList<DeferredFact>? Future { get; init; }
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<DeferredWork>? Pending { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Inherited { get; init; }
 }
 
 public sealed record DeferredFact(int Order,string Id,bool Active);
@@ -75,6 +84,31 @@ public static class VolumeContinuity
             link.StableFacts!=null && link.StoryOrder==null)
             throw new BookValidationException("Extended chronology needs format 12 and distinct named threads.");
         Check(link.StableFacts ?? [],link.Facts,"stable facts");
+        if (link.Legacies is { } legacies)
+        {
+            if (book.FormatVersion<BookEdition.LegacyFormat || link.StoryOrder==null ||
+                legacies.Count is 0 or >64 || legacies.Any(x=>x==null) ||
+                legacies.Select(x=>(x.Target,x.Result)).Distinct().Count()!=legacies.Count)
+                throw new BookValidationException("Legacies need format 61, a chronology and up to 64 distinct target facts.");
+            var here=new VolumeReference(book.Id,book.Edition);
+            foreach (var edge in legacies)
+            {
+                bool sending=edge.Source==here;
+                if (edge.Source==null || edge.Target==null ||
+                    (sending ? edge.Target!=link.Next : edge.Target!=here || edge.Source!=link.Previous) ||
+                    edge.Kind is not ("family" or "generation" or "reputation" or "personal-history") ||
+                    edge.Kind is "generation" or "family" && edge.Predecessor==edge.Successor)
+                    throw new BookValidationException("A legacy must name its pinned neighbours and a supported consequence.");
+                foreach (var key in new[]{edge.Trigger,edge.Result,edge.Predecessor,edge.Successor})
+                    BookValidator.Identifier(key,"volumes.legacies");
+                var actor=sending ? edge.Predecessor : edge.Successor;
+                var fact=book.Facts.FirstOrDefault(f=>f.Id==(sending ? edge.Trigger : edge.Result));
+                if (!link.Characters.Contains(actor) || fact is not {ReaderVisible:true} || fact.Kind=="item" ||
+                    !Audience(fact).Contains(actor) || !sending &&
+                    (Audience(fact).Any(a=>a!=actor) || link.Facts.Contains(edge.Result)))
+                    throw new BookValidationException("A legacy needs a visible local fact for its named character and a separate, single-audience result.");
+            }
+        }
 
         static void Check(IReadOnlyList<string>? ids, IEnumerable<string> known, string name)
         {
@@ -97,7 +131,9 @@ public static class VolumeContinuity
         state.Revision == state.Turns.Count && link.ExitScenes.Contains(state.SceneId) &&
         first.ScenesById.GetValueOrDefault(state.SceneId)?.Ending == true &&
         link.StoryOrder.HasValue==next.Volumes.StoryOrder.HasValue &&
-        link.Characters.Intersect(next.Volumes.Characters).Any();
+        (link.Characters.Intersect(next.Volumes.Characters).Any() ||
+         link.StoryOrder<next.Volumes.StoryOrder && (link.Legacies ?? []).Intersect(next.Volumes.Legacies ?? [])
+            .Any(e=>e.Target==target));
 
     public static Reading Continue(BookEdition first, Reading prior, BookEdition next)
     {
@@ -154,6 +190,15 @@ public static class VolumeContinuity
             facts.ExceptWith(next.ExclusiveFacts.GetValueOrDefault(id,[]));
             facts.Add(id);
         }
+        var inherited=new List<string>();
+        if (sourceOrder<targetOrder)
+        foreach (var edge in (from.Legacies ?? []).Intersect(to.Legacies ?? []))
+        {
+            if (edge.Source!=to.Previous || edge.Target!=from.Next || !active.Contains(edge.Trigger)) continue;
+            if (next.ExclusiveFacts.GetValueOrDefault(edge.Result,[]).Any(id=>id!=edge.Result && facts.Contains(id)))
+                throw Incompatible();
+            if (facts.Add(edge.Result)) inherited.Add(edge.Result);
+        }
 
         var keys=from.Threads.Intersect(to.Threads).ToHashSet(StringComparer.Ordinal);
         bool commitments=from.Agreements && to.Agreements;
@@ -180,7 +225,8 @@ public static class VolumeContinuity
         if(pending.Count>16 || pending.Sum(w=>w.Threads.Count+(w.Agreements?.Count ?? 0))>512)throw Incompatible();
         VolumeOrigin Origin(IReadOnlyDictionary<string,string>? changes)=>
             new(to.Previous!,prior.Id,prior.Revision,changes)
-                {Future=future.Count>0?future:null,Pending=pending.Count>0?pending:null};
+                {Future=future.Count>0?future:null,Pending=pending.Count>0?pending:null,
+                 Inherited=inherited.Count>0?inherited:null};
         if(earlier)
             return opening with {PreviousVolume=Origin(null),Facts=[..facts.Order(StringComparer.Ordinal)]};
 
@@ -261,9 +307,10 @@ public static class VolumeContinuity
         var agreements=arrived.LastOrDefault(w=>w.Agreements!=null)?.Agreements ?? work.Agreements;
         return agreements==null ? restored : Negotiations.Carry(new Reading{SocialHistory=agreements},restored,people);
 
-        static IEnumerable<string> Audience(FactDefinition f) => f.Relationship is { } relation ? [relation.From] :
-            f.KnownTo.Count == 0 ? ["protagonist"] : f.KnownTo;
     }
+
+    private static IEnumerable<string> Audience(FactDefinition f) => f.Relationship is { } relation ? [relation.From] :
+            f.KnownTo.Count == 0 ? ["protagonist"] : f.KnownTo;
 
     // Keep the latest actual state plus each returning observer's last report.
     // Replacing an old observation with the latest truth leaks off-screen events.

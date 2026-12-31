@@ -1,17 +1,17 @@
 """Run against a disposable, offline, loopback reader seeded with Nika."""
 import os
-import re
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
-from first_reader import open_book_menu, reach_scene, register_reader, show_actions, show_cast
+from reading_tools import confirm_reading
+from disposable_readers import DisposableReaders
+from first_reader import open_book_menu, reach_scene, register_reader, show_cast
 
 
 def run(base):
-    with sync_playwright() as pw:
-        browser = pw.chromium.launch()
+    with sync_playwright() as pw, pw.chromium.launch() as browser, DisposableReaders() as readers:
         page = browser.new_page(viewport={"width": 1366, "height": 850}, has_touch=True)
         page.set_default_timeout(25000)
         expect.set_options(timeout=12000)
@@ -37,6 +37,7 @@ def run(base):
         def select(name):
             page.goto(base + "/bookshelf")
             button("Start a new reading of Nika").click()
+            confirm_reading(page)
             expect(page.locator(".reader-opening")).to_be_visible()
             snap("opening")
             show_cast(page)
@@ -48,9 +49,8 @@ def run(base):
         def advance(label):
             key = passage.get_attribute("data-page-key")
             reach_scene(page)
-            show_actions(page)
             page.locator("#custom-action").fill(label)
-            button("Try action").click()
+            page.locator("[data-action-next]").click()
             expect(passage).not_to_have_attribute("data-page-key", key)
             reach_scene(page)
 
@@ -63,8 +63,8 @@ def run(base):
             expect(drawer).to_be_visible()
             snap("notes-" + label.lower())
 
-        register_reader(page, base, "Experience")
-        select("Max Morrow")
+        register_reader(page, base, "Experience", readers)
+        select("Max")
         opening = passage.get_attribute("data-page-key")
         expect(text.locator(".prose-link").first).to_be_visible()
         enter("Explore")
@@ -74,7 +74,7 @@ def run(base):
         close()
         enter("Read")
         text.locator(".prose-link").filter(has_text="Max").first.click()
-        expect(drawer).to_contain_text("Max Morrow")
+        expect(drawer).to_contain_text("Max")
         snap("person")
         page.keyboard.press("Escape")
         expect(drawer).to_have_count(0)
@@ -99,6 +99,7 @@ def run(base):
         snap("appearance")
         page.keyboard.press("Escape")
         page.reload()
+        confirm_reading(page)
         expect(text).to_be_visible()
         expect(page.locator("html")).to_have_attribute("data-layout", "cinema")
         expect(text.locator(".prose-link").first).to_have_css("text-decoration-line", "underline")
@@ -114,8 +115,14 @@ def run(base):
         expect(page.locator("html")).to_have_attribute("data-quiet-reading", "")
         expect(page.locator(".masthead")).to_have_css("opacity", "0")
         page.mouse.move(900, 425)
-        expect(page.locator("html")).not_to_have_attribute("data-quiet-reading", "")
+        page.mouse.move(300, 80, steps=8)
+        expect(page.locator(".masthead")).to_have_css("opacity", "0")
+        page.mouse.move(300, 32)
         expect(page.locator(".masthead")).to_have_css("opacity", "1")
+        page.mouse.move(550, 250)
+        expect(page.locator(".masthead")).to_have_css("opacity", "1")
+        expect(page.locator(".masthead")).to_have_css("opacity", "0")
+        expect(passage).to_have_attribute("data-page-key", opening)
         text.click(position={"x": text.bounding_box()["width"] - 6, "y": 2})
         expect(button("Previous page")).to_be_enabled()
         cdp = page.context.new_cdp_session(page)
@@ -130,60 +137,26 @@ def run(base):
         expect(drawer).to_contain_text("Don’t let the house eat you.")
         close()
         enter("Read")
-        while not text.locator(".prose-link").filter(has_text=re.compile("^keys$",re.I)).count():
-            button("Next page").click()
-        text.locator(".prose-link").filter(has_text=re.compile("^keys$",re.I)).first.click()
-        expect(drawer).to_contain_text("Use the side-gate key")
-        snap("interactive-keys")
-        drawer.get_by_role("button", name="Use the side-gate key").click()
-        expect(passage).not_to_have_attribute("data-page-key", opening)
-        expect(page.locator(".reader-heading h1")).to_contain_text("book")
-        advance("take-room")
+        # Rehearse two published decisions from the same starting point.
+        # Neither branch relies on a chapter number or internal action ID.
+        select("Brooke Callahan")
+        original = page.url
+        advance("Let Nina hear Nika ask")
         enter("Explore")
-        for label in ["People","Places","Possessions","Calendar","Discoveries"]:
+        for label in ["People", "Places", "Possessions", "Calendar", "Discoveries"]:
             browse(label)
-            if label == "Places":
-                snap("room-map")
-                expect(drawer).to_contain_text("Entrance hall")
-                drawer.locator("button.map-room").first.click()
-                expect(drawer.locator("h3").first).to_have_text("Entrance hall")
-            elif label == "People":
-                drawer.locator(".person-list button").filter(has_text="Graham").first.click()
-                expect(drawer).to_contain_text("Graham Pike")
-                drawer.locator(".note-visit button").first.click()
-                expect(drawer.locator(".note-visit .journal-passage")).to_be_visible()
+            assert drawer.evaluate("d => d.scrollWidth <= d.clientWidth")
             close()
 
-        enter("Read")
-        show_actions(page)
-        page.locator(".action-targets > summary").click()
-        page.locator("button.reader-contact").filter(has_text="Graham").click()
-        expect(page.locator(".conversation")).to_be_visible()
-        original = page.url
-        page.locator("#custom-action").fill("Will you show me the gate?")
-        button("Speak").click()
-        expect(page.locator(".conversation .exchanges")).to_contain_text("show me the gate")
-        snap("conversation")
-        button("Stay silent").first.click()
-        expect(page.locator(".exchange")).to_have_count(2)
-        button("Do something else").click()
-        expect(button("Try action")).to_be_visible()
-        expect(button("Return to conversation")).to_be_visible()
-        page.locator("#custom-action").fill("wait 1 minute")
-        button("Try action").click()
-        expect(page.locator(".exchange")).to_have_count(3)
-        button("Return to conversation").click()
-        expect(button("Speak")).to_be_visible()
-        end = passage.get_attribute("data-page-key")
-        button("End conversation").click()
-        expect(page.locator(".conversation")).to_have_count(0)
-        expect(passage).to_have_attribute("data-page-key", end)
         enter("Journal")
-        page.locator(".journal-summary").nth(2).click()
+        journal = page.locator(".reading-journal")
+        # In reverse chronological order the preceding turn is the selected role.
+        journal.locator(".journal-summary").nth(1).click()
         button("Start a new path").click()
         expect(page).not_to_have_url(original)
+        confirm_reading(page)
         expect(text).to_be_visible()
-        advance("wait 2 minutes")
+        advance("Count the cups for Nina")
         enter("Journal")
         button("Paths").click()
         page.locator(".path-item:enabled").first.click()
@@ -201,7 +174,6 @@ def run(base):
         page.set_viewport_size({"width":1366,"height":850})
         snap("library")
         assert not errors, errors
-        browser.close()
 
 
 if __name__ == "__main__":
@@ -209,4 +181,4 @@ if __name__ == "__main__":
     if not origin or origin.scheme not in {"http","https"} or origin.hostname not in {"127.0.0.1","localhost","::1"}:
         raise SystemExit("Pass the origin of a disposable loopback Numa reader.")
     run(sys.argv[1].rstrip("/"))
-    print("Interactive pages, appearance, map, conversations, correspondence and branch comparison passed.")
+    print("Interactive pages, appearance, notebook, correspondence and branch comparison passed.")

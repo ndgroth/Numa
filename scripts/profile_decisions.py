@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import re
 import urllib.request
-from analyse_profiles import Register, LocalOnly, digest, utf16
+from analyse_profiles import Register, LocalOnly, digest, utf16, generate, profile_model
 
 
 FINANCE = re.compile(r"\b(?:greed(?:y|ily)?|avaric\w*|profit\w*|fortune|jackpot|reward\w*|bonus|million\w*|"
@@ -87,17 +87,9 @@ def score(client, model, section, scene):
         prompt[str(index)]=[group[0][0],key,ids]
         options=["unknown"]+[f"{level} {k}" for level in ("low","mild","moderate","strong","extreme") for k in ids]
         properties[str(index)]={"type":"string","enum":options}
-    body={"model":model,"system":INSTRUCTION,"stream":False,"think":False,
-          "prompt":json.dumps({"lines":{k:line for (off,line),k in sources.items()},
-                              "tasks [actor,trait,permitted lines]":prompt},ensure_ascii=False),
-          "format":{"type":"object","properties":properties,"required":list(properties),"additionalProperties":False},
-          "options":{"temperature":0,"num_predict":560,"num_ctx":4096}}
-    req=urllib.request.Request("http://127.0.0.1:11434/api/generate",json.dumps(body).encode(),{"Content-Type":"application/json"})
-    with client.open(req,timeout=140) as response:
-        raw=json.loads(response.read(65536))
-    if raw.get("done_reason")!="stop":
-        raise ValueError("incomplete")
-    values=json.loads(raw["response"])
+    values=generate(client,model,INSTRUCTION,
+        {"lines":{k:line for (off,line),k in sources.items()},"tasks [actor,trait,permitted lines]":prompt},
+        {"type":"object","properties":properties,"required":list(properties),"additionalProperties":False},560)
     if set(values)!=set(properties):
         raise ValueError("invalid scope")
     result=[]
@@ -116,7 +108,7 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("edition",type=Path)
     parser.add_argument("journal",type=Path)
-    parser.add_argument("--model",default="qwen3.5:9b")
+    parser.add_argument("--model",default=profile_model())
     parser.add_argument("--plan",action="store_true")
     args=parser.parse_args()
     if "cloud" in args.model.lower() or not re.fullmatch(r"[\w.:/-]{1,96}",args.model):

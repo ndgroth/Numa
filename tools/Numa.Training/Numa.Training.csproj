@@ -6,12 +6,9 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../src/Numa.BookStudio/Numa.BookStudio.csproj" />
-    <PackageReference Include="Microsoft.ML" Version="6.0.0" />
-    <PackageReference Include="Microsoft.ML.AutoML" Version="0.24.0" Condition="'$(EnableNumaAutoML)' == 'true'" />
+    <ProjectReference Include="../../src/Numa.BookProcessing/Numa.BookProcessing.csproj" />
+    <ProjectReference Include="../../src/Numa.Intelligence/Numa.Intelligence.csproj" />
+    <ProjectReference Include="../../src/Numa.Learning/Numa.Learning.csproj" />
     <Compile Include="../../tests/Numa.Checks/Application/Intent/IntentCorpus.cs" Link="IntentCorpus.cs" />
   </ItemGroup>
-  <PropertyGroup Condition="'$(EnableNumaAutoML)' == 'true'">
-    <DefineConstants>$(DefineConstants);NUMA_AUTOML</DefineConstants>
-  </PropertyGroup>
 </Project>

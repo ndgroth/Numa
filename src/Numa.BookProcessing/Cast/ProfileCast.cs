@@ -97,7 +97,8 @@ public sealed partial class ProfileCast
                     var value = point with
                     {
                         ActorId = from, TargetId = to, Chapter = chapter, Minute = minute,
-                        ThroughChapter = bounded ? chapter : point.ThroughChapter, Step = bounded || point.Step
+                        ThroughChapter = bounded ? chapter : point.ThroughChapter, Step = bounded || point.Step,
+                        IsObservation = !bounded && point.IsObservation
                     };
                     var slot = (from, to, point.Trait, chapter, minute, point.SceneId);
                     if (from == point.ActorId && to == point.TargetId) mapped[slot] = value;

@@ -48,7 +48,7 @@ From the Numa workspace, use the standard Debug output with the local developmen
 dotnet build Numa.slnx -warnaserror --disable-build-servers -m:1
 $env:NUMA_CHECK_LOCAL_POSTGRES = '0'
 $checks = 'tests/Numa.Checks/bin/Debug/net11.0/Numa.Checks.dll'
-dotnet $checks --reader-recall ../NumaData/books/war-and-peace/1.3.1
+dotnet $checks --reader-recall
 dotnet $checks --current-edition
 dotnet $checks --reading-review
 dotnet $checks --personal-notes
@@ -59,4 +59,4 @@ dotnet $checks --intelligence
 python tests/browser/first_reader.py
 ```
 
-The current-edition check follows *Nika* through viewpoint changes, a later callback and replay. The personal-notes compatibility check uses an earlier gate route. The focused checks also exercise independent stories, including deliberately conflicting, delayed, confidential and retracted reports. The browser script above covers the offline pager. The [full personal notes browser test](../tests/browser/personal_notes.py) requires a disposable local reader with the matching edition.
+The current-edition check follows *Nika* through viewpoint changes, a later callback and replay. The focused checks also exercise independent stories, including deliberately conflicting, delayed, confidential and retracted reports. The browser script above covers the offline pager. The [full personal notes browser test](../tests/browser/personal_notes.py) requires a disposable local reader with the current development editions.

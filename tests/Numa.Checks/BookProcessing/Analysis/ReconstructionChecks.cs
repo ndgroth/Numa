@@ -58,7 +58,7 @@ internal static partial class ContinuationChecks
             if (localModel!=null)
             {
                 using var http=LiteraryAudit.LocalClient();
-                var installed=await OllamaStoryEmbeddings.InstalledAsync(http,localModel);
+                var installed=await LlamaServer.InstalledAsync(http,localModel,default);
                 var local=new LiteraryAudit.LocalAnalysis(http,installed.Name);
                 Console.WriteLine($"Local reconstruction only, fixed ten-section story and approved premise, {installed.Name}.");
                 var created=await AlternativeHistories.ContinueAsync(initial,source,local,temp.FullName,null,default);

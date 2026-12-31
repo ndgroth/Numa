@@ -18,6 +18,10 @@ public sealed record EditionPlaytestReport(
     IReadOnlyDictionary<string,int> SocialNotesByKind)
 {
     public int SourceHandoffsPlayed { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ImportReadiness? Readiness { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ManuscriptCoverage? NarrativeCoverage { get; init; }
     public EditionBehavior? Behavior { get; init; }
     public RouteReview? RouteReview { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -80,6 +84,7 @@ public static class EditionPlaytest
         {
             CheckedBookDigest = Convert.ToHexString(package.BookDigest.Span),
             CheckedWorldDigest = Convert.ToHexString(package.WorldDigest.Span),
+            NarrativeCoverage=ManuscriptIntelligence.Compile(package.Book,draft,token),
             Responses = AgencyPlaytest.CheckResponses(package,token),
             PlannedChoices = ConsequencePlanning.Measure(package,draft,token),
             DecisionReplay=DecisionRepairCoverage.Measure(package,draft,source,token),
@@ -132,6 +137,11 @@ public static class EditionPlaytest
         const int probesPerKind = 16;
         var opened = package.StartReading();
         var openingChoices = StoryEngine.Available(book, opened);
+        var readiness = new ImportReadiness.Survey();
+        var openingScene = scenes[opened.SceneId];
+        var picker = PovChoices.IsPicker(book,openingScene);
+        var viewpoints = PovChoices.ForOpening(book,openingScene).ToDictionary(p=>p.Action.Id,p=>p.Person.Id,StringComparer.Ordinal);
+        if (!picker) readiness.Observe(openingScene,openingChoices);
         requests.Check(opened, scenes[opened.SceneId], openingChoices, token);
         var entries = openingChoices.Where(a => a.To != null && a.To != opened.SceneId).ToArray();
         if (entries.Length == 0) throw new InvalidDataException("Playtest found no route from the opening.");
@@ -150,6 +160,8 @@ public static class EditionPlaytest
                 visited.Add(scene.Id);
                 threads.Observe(state);
                 var available = StoryEngine.Available(book, state);
+                if (route.Count==1 && picker && viewpoints.GetValueOrDefault(entry.Id)==scene.ViewpointId)
+                    readiness.Observe(scene,available);
                 agency?.Observe(scene,state,available,token);
                 histories.Observe(state,available);
                 requests.Check(state, scene, available, token);
@@ -261,6 +273,7 @@ public static class EditionPlaytest
             characterScenes.Count(s => CharacterDialogue.Partners(s).Any()),
             draft.Scenes.SelectMany(s => s.SocialNotes ?? []).GroupBy(note => note.Kind).ToDictionary(g => g.Key, g => g.Count()))
             { Behavior = EditionBehavior.Inspect(book), RouteReview = RouteReview.Inspect(book), Requests = requests.Report(),
+                Readiness = readiness.Report(book,token),
                 SourceHandoffsPlayed = sourceHandoffs, ReunionBehaviorsObserved = reunions,
                 ChoiceComparisons = comparisons, EarnedCallbacksPlayed = earnedCallbacks, Agency=agency?.Report(),
                 WorldFallbackScenes = draft.Scenes.Count(s => s.WorldPreparationNote?.StartsWith(WorldPreparation.SourceFallback, StringComparison.Ordinal) == true),

@@ -90,13 +90,20 @@ internal static partial class OpportunityChecks
                             [nameof(ReaderDecisions.Alternatives)]=replies }));
                     return component.ToHtmlString();
                 }
-                var html = await Render(view);
+                var inline = await Render(view);
+                Check.That(inline.Contains("Reserve a seat") && !inline.Contains("Answer the phone") &&
+                    !inline.Contains("Measure the tide") && !inline.Contains("The sail was whole") &&
+                    inline.Split("data-choice-key=").Length == view.ActionChoices().Count + 1,
+                    "the timing list also includes available related actions and retains the saved wording");
+                // With no additional actions the shortest choice takes two minutes.
+                var suggestions = view with { Plans = null };
+                var html = await Render(suggestions);
                 Check.That(html.Contains("Compare story time") && html.Contains("Minutes available") &&
                     html.Contains("5 min longer") && html.Contains("Offer expires") && html.Contains("aria-description=") &&
                     html.Contains("Check the water level") && !html.Contains("Measure the tide") &&
                     !html.Contains("The sail was whole") && !html.Contains("Answer the phone") &&
                     html.Split("data-choice-key=").Length==4, "timing details preserve order, wording, privacy and keyboard actions");
-                var tied = view with { DecisionHints=hints.ToDictionary(p => p.Key,p => hints["measure"]) };
+                var tied = suggestions with { DecisionHints=hints.ToDictionary(p => p.Key,p => hints["measure"]) };
                 Check.That((await Render(tied)).Contains("Joint shortest") &&
                     !(await Render(view,new("Choose a response",["Answer"]))).Contains("Compare story time"),
                     "ties stay visible and a clarification never inherits the scene timing panel");

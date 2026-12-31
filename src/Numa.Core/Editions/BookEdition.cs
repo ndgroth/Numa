@@ -35,6 +35,9 @@ public sealed class BookEdition
     public const int AdaptationFormat = 56;
     public const int ExchangeFormat = 57;
     public const int DeliberationFormat = 58;
+    public const int MediaStateFormat = 59;
+    public const int AuthorPolicyFormat = 60;
+    public const int LegacyFormat = 61;
     public const int EventRuleLimit = 512;
     private static readonly JsonSerializerOptions PackageJson = new()
     {
@@ -48,6 +51,8 @@ public sealed class BookEdition
     internal Dictionary<string,WalkStop> WalkStops { get; }=new(StringComparer.Ordinal);
     public string Id { get; init; } = "";
     public int FormatVersion { get; init; } = 1;
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public AuthorPolicy? AuthorPolicy { get; init; }
     [JsonIgnore] public bool AdultReading { get; internal set; }
     [JsonIgnore] public bool HasExpansions { get; internal set; }
     [JsonIgnore] public bool HasTreatments { get; internal set; }

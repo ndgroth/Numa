@@ -19,7 +19,7 @@
             <div class="treatment-buttons">
                 @foreach(var option in Options.Options)
                 {
-                    <button class="button button-secondary" type="button" disabled="@Busy"
+                    <button class="numa-choice" type="button" disabled="@Busy"
                             aria-pressed="@(option==Selected && !Live ? "true" : "false")" @onclick="()=>Display(option)">
                         @option.Name · @Names[option.Level]
                     </button>

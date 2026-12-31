@@ -47,7 +47,9 @@ Run the [offline fixture](../tests/browser/first_reader.py) with Python and Play
 python tests/browser/first_reader.py
 ```
 
-Run the integration suites only on a disposable loopback Numa server seeded with the current *Nika* and *Tom Sawyer* editions. The commands create fixture accounts and readings. The bookshelf suite also deletes its own temporary readings. Supply a test redemption code through `NUMA_TEST_PROMOTION_CODE` when needed. The shared chapter test needs two separate readers with book access.
+For routine local reading verification, use the [single guest reading check](living-reading.md#verification). It requires no new account and checks deletion of the reading and journal.
+
+Run the account-based integration suites only on a disposable loopback Numa server seeded with the current *Nika* and *Tom Sawyer* editions. [DisposableReaders](../tests/browser/disposable_readers.py) records successful registrations in memory and signs in separately to remove each generated account at teardown, including on assertion failures. Keep the server running through teardown. Forced process termination or server failure can interrupt cleanup. The bookshelf suite also deletes its own temporary readings. Supply a test redemption code through `NUMA_TEST_PROMOTION_CODE` when needed. The shared chapter test needs two separate readers with book access.
 
 ```powershell
 $origin = 'http://127.0.0.1:16684'

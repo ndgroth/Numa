@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -13,8 +12,8 @@ namespace Numa.Checks;
 // excerpts reach the existing reader adapters. No history or estimates store.
 internal static partial class ProfileCalibration
 {
-    private const string Primary = "qwen3.5:9b";
-    private const string Secondary = "phi4-mini:latest";
+    private const string Primary = "qwen35-9b";
+    private const string Secondary = "phi4-mini";
     private const string Settings = "Numa:Ai:LocalProfiles:";
     private sealed record Sample(string Key, string Group, string[] Expected, string[] Forbidden,
         string Opening = "", string Reply = "", ConductSample? Action = null,
@@ -84,46 +83,40 @@ internal static partial class ProfileCalibration
         }
     }
 
-    private static async Task<HashSet<string>> Installed(IHttpClientFactory factory, CancellationToken token)
+    private static async Task<bool> Installed(IHttpClientFactory factory, string model,
+        CancellationToken token, string? distinctFrom = null)
     {
-        using var client = factory.CreateClient(OllamaProfileReader.ClientName);
-        if (client.BaseAddress is not { IsLoopback: true, UserInfo.Length: 0 }) return [];
+        using var client = factory.CreateClient(LlamaProfileReader.ClientName);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
         limit.CancelAfter(TimeSpan.FromSeconds(4));
         try
         {
-            var json = await client.GetByteArrayAsync("api/tags", limit.Token);
-            using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 12 });
-            if (!document.RootElement.TryGetProperty("models", out var models) || models.ValueKind != JsonValueKind.Array)
-                return [];
-            static bool Remote(JsonElement model, string key) => model.TryGetProperty(key, out var value) &&
-                value.ValueKind != JsonValueKind.Null && !(value.ValueKind == JsonValueKind.String && value.GetString() == "");
-            return models.EnumerateArray().Where(m => !Remote(m, "remote_model") &&
-                !Remote(m, "remote_host") && m.TryGetProperty("name", out _))
-                .Select(m => m.GetProperty("name").GetString()).OfType<string>().ToHashSet(StringComparer.Ordinal);
+            await LlamaServer.InstalledAsync(client, model, limit.Token, distinctFrom);
+            return true;
         }
-        catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException or InvalidOperationException or
-            OperationCanceledException && !token.IsCancellationRequested)
+        catch (Exception ex) when (!token.IsCancellationRequested && ex is HttpRequestException or
+            IOException or InvalidDataException or JsonException or InvalidOperationException or
+            OperationCanceledException or TimeoutException)
         {
-            return [];
+            return false;
         }
     }
 
     private static async Task<bool> Warm(IHttpClientFactory factory, string model, CancellationToken token)
     {
-        using var client = factory.CreateClient(OllamaProfileReader.ClientName);
+        using var client = factory.CreateClient(LlamaProfileReader.ClientName);
         if (client.BaseAddress is not { IsLoopback: true, UserInfo.Length: 0 }) return false;
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
         limit.CancelAfter(TimeSpan.FromSeconds(20));
         try
         {
-            using var response = await client.PostAsJsonAsync("api/generate", new
-            {
-                model, prompt = "", stream = false, think = false, options = new { num_ctx = 6144, num_predict = 1 }
-            }, limit.Token);
-            return response.IsSuccessStatusCode;
+            var schema = new { type = "object", properties = new { ready = new { type = "boolean" } },
+                required = new[] { "ready" }, additionalProperties = false };
+            return await LlamaServer.CompleteAsync(client, model, "Return a JSON object with ready set to true.",
+                "{}", schema, 16, limit.Token) != null;
         }
-        catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException && !token.IsCancellationRequested)
+        catch (Exception ex) when (!token.IsCancellationRequested && ex is HttpRequestException or IOException or
+            InvalidDataException or JsonException or InvalidOperationException or OperationCanceledException or TimeoutException)
         {
             return false;
         }
@@ -135,9 +128,9 @@ internal static partial class ProfileCalibration
         var settings = new ConfigurationBuilder().AddConfiguration(config)
             .AddInMemoryCollection(new Dictionary<string, string?> { [Settings + "Model"] = model }).Build();
         using var configurationLifetime = settings as IDisposable;
-        var profile = new OllamaProfileReader(factory, settings);
-        var conduct = new OllamaConductReader(factory, settings, profile);
-        var speech = new OllamaExchangeReader(factory, settings, profile);
+        var profile = new LlamaProfileReader(factory, settings);
+        var conduct = new LlamaConductReader(factory, settings, profile);
+        var speech = new LlamaExchangeReader(factory, settings, profile);
         var results = samples.Select(_ => new Result(null)).ToArray();
         if (!installed || !profile.Enabled || !settings.GetValue(Settings + "ExchangeAnalysis", true))
             return new(model, installed ? "disabled" : "not-found", 0, results);
@@ -235,11 +228,19 @@ internal static partial class ProfileCalibration
         var samples = Controls().Concat(Published(edition.Book)).ToArray();
         using var services = new ServiceCollection().AddSingleton(config).AddPersonalBookProcessing().BuildServiceProvider();
         var factory = services.GetRequiredService<IHttpClientFactory>();
-        var installed = await Installed(factory, token);
-        var other = new[] { Secondary, "mistral:latest", "llama3.2:3b", "gemma3:4b" }.FirstOrDefault(installed.Contains) ?? Secondary;
+        var primaryReady = await Installed(factory, Primary, token);
+        var other = Secondary;
+        var secondaryReady = false;
+        foreach (var candidate in new[] { Secondary, "mistral", "astrea-r8-9b", "gemma4-12b" })
+        {
+            if (!await Installed(factory, candidate, token, primaryReady ? Primary : null)) continue;
+            other = candidate;
+            secondaryReady = true;
+            break;
+        }
         // The second model receives the same inputs, never the first model's answers.
-        var left = await Measure(factory, config, Primary, installed.Contains(Primary), samples, token);
-        var right = await Measure(factory, config, other, installed.Contains(other), samples, token);
+        var left = await Measure(factory, config, Primary, primaryReady, samples, token);
+        var right = await Measure(factory, config, other, secondaryReady, samples, token);
         var indices = Enumerable.Range(0, samples.Length).ToArray();
         object Summary(IEnumerable<int> selected)
         {

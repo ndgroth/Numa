@@ -21,7 +21,7 @@ public sealed partial class FoleyLibraryIndex
     private FoleyLibraryIndex(IReadOnlyList<SoundClip> clips, Rules rules, bool audition = false)
     {
         this.rules = rules;
-        library = clips.Where(c => (c.Approved || audition) && !c.CastSpecific && c.Loop.HasValue &&
+        library = clips.Where(c => (c.Approved || audition) && !c.CastSpecific && !SoundscapeTag.Tagged(c) && c.Loop.HasValue &&
                 c.Seconds is >= 1 and <= StoryRecording.MaximumCatalogueSeconds && (c.Loop == true || c.Seconds <= 30) &&
                 c.Keywords.Length <= 240 && c.Prompt.Length <= 1000)
             .Select(c => (Clip:c, Sound:new Evidence(rules, c.Prompt, c.Keywords)))
@@ -38,19 +38,48 @@ public sealed partial class FoleyLibraryIndex
 
     public SoundClip? Choose(FoleyNeed need, int variation=0) => Choose(need, variation, null, out _);
 
-    internal SoundClip? Choose(FoleyNeed need, int variation, IReadOnlyList<FoleyMatch>? semantic, out bool ranked)
+    // Let the reader rank a bounded shortlist without bypassing editorial,
+    // duration, performer or physical compatibility checks.
+    public IReadOnlyList<SoundClip> CompatibleTakes(FoleyNeed need) =>
+        ScoreTakes(need, out _).OrderByDescending(c => c.Score).ThenBy(c => c.Clip.Id, StringComparer.Ordinal)
+            .Take(8).Select(c => c.Clip).ToArray();
+
+    // Keep distinct acoustic requests apart in an audit without retaining
+    // their descriptions. These are catalogue labels from the rule set.
+    internal static string? ContextLabel(FoleyNeed need)
     {
-        ranked = false;
+        if (need.Description.Length>1250) return null;
+        var terms=new Evidence(Installed,need.Description);
+        var profile=Installed.For(need.Source);
+        return terms.Setting ?? profile.ContextFeatures.FirstOrDefault(terms.Feature) ??
+            profile.SameFeatures.FirstOrDefault(terms.Feature);
+    }
+
+    // Recheck a previously placed take against the evidence visible on this page.
+    // This deliberately checks context only, not licensing or source eligibility.
+    public static bool CompatibleContext(string cue, string evidence, string keywords, string prompt = "")
+    {
+        if (evidence.Length > 1250 || keywords.Length > 1250 || prompt.Length > 1250) return false;
+        var source = cue switch { "heeltap" => "heels", "stepstop" => "footsteps", _ => cue };
+        var profile = Installed.For(source);
+        var request = new Evidence(Installed, evidence);
+        var candidate = new Evidence(Installed, prompt, keywords);
+        if (profile.Footwork && candidate.Feature("plural") != request.Feature("plural")) return false;
+        return candidate.MatchesContext(request, source, profile, null);
+    }
+
+    private List<(int Score, SoundClip Clip)> ScoreTakes(FoleyNeed need, out Profile profile)
+    {
+        profile = rules.For(need.Source);
         if (need.Seconds is < 1 or > StoryRecording.MaximumCatalogueSeconds ||
-            !need.Loop && need.Seconds > 30 || need.Description.Length > 1250) return null;
+            !need.Loop && need.Seconds > 30 || need.Description.Length > 1250) return [];
         var source = rules.Redirects.FirstOrDefault(r => r.Sources.Contains(need.Source) &&
             (r.Styles == null || need.Style != null && r.Styles.Contains(need.Style)) &&
             (r.Materials == null || need.Material != null && r.Materials.Contains(need.Material)))?.Target ?? need.Source;
-        var profile = rules.For(source);
+        profile = rules.For(source);
         var request = new Evidence(rules, need.Description);
-        if (profile.RequireSetting && request.Setting == null) return null;
+        if (profile.RequireSetting && request.Setting == null) return [];
         var choices = new List<(int Score,SoundClip Clip)>();
-        var bestScore = int.MinValue;
         var candidates = library[(source,need.Loop)];
         foreach (var other in rules.Alternates)
             if (source == other.Source && request.Setting == other.Setting)
@@ -66,17 +95,25 @@ public sealed partial class FoleyLibraryIndex
                 (seconds > 2 || !sound.Feature("single") || sound.Feature("counted") ||
                  sound.Feature("repeated") || sound.Feature("walking"))) continue;
             if (profile.SingleContact && profile.Footwork && need.Seconds > 1 &&
-                (!sound.Feature("walking") || sound.Feature("counted"))) continue;
+                (!sound.Feature("walking") || sound.Feature("counted") &&
+                    !(request.Feature("plural") && sound.Feature("plural")))) continue;
             if ((profile.Footwork || source == "door") &&
                 (request.Feature("gentle") && sound.Feature("forceful") ||
                  request.Feature("forceful") && sound.Feature("gentle"))) continue;
             if (!sound.Compatible(need,request,source,profile)) continue;
             var difference = need.Seconds - seconds;
             var score = sound.Overlap(request) * 2 - (need.Loop ? Math.Max(0, difference) : Math.Abs(difference));
-            if (score > bestScore) bestScore = score;
             choices.Add((score,take.Clip));
         }
+        return choices;
+    }
+
+    internal SoundClip? Choose(FoleyNeed need, int variation, IReadOnlyList<FoleyMatch>? semantic, out bool ranked)
+    {
+        ranked = false;
+        var choices = ScoreTakes(need, out var profile);
         if (choices.Count == 0) return null;
+        var bestScore = choices.Max(c => c.Score);
         // A close vector can settle a tie or overcome a single lexical token.
         // It cannot override the source, contact, setting, material, duration,
         // voice or approval checks above. Keep the ordinary fallback intact.
@@ -128,6 +165,7 @@ public sealed partial class FoleyLibraryIndex
         public string[] RequireMaterialLabels { get; init; } = [];
         public string[] AvoidUnspecifiedMaterials { get; init; } = [];
         public string[] ContextWords { get; init; } = [];
+        public string[] ContextFeatures { get; init; } = [];
         public string[] SameFeatures { get; init; } = [];
         public Dictionary<string,string[]> BlockedStyleLabels { get; init; } = [];
     }
@@ -177,7 +215,7 @@ public sealed partial class FoleyLibraryIndex
                         profile.BlockedStyleLabels.Any(pair=>!IsLabel(pair.Key) || !Tokens(pair.Value, true)))
                         throw InvalidRule();
                     ValidateTokens(profile.SpecificStyles,profile.RequireMaterialLabels,profile.AvoidUnspecifiedMaterials,
-                        profile.ContextWords,profile.SameFeatures);
+                        profile.ContextWords,profile.ContextFeatures,profile.SameFeatures);
                 }
                 ValidateTokens(item.BlockedLabels,item.PriorityLabels,item.ExplicitSettings,item.DistinctStyles);
                 BlockedLabels.UnionWith(item.BlockedLabels);
@@ -208,7 +246,7 @@ public sealed partial class FoleyLibraryIndex
             KnownSources.UnionWith(profiles.Keys);
             Styles = styles.ToLookup(r=>r.Name,StringComparer.Ordinal);
             Features = features.ToLookup(r=>r.Name,StringComparer.Ordinal);
-            if (Sources.Count == 0 || profiles.Values.SelectMany(p => p.SameFeatures).Any(f => !Features.Contains(f))
+            if (Sources.Count == 0 || profiles.Values.SelectMany(p => p.SameFeatures.Concat(p.ContextFeatures)).Any(f => !Features.Contains(f))
                 || DistinctStyles.Any(s => !Styles.Contains(s))) throw InvalidRule();
         }
 
@@ -327,11 +365,10 @@ public sealed partial class FoleyLibraryIndex
 
         internal bool Compatible(FoleyNeed need,Evidence request,string source,Profile profile)
         {
-            if (request.excluded.Overlaps(roots)) return false;
-            if (profile.MatchSetting && request.Setting is { } setting && setting != Setting &&
-                !(rules.ExplicitSettings.Contains(setting) && Has(setting))) return false;
+            if (!MatchesContext(request, source, profile, need.Material)) return false;
             if (!Performers(need.Voice,request,profile) || !Style(need.Style,source,profile)) return false;
-            if (need.Material is not (null or "neutral") || need.Material == null && profile.AvoidUnspecifiedMaterials.Length > 0)
+            if (!profile.Footwork &&
+                (need.Material is not (null or "neutral") || need.Material == null && profile.AvoidUnspecifiedMaterials.Length > 0))
             {
                 var material = profile.NamedMaterial ? source : rules.Materials.FirstOrDefault(r=>Matches(r,source))?.Name;
                 if (need.Material != null && material != need.Material ||
@@ -339,10 +376,31 @@ public sealed partial class FoleyLibraryIndex
             }
             foreach (var label in profile.RequireMaterialLabels)
                 if (Has(label) && need.Material != label) return false;
-            foreach (var word in profile.ContextWords)
-                if (Has(word) && !request.Has(word)) return false;
             foreach (var feature in profile.SameFeatures)
                 if (Feature(feature) != request.Feature(feature)) return false;
+            return true;
+        }
+
+        internal bool MatchesContext(Evidence request, string source, Profile profile, string? material)
+        {
+            if (request.excluded.Overlaps(roots)) return false;
+            if (profile.MatchSetting && request.Setting is { } setting && setting != Setting &&
+                !(rules.ExplicitSettings.Contains(setting) && Has(setting))) return false;
+            foreach (var word in profile.ContextWords)
+                if (Has(word) && !request.Has(word)) return false;
+            foreach (var feature in profile.ContextFeatures)
+                if (Feature(feature) && !request.Feature(feature)) return false;
+            if (source is "door" or "drawer" &&
+                (request.Feature("opening") && Feature("closing") ||
+                 request.Feature("closing") && (Feature("opening") || Feature("release")))) return false;
+            if (profile.Footwork)
+            {
+                var surface = rules.Materials.FirstOrDefault(r => Matches(r,source))?.Name;
+                var expected = material is null or "neutral" ?
+                    rules.Materials.FirstOrDefault(r => request.Matches(r,source))?.Name : material;
+                if (expected != null && surface != expected && (surface != null || material is not (null or "neutral"))) return false;
+                if (surface != null && expected == null && profile.AvoidUnspecifiedMaterials.Contains(surface)) return false;
+            }
             return true;
         }
 

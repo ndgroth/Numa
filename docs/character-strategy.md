@@ -43,9 +43,8 @@ The local edition checks compare every attributed line in the sample with the co
 | Source reading | Lines | Speakers | Returning speakers |
 |---|---:|---:|---:|
 | Nika 3.0.7, first 12 chapters | 150 | 17 | 4 |
-| War and Peace 1.3.1, first 35 chapters | 331 | 29 | 17 |
 
-Run the focused checks from the repository root with restored dependencies. The last two commands also use the local development editions.
+Run the focused checks from the repository root with restored dependencies. The last two commands also use the local development edition.
 
 ```powershell
 dotnet build Numa.slnx --no-restore -warnaserror

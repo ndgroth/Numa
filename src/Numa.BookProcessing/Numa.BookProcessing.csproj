@@ -17,7 +17,9 @@
     <Using Include="Microsoft.Extensions.DependencyInjection" />
     <Using Include="Microsoft.Extensions.Hosting" />
     <InternalsVisibleTo Include="Numa.BookStudio" />
+    <InternalsVisibleTo Include="Numa.BookStudio.UI" />
     <InternalsVisibleTo Include="Numa.Checks" />
+    <InternalsVisibleTo Include="Numa.Inference" />
     <InternalsVisibleTo Include="Numa.Training" />
     <EmbeddedResource Include="../../images/defaults/edition-cover.png" LogicalName="Numa.BookStudio.EditionCover" />
     <None Update="Tools/Read-ScannedPages.ps1"

@@ -1,16 +1,21 @@
+/* iOS also exposes new-tab actions through a long press on a link. */
+a[href], .masthead [data-route] { -webkit-touch-callout: none; }
+
 /* The masthead keeps a stable footprint as the reader settles into a page. */
-:root { --bar-height: 4.25rem; --focus-ring: var(--red-ink); }
+:root { --bar-height: 4.25rem; }
 .masthead .masthead-inner {
     min-height: var(--bar-height);
     max-width: 100rem;
     gap: clamp(1.2rem,4vw,4.5rem);
 }
-.masthead .brand { flex:none; gap:.66rem; }
+.masthead .brand { flex:none; gap:.66rem; background:transparent; padding:0; border:0; }
 .masthead .brand-symbol { width:1.55rem; }
 .masthead .brand-wordmark { width:6.5rem; }
 .masthead .navigation { display:block; flex:1; min-width:0; --tool-width:44px; }
 .destinations,.book-tools,.listening { display:flex; align-items:center; gap:clamp(.24rem,.8vw,1.15rem); }
-.destination,.book-links :is(button,a),.device-toggle {
+.destinations { flex-wrap:nowrap; }
+.destination { gap:.55em; padding:.45rem .85rem; min-height:44px; font-size:.94rem; }
+.book-tools .destination,.book-links :is(button,a),.device-toggle {
     display:inline-flex; align-items:center; justify-content:center; gap:.55em;
     min-height:44px; border:0; border-radius:.65rem; padding:.45rem .85rem;
     color:var(--muted); font:600 .94rem/1.35 var(--sans); background:transparent;
@@ -26,15 +31,17 @@
     text-box: trim-both cap alphabetic;
 }
 .destination.profile { margin-left:auto; }
+numa-browsing-music:not([hidden]) { display:contents; }
+numa-browsing-music .destination { min-width:44px; min-height:44px; }
 .present-reading { display:inline-flex; gap:.5em; align-items:center; min-height:44px; }
-.destination:is(:hover,:focus-visible,[aria-current=page],[aria-expanded=true]),.book-links :is(button,a):hover,
-.device-toggle:hover,.masthead:has(#numa-account:popover-open) .profile { background:var(--tint); color:var(--navy); }
-.destination[aria-current=page] { box-shadow:inset 0 -2px var(--navy); }
+.book-tools .destination:is(:hover,:focus-visible,[aria-expanded=true]),.book-links :is(button,a):hover,
+.device-toggle:hover { background:var(--tint); color:var(--navy); }
+.masthead:has(#numa-account:popover-open) .profile { background:var(--tab-tint); }
 .masthead .book-tools { display:none; }
 .masthead { position:sticky; top:0; z-index:6; }
 /* Keep focused controls clear of the tabs. Only hide the viewport track,
    leaving scrolling and the scrollbars inside lists and dialogs intact. */
-:root:has(.destinations):not(:has(.reading-room,.pair-shell)) {
+:root:has(.destinations):not(:has(.reading-room:not(.choosing-character),.pair-reading)) {
     scrollbar-width:none;
     &::-webkit-scrollbar { display:none; }
     & main :is(:focus,:target) { scroll-margin-top:calc(var(--bar-height) + .75rem); }
@@ -55,12 +62,12 @@
         backdrop-filter:none;
     }
 }
-body:has(.reading-room,.pair-shell) .destinations,
-body:has(.reading-room,.pair-shell) .masthead .brand { display:none; }
-body:has(.reading-room,.pair-shell) .masthead .book-tools { display:flex; }
+body:has(.reading-room:not(.choosing-character),.pair-reading) .destinations,
+body:has(.reading-room:not(.choosing-character),.pair-reading) .masthead .brand { display:none; }
+body:has(.reading-room:not(.choosing-character),.pair-reading) .masthead .book-tools { display:flex; }
 body:has(.pair-shell) .masthead .listening,body:not(:has(.reading-room[data-panel=Read])) .listening,
 body:has(.choosing-character) .listening { display:none; }
-body:has(.reading-room,.pair-shell) { --bar-height:3.55rem; }
+body:has(.reading-room:not(.choosing-character),.pair-reading) { --bar-height:3.55rem; }
 .masthead .book-tools .destination { color:var(--navy); }
 .book-tools .listening { margin-inline:auto; gap:0; }
 body:has(.choosing-character,.pair-shell,.reading-room:not([data-panel=Read])) .text-size-toggle { margin-left:auto; }
@@ -122,22 +129,21 @@ body:has(.shared-screen) .masthead { display:none; }
 }
 .text-size-panel .device-toggle { margin-bottom:.75rem; }
 .device-toggle span[aria-hidden]::after { content:"Off"; color:var(--muted); }
-.device-toggle[aria-pressed=true] span[aria-hidden]::after { content:"On"; color:var(--mud-palette-primary-text); }
-:is(.device-tools,.text-size-panel) .device-toggle[aria-pressed=true] { color:var(--mud-palette-primary-text); background:var(--navy); }
+.device-toggle[aria-pressed=true] span[aria-hidden]::after { content:"On"; color:inherit; }
 :root :is(a,button,input,textarea,select,summary,[role=button]):focus-visible,
 :root [data-remote-focus]:focus {
     outline:3px solid var(--focus-ring); outline-offset:3px;
+}
+/* The focus outline must coexist with inset selection marks. */
+:where(a,button,input,textarea,select,summary,[role=button]):focus-visible,
+:where([data-remote-focus]):focus {
     box-shadow:0 0 0 3px var(--surface);
 }
 :root [data-remote-row] { scroll-padding-inline:1rem; }
 :root [data-remote-row] :focus-visible { outline-offset:-4px; }
-[data-quiet-reading] :is(.page-controls,.decision-toggle,.pair-screens):not(:hover,:focus-within),
-[data-quiet-reading] body:has(.pair-reading) .masthead:not(:hover,:focus-within) {
-    opacity:0; pointer-events:none;
-}
 @media (prefers-reduced-motion:no-preference) {
-    :root:not([data-motion=instant]) :is(.page-controls,.decision-toggle,.pair-screens,.destination) {
-        transition:opacity .25s, background-color .15s, color .15s;
+    :root:not([data-motion=instant]) .destination {
+        transition:background-color .15s, color .15s;
     }
 }
 .uploads-link { white-space: nowrap; }
@@ -166,16 +172,6 @@ body:has(.shared-screen) .masthead { display:none; }
     .book-tools:has(#reading-playback [data-playing]) .navigation-toggle svg { width:1.2rem; height:1.2rem; }
     .destinations .destination { font-size:clamp(.65rem,2.85vw,.75rem); padding-inline:1px; }
 }
-@media (max-width:480px) {
-    .destinations { gap: 0; }
-    .destinations .destination { min-width: 0; flex: 1; font-size: clamp(.55rem, 2.45vw, .73rem); }
-    .destinations .uploads-link { flex: 1.25; }
-}
-@media (max-width:370px) {
-    .masthead .masthead-inner { width:calc(100% - .5rem); }
-    .destinations { gap:0; }
-    .destinations .destination { min-width:0; font-size:.55rem; }
-}
 @media (min-width:900px) {
     html[data-tv] { font-size:clamp(14.5px,1.05vw,29px); }
     html[data-tv] .account-page { max-width:min(32rem,90vw); font-size:1.05rem; }
@@ -193,7 +189,7 @@ body:has(.shared-screen) .masthead { display:none; }
     html[data-tv] .reading-room:not(.choosing-character) .reader-heading h1 { font-size:1.65rem; }
     html[data-tv] .reading-room .scene-grid { padding-block:.55rem; gap:2.5vw; }
     html[data-tv] .reading-room .scene-plate img { max-height:50dvh; }
-    html[data-tv] .reading-room .scene-rail { max-height:calc(100dvh - 11rem); }
+    html[data-tv] .reading-room .scene-rail:not(:has(.viewpoint-context)) { max-height:calc(100dvh - 11rem); }
     html[data-tv] .reading-room .page-button { font-size:1rem; min-height:max(34px,2rem); }
     html[data-tv] .reading-room .scene-column { padding-bottom:0; }
     html[data-tv] .reading-room [data-page-text] { scroll-margin-block-start:var(--bar-height); }
@@ -201,4 +197,58 @@ body:has(.shared-screen) .masthead { display:none; }
 @media (min-width:900px) and (max-width:1200px) {
     html[data-tv] .brand { display:none; }
     html[data-tv] .destinations .destination { padding-inline:.3rem; }
+}
+
+/* The library rail stays distinct from the lighting-aware book toolbar. */
+@media screen and (forced-colors:none) {
+    body:not(:has(.reading-room:not(.choosing-character), .pair-reading)) .masthead {
+        background: var(--rail);
+        color: var(--on-rail);
+        border-bottom-color: #ffffff20;
+        backdrop-filter: blur(12px);
+    }
+    .masthead :is(.destinations, .brand) { --focus-ring: white; }
+}
+.masthead [popover][data-anchored] {
+    inset: var(--menu-y) auto auto var(--menu-x);
+    margin: 0;
+    max-height: calc(100dvh - var(--menu-y) - 1rem);
+}
+.masthead .mode-heading { padding: 0 .25rem .6rem .5rem; margin-bottom: .6rem; border-bottom: 1px solid var(--line); }
+.masthead .mode-heading strong { font: var(--section); }
+.masthead .mode-heading .tool-close, .purchase-heading .icon-button {
+    display: grid; place-items: center;
+    width: 44px; height: 44px;
+    background: var(--tint); color: var(--ink);
+    font: 400 1.3rem var(--sans); border-radius: 50%;
+}
+.masthead .mode-heading .tool-close:hover, .purchase-heading .icon-button:hover { color: var(--on-action); background: var(--navy); }
+.masthead .tool-panel > :is(button,a) { border-radius: var(--radius); }
+.masthead .book-menu { gap: .45rem; }
+.masthead .book-links, .masthead .book-extras { border-color: var(--line); }
+.masthead .book-tools :is(.destination, .focus-button) { font-weight: 500; }
+@media (max-width: 32rem) {
+    .masthead .destinations {
+        display: grid;
+        grid-template-columns: repeat(4,minmax(0,1fr));
+        padding-block: .25rem;
+    }
+    .masthead .destinations .destination {
+        flex-direction: row; font-size: clamp(.7rem, 2.85vw, .85rem);
+        gap: .3rem; padding: .2rem; min-height: 44px;
+    }
+    .masthead .destinations .destination svg { width: 1.15rem; height: 1.15rem; }
+    .masthead .destinations .uploads-link { white-space: normal; }
+    .masthead:not(:has(.book-menu:popover-open)) [popover][data-anchored] {
+        left: 50%; transform: translateX(-50%);
+    }
+}
+@media (max-width: 25rem) {
+    .masthead .destinations .destination { flex-direction: column; gap: .22rem; }
+}
+
+
+dialog.settings-dialog { width: min(29rem, calc(100dvw - 2rem)); }
+@media (prefers-reduced-transparency: reduce) {
+    body:not(:has(.reading-room:not(.choosing-character), .pair-reading)) .masthead { backdrop-filter: none; }
 }

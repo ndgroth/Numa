@@ -1,16 +1,27 @@
+@{ var author = Context.Features.Get<PersonalStudio>(); }
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>@ViewData["Title"] · Numa Book Studio</title><link rel="stylesheet" href="~/studio.css" asp-append-version="true"/>
+<title>@ViewData["Title"] · Numa Book Studio</title>
+<script type="module" src="~/button-progress.js" asp-append-version="true"></script>
+<link rel="stylesheet" href="~/numa.css" asp-append-version="true"/>
+<link rel="stylesheet" href="~/studio.css" asp-append-version="true"/>
 <link rel="stylesheet" href="~/dialogue.css" asp-append-version="true"/></head>
-<body><header><nav><a class="brand" asp-page="/Index">
+<body class="studio">
+@if (author is not null)
+{
+    <script type="module" src="~/navigation.js" asp-append-version="true"></script>
+    <img class="studio-cover" alt="" src="/book-covers/@author.BookId/@author.Edition" />
+    @if (author.LocalLifetime)
+    {
+        <script type="module" src="~/studio-session.js" asp-append-version="true"></script>
+    }
+}
+<a class="skip-link" href="#main-content">Skip to content</a><header><nav aria-label="Book Studio"><a class="brand" href="@(author is null ? Url.Page("/Index") : "/")">
     <img class="brand-symbol" src="~/images/corporate/numa-symbol.svg" asp-append-version="true" width="28" height="28" alt="" />
     <img class="brand-wordmark" src="~/images/corporate/numa-wordmark.svg" asp-append-version="true" width="645" height="92" alt="Numa" />
     <strong>Book Studio</strong>
 </a>
 @await RenderSectionAsync("ReadingTools", required: false)
-<div class="studio-links">
-    <a asp-page="/Presentation">Presentation</a>
-    <a asp-page="/Sounds">Foley</a>
-    <a asp-page="/Index">Manuscripts</a>
-</div></nav></header>
-<main>@RenderBody()</main></body></html>
+<partial name="_StudioNavigation" />
+</nav></header>
+<main id="main-content">@RenderBody()</main></body></html>

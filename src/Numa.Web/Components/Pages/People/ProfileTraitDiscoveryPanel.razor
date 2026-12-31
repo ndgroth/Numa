@@ -31,7 +31,7 @@
                 </label>
                 @if (preview?.LocalAvailable == true)
                 {
-                    <label class="timeline-present"><input id="discovery-ollama" type="checkbox" @bind="useLocal" /> Also ask local Ollama about up to 18 excerpts</label>
+                    <label class="timeline-present"><input id="discovery-llama" type="checkbox" @bind="useLocal" /> Also ask the local model about up to 18 excerpts</label>
                 }
                 <button id="discovery-scan" type="button" class="button button-primary" @onclick="Scan">Find traits</button>
             </div>

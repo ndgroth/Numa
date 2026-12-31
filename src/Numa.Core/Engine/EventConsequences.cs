@@ -179,20 +179,29 @@ internal static class EventConsequences
             .Select(Assess).OrderByDescending(option => option.Score).ThenByDescending(option => Preference(option.Rule))
             .ThenBy(option => Due(option.Rule)).ThenBy(option => Tried(option.Rule));
 
-        // A final tie only, between two contacts for the same question
+        // A final tie only, between contacts for the same question
         // or the same permitted report. Never alter scores or eligibility.
-        if (completedHistory == null || travelling || pool.Count() != 2 ||
+        if (completedHistory == null || travelling || pool.Count() is <2 or >16 ||
             pool.First().Initiative is not ({ Inquiry: not null } or { Relay: not null }) ||
             book.FormatVersion < BookEdition.PsychologyFormat || state.Minute != occurrence.DueMinute ||
             completedHistory.SceneId != state.SceneId || completedHistory.Minute > state.Minute ||
             ReaderIntentions.Freedom(state) != NarrativeFreedom.Free || !ProfileTimeline.Enabled(book, completedHistory))
             return ranked;
-        var pair = ranked.ToArray();
-        if (pair is [var first, var second] && first.Score is > 0 && first.Score == second.Score &&
-            !Tried(first.Rule) && !Tried(second.Rule) &&
-            PreferContact(book, state, completedHistory, first.Rule, second.Rule))
-            return [second, first];
-        return pair;
+        var choices = ranked.ToArray();
+        if (choices.Length<2 || choices[0].Score is not >0 || Tried(choices[0].Rule)) return choices;
+        int best=0;
+        for (int i=1;i<choices.Length && choices[i].Score==choices[0].Score;i++)
+        {
+            var candidate=choices[i].Rule;
+            if (Tried(candidate) || !AuthorialIntegrity.CanInitiate(book,book.ScenesById[candidate.SiteSceneId],
+                candidate.ActorId) || !PreferContact(book,state,completedHistory,choices[best].Rule,candidate)) continue;
+            best=i;
+        }
+        if (best==0) return choices;
+        var preferred=choices[best];
+        Array.Copy(choices,0,choices,1,best);
+        choices[0]=preferred;
+        return choices;
     }
 
     private static bool PreferContact(BookEdition book, Reading now, Reading history, StoryEventRule first, StoryEventRule second)

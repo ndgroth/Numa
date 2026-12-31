@@ -1,0 +1,131 @@
+@namespace Numa.Web.Components.Pages
+@using System.Globalization
+
+<details class="ai-exchanges" data-narrative-observatory>
+    <summary><strong>Decision timeline and narrative rhythm</strong><span>@Reading.Turns turns</span></summary>
+    @if (Reading.Assessment is {Beats.Count:>0} analysis)
+    {
+        <p>@analysis.Advice</p>
+        <dl class="ai-job-metrics">
+            <div><dt>Open threads</dt><dd>@analysis.OpenThreads</dd></div>
+            <div><dt>Resolved threads</dt><dd>@analysis.ResolvedThreads</dd></div>
+            <div><dt>Returning speakers</dt><dd>@analysis.ReturningCharacters</dd></div>
+            <div><dt>Visible themes</dt><dd>@analysis.ActiveThemes</dd></div>
+            <div><dt>Choices with recorded effects</dt><dd>@analysis.SignificantChoices</dd></div>
+            <div><dt>Turns without movement or change</dt><dd>@analysis.StalledTurns</dd></div>
+        </dl>
+        <p class="desk-note">Estimates from up to 48 reached turns. The solid line shows tension and the dashed line shows emotional intensity, each from 0 to 10.</p>
+        <svg viewBox="0 0 300 88" width="100%" role="img" aria-label="Recent tension and emotional intensity, from earlier to later turns">
+            <path d="M5 5V80H295" fill="none" stroke="currentColor" opacity=".45"/>
+            <polyline points="@Plot(analysis.Beats,false)" fill="none" stroke="currentColor" stroke-width="2"/>
+            <polyline points="@Plot(analysis.Beats,true)" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="4 3"/>
+        </svg>
+        <label>Inspect a turn
+            <select @bind="selected">
+                <option value="0">Most recent</option>
+                @foreach (var entry in analysis.Beats.Reverse())
+                {
+                    <option value="@entry.Turn">Turn @entry.Turn · Chapter @entry.Chapter</option>
+                }
+            </select>
+        </label>
+        var beat=analysis.Beats.FirstOrDefault(b=>b.Turn==selected) ?? analysis.Beats[^1];
+        <p role="status">Turn @beat.Turn · Tension @beat.Tension · Intensity @beat.Intensity ·
+            @(beat.Voluntary ? "Voluntary choice" : "Other turn") ·
+            @(beat.Consequence ? "Recorded effect" : "No recorded effect")
+            @if (beat.Callback) { <span> · Callback</span> }
+            @if (beat.Encounter) { <span> · Exchange</span> }
+        </p>
+        <h4>Trace causes</h4>
+        var links=Trace(beat.Turn);
+        @if (links.Count==0) { <p class="desk-note">No verified earlier link for this turn.</p> }
+        <ol class="ai-job-list">
+            @foreach (var link in links)
+            {
+                <li><button type="button" class="text-link" disabled="@(!analysis.Beats.Any(b=>b.Turn==link.FromTurn))"
+                         @onclick="()=>selected=link.FromTurn">Turn @link.FromTurn → @link.ToTurn</button>
+                    <p>@link.Reason</p></li>
+            }
+        </ol>
+    }
+    else { <p class="desk-note">No eligible decisions yet.</p> }
+</details>
+<details class="ai-exchanges" data-working-edition>
+    <summary><strong>Working edition</strong><span>@Reading.Horizon scenes checked</span></summary>
+    <p class="desk-note">Recent chapter adjustments and supporting evidence. Future prose stays private. One working plan per reading, up to 512 KiB.</p>
+    @if (Reading.Impact is { } impact)
+    {
+        <h4>Consequences of turn @impact.Revision</h4>
+        <dl class="ai-job-metrics" data-consequence-review>
+            <div><dt>Direct changes</dt><dd>@impact.DirectChanges</dd></div>
+            <div><dt>Secondary or conditional</dt><dd>@impact.SecondaryChanges</dd></div>
+            <div><dt>Closed options</dt><dd>@impact.Invalidated</dd></div>
+            <div><dt>Unchanged sites checked</dt><dd>@impact.Unaffected</dd></div>
+            <div><dt>Equivalent alternatives</dt><dd>@impact.Alternatives</dd></div>
+            <div><dt>Irreversible effects</dt><dd>@impact.Irreversible</dd></div>
+        </dl>
+        <p class="desk-note">Conditional effects guide later checks. @(impact.Truncated ? "The analysis reached its limit." : "")</p>
+    }
+    @if (Reading.EditionWork.Count==0) { <p class="desk-note">No adjustments available.</p> }
+    <ul class="ai-job-list">
+        @foreach (var edit in Reading.EditionWork.Take(32))
+        {
+            <li>Chapter @edit.Chapter · @edit.Status · @edit.Adjustments adjustments
+                <p class="desk-note">Updated at turn @edit.Updated
+                    @if (edit.Cause>0) { <span> · Latest supporting turn @edit.Cause</span> }
+                </p>
+            </li>
+        }
+    </ul>
+</details>
+<details class="ai-exchanges" data-reading-economics>
+    <summary><strong>Economics and model residency</strong><span>@Reading.Residency?.Model</span></summary>
+    @if (Reading.Residency is {} model)
+    {
+        <p>@model.Route · @(model.Loaded switch {true=>"Resident",false=>"Unloaded",_=>"Unknown"}) · @model.ObservedAt.ToString("HH:mm:ss 'UTC'",CultureInfo.InvariantCulture)</p>
+        <dl class="ai-job-metrics">
+            <div><dt>Model RAM</dt><dd>@Memory(model.RamBytes)</dd></div>
+            <div><dt>Model VRAM</dt><dd>@Memory(model.VramBytes)</dd></div>
+            <div><dt>Active experts</dt><dd>@(model.ActiveExperts?.ToString() ?? "—") / @(model.Experts?.ToString() ?? "—")</dd></div>
+            <div><dt>Cold start</dt><dd>@Duration(model.ColdStartMs)</dd></div>
+            <div><dt>Warm start</dt><dd>@Duration(model.WarmStartMs)</dd></div>
+        </dl>
+    }
+    else { <p class="desk-note">No local model measurement available.</p> }
+    @if (Reading.Economics is {} usage)
+    {
+        <dl class="ai-job-metrics">
+            <div><dt>Decisions</dt><dd>@usage.Decisions</dd></div>
+            <div><dt>Chapters reached</dt><dd>@usage.Chapters / @usage.TotalChapters</dd></div>
+            <div><dt>Average per decision</dt><dd>@Money(usage.PerDecision)</dd></div>
+            <div><dt>Average per chapter</dt><dd>@Money(usage.PerChapter)</dd></div>
+            <div><dt>Recent hourly rate</dt><dd>@Money(usage.PerHour)</dd></div>
+            <div><dt>Projected book total</dt><dd>@Money(usage.ProjectedTotal)</dd></div>
+        </dl>
+        <p class="desk-note">Chapter projections assume the same average spend, including reservations, after two chapters. Hourly rates use recent reported jobs spanning at least a minute. A dash means insufficient data.</p>
+    }
+    <p class="desk-note">Local activity expires after 30 minutes. Deleting a reading removes its working plan and pending work.</p>
+</details>
+@code {
+    private static string Money(decimal? cents)=>cents==null ? "—" : "€"+(cents.Value/100m).ToString("0.00##",CultureInfo.InvariantCulture);
+    private static string Memory(long? bytes)=>bytes==null ? "—" : (bytes.Value/1048576d).ToString("N0",CultureInfo.InvariantCulture)+" MiB";
+    private static string Duration(int? ms)=>ms==null ? "—" : ms.Value+" ms";
+    [Parameter,EditorRequired] public ReadingInspection Reading {get;set;}=null!;
+    private int selected;
+    private static string Plot(IReadOnlyList<NarrativeBeat> data,bool intensity)=>string.Join(" ",
+        data.Select((b,i)=>FormattableString.Invariant($"{5+i*290d/Math.Max(1,data.Count-1):0.0},{80-7*(intensity ? b.Intensity : b.Tension)}")));
+    private IReadOnlyList<Numa.Intelligence.CausalLink> Trace(int turn)
+    {
+        var seen=new HashSet<int>{turn};
+        var links=new List<Numa.Intelligence.CausalLink>();
+        foreach (var link in Reading.Causes.OrderByDescending(c=>c.ToTurn))
+        {
+            if (!seen.Contains(link.ToTurn) || link.FromTurn<=0 || link.FromTurn>=link.ToTurn) continue;
+            links.Add(link);
+            seen.Add(link.FromTurn);
+            if (links.Count>=24) break;
+        }
+        links.Reverse();
+        return links;
+    }
+}

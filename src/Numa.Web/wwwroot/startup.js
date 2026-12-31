@@ -164,7 +164,17 @@
 
     window.numaStartup = {
         showDialog(dialog) {
-            if (!dialog.open) dialog.showModal();
+            if (dialog.open) return;
+            dialog.showModal();
+            // Native modals ignore z-index. Keep the introductory film above
+            // the new entry dialog, which will receive focus when it ends.
+            if (dialog.matches(".reading-entry")) {
+                const intro = document.querySelector("dialog.reading-intro[open]");
+                if (intro) {
+                    intro.close();
+                    intro.showModal();
+                }
+            }
         },
         stage(step, message) {
             if (splash.isConnected && splash.querySelector("progress").value < step)
@@ -194,7 +204,7 @@
                     "Loading your bookshelf" : "Loading your page");
 
             // Sound endpoints require the ready host. Audio is optional.
-            void import("/sound-library/reading-sound.js?v=44").catch(console.warn);
+            void import("/sound-library/reading-sound.js?v=48").catch(console.warn);
             void import("/sound-library/read-aloud.js?v=27").catch(console.warn);
             const blazor = document.createElement("script");
             blazor.src = script.dataset.blazor;

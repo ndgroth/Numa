@@ -93,7 +93,7 @@ function availableChoices(root) {
     const forced = container?.querySelector(".forced-action > button[data-scene-request]");
     if (forced) return enabled(forced) ? [forced.parentElement.querySelector("p")?.textContent] : [];
     const buttons = container
-        ? container.querySelectorAll("button.choice[data-scene-request], button.choice[name=action]")
+        ? container.querySelectorAll("button.choice[data-choice-key], button.choice[data-scene-request], button.choice[name=action]")
         : root.querySelectorAll(":scope > form > button.choice[name=action]");
     const labels = [...buttons].filter(enabled).slice(0,4)
         .map(button => (button.querySelector("span") ?? button).textContent.trim());
@@ -167,7 +167,7 @@ class ReadAloud extends HTMLElement {
         const shadow = this.host.shadowRoot ?? this.host.attachShadow({ mode: "open" });
         shadow.innerHTML = `<style>
             .controls { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; color:var(--navy,#18334d);
-                font:600 .9rem/1.35 "Segoe UI",system-ui,sans-serif }
+                font:600 .9rem/1.35 var(--sans,system-ui) }
             .options { position:relative }
             summary { cursor:pointer; padding: .6rem .25rem; font-size:.86rem }
             .panel { position:absolute; z-index:12; left:0; width:min(270px,75vw); padding:.75rem;
@@ -183,10 +183,10 @@ class ReadAloud extends HTMLElement {
             .cinema { color:var(--red,#a71922) }
             button { display:flex; align-items:center; justify-content:center; gap:.45rem;
                 min-height:44px; padding:0 .8rem; border:1px solid var(--control-line,#aeb8bf);
-                border-radius:4px; background:transparent; color:inherit; font:inherit;
+                border-radius:var(--radius,4px); background:transparent; color:inherit; font:inherit;
                 white-space:nowrap; cursor:pointer; touch-action:manipulation }
             select { min-width:0; height:44px; padding:0 .4rem; border:1px solid var(--control-line,#aeb8bf);
-                border-radius:4px; background:var(--paper,#fffefa); color:inherit; cursor:pointer; font:inherit }
+                border-radius:var(--radius,4px); background:var(--paper,#fffefa); color:inherit; cursor:pointer; font:inherit }
             button:hover:not(:disabled) { background:var(--tint,#e8eef1); border-color:currentColor }
             :is(button,select):focus-visible { outline:3px solid var(--red,#a71922); outline-offset:3px }
             :disabled { opacity:.58; cursor:default }
@@ -204,7 +204,7 @@ class ReadAloud extends HTMLElement {
             :host([data-toolbar]) .controls { gap:0 }
             :host([data-toolbar]) :is(button,summary) {
                 display:grid; place-items:center; width:var(--tool-width,44px); height:44px;
-                padding:0; border:0; color:inherit; border-radius:4px;
+                padding:0; border:0; color:inherit; border-radius:var(--radius,4px);
                 list-style:none; position:relative; box-sizing:border-box;
             }
             @media (max-width:430px) {
@@ -301,11 +301,11 @@ class ReadAloud extends HTMLElement {
             <summary title="Listening options" aria-label="Listening options">
                 <svg class="tool-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="/images/controls/reader.svg#listening-options" /></svg><span class="control-label">Listening options</span>
             </summary>
-            <div class="panel">
-                <label>Background audio <select class="audio-mode"><option value="effects">Sound effects only</option><option value="music">Music only</option><option value="both">Sound effects and music</option></select></label>
-                <label class="mix-level">Music volume <input data-mix="musicLevel" type="range" min="0" max="100" step="1"><span aria-hidden="true"></span></label>
-                <label class="mix-level">Ambience <input data-mix="ambientLevel" type="range" min="0" max="100" step="1"><span aria-hidden="true"></span></label>
-                <label class="mix-level">Action effects <input data-mix="effectLevel" type="range" min="0" max="100" step="1"><span aria-hidden="true"></span></label>
+            <div class="panel" part="audio-panel">
+                <label>Background audio <select part="audio-select" class="audio-mode"><option value="effects">Sound effects only</option><option value="music">Music only</option><option value="both">Sound effects and music</option></select></label>
+                <label class="mix-level">Music volume <input part="audio-level" data-mix="musicLevel" type="range" min="0" max="100" step="1"><span aria-hidden="true"></span></label>
+                <label class="mix-level">Ambience <input part="audio-level" data-mix="ambientLevel" type="range" min="0" max="100" step="1"><span aria-hidden="true"></span></label>
+                <label class="mix-level">Action effects <input part="audio-level" data-mix="effectLevel" type="range" min="0" max="100" step="1"><span aria-hidden="true"></span></label>
                 <label><input type="checkbox" class="speech-priority"> Prioritize speech</label>
                 <p>Lower music and scene sounds further while voices are speaking.</p>
                 <label><input type="checkbox" class="headphones"> Headphone spatial audio</label>
@@ -448,14 +448,14 @@ class ReadAloud extends HTMLElement {
             </div>
             <div class="timing">
                 <label>Playback speed
-                    <select class="speed">
+                    <select part="audio-select" class="speed">
                         <option value="0.75">0.75×</option><option value="0.8">0.8×</option><option value="0.9">0.9×</option>
                         <option value="1" selected>1×</option><option value="1.1">1.1×</option>
                         <option value="1.25">1.25×</option><option value="1.5">1.5×</option>
                     </select>
                 </label>
                 <label>Sleep timer
-                    <select class="sleep">
+                    <select part="audio-select" class="sleep">
                         <option value="0">Off</option><option value="5">5 min</option>
                         <option value="15">15 min</option><option value="30">30 min</option>
                         <option value="45">45 min</option><option value="60">60 min</option>

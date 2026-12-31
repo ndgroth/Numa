@@ -1,4 +1,3 @@
-using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using Numa.BookStudio;
@@ -40,7 +39,7 @@ internal static class LiteraryAudit
         if (model == null) return;
 
         using var http = LocalClient();
-        var installed = await OllamaStoryEmbeddings.InstalledAsync(http,model);
+        var installed = await LlamaServer.InstalledAsync(http,model,default);
         Console.WriteLine($"Local analysis with {installed.Name}, {installed.Digest}.");
         var provider = new LocalAnalysis(http,installed.Name);
         var temporary = Directory.CreateTempSubdirectory("numa-literary-audit-");
@@ -76,11 +75,13 @@ internal static class LiteraryAudit
         finally { temporary.Delete(recursive:true); }
     }
 
-    internal static HttpClient LocalClient() => new(new SocketsHttpHandler { AllowAutoRedirect=false, UseProxy=false })
+    internal static HttpClient LocalClient()
     {
-        BaseAddress=new("http://127.0.0.1:11434"), Timeout=TimeSpan.FromMinutes(4),
-        MaxResponseContentBufferSize=256*1024
-    };
+        var client=LiterarySpecialists.LocalThemeClient();
+        client.Timeout=TimeSpan.FromMinutes(4);
+        client.MaxResponseContentBufferSize=256*1024;
+        return client;
+    }
 
     internal sealed class LocalAnalysis(HttpClient http,string model,bool quiet=false,bool editorial=false,
         int context=16384) : IStoryProvider
@@ -88,12 +89,12 @@ internal static class LiteraryAudit
         public bool Enabled => true;
         public Task<JsonElement?> AskAsync(StoryTask task,string instruction,object input,int maxTokens,
             CancellationToken cancellationToken=default) => ReadAsync(task,instruction,input,
-                input is JsonElement payload && WritingContract.Schema(task,payload) is { } schema ? schema : "json",
+                input is JsonElement payload && WritingContract.Schema(task,payload) is { } schema ? schema : null,
                 maxTokens,cancellationToken);
         public Task<JsonElement?> AskStructuredAsync(StoryTask task,string instruction,object input,JsonElement schema,
             int maxTokens,CancellationToken cancellationToken=default) =>
             ReadAsync(task,instruction,input,schema,maxTokens,cancellationToken);
-        private async Task<JsonElement?> ReadAsync(StoryTask task,string instruction,object input,object format,
+        private async Task<JsonElement?> ReadAsync(StoryTask task,string instruction,object input,object? format,
             int maxTokens,CancellationToken cancellationToken)
         {
             var json = JsonSerializer.Serialize(input,JsonSerializerOptions.Web);
@@ -105,27 +106,17 @@ internal static class LiteraryAudit
                 if (instruction.Contains("Correct this validation failure",StringComparison.Ordinal))
                     Console.WriteLine(instruction.Split('\n')[^1]);
             }
-            // Some local models penalize every repeated token by default.
-            // A structured editorial reply must repeat keys and source IDs.
-            object options = editorial
-                ? new {temperature=0,seed=13,num_ctx=context,num_predict=maxTokens,presence_penalty=0,frequency_penalty=0,repeat_penalty=1}
-                : new {temperature=0,seed=13,num_ctx=16384,num_predict=maxTokens};
-            using var response = await http.PostAsJsonAsync("/api/chat",new
-            {
-                model,stream=false,think=false,format,
-                messages=new[]{new {role="system",content=instruction},new {role="user",content=json}},
-                options
-            },cancellationToken);
-            response.EnsureSuccessStatusCode();
-            var value = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
-            var reply = value.GetProperty("message").GetProperty("content").GetString();
+            // The server preset owns its context. Retain the trial's token
+            // ceiling and reject truncation through the shared chat client.
+            if (maxTokens<=0 || maxTokens>context) return null;
+            var reply=await LlamaServer.CompleteAsync(http,model,instruction,json,format,maxTokens,cancellationToken,seed:13);
             if (string.IsNullOrEmpty(reply)) return null;
             try { return JsonSerializer.Deserialize<JsonElement>(reply); }
             catch (JsonException ex)
             {
                 if (editorial && !quiet)
                     Console.WriteLine($"Invalid JSON near byte {ex.BytePositionInLine}, line {ex.LineNumber}. " +
-                        $"Output length {reply.Length}, stop reason {value.GetProperty("done_reason")}.");
+                        $"Output length {reply.Length}.");
                 return null;
             }
         }

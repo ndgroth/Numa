@@ -5,6 +5,10 @@ namespace Numa.Web.Services;
 // The page is transient input, never a turn or part of a saved receipt.
 public sealed record ChoicePage(int Start, int End)
 {
+    // Positions in the public list only. The client may narrow what was
+    // displayed for an ordinal request, never authorize an action.
+    public int? VisibleMask { get; init; }
+
     public static IReadOnlyDictionary<string, ChoiceWindow>? Project(PublishedBook book, SavedRun reading,
         IReadOnlyList<StoryAction>? available = null)
     {

@@ -10,7 +10,7 @@
     <h1>Scene participation</h1>
     <p>New imports match speakers, listeners and witnesses to the manuscript. Check the source before applying these roles to an existing draft.</p>
     <p>Applying all @Model.Proposed proposed roles across the book would make @Model.NewPairs more conversation pairs available for review.</p>
-    <nav class="review-tabs" aria-label="Scene participation">
+    <nav class="review-tabs numa-tabs" aria-label="Scene participation">
         <a asp-page="/Participation" asp-all-route-data="@Model.Filters()" asp-route-id="@book.Id"
            aria-current="@(!Model.Applied ? "page" : null)">Proposed roles (@Model.Proposed)</a>
         <a asp-page="/Participation" asp-all-route-data="@Model.Filters()" asp-route-id="@book.Id" asp-route-applied="true"

@@ -91,7 +91,7 @@ internal static class ContactBrowserChecks
                 choices.Contains("Understands") && choices.Contains("Reply to speech") &&
                 choices.Contains("High · Low · Gesture or signal · Spoken reply possible") &&
                 choices.Contains("Gestures and signals only") && choices.Contains("Signal to L’hôtesse") &&
-                choices.Contains("guide.png") && !choices.Contains("hidden.png") && choices.Contains("Change environment"),
+                choices.Contains("guide.png") && !choices.Contains("hidden.png") && !choices.Contains("Change environment"),
                 "describe contact options before choosing and preserve masked portraits");
             var compact = await Render(view with { Contacts = [masked] });
             Check.That(!compact.Contains("Find someone") && compact.Contains("Gestures and signals only"),

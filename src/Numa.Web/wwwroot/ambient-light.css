@@ -40,30 +40,40 @@ numa-lighting[hidden], :root[data-contrast=true] numa-lighting,
 /* The toolbar and dialogs live outside the reading room. Scope their ink to
    the visible lighting element, so navigation restores daylight immediately. */
 @media screen and (forced-colors: none) and (not (prefers-contrast: more)) {
+    .reading-room:has(numa-lighting:not([hidden])) {
+        --reading-footer: var(--footer-light, var(--paper));
+    }
+    :root:not([data-contrast=true]):has(:is(.reading-room:is([data-panel=Read],[data-panel=Act]), .pair-reading) numa-lighting:not([hidden])):has(numa-lighting[data-reversed]),
+    .lab-preview[data-light=night] {
+        color-scheme: dark;
+        --navy: #bcd5ef;
+        --hover: #d7e6f4;
+        --on-action: #101622;
+        --red: #f3a899;
+        --red-ink: #ffbaa7;
+        --ink: #e8e9ed;
+        --muted: #b7c4d2;
+        --paper: #090e17;
+        --tint: #212d3e;
+        --surface: #141d2a;
+        --line: #384859;
+        --control-line: #8293a5;
+        --red-tint: #36222d;
+        --success: #8ce2cb;
+        --focus-ring: #ffbaa7;
+        --dialog-scrim: rgb(0 0 0 / 64%);
+        --dialog-shadow: 0 1rem 5rem #0009;
+    }
     :root:not([data-contrast=true]):has(:is(.reading-room:is([data-panel=Read],[data-panel=Act]), .pair-reading) numa-lighting:not([hidden])) {
         --strongest-ink: black;
         --strong-ink: #101b26;
         --strong-muted: #1d2b37;
         --strong-accent: #511620;
         &:has(numa-lighting[data-reversed]) {
-            color-scheme: dark;
-            --mud-palette-primary: #bcd5ef;
-            --mud-palette-primary-darken: #d7e6f4;
-            --mud-palette-primary-text: #101622;
-            --mud-palette-secondary: #f3a899;
-            --mud-palette-secondary-darken: #ffbaa7;
-            --mud-palette-text-primary: #e8e9ed;
-            --mud-palette-text-secondary: #b7c4d2;
-            --mud-palette-background: #090e17;
-            --mud-palette-background-gray: #212d3e;
-            --mud-palette-surface: #141d2a;
-            --mud-palette-divider: #384859;
-            --mud-palette-lines-inputs: #8293a5;
             --strongest-ink: white;
             --strong-ink: #fcfdff;
             --strong-muted: #e2e9f2;
             --strong-accent: #ffded4;
-            --dialog-shade: #04070e;
             --dialogue-portrait-background: var(--tint);
             --dialogue-portrait-border: var(--line);
             --dialogue-initial-ink: var(--navy);

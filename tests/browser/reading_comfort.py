@@ -10,8 +10,15 @@ from literary_reader import ART, HTML, PROSE, WEB
 def fixture():
     # The appearance panel is plain HTML. Exercise the same controls as the reader.
     layout = (WEB.parent / "Components/Layout/MainLayout.razor").read_text(encoding="utf-8")
-    panel = layout[layout.index('<div id="reading-text-size"'):].split("</nav>", 1)[0]
-    panel = ('<link rel="stylesheet" href="/reader-tools.css">'
+    start = layout.rindex("<div ", 0, layout.index('id="reading-text-size"'))
+    panel = layout[start:].split("</nav>", 1)[0]
+    level = (WEB.parent / "Components/Controls/LevelField.razor").read_text(encoding="utf-8")
+    level = level[level.index("<numa-level>"):level.index("</numa-level>") + len("</numa-level>")]
+    level = level.replace('@($"{Label} percent")', "Intensity percent").replace("@Label", "Intensity")
+    level = level.replace("@id", "test-level").replace("@Value", "35").replace("@Appearance", "intensity")
+    panel = panel.replace('<LevelField Label="Intensity" Value="35" Appearance="intensity" />', level)
+    panel = ('<script type="module" src="/dialogs.js"></script>'
+             '<link rel="stylesheet" href="/reader-tools.css">'
              '<link rel="stylesheet" href="/reading-journal.css">'
              '<script src="/reader-text-size.js"></script>'
              '<script type="module" src="/reading-display.js"></script>'

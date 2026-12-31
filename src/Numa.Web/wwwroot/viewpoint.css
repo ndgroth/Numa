@@ -9,11 +9,8 @@
 }
 .scene-rail .scene-plate { justify-self: center; width: fit-content; max-width: 100%; }
 .scene-rail:has(.viewpoint-card) .scene-plate img {
-    max-height: max(15rem, calc(100dvh - 19rem - var(--face-width) * 1.15));
+    max-height: max(56px, calc(100dvh - 19rem - var(--face-width) * 1.15));
     object-fit: contain;
-}
-.is-focused .scene-rail:has(.viewpoint-card) .scene-plate img {
-    max-height: max(15rem, calc(100dvh - 13rem - var(--face-width) * 1.15));
 }
 .viewpoint-card {
     display: flex;
@@ -58,7 +55,7 @@
     }
 }
 @media (max-width:760px) {
-    /* Move the same controls beside the heading, with the text below both. */
+    /* Put the illustration beside the heading, with the text below both. */
     html:not([data-layout=text]) .reading-room:has(.scene-grid:not([hidden]) .scene-rail) {
         display: grid;
         grid-template-columns: clamp(4rem, 18vw, 5rem) minmax(0,1fr);

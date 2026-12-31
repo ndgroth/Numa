@@ -57,7 +57,7 @@ The first-pair review samples the opening of each route. A separate set of 42 sc
 
 The new batch adds 42 actions and 48 viewpoint-specific facts to the previous rehearsal. With both batches and two chapter 89 alternatives for the running reader, the published package retains all 3,970 original actions and adds 104. The longest stretch without two distinct options is seven scenes. All 93 chapter texts, titles and opening photographs matched the master. All 555 public asset hashes from 3.0.8 matched, including 376 inset images at 377 placements. A separate import from the source project matched all 477 placements in that import’s own set of 121 routes.
 
-The two English command suites resolved 60 of 60 executable requests and clarified 20 of 20 ambiguous requests. Neither recorded an unauthorized turn. The cross-book check played 100 of 100 opening pairs in *War and Peace* 1.3.1.
+The two English command suites resolved 60 of 60 executable requests and clarified 20 of 20 ambiguous requests. Neither recorded an unauthorized turn.
 
 ## Publication check
 

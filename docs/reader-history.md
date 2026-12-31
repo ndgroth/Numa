@@ -36,7 +36,7 @@ Use the journal, notebook, map and gallery to revisit what you have read. Lookin
 
 ## Verification
 
-Run from the solution directory with the development editions available in the external Numa data folder. The combined check uses independent fixtures, Nika and War and Peace. The browser scripts below use local fixtures and require Playwright Chromium.
+Run from the solution directory with the development editions available in the external Numa data folder. The combined check uses Nika and independent fixtures. The browser scripts below use local fixtures and require Playwright Chromium.
 
 ```powershell
 dotnet build Numa.slnx --disable-build-servers --no-restore -warnaserror -m:1

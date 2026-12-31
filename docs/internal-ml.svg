@@ -1,0 +1,204 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2580" height="1295" viewBox="0 0 2580 1295" role="img" aria-labelledby="netTitle netDesc">
+<title id="netTitle">Numa internal machine learning</title><desc id="netDesc">Numa has 44 registered agent roles. Nine can request model work for 15 tasks. The AI Executor schedules requests. Three local worker types serve text, classification and embeddings. The supervisor monitors health. ML.NET and AutoML provide advisory forecasts across 36 prediction targets.</desc>
+<rect x="0" y="0" width="2580" height="1295" rx="0" fill="#faf9f5" stroke="none" stroke-width="1.6"/>
+<g transform="translate(35 0)">
+<g id="ml" transform="translate(0 6)">
+<path d="M20 5H2490" fill="none" stroke="#183650" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="22" y="74" text-anchor="start" style="font-family:Georgia, serif; font-size:45px; font-weight:400;letter-spacing:0px" fill="#183650">What Numa learns</text>
+<text x="23" y="117" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:22px; font-weight:400;letter-spacing:0px" fill="#536776">36 prediction targets across seven jobs. A forecast can guide a decision. It cannot change the story or grant permission.</text>
+<text x="2485" y="66" text-anchor="end" style="font-family:Segoe UI, Arial, sans-serif; font-size:17px; font-weight:600;letter-spacing:2px" fill="#b1273e">04   /   INTERNAL MACHINE LEARNING</text>
+<g id="flow-Outcomes" data-targets=""><title>Measured outcomes · Agents record numeric features, observed results and timing. Training excludes story text.</title>
+<rect x="20" y="163" width="465" height="193" rx="13" fill="#eef2f5" stroke="#a3b8c5" stroke-width="1.8"/>
+<text x="45" y="203" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:26px; font-weight:600;letter-spacing:0px" fill="#183650">Measured outcomes</text>
+<text x="45" y="240" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">Agents record numeric features,</text>
+<text x="45" y="270" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">observed results and timing.</text>
+<text x="45" y="300" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">Training excludes story text.</text>
+</g>
+<g id="flow-Training" data-targets=""><title>ML.NET and AutoML · Tune SDCA, FastTree and LightGBM. Compare logistic models and LambdaMART where applicable.</title>
+<rect x="521" y="163" width="465" height="193" rx="13" fill="#e2f0eb" stroke="#83ad9d" stroke-width="1.8"/>
+<text x="546" y="203" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:26px; font-weight:600;letter-spacing:0px" fill="#126961">ML.NET and AutoML</text>
+<text x="546" y="240" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">Tune SDCA, FastTree and LightGBM.</text>
+<text x="546" y="270" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">Compare logistic models and</text>
+<text x="546" y="300" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">LambdaMART where applicable.</text>
+</g>
+<path d="M488.00 263.00 L516.00 263.00" fill="none" stroke="#355a79" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M516.00 263.00 L503.65 257.50 L503.65 268.50 Z" fill="#355a79" stroke="#355a79" stroke-width="1.2" stroke-linejoin="round"/>
+<g id="flow-Evaluation" data-targets=""><title>Validation · Test on held-out evidence. Score new outcomes in shadow before promoting a candidate.</title>
+<rect x="1022" y="163" width="465" height="193" rx="13" fill="#e2f0eb" stroke="#83ad9d" stroke-width="1.8"/>
+<text x="1047" y="203" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:26px; font-weight:600;letter-spacing:0px" fill="#126961">Validation</text>
+<text x="1047" y="240" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">Test on held-out evidence.</text>
+<text x="1047" y="270" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">Score new outcomes in shadow</text>
+<text x="1047" y="300" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">before promoting a candidate.</text>
+</g>
+<path d="M989.00 263.00 L1017.00 263.00" fill="none" stroke="#355a79" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1017.00 263.00 L1004.65 257.50 L1004.65 268.50 Z" fill="#355a79" stroke="#355a79" stroke-width="1.2" stroke-linejoin="round"/>
+<g id="flow-Versions" data-targets=""><title>PostgreSQL · Save the versioned model and its evaluation. Activate atomically or roll back when quality drifts.</title>
+<rect x="1523" y="163" width="465" height="193" rx="13" fill="#f6ecda" stroke="#cfaa75" stroke-width="1.8"/>
+<text x="1548" y="203" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:26px; font-weight:600;letter-spacing:0px" fill="#784a12">PostgreSQL</text>
+<text x="1548" y="240" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">Save the versioned model and</text>
+<text x="1548" y="270" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">its evaluation. Activate atomically</text>
+<text x="1548" y="300" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">or roll back when quality drifts.</text>
+</g>
+<path d="M1490.00 263.00 L1518.00 263.00" fill="none" stroke="#355a79" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1518.00 263.00 L1505.65 257.50 L1505.65 268.50 Z" fill="#355a79" stroke="#355a79" stroke-width="1.2" stroke-linejoin="round"/>
+<g id="flow-Scoring" data-targets=""><title>Forecast service · Use the active scoring snapshot. If the evidence is weak, fall back to the baseline rules.</title>
+<rect x="2024" y="163" width="465" height="193" rx="13" fill="#eef2f5" stroke="#a3b8c5" stroke-width="1.8"/>
+<text x="2049" y="203" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:26px; font-weight:600;letter-spacing:0px" fill="#183650">Forecast service</text>
+<text x="2049" y="240" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">Use the active scoring snapshot.</text>
+<text x="2049" y="270" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">If the evidence is weak, fall back</text>
+<text x="2049" y="300" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#162f42">to the baseline rules.</text>
+</g>
+<path d="M1991.00 263.00 L2019.00 263.00" fill="none" stroke="#355a79" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M2019.00 263.00 L2006.65 257.50 L2006.65 268.50 Z" fill="#355a79" stroke="#355a79" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M2250 162 V140 H250 V157" fill="none" stroke="#126961" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 7"/>
+<path d="M250.00 159.00 L254.34 149.25 L245.66 149.25 Z" fill="#126961" stroke="#126961" stroke-width="1.2" stroke-linejoin="round"/>
+<rect x="1012" y="122" width="478" height="34" rx="0" fill="#faf9f5" stroke="none" stroke-width="1.6"/>
+<text x="1251" y="148" text-anchor="middle" style="font-family:Segoe UI, Arial, sans-serif; font-size:19px; font-weight:600;letter-spacing:0px" fill="#126961">Actual outcomes inform the next training cycle</text>
+<path d="M2250.00 358.00 L2250.00 399.00" fill="none" stroke="#126961" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 6"/>
+<path d="M2250.00 399.00 L2255.50 386.65 L2244.50 386.65 Z" fill="#126961" stroke="#126961" stroke-width="1.2" stroke-linejoin="round"/>
+<g id="flow-Blend">
+<rect x="20" y="402" width="2470" height="142" rx="13" fill="#183650" stroke="#183650" stroke-width="1.6"/>
+<text x="48" y="448" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#9ccfc8">01</text>
+<text x="96" y="448" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:27px; font-weight:600;letter-spacing:0px" fill="#ffffff">Global model</text>
+<text x="48" y="485" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#edf5fa">Start with the active model for each task.</text>
+<text x="48" y="516" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:18px; font-weight:400;letter-spacing:0px" fill="#d4e5ef">36 targets include 10 numerical forecasts, 3 rankings and 23 yes/no predictions.</text>
+<path d="M861 427 V520" fill="none" stroke="#7595ab" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="887" y="448" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#9ccfc8">02</text>
+<text x="935" y="448" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:27px; font-weight:600;letter-spacing:0px" fill="#ffffff">Reader history</text>
+<text x="887" y="485" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#edf5fa">Up to 16 other accessible readings inform five tasks.</text>
+<text x="887" y="516" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:18px; font-weight:400;letter-spacing:0px" fill="#d4e5ef">Choice ranking, draft reuse, thread interest and pacing can transfer.</text>
+<path d="M1650 427 V520" fill="none" stroke="#7595ab" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1676" y="448" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#9ccfc8">03</text>
+<text x="1724" y="448" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:27px; font-weight:600;letter-spacing:0px" fill="#ffffff">Current reading</text>
+<text x="1676" y="485" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#edf5fa">Nine tasks use evidence tied to the current reading GUID.</text>
+<text x="1676" y="516" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:18px; font-weight:400;letter-spacing:0px" fill="#d4e5ef">It also informs motivation, emotion, relationships and thread priority.</text>
+</g>
+<path d="M1255 545V571 M187 571 H2323" fill="none" stroke="#126961" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 6"/>
+<path d="M187.00 571.00 L187.00 603.00" fill="none" stroke="#126961" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 6"/>
+<path d="M187.00 603.00 L192.50 590.65 L181.50 590.65 Z" fill="#126961" stroke="#126961" stroke-width="1.2" stroke-linejoin="round"/>
+<g id="flow-TargetExecution" data-targets="RequestDuration QueueWait TokenDemand StartupOverhead VramPressure AgentWorkload ProviderFailure DraftRevision ModelQuality"><title>RequestDuration QueueWait TokenDemand StartupOverhead VramPressure AgentWorkload ProviderFailure DraftRevision ModelQuality</title>
+<rect x="20" y="608" width="334" height="338" rx="12" fill="#eef2f5" stroke="#a3b8c5" stroke-width="1.6"/>
+<text x="42" y="645" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:16px; font-weight:600;letter-spacing:1.3px" fill="#183650">09   TARGETS</text>
+<text x="42" y="685" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:25px; font-weight:600;letter-spacing:0px" fill="#183650">AI Executor</text>
+<text x="42" y="724" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">Predict time, queue delay,</text>
+<text x="42" y="753" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">tokens, startup, VRAM and</text>
+<text x="42" y="782" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">load. Estimate failure,</text>
+<text x="42" y="811" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">revision and quality.</text>
+<path d="M42 844 h290" fill="none" stroke="#a3b8c5" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="42" y="883" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#183650">Choose a route and</text>
+<text x="42" y="912" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#183650">limit concurrent jobs.</text>
+</g>
+<path d="M543.00 571.00 L543.00 603.00" fill="none" stroke="#126961" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 6"/>
+<path d="M543.00 603.00 L548.50 590.65 L537.50 590.65 Z" fill="#126961" stroke="#126961" stroke-width="1.2" stroke-linejoin="round"/>
+<g id="flow-TargetPrefetch" data-targets="DraftDuration Choice ResourcePressure DraftReuse ChoiceDuration ChoiceApproval ContextChoice"><title>DraftDuration Choice ResourcePressure DraftReuse ChoiceDuration ChoiceApproval ContextChoice</title>
+<rect x="376" y="608" width="334" height="338" rx="12" fill="#eef2f5" stroke="#a3b8c5" stroke-width="1.6"/>
+<text x="398" y="645" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:16px; font-weight:600;letter-spacing:1.3px" fill="#183650">07   TARGETS</text>
+<text x="398" y="685" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:25px; font-weight:600;letter-spacing:0px" fill="#183650">Choice prefetch</text>
+<text x="398" y="724" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">Rank visible choices by</text>
+<text x="398" y="753" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">context, likely reuse,</text>
+<text x="398" y="782" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">timing, approval and</text>
+<text x="398" y="811" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">resource pressure.</text>
+<path d="M398 844 h290" fill="none" stroke="#a3b8c5" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="398" y="883" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#183650">Prepare likely choices</text>
+<text x="398" y="912" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#183650">while the reader reads.</text>
+</g>
+<path d="M899.00 571.00 L899.00 603.00" fill="none" stroke="#126961" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 6"/>
+<path d="M899.00 603.00 L904.50 590.65 L893.50 590.65 Z" fill="#126961" stroke="#126961" stroke-width="1.2" stroke-linejoin="round"/>
+<g id="flow-TargetRecovery" data-targets="AgentFailure AgentLatency AgentMemoryPressure AgentRetrySuccess AgentRecoveryTime AgentTransferRisk"><title>AgentFailure AgentLatency AgentMemoryPressure AgentRetrySuccess AgentRecoveryTime AgentTransferRisk</title>
+<rect x="732" y="608" width="334" height="338" rx="12" fill="#f8ebe9" stroke="#c98189" stroke-width="1.6"/>
+<text x="754" y="645" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:16px; font-weight:600;letter-spacing:1.3px" fill="#922842">06   TARGETS</text>
+<text x="754" y="685" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:25px; font-weight:600;letter-spacing:0px" fill="#922842">Agent health</text>
+<text x="754" y="724" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">Estimate failures, delay,</text>
+<text x="754" y="753" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">memory pressure, retry</text>
+<text x="754" y="782" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">success, recovery time</text>
+<text x="754" y="811" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">and transfer risk.</text>
+<path d="M754 844 h290" fill="none" stroke="#c98189" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="754" y="883" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#922842">Set deadlines and flag</text>
+<text x="754" y="912" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#922842">fragile handoffs.</text>
+</g>
+<path d="M1255.00 571.00 L1255.00 603.00" fill="none" stroke="#126961" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 6"/>
+<path d="M1255.00 603.00 L1260.50 590.65 L1249.50 590.65 Z" fill="#126961" stroke="#126961" stroke-width="1.2" stroke-linejoin="round"/>
+<g id="flow-TargetPeople" data-targets="CharacterResponse CharacterMotivation EmotionalResponse RelationshipChange"><title>CharacterResponse CharacterMotivation EmotionalResponse RelationshipChange</title>
+<rect x="1088" y="608" width="334" height="338" rx="12" fill="#e2f0eb" stroke="#83ad9d" stroke-width="1.6"/>
+<text x="1110" y="645" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:16px; font-weight:600;letter-spacing:1.3px" fill="#126961">04   TARGETS</text>
+<text x="1110" y="685" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:25px; font-weight:600;letter-spacing:0px" fill="#126961">Character behaviour</text>
+<text x="1110" y="724" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">Estimate likely replies,</text>
+<text x="1110" y="753" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">motives, emotional</text>
+<text x="1110" y="782" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">responses and changes</text>
+<text x="1110" y="811" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">in relationships.</text>
+<path d="M1110 844 h290" fill="none" stroke="#83ad9d" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1110" y="883" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#126961">Guide character and</text>
+<text x="1110" y="912" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#126961">social assessments.</text>
+</g>
+<path d="M1611.00 571.00 L1611.00 603.00" fill="none" stroke="#126961" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 6"/>
+<path d="M1611.00 603.00 L1616.50 590.65 L1605.50 590.65 Z" fill="#126961" stroke="#126961" stroke-width="1.2" stroke-linejoin="round"/>
+<g id="flow-TargetNarrative" data-targets="ThreadImportance ThreadInterest CallbackTiming Pacing"><title>ThreadImportance ThreadInterest CallbackTiming Pacing</title>
+<rect x="1444" y="608" width="334" height="338" rx="12" fill="#f6ecda" stroke="#cfaa75" stroke-width="1.6"/>
+<text x="1466" y="645" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:16px; font-weight:600;letter-spacing:1.3px" fill="#784a12">04   TARGETS</text>
+<text x="1466" y="685" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:25px; font-weight:600;letter-spacing:0px" fill="#784a12">Narrative timing</text>
+<text x="1466" y="724" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">Estimate thread priority,</text>
+<text x="1466" y="753" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">reader interest, when to</text>
+<text x="1466" y="782" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">return to an earlier event</text>
+<text x="1466" y="811" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">and how fast to proceed.</text>
+<path d="M1466 844 h290" fill="none" stroke="#cfaa75" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1466" y="883" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#784a12">Guide pacing and</text>
+<text x="1466" y="912" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#784a12">choose callbacks.</text>
+</g>
+<path d="M1967.00 571.00 L1967.00 603.00" fill="none" stroke="#126961" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 6"/>
+<path d="M1967.00 603.00 L1972.50 590.65 L1961.50 590.65 Z" fill="#126961" stroke="#126961" stroke-width="1.2" stroke-linejoin="round"/>
+<g id="flow-TargetReview" data-targets="DraftRejection ProseRepetition DialogueRepetition VoiceConsistency"><title>DraftRejection ProseRepetition DialogueRepetition VoiceConsistency</title>
+<rect x="1800" y="608" width="334" height="338" rx="12" fill="#f6ecda" stroke="#cfaa75" stroke-width="1.6"/>
+<text x="1822" y="645" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:16px; font-weight:600;letter-spacing:1.3px" fill="#784a12">04   TARGETS</text>
+<text x="1822" y="685" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:25px; font-weight:600;letter-spacing:0px" fill="#784a12">Writing review</text>
+<text x="1822" y="724" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">Detect rejection risk,</text>
+<text x="1822" y="753" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">repeated prose or speech</text>
+<text x="1822" y="782" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">and changes in the</text>
+<text x="1822" y="811" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">character’s voice.</text>
+<path d="M1822 844 h290" fill="none" stroke="#cfaa75" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1822" y="883" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#784a12">Decide which drafts</text>
+<text x="1822" y="912" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#784a12">need closer review.</text>
+</g>
+<path d="M2323.00 571.00 L2323.00 603.00" fill="none" stroke="#126961" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 6"/>
+<path d="M2323.00 603.00 L2328.50 590.65 L2317.50 590.65 Z" fill="#126961" stroke="#126961" stroke-width="1.2" stroke-linejoin="round"/>
+<g id="flow-TargetContinuity" data-targets="MemoryRelevance ContinuityRisk"><title>MemoryRelevance ContinuityRisk</title>
+<rect x="2156" y="608" width="334" height="338" rx="12" fill="#eeeaf5" stroke="#a99ac5" stroke-width="1.6"/>
+<text x="2178" y="645" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:16px; font-weight:600;letter-spacing:1.3px" fill="#473560">02   TARGETS</text>
+<text x="2178" y="685" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:25px; font-weight:600;letter-spacing:0px" fill="#473560">Story memory</text>
+<text x="2178" y="724" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">Rank earlier evidence</text>
+<text x="2178" y="753" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">by relevance and flag</text>
+<text x="2178" y="782" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">a possible continuity</text>
+<text x="2178" y="811" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">error in a new passage.</text>
+<path d="M2178 844 h290" fill="none" stroke="#a99ac5" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="2178" y="883" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#473560">Select memories and</text>
+<text x="2178" y="912" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:600;letter-spacing:0px" fill="#473560">prioritise corrections.</text>
+</g>
+<text x="21" y="1016" text-anchor="start" style="font-family:Georgia, serif; font-size:34px; font-weight:400;letter-spacing:0px" fill="#183650">Other local signals</text>
+<text x="2486" y="1012" text-anchor="end" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#536776">Timing, routing, recommendations and action matching use additional local methods.</text>
+<g id="flow-Series" data-targets=""><title>SSA timing forecasts · Estimate reading intervals, flag unusual delays and bound the time available for prefetch.</title>
+<rect x="20" y="1054" width="598" height="132" rx="13" fill="#eef2f5" stroke="#a3b8c5" stroke-width="1.8"/>
+<text x="45" y="1094" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:26px; font-weight:600;letter-spacing:0px" fill="#183650">SSA timing forecasts</text>
+<text x="45" y="1131" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">Estimate reading intervals, flag unusual delays</text>
+<text x="45" y="1160" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">and bound the time available for prefetch.</text>
+</g>
+<g id="flow-Route" data-targets=""><title>Contextual bandit · Use observed outcomes to choose between eligible fast and deep routes.</title>
+<rect x="644" y="1054" width="598" height="132" rx="13" fill="#eef2f5" stroke="#a3b8c5" stroke-width="1.8"/>
+<text x="669" y="1094" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:26px; font-weight:600;letter-spacing:0px" fill="#183650">Contextual bandit</text>
+<text x="669" y="1131" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">Use observed outcomes to choose between</text>
+<text x="669" y="1160" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">eligible fast and deep routes.</text>
+</g>
+<g id="flow-Taste" data-targets=""><title>Reader preferences · Group similar reading patterns to personalise bookshelf recommendations.</title>
+<rect x="1268" y="1054" width="598" height="132" rx="13" fill="#eef2f5" stroke="#a3b8c5" stroke-width="1.8"/>
+<text x="1293" y="1094" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:26px; font-weight:600;letter-spacing:0px" fill="#183650">Reader preferences</text>
+<text x="1293" y="1131" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">Group similar reading patterns to personalise</text>
+<text x="1293" y="1160" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">bookshelf recommendations.</text>
+</g>
+<g id="flow-Ranker" data-targets=""><title>Optional action ranker · Compare typed requests with eligible choices before asking a local language model.</title>
+<rect x="1892" y="1054" width="598" height="132" rx="13" fill="#eef2f5" stroke="#a3b8c5" stroke-width="1.8"/>
+<text x="1917" y="1094" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:26px; font-weight:600;letter-spacing:0px" fill="#183650">Optional action ranker</text>
+<text x="1917" y="1131" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">Compare typed requests with eligible choices</text>
+<text x="1917" y="1160" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:20px; font-weight:400;letter-spacing:0px" fill="#162f42">before asking a local language model.</text>
+</g>
+<text x="20" y="1238" text-anchor="start" style="font-family:Segoe UI, Arial, sans-serif; font-size:21px; font-weight:400;letter-spacing:0px" fill="#536776">ML.NET may use a different model for each target. Until a candidate passes validation, Numa uses its existing decision rules.</text>
+<text x="2486" y="1238" text-anchor="end" style="font-family:Segoe UI, Arial, sans-serif; font-size:16px; font-weight:600;letter-spacing:2px" fill="#b1273e">NUMA   /   DECISION SYSTEMS</text>
+</g>
+</g></svg>

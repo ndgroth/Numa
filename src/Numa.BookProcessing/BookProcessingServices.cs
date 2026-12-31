@@ -11,19 +11,40 @@ public static class BookProcessingServices
     public static void AddRoutedStoryWriter(this IServiceCollection services, IConfiguration config,
         bool development, bool studio = false)
     {
-        if (development) services.TryAddSingleton<OllamaTextClient>();
+        var proxy=!studio && config[InferenceEndpoint.Prefix+"Port"]!=null;
+        var optedIn=!studio && (proxy || ReviewWorkers.From(config[ReviewWorkers.ModeKey],1)!=null);
+        var localEnabled=development || optedIn;
+        if (localEnabled) LlamaTextClient.RequireManagedRoute(config);
+        if (localEnabled) services.TryAddSingleton<LlamaTextClient>();
+        if (proxy)
+        {
+            _=InferenceEndpoint.Settings(config);
+            if (!config.GetValue<bool>(LlamaTextClient.Section+"Enabled") ||
+                LlamaTextClient.ValidModel(config[LlamaTextClient.Section+"Reader"])==null)
+                throw new InvalidOperationException("Set an explicit local reader alias for the inference service.");
+            services.AddHttpClient(InferenceGateway.ClientName).ConfigurePrimaryHttpMessageHandler(
+                ()=>new HttpClientHandler{AllowAutoRedirect=false,UseProxy=false,UseCookies=false}).RemoveAllLoggers();
+            services.TryAddSingleton<InferenceGateway>();
+            services.TryAddSingleton<IInferenceCapacity>(sp=>sp.GetRequiredService<InferenceGateway>());
+        }
+        else if (localEnabled && !studio && config.GetValue<bool>(LlamaTextClient.Section+"Enabled") &&
+            config.GetValue<bool?>("Numa:Ai:Enabled")!=false &&
+            LlamaTextClient.ValidModel(LlamaServer.Model(config,"Reader",config[LlamaTextClient.Section+"Reader"]))!=null)
+            services.TryAddSingleton<IInferenceCapacity>(sp => sp.GetRequiredService<LlamaTextClient>());
         services.AddStoryWriter(config, development, sp =>
         {
             var hosted = sp.GetRequiredService<IStoryProvider>();
-            if (!development || sp.GetService<OllamaTextClient>() is not { } local ||
+            if (!localEnabled || sp.GetService<LlamaTextClient>() is not { } local ||
                 !local.Configured(studio ? LocalTextTask.Draft : LocalTextTask.Reader)) return hosted;
-            return new OllamaWritingProvider(local, hosted, studio, sp.GetService<AiCreditAccess>());
+            return new LlamaWritingProvider(local, hosted, studio, sp.GetService<AiCreditAccess>(),
+                proxy ? sp.GetRequiredService<InferenceGateway>() : null,explicitOnly:!development);
         });
     }
 
     public static IServiceCollection AddPersonalBookProcessing(this IServiceCollection services)
     {
         AddAuthoringClients(services);
+        services.TryAddSingleton<SpeechReview>();
         services.AddKeyedTransient<IStoryProvider>(AnalysisClient, (sp, _) => CreateAuthoringProvider(sp));
         services.AddSingleton(sp => new StudioWorkspace(sp.GetRequiredService<IConfiguration>(), sp,
             sp.GetRequiredService<IHostApplicationLifetime>(), personal: true));
@@ -39,6 +60,17 @@ public static class BookProcessingServices
         return services;
     }
 
+    public static void AddLocalReaderTransport(this IServiceCollection services)
+    {
+        services.AddHttpClient(LlamaProfileReader.ClientName, (sp,client) =>
+        {
+            LlamaServer.Configure(client,sp.GetRequiredService<IConfiguration>());
+            client.Timeout = TimeSpan.FromSeconds(55);
+            client.MaxResponseContentBufferSize = 48 * 1024;
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+            { AllowAutoRedirect = false, UseProxy = false, UseCookies=false });
+    }
+
     private static void AddAuthoringClients(IServiceCollection services)
     {
         services.TryAddSingleton<OpenRouterRequestGate>();
@@ -47,23 +79,20 @@ public static class BookProcessingServices
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         services.AddHttpClient<OpenRouterImages>(client => client.Timeout = TimeSpan.FromMinutes(6))
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
-        services.AddHttpClient(OllamaProfileReader.ClientName, client =>
+        services.AddLocalReaderTransport();
+        services.TryAddSingleton<LlamaProfileReader>();
+        services.AddHttpClient(nameof(LlamaActionInterpreter), (sp,client) =>
         {
-            client.BaseAddress = new Uri("http://127.0.0.1:11434/");
-            client.Timeout = TimeSpan.FromSeconds(55);
-            client.MaxResponseContentBufferSize = 48 * 1024;
-        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false });
-        services.TryAddSingleton<OllamaProfileReader>();
-        services.AddHttpClient<OllamaActionInterpreter>(client =>
-        {
-            client.BaseAddress = new Uri("http://127.0.0.1:11434/");
+            LlamaServer.Configure(client,sp.GetRequiredService<IConfiguration>());
             client.Timeout = TimeSpan.FromSeconds(15);
             client.MaxResponseContentBufferSize = 16*1024;
-        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false });
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies=false })
+            .AddTypedClient((http, sp) => new LlamaActionInterpreter(http, sp.GetRequiredService<IConfiguration>(),
+                sp.GetRequiredService<IHostEnvironment>()));
         services.TryAddSingleton<ActionRankingModel>();
         services.TryAddTransient<ILocalActionInterpreter>(sp =>
         {
-            var fallback = sp.GetRequiredService<OllamaActionInterpreter>();
+            var fallback = sp.GetRequiredService<LlamaActionInterpreter>();
             return sp.GetRequiredService<ActionRankingModel>().Scorer is { } scorer
                 ? new RankedActionInterpreter(scorer, fallback)
                 : fallback;

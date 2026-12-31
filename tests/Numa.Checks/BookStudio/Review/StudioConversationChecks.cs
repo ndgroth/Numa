@@ -12,10 +12,11 @@ using Numa.Core;
 using Numa.Web.Services;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace Numa.Checks;
 
-internal static class StudioConversationChecks
+internal static partial class StudioConversationChecks
 {
     private const string Anchor = "Two pilots leaned over the chart.";
     private const string First = "Is the channel clear?";
@@ -262,7 +263,7 @@ internal static class StudioConversationChecks
     }
 
     private static async Task RenderAsync(StudioWorkspace workspace, Guid id, string key, bool reply = false, bool speakers = false,
-        bool batch = false, string? decision = null)
+        bool batch = false, string? decision = null, string? policyScene = null)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
@@ -273,6 +274,16 @@ internal static class StudioConversationChecks
         builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
         builder.Services.AddRazorPages();
         builder.Services.AddSingleton(workspace);
+        if (policyScene!=null)
+        {
+            // ProjectModel also serves publication actions. The permissions
+            // handlers need only this disposable workspace and local build.
+            builder.Services.AddMemoryCache();
+            builder.Services.AddSingleton(_=>new PostgresReadingStore(
+                "Host=127.0.0.1;Port=1;Database=numa_reader_test;Username=numa_reader_app"));
+            builder.Services.AddSingleton(new PlaytestEdition(builder.Configuration,
+                new BookReviewChecks.StoredEditorial(new Dictionary<string,byte[]>())));
+        }
         await using var app = builder.Build();
         IApplicationBuilder pipeline = app;
         pipeline.UseRouting().UseEndpoints(endpoints => endpoints.MapRazorPages());
@@ -281,13 +292,28 @@ internal static class StudioConversationChecks
         context.Request.Method = "GET";
         context.Request.Scheme = "https";
         context.Request.Host = new HostString("localhost");
-        context.Request.Path = $"/manuscripts/{id}/" + (speakers || batch ? "speakers" : "dialogue");
-        context.Request.QueryString = new QueryString(batch ? "?Kind=supported&Chapter=1" : speakers ? "?Kind=beat&Chapter=1" :
+        context.Request.Path = policyScene!=null ? $"/manuscripts/{id}" :
+            $"/manuscripts/{id}/" + (speakers || batch ? "speakers" : "dialogue");
+        context.Request.QueryString = new QueryString(policyScene!=null ? "?handler=AuthorPolicy" :
+            batch ? "?Kind=supported&Chapter=1" : speakers ? "?Kind=beat&Chapter=1" :
             reply ? "?Kind=approved&Chapter=1" : "?Kind=scene&Chapter=1");
         using var body = new MemoryStream();
         context.Response.Body = body;
-        await pipeline.Build()(context);
+        var send=pipeline.Build();
+        await send(context);
         var html = System.Text.Encoding.UTF8.GetString(body.ToArray());
+        if (policyScene!=null)
+        {
+            Check.That(context.Response.StatusCode==200 && context.Response.GetTypedHeaders().CacheControl?.NoStore==true &&
+                html.Contains("Narrative intelligence") && html.Contains("data-author-policy") &&
+                html.Contains("handler=AuthorPolicy") && html.Contains("handler=PolicyReferences") &&
+                html.Contains("Save permissions and validate") && html.Contains("data-manuscript-coverage") &&
+                html.Contains("data-dependency-suggestions") && html.Contains("Physical continuity"),
+                "Render the private Studio permissions editor and coverage from its matching revision.");
+            var cookies=string.Join("; ",context.Response.Headers.SetCookie.Select(h=>h!.Split(';')[0]));
+            await PolicyFormAsync(workspace,id,key,policyScene,html,cookies,app.Services,send);
+            return;
+        }
         if (batch)
         {
             Check.That(context.Response.StatusCode == 200 && html.Contains(key) && html.Contains("handler=Batch") &&
@@ -305,7 +331,7 @@ internal static class StudioConversationChecks
                 html.Contains("__RequestVerificationToken") && context.Response.GetTypedHeaders().CacheControl?.NoStore == true,
                 "render protected speaker assignment form, source context, blank selector and both citations");
             var route = workspace.LocalSpeakerReview
-                ? html.Contains("Ask Ollama") && html.Contains("name=\"localOnly\" value=\"true\"") && !html.Contains("provider may charge")
+                ? html.Contains("Ask the local model") && html.Contains("name=\"localOnly\" value=\"true\"") && !html.Contains("provider may charge")
                 : html.Contains("provider may charge");
             Check.That(html.Contains("Eligible for a second opinion") && (decision == null
                 ? html.Contains("handler=Opinion") && route && !html.Contains("handler=UseOpinion")
@@ -329,6 +355,94 @@ internal static class StudioConversationChecks
             html.Contains(key) && html.Contains("__RequestVerificationToken") && html.Contains("#chart") &&
             !html.Contains(Later) && context.Response.GetTypedHeaders().CacheControl?.NoStore == true,
             "render the manuscript dialogue form with exact source links and a protected confirmation");
+    }
+
+    private static async Task PolicyFormAsync(StudioWorkspace workspace,Guid id,string revision,string scene,
+        string html,string cookies,IServiceProvider services,RequestDelegate send)
+    {
+        string Field(string name) => Regex.Match(html,$"name=\"{name}\"[^>]*value=\"([^\"]+)\"").Groups[1].Value;
+        var fields=new Dictionary<string,string> { ["expected"]=Field("expected"),
+            ["Policy.ClosingCount"]=Field("Policy.ClosingCount"),["Policy.Rules[0].Kind"]="epilogue" };
+        var inputs=Regex.Matches(html,"<input\\b[^>]+>").Select(m=>m.Value).ToArray();
+        foreach (var key in new[] { "PreserveProse","AdditionalDialogue","AutonomousBehaviour","NewCharacters",
+            "HistoricalChanges","NewRelationships","CentralDeaths","AlternativeSequences","AlternativeEndings",
+            "Epilogue","Reconvergence","PersonalityChanges" })
+        {
+            var name="Policy."+key;
+            var control=inputs.Single(input=>input.Contains($"name=\"{name}\"") && input.Contains("type=\"checkbox\""));
+            fields[name]=control.Contains("checked=\"checked\"") ? "true" : "false";
+        }
+        foreach (var key in new[] { "ProtectedCharacters","ProtectedScenes","ProtectedFacts","RoutePurposes","EpiloguePassages","Dependencies" })
+        {
+            var name="Policy."+key;
+            var area=Regex.Match(html,$"<textarea[^>]*name=\"{Regex.Escape(name)}\"[^>]*>([^<]*)</textarea>");
+            Check.That(area.Success,$"The permissions form omitted {name}.");
+            fields[name]=System.Net.WebUtility.HtmlDecode(area.Groups[1].Value).Trim();
+        }
+        var token=Field("__RequestVerificationToken");
+        Check.That(cookies.Length>0 && token.Length>0 && fields["expected"]==revision &&
+            fields["Policy.AdditionalDialogue"]=="false" && fields["Policy.Epilogue"]=="true" &&
+            fields["Policy.ProtectedScenes"]==scene,"The protected editor must reopen the saved policy and draft.");
+
+        async Task<string> Request(string query,int expected,HttpContent? form=null)
+        {
+            await using var scope=services.CreateAsyncScope();
+            var context=new DefaultHttpContext { RequestServices=scope.ServiceProvider };
+            var request=context.Request;
+            request.Method=form==null ? "GET" : "POST";
+            request.Scheme="https";
+            request.Host=new HostString("localhost");
+            request.Path=$"/manuscripts/{id}";
+            request.QueryString=new(query);
+            if (form!=null)
+            {
+                request.Headers.Cookie=cookies;
+                request.Headers.Accept="application/json";
+                request.Body=await form.ReadAsStreamAsync();
+                request.ContentType=form.Headers.ContentType!.ToString();
+                request.ContentLength=request.Body.Length;
+            }
+            using var body=new MemoryStream();
+            context.Response.Body=body;
+            await send(context);
+            var result=System.Text.Encoding.UTF8.GetString(body.ToArray());
+            Check.That(context.Response.StatusCode==expected &&
+                (expected==400 || context.Response.GetTypedHeaders().CacheControl?.NoStore==true),
+                $"Expected a private {expected} policy response, received {context.Response.StatusCode}.");
+            return result;
+        }
+
+        var list=await Request($"?handler=PolicyReferences&expected={revision}&kind=scene&q={Uri.EscapeDataString(scene)}",200);
+        Check.That(list.Contains($"<code>{scene}</code>") && !list.Contains("data-author-policy"),
+            "Reference search must use the matching compiled revision.");
+        var map=await Request($"?handler=Consequences&expected={revision}",200);
+        Check.That(map.Contains("data-consequence-map") && map.Contains("Evidence dimension") &&
+            map.Contains("Routes to review") && map.Contains("Literary voice"),
+            "Studio could not open the compiled manuscript evidence.");
+        await Request("?handler=Consequences&expected=stale",409);
+        await Request($"?handler=Consequences&expected={revision}&dimension=made-up",400);
+        await Request($"?handler=Consequences&expected={revision}&rehearse=4096",400);
+        const string endpoint="?handler=AuthorPolicy";
+        using (var missing=new FormUrlEncodedContent(fields)) await Request(endpoint,400,missing);
+        fields["__RequestVerificationToken"]=token;
+        fields["Policy.RoutePurposes"]="missing separator";
+        using (var malformed=new FormUrlEncodedContent(fields)) await Request(endpoint,422,malformed);
+        Check.That(workspace.Project(id).Draft==revision,"An invalid policy submission modified the workspace.");
+        fields["Policy.RoutePurposes"]="";
+        fields["Policy.Approvals"]="unreviewed";
+        using (var forged=new FormUrlEncodedContent(fields)) await Request(endpoint,422,forged);
+        Check.That(workspace.Project(id).Draft==revision,"An unknown recommendation altered the draft.");
+        fields.Remove("Policy.Approvals");
+        fields["Policy.PreserveProse"]="true";
+        using (var valid=new FormUrlEncodedContent(fields))
+            Check.That((await Request(endpoint,200,valid)).Contains("handler=AuthorPolicy"),"Expected the updated editor URL.");
+        var current=workspace.Project(id);
+        using (var stale=new FormUrlEncodedContent(fields)) await Request(endpoint,422,stale);
+        Check.That(current.Published==null && current.Draft!=revision && current.Draft==current.Build &&
+            workspace.Project(id).Draft==current.Draft && workspace.Draft(current).AuthorPolicy is
+                { PreserveProse:true, AdditionalDialogue:false, Epilogue:true, ProtectedScenes:[var saved] } && saved==scene,
+            "Saving permissions should rebuild only the disposable draft while preserving its references and earlier limits.");
+        Console.WriteLine("Passed Studio narrative permissions, reference lookup, antiforgery, form validation and stale replay.");
     }
 
     private static async Task ReplyWorkflowAsync(StudioWorkspace workspace)
@@ -376,6 +490,23 @@ internal static class StudioConversationChecks
             StoryPackage.Load(workspace.BuildPath(restored)).Book.Scenes.All(s => s.ReplyReturn == null),
             "remove the reply and restore the original reading");
         Console.WriteLine("Passed Studio reply filtering, approval, preview, stale data, conflict rollback and withdrawal.");
+        var pier=StoryPackage.Load(workspace.BuildPath(restored)).Book;
+        var policy=new AuthorPolicy {ProtectedScenes=[pier.StartScene],AdditionalDialogue=false,Epilogue=true};
+        await Check.ThrowsAsync<InvalidDataException>(()=>workspace.UpdateAuthorPolicyAsync(id,restored.Draft!,
+            policy with {ProtectedScenes=["absent-scene"]},default),"Studio accepted an unknown scene lock.");
+        Check.That(workspace.Project(id).Draft==restored.Draft,"A rejected policy advanced the authoring revision.");
+        await workspace.UpdateAuthorPolicyAsync(id,restored.Draft!,policy,default);
+        var revised=workspace.Project(id);
+        var rebuilt=StoryPackage.Load(workspace.BuildPath(revised)).Book;
+        Check.That(revised.Published==null && revised.Build==revised.Draft && revised.Draft!=restored.Draft &&
+            rebuilt.AuthorPolicy is {AdditionalDialogue:false,Epilogue:true} &&
+            rebuilt.AuthorPolicy.ProtectedScenes.SequenceEqual(policy.ProtectedScenes) &&
+            workspace.Draft(revised).AuthorPolicy?.AdditionalDialogue==false &&
+            rebuilt.Scenes.Select(s=>s.Passage).SequenceEqual(pier.Scenes.Select(s=>s.Passage)),
+            "The reviewed policy must round-trip with the same manuscript and without publishing.");
+        await Check.ThrowsAsync<InvalidOperationException>(()=>workspace.UpdateAuthorPolicyAsync(id,restored.Draft!,
+            new(),default),"An outdated Studio tab cleared a policy.");
+        await RenderAsync(workspace,id,revised.Draft!,policyScene:pier.StartScene);
     }
 
     private static async Task SpeakerWorkflowAsync(StudioWorkspace workspace)
@@ -500,26 +631,26 @@ internal static class StudioConversationChecks
 
     private sealed class LocalOpinionServer : HttpMessageHandler, IHttpClientFactory
     {
-        internal const string Tag = "speaker-test:latest";
+        internal const string Tag = "speaker-test";
         internal int Calls;
         internal int Generations;
         internal JsonElement Body;
         internal SpeakerDecision Answer = new(1, 2, 1, 99);
 
         public HttpClient CreateClient(string name) => new(this, disposeHandler: false)
-            { BaseAddress = new("http://127.0.0.1:11434/") };
+            { BaseAddress = new("http://127.0.0.1:18180/") };
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             Calls++;
-            if (request.Method == HttpMethod.Get && request.RequestUri?.AbsolutePath == "/api/tags")
-                return new() { Content = JsonContent.Create(new { models = new[] { new { name = Tag, size = 1000, digest = "abc" } } }) };
-            Check.That(request.Method == HttpMethod.Post && request.RequestUri?.AbsolutePath == "/api/generate",
+            if (request.Method == HttpMethod.Get && request.RequestUri?.AbsolutePath == "/v1/models")
+                return new() { Content = JsonContent.Create(LlamaFixture.Catalog(Tag)) };
+            Check.That(request.Method == HttpMethod.Post && request.RequestUri?.AbsolutePath == "/v1/chat/completions",
                 "speaker opinions only use local inference");
             Generations++;
             Body = await request.Content!.ReadFromJsonAsync<JsonElement>(token);
             var response = JsonSerializer.Serialize(Answer, JsonSerializerOptions.Web);
-            return new() { Content = JsonContent.Create(new { done = true, done_reason = "stop", response }) };
+            return new() { Content = JsonContent.Create(LlamaFixture.Completion(Tag, response)) };
         }
     }
 
@@ -531,7 +662,7 @@ internal static class StudioConversationChecks
         builder.Configuration["Numa:Ai:LocalModels:Enabled"] = "true";
         builder.Configuration["Numa:Ai:LocalModels:SpeakerReview"] = LocalOpinionServer.Tag;
         builder.Services.AddSingleton<IHttpClientFactory>(server);
-        builder.Services.AddSingleton<OllamaTextClient>();
+        builder.Services.AddSingleton<LlamaTextClient>();
         builder.Services.AddSingleton<StudioWorkspace>();
         using var host = builder.Build();
         var workspace = host.Services.GetRequiredService<StudioWorkspace>();
@@ -543,10 +674,10 @@ internal static class StudioConversationChecks
             page.Opinions.Count == 0 && server.Generations == 1, "reject a fabricated local clue without a paid retry");
         var body = server.Body;
         var input = row.Advice.Review!.Input;
-        var prompt = JsonSerializer.Deserialize<SpeakerInput>(body.GetProperty("prompt").GetString()!, StudioModelCalls.Options);
+        var prompt = JsonSerializer.Deserialize<SpeakerInput>(body.GetProperty("messages")[1].GetProperty("content").GetString()!, StudioModelCalls.Options);
         Check.That(body.GetProperty("model").GetString() == LocalOpinionServer.Tag &&
-            body.GetProperty("format").GetProperty("required").GetArrayLength() == 4 &&
-            body.GetProperty("options").GetProperty("num_predict").GetInt32() is > 0 and <= 160 &&
+            body.GetProperty("response_format").GetProperty("json_schema").GetProperty("schema").GetProperty("required").GetArrayLength() == 4 &&
+            body.GetProperty("max_tokens").GetInt32() is > 0 and <= 160 &&
             JsonSerializer.Serialize(prompt) == JsonSerializer.Serialize(input),
             "local speaker review receives only the anonymous clues and a bounded decision schema");
         server.Answer = Opinion(input);

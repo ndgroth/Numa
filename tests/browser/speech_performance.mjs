@@ -28,6 +28,14 @@ test("intervals respect continuations, narrator tags, distinct actors and hesita
     const previous={profile:{key:"1"},text:"Where is it?"};
     const reply={line:{},profile:{key:"2",delivery:"hesitate"}};
     assert.ok(turnInterval(previous,reply)>.4);
+    for (const delivery of ["measured", "indirect"]) {
+        const line = {...reply, profile:{key:"2",delivery}};
+        assert.ok(turnInterval(previous,line) > turnInterval(previous,{...line,profile:{key:"2",delivery:"neutral"}}));
+        assert.ok(turnInterval(previous,{...line,line:{continued:true}}) < .25);
+        const answer = {...line, text:"No."};
+        assert.ok(turnInterval(answer,{profile:{},text:"The room was quiet."}) > .32);
+        assert.ok(turnInterval(answer,{line:{},profile:{},text:"she said."}) < .16);
+    }
     assert.ok(turnInterval(previous,{...reply,line:undefined}) < .25);
     for(const delivery of ["interrupt","overlap"]) {
         assert.ok(turnInterval(previous,{line:{},profile:{key:"2",delivery}})<0);

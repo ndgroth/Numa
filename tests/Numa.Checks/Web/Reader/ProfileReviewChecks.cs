@@ -19,8 +19,8 @@ internal static class ProfileReviewChecks
             new("i", "l", "trust", 2, 7, 85, true, "Editorial interpretation · cast review · strong · " + next),
             new("l", "i", "trust", 1, 0, 90, true, "Cast assessment · Ch. 1–2 · High · Chapter 1", ThroughChapter: 2),
             new("i", "l", "affection", 2, 0, 48, true,
-                "Ollama estimate · local · action at character 1 · 52% confidence · 48% · " + next),
-            new("i", null, "attention", 2, 0, 55, true, "Ollama estimate · local · moderate · A missing sentence."),
+                "Llama estimate · local · action at character 1 · 52% confidence · 48% · " + next),
+            new("i", null, "attention", 2, 0, 55, true, "Llama estimate · local · moderate · A missing sentence."),
             new("i", null, "confidence", 1, 0, 10, true, "Stated value · " + first),
             new("i", null, "confidence", 1, 0, 55, true, "Passage estimate · " + first),
             new("i", null, "looseness", 1, 0, 0, true, hidden),
@@ -129,7 +129,7 @@ internal static class ProfileReviewChecks
             Row("trust", 1, 8, other, "t"), Row("intelligence", 1, 61, analysis), Row("deduction", 1, 83, analysis),
             Row("ambition", 3, 82, motive), Row("honesty", 3, 90, admitted), Row("secrecy", 3, 94, concealed),
             Row("trust", 3, 100, irrelevant, "l") with { SceneId = "x" },
-            Row("duty", 3, 88, uncertain) with { Evidence = "Ollama estimate · local · action at character 1 · 42% confidence · 88% · " + uncertain }
+            Row("duty", 3, 88, uncertain) with { Evidence = "Llama estimate · local · action at character 1 · 42% confidence · 88% · " + uncertain }
         ]).WithAuthorProfiles([new("i", "l", "trust", 7, 0, 0)]);
         var index = new ProfileReviewIndex(book, ProfileCast.Empty, default);
         var development = index.Development("i");

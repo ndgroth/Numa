@@ -28,6 +28,7 @@ internal static class ExpansionPresentation
         save.Moments[^1] is { Detour:null, Narration:null, SourceOffset:null, ReturnCut:null, ReadThrough:null,
             ArrivalIndex:null, ChangedClaims:not {Count:>0}, Source:"authored" or "ai" } moment &&
         moment.SceneId==save.State.SceneId && book.Scene(moment.SceneId).Interventions.Count==0 &&
+        (book.Book.AuthorPolicy==null || AuthorialIntegrity.CanRewrite(book.Book,book.Scene(moment.SceneId))) &&
         book.Metadata.ChoiceWindows?.ContainsKey(moment.SceneId)!=true;
 
     private static ExpansionTarget? Locate(Scene scene,ExplicitExpansion approval,string? actionId,string text,

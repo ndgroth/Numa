@@ -8,7 +8,10 @@ namespace Numa.Web.Services;
 // task. No user-supplied prompt or manuscript can name a model or raise a cap.
 internal static class AdaptiveRouting
 {
-    internal sealed record Route(ModelTaskSettings Settings,string Tier);
+    internal sealed record Route(ModelTaskSettings Settings,string Tier)
+    {
+        internal bool CanSimplify { get; init; }
+    }
 
     internal sealed record Prices(decimal Input,decimal Output)
     {
@@ -147,7 +150,33 @@ internal static class AdaptiveRouting
         var complex=sensitive || inputBytes>=12*1024 || Size("choices")>12 || Size("situations")>5;
         var simple=!complex && inputBytes<=4096 && outputTokens<=1200 && Size("choices")<=6;
         if (!complex && !simple) return standard;
-        return Tier(root, task, preferred, complex ? "Deep" : "Fast", inputBytes, outputTokens, timeoutSeconds);
+        var route=Tier(root,task,preferred,complex ? "Deep" : "Fast",inputBytes,outputTokens,timeoutSeconds);
+        return route with { CanSimplify=route.Tier=="Deep" && !sensitive };
+    }
+
+    // Both arms are pre-authorised tiers of the same task. Sensitive evidence
+    // retains its Deep route even when a smaller model performs well elsewhere.
+    internal static (Alternate Route, Prices Original, bool Fast)? Competitor(IConfiguration config,
+        StoryTask task,Route chosen,int inputBytes,int outputTokens,int timeoutSeconds)
+    {
+        if (chosen.Tier!="Fast" && !chosen.CanSimplify) return null;
+        var root=config.GetSection("Numa:Ai:Adaptive");
+        var tier=chosen.CanSimplify ? "Fast" : "Deep";
+        var current=root.GetSection($"{task}:{chosen.Tier}");
+        var next=root.GetSection($"{task}:{tier}");
+        if (!int.TryParse(root["TargetMs"],out var target) || target<=0 ||
+            !Price(root["TargetUsd"],out var budget) || budget<=0 ||
+            !Price(current["InputPerMillion"],out var input) || !Price(current["OutputPerMillion"],out var output) ||
+            !Price(next["InputPerMillion"],out var nextInput) || !Price(next["OutputPerMillion"],out var nextOutput) ||
+            !int.TryParse(next["ExpectedMs"],out var expected)) return null;
+        var ceiling=Prices.For(task);
+        var original=new Prices(Math.Min(input,ceiling.Input),Math.Min(output,ceiling.Output));
+        if (nextInput>original.Input || nextOutput>original.Output || nextInput+nextOutput==0) return null;
+        var option=Tier(root,task,chosen.Settings,tier,inputBytes,outputTokens,timeoutSeconds);
+        if (option.Tier!=tier || !ValidModel(option.Settings.Model) ||
+            option.Settings.Model.Equals(chosen.Settings.Model,StringComparison.OrdinalIgnoreCase)) return null;
+        return (new(option.Settings,new(nextInput,nextOutput),Math.Min(target,timeoutSeconds*1000),0,expected),
+            original,chosen.CanSimplify);
     }
 
     // The server selects the stage. A long passage still belongs on the extraction

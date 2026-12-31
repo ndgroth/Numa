@@ -59,7 +59,7 @@ button[data-turn-pending] > .reader-icon {
 }
 button[data-turn-pending] > .reader-icon > *, button[data-turn-pending] > .arrow { visibility: hidden; }
 button[data-turn-pending]:has(> .arrow)::after,
-section.reader button.choice[data-turn-pending]::after {
+section.reader button.choice[data-turn-pending]:not(:has(> .reader-icon))::after {
     content: "";
     position: absolute;
     inset-block: 0;
@@ -73,7 +73,7 @@ section.reader button.choice[data-turn-pending]::after {
     border-radius: 50%;
     animation: reading-spin .75s linear infinite;
 }
-section.reader button.choice[data-turn-pending] { padding-inline-end: 2.6rem; }
+section.reader button.choice[data-turn-pending]:not(:has(> .reader-icon)) { padding-inline-end: 2.6rem; }
 .reading-status-elapsed { color: var(--reading-status-muted, #526477); font-variant-numeric: tabular-nums; }
 .reading-status-elapsed:empty { display: none; }
 @keyframes reading-spin { to { transform: rotate(1turn); } }

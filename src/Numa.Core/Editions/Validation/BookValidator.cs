@@ -13,7 +13,7 @@ internal static partial class BookValidator
                 p.Value is not { Length: > 0 and <= 36 } || !char.IsLetter(p.Value[0]) ||
                 !char.IsLetter(p.Value[^1]) || p.Value.Any(c => !char.IsLetter(c) && c != '-'))))
             throw new BookValidationException("Pronunciations require format 5 and up to 512 single words with short, hyphenated respellings.");
-        if (book.FormatVersion is < 1 or > BookEdition.DeliberationFormat) throw new BookValidationException("Unsupported book format version.");
+        if (book.FormatVersion is < 1 or > BookEdition.LegacyFormat) throw new BookValidationException("Unsupported book format version.");
         if (book.SoundFiles is { } files)
         {
             if (book.FormatVersion < StoryRecording.FormatVersion || files.Count is 0 or > StoryRecording.MaximumFiles)
@@ -74,6 +74,10 @@ internal static partial class BookValidator
         var locations = scenes.Values.Select(s => s.Location).ToHashSet(StringComparer.Ordinal);
         var localActionIds = new HashSet<string>(StringComparer.Ordinal);
         var effects = new Dictionary<(string, string), EmotionalEffect>();
+        var reactions = new Lazy<ILookup<(string Actor,string Contact),string>>(() =>
+            book.Scenes.SelectMany(s=>s.Actions.Where(a=>a.EmotionalEffect!=null)
+                .Select(a=>(s.ViewpointId,Effect:a.EmotionalEffect!)))
+                .ToLookup(item=>(item.Effect.CharacterId,item.ViewpointId),item=>item.Effect.Emotion));
         void CheckEffect(Scene scene, StoryAction action)
         {
             if (action.EmotionalEffect is not { } effect) return;
@@ -232,7 +236,7 @@ internal static partial class BookValidator
                 if (book.FormatVersion < 5 || narrated.Count > 2048 || narrated.Any(start => !starts.Remove(start)))
                     throw new BookValidationException($"Invalid, repeated or already assigned narrator quotation in {scene.Id}.");
             }
-            ValidateMedia(book,scene);
+            ValidateMedia(book,scene,reactions);
             foreach (var person in scene.People)
                 CheckSpeech(scene,person.PickupReaction ?? "",person.PickupSpeech);
             if (scene.Ending && actions.Count > 0)
@@ -335,6 +339,7 @@ internal static partial class BookValidator
         book.ScenesById = scenes;
         InteriorLife.Validate(book);
         ExchangeRule.Validate(book);
+        ValidatePolicy(book,sceneIds,factIds);
         ConversationVoice.Index(book);
         CharacterReality.ValidateEvidence(book);
         book.FactsById = facts;

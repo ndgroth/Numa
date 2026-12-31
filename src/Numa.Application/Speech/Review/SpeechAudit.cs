@@ -146,7 +146,8 @@ internal sealed class SpeechAudit(string folder, BookEdition book, SpeechListeni
         };
         var json = JsonSerializer.Serialize(report, JsonSerializerOptions.Web);
         using var template = new StreamReader(typeof(SpeechAudit).Assembly.GetManifestResourceStream("Numa.SpeechAuditTemplate")!);
-        var html = (await template.ReadToEndAsync(token)).Replace("<!--payload-->", json, StringComparison.Ordinal);
+        var html = (await template.ReadToEndAsync(token)).Replace("/*numa*/", ReviewStyles.Css, StringComparison.Ordinal)
+            .Replace("<!--payload-->", json, StringComparison.Ordinal);
         Directory.CreateDirectory(folder);
         string file = Path.Combine(folder, name);
         await PublishAsync(file + ".json", json, token);

@@ -112,7 +112,7 @@ internal static class ChapterJumpChecks
                 Check.That(save.State.Revision > 0 && save.Moments[0].Chapter == 1, "later chapters have their earlier story history");
             Console.WriteLine($"{edition.Book.Title} {edition.Book.Edition}, {name} chapter {number}, {save.State.Revision} turns in {timer.ElapsedMilliseconds} ms.");
         }
-        if (id == "gold-rush")
+        if (id == Program.NikaId)
         {
             await Jump(1, "Max");
             await Jump(42, "Hugo Ellery");

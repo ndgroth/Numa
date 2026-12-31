@@ -61,8 +61,8 @@ internal static partial class EditorialTrial
         var selection=LiterarySpecialists.ThemeSelection(areas);
         var cases=all.Where(r=>selection.Length==0 || selection.Contains(r.Area)).ToArray();
         using var http=LiteraryAudit.LocalClient();
-        var author=await OllamaStoryEmbeddings.InstalledAsync(http,model);
-        var critic=await OllamaStoryEmbeddings.InstalledAsync(http,reviewer);
+        var author=await LlamaServer.InstalledAsync(http,model,default);
+        var critic=await LlamaServer.InstalledAsync(http,reviewer,default);
         if (author.Digest==critic.Digest) throw new InvalidDataException("Use two distinct installed models.");
         var writer=new TrialProvider(new LiteraryAudit.LocalAnalysis(http,author.Name,quiet:true,editorial:true,context:4096));
         var reader=new TrialProvider(new LiteraryAudit.LocalAnalysis(http,critic.Name,quiet:true,editorial:true,context:4096));

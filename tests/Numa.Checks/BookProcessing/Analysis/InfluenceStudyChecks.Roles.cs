@@ -110,7 +110,7 @@ internal static partial class InfluenceStudyChecks
         var goal = holdout ? "the east archive was closed" : Goal;
         var (source,draft) = Crossing(lines);
         using var http = LiteraryAudit.LocalClient();
-        var installed = await OllamaStoryEmbeddings.InstalledAsync(http,model);
+        var installed = await LlamaServer.InstalledAsync(http,model,default);
         var local = new LiteraryAudit.LocalAnalysis(http,installed.Name);
         var root = Directory.CreateTempSubdirectory("numa-influence-audit-");
         try

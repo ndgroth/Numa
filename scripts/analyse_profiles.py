@@ -3,6 +3,8 @@ import argparse
 from collections import Counter, defaultdict
 from hashlib import sha256
 import json
+import os
+import subprocess
 from pathlib import Path
 import re
 import time
@@ -167,15 +169,7 @@ def assess(client, model, lines, tasks, traits):
     schema = {"type":"object","properties":{k:{"type":"array","maxItems":min(7, 2+len(t[2])),
                   "items":{"type":"string"}} for k,t in public.items()},
               "required":list(public),"additionalProperties":False}
-    body = {"model":model, "system":INSTRUCTIONS,"format":schema, "stream":False,"think":False,
-            "prompt":json.dumps(prompt,ensure_ascii=False,separators=(",",":")),
-            "options":{"num_predict":1350,"num_ctx":4096,"temperature":0}}
-    req = urllib.request.Request("http://127.0.0.1:11434/api/generate",json.dumps(body).encode(),{"Content-Type":"application/json"})
-    with client.open(req,timeout=115) as response:
-        raw = json.loads(response.read(65536))
-    if raw.get("done_reason")!="stop":
-        raise ValueError("incomplete response")
-    values = json.loads(raw["response"])
+    values = generate(client,model,INSTRUCTIONS,prompt,schema,1350)
     if set(values) != set(public):
         raise ValueError("wrong response slots")
     result = []
@@ -200,11 +194,70 @@ class LocalOnly(urllib.request.HTTPRedirectHandler):
         raise ValueError("Redirect refused")
 
 
+def model_home():
+    return Path(os.environ.get("Numa__Data__Path") or Path(__file__).resolve().parents[2] / "NumaData") / "local"
+
+
+def profile_model():
+    config = model_home() / "llama.cpp" / "numa-models.json"
+    if config.is_file():
+        return json.loads(config.read_text(encoding="utf-8-sig")).get("tasks",{}).get("LocalProfiles","qwen35-9b")
+    return "qwen35-9b"
+
+
+def generate(client, model, instruction, data, schema, budget):
+    scripts = Path(__file__).resolve().parent
+    root = model_home()
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}",model):
+        raise ValueError("Invalid local alias")
+    # The manager verifies the bundled executable, PID, owner and listener
+    # before authenticating, even when the requested worker is already warm.
+    subprocess.run(["pwsh","-NoProfile","-NonInteractive","-File",str(scripts/"Numa-Models.ps1"),
+                    "Load","-Alias",model],check=True,timeout=210,stdout=subprocess.DEVNULL)
+    key = (root / "llama.cpp" / "numa-api.key").read_text(encoding="utf-8-sig").strip()
+    if not 32 <= len(key) <= 256:
+        raise ValueError("Invalid local route")
+    def request(path, body=None):
+        req=urllib.request.Request("http://127.0.0.1:18180/"+path,
+            None if body is None else json.dumps(body).encode(),
+            {"Authorization":"Bearer "+key,"Content-Type":"application/json"})
+        with client.open(req,timeout=140) as response:
+            return json.loads(response.read(1048576))
+    def status():
+        match = [item for item in request("v1/models")["data"] if item.get("id")==model]
+        if len(match)!=1 or match[0].get("owned_by")!="llamacpp" or match[0].get("source")!="preset":
+            raise ValueError("Local model not registered")
+        status_data=match[0]["status"]
+        argv=status_data["args"]
+        path=Path(argv[argv.index("--model")+1]).resolve(strict=True)
+        if path.parent.parent!=(root / "Models").resolve() or "--offline" not in argv:
+            raise ValueError("Unverified model location")
+        return status_data["value"],path
+    state,path=status()
+    if state not in ("loaded","sleeping"):
+        raise ValueError("Local model unavailable")
+    body={"model":model,"stream":False,"temperature":0,"max_tokens":budget,
+        "chat_template_kwargs":{"enable_thinking":False},
+        "messages":[{"role":"system","content":instruction},
+                    {"role":"user","content":json.dumps(data,ensure_ascii=False,separators=(",",":"))}],
+        "response_format":{"type":"json_schema","json_schema":{"name":"rating","strict":True,"schema":schema}}}
+    with (path.parent / "model.json").open(encoding="utf-8-sig") as file:
+        definition=json.load(file)
+        if definition["alias"]!=model or definition["file"]!=path.name or definition["kind"]!="chat":
+            raise ValueError("Model registration changed")
+        if definition.get("reasoningFormat")=="none":
+            body["reasoning_format"]="none"
+        raw=request("v1/chat/completions",body)
+    if raw.get("model")!=model or len(raw.get("choices",[]))!=1 or raw["choices"][0]["finish_reason"]!="stop":
+        raise ValueError("Incomplete or unexpected local response")
+    return json.loads(raw["choices"][0]["message"]["content"])
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("edition",type=Path)
     parser.add_argument("journal",type=Path)
-    parser.add_argument("--model", default="qwen3.5:9b")
+    parser.add_argument("--model", default=profile_model())
     parser.add_argument("--plan",action="store_true")
     parser.add_argument("--chapters",type=int,nargs="*")
     args = parser.parse_args()

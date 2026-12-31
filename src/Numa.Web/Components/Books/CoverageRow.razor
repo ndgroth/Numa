@@ -1,5 +1,5 @@
 @namespace Numa.Web.Components
-<div class="coverage-row">
+<div class="coverage-row numa-row">
     <button class="coverage-info" type="button" aria-haspopup="dialog" aria-label="@($"About {Person.DisplayName}")"
             data-profile="@Person.Introduction.Description" disabled="@Busy">
         @if (Person.PortraitUrl is { } portrait)
@@ -10,6 +10,7 @@
         }
         <span>
             <span class="profile-name">@Person.DisplayName</span>
+            @if (Person.Depth!=null) { <small>@Person.Depth role</small> }
             @if (Person.Introduction.Role != Person.RouteLabel)
             {
                 <small>@Person.Introduction.Role</small>

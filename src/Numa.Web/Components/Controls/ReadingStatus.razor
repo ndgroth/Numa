@@ -1,18 +1,55 @@
 @namespace Numa.Web.Components
 @implements IDisposable
 @inject ReaderLibrary Library
+@inject NavigationManager Navigation
 
 <numa-reading-status data-reading="@ReadingId" data-stage="@Message" data-completed="@Completed"></numa-reading-status>
+@if (awaitingConfirmation is { } opening)
+{
+    <ReadingConfirmation Title="@opening.BookTitle" Age="@(opening.AudienceAge ?? 18)"
+                         Confirm="ConfirmAge" Dismiss="() => awaitingConfirmation = null" />
+}
 
 @code {
+    [CascadingParameter] private ReadingIntro? Intro { get; set; }
     [Parameter] public Guid? ReadingId { get; set; }
     [Parameter] public bool Loading { get; set; }
     [Parameter] public int? Completed { get; set; }
 
     private ReadingStage? stage;
+    private ReadingView? awaitingConfirmation;
     private bool disposed;
     private string? Message => Loading ? ReadingStageText.Label(ReadingStage.Loading) :
         stage is { } current ? ReadingStageText.Label(current) : null;
+
+    public async Task StartAsync(string bookId, string? scenario = null)
+    {
+        var reading = await RunAsync(reader => reader.StartAsync(bookId, scenario));
+        if (disposed) return;
+        // Keep the spotlight and backdrop mounted until the first film covers them.
+        if (reading.RequiresAgeConfirmation && Intro is not null)
+        {
+            awaitingConfirmation = reading;
+            StateHasChanged();
+            return;
+        }
+        await OpenAsync(reading);
+    }
+
+    private async Task ConfirmAge()
+    {
+        if (awaitingConfirmation is not { } reading) return;
+        awaitingConfirmation = null;
+        // Let Blazor render the dialog removal before starting the transparent intro.
+        await Task.Yield();
+        if (!disposed) await OpenAsync(reading);
+    }
+
+    private async Task OpenAsync(ReadingView reading)
+    {
+        if (Intro is not null) await Intro.StartAsync(reading);
+        if (!disposed) Navigation.OpenInPlace($"/read/{reading.Id:D}");
+    }
 
     public async Task<ReadingView> RunAsync(Func<ReaderLibrary, Task<ReadingView>> operation)
     {

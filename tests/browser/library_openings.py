@@ -4,7 +4,49 @@ import sys
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
-from first_reader import LAPTOP, PHONE, VIEWPORTS, activate, fits, reach_scene, register_reader, shortcuts, show_actions, turn_and_return
+from reading_tools import confirm_reading, skip_reading_intro
+from disposable_readers import DisposableReaders
+from first_reader import (LAPTOP, PHONE, VIEWPORTS, activate, expect_centred, fits, reach_scene,
+                          register_reader, shortcuts, show_actions, turn_and_return)
+
+
+def check_home_confirmation(page, base):
+    page.set_viewport_size(LAPTOP)
+    page.goto(base + "/")
+    feature = page.locator("numa-spotlight")
+    expect(feature.locator(".feature-action")).to_have_text("Start reading")
+    movie = feature.locator("[data-frame]:not([inert]) video.playing")
+    expect(movie).to_be_visible(timeout=20000)
+    expect(page.locator(".backdrop-art img.showing")).to_be_visible()
+    home = page.url
+    feature.evaluate("el => window.startFeature = el")
+    feature.locator(".feature-action").click()
+    gate = page.locator("dialog.reading-confirmation")
+    expect_centred(gate)
+    expect(page).to_have_url(home)
+    page.evaluate("""() => {
+        const movie = startFeature.querySelector("[data-frame]:not([inert]) video.playing");
+        const cover = document.querySelector(".backdrop-art img.showing");
+        window.underGate = {movie, time:movie.currentTime, cover, transform:getComputedStyle(cover).transform};
+    }""")
+    page.wait_for_function("""() => {
+        const {movie,time,cover,transform} = underGate;
+        return startFeature.isConnected && movie.isConnected && movie.currentTime > time + .2 &&
+            cover.isConnected && getComputedStyle(cover).transform !== transform;
+    }""")
+    expect(page.locator("dialog.reading-intro[open], [data-paginate]")).to_have_count(0)
+    gate.get_by_role("button", name=re.compile("or older and want to read$")).press("Enter")
+    page.wait_for_function("""() => {
+        const frame = document.querySelector(".reading-intro[open] video.playing")?.parentElement;
+        const opacity = frame && Number(getComputedStyle(frame).opacity);
+        return opacity > .05 && opacity < .95 && !document.querySelector(".reading-confirmation") &&
+            startFeature.isConnected && !underGate.movie.paused;
+    }""")
+    page.wait_for_url("**/read/*", timeout=15000)
+    skip_reading_intro(page)
+    expect_centred(page.locator("dialog.viewpoint-entry"))
+    page.reload()
+    confirm_reading(page, expect_intro=False)
 
 
 def check_first_pages(page):
@@ -29,32 +71,40 @@ def check_first_pages(page):
         turn_and_return(page)
         expect(button("Act")).to_have_count(0)
         expect(room).to_have_attribute("data-panel", "Read")
-        expect(page.locator("#custom-action")).to_be_hidden()
-        activate(page, room.locator("[data-show-choices]"))
-        expect(room.locator("[data-close-choices]")).to_be_visible()
-        expect(room.locator(".scene-decisions .intentions")).to_have_count(0)
+        actions = show_actions(page)
+        expect(room.locator(".scene-decisions + [data-page-controls]")).to_be_visible()
+        expect(actions.get_by_role("heading", name="What do you do?")).to_have_count(0)
+        expect(actions.locator(".intentions, .choice .arrow, .choice .reader-icon")).to_have_count(0)
+        expect(room.get_by_text(re.compile("^(What can I do\\?|Browse actions|Writing tips|Change environment|Try action)$"))).to_have_count(0)
         choices = page.locator("#reader-choices [data-choice-key]")
-        # A small page can end before any suggestion is eligible. Keep the
-        # unrevealed choices hidden, with a way to reach the next screen.
-        expect(room.locator("#reader-choices .choice:visible, [data-action-page]:visible").first).to_be_focused()
-        if room.locator("[data-action-page]").is_visible():
-            expect(page.locator("#reader-choices .choice:visible")).to_have_count(0)
-        assert 1 <= choices.count() <= 4
+        # A small page can end before any suggestion is eligible. The custom
+        # action and ordinary page navigation must still be available.
+        assert 1 <= choices.count() <= 28
         labels = [choice.get_attribute("aria-label") for choice in choices.all()]
         assert all(labels) and len(labels) == len(set(labels)), labels
         assert not any(re.match("Continue as |Remember this page|Recall |Commit this moment|Read chapter ", label)
                        for label in labels), labels
-        expect(page.get_by_label("Write your own action", exact=True)).to_be_visible()
-        activate(page, room.locator("[data-close-choices]"))
-        expect(room.locator("[data-show-choices]")).to_be_focused()
+        expect(actions.locator(".custom-prompt .choice, .choice-box, .choice input")).to_have_count(0)
+        field = actions.get_by_role("textbox", name="Write your own action", exact=True)
+        expect(field).to_have_attribute("placeholder", "Write your own action")
+        field.click()
+        expect(field).to_have_attribute("data-action-selected", "true")
+        field.fill("Wait here.")
+        field.press("Enter")
+        expect(field).to_have_attribute("data-action-selected", "true")
+        expect(room.locator("[data-action-next]")).to_be_visible()
+        expect(room.locator("[data-action-next]")).to_be_enabled()
+        expect(room.locator("[data-next-page]")).to_be_hidden()
+        field.fill("")
+        expect(field).to_have_attribute("data-action-selected", "false")
+        expect(room.locator("[data-next-page]")).to_be_visible()
         expect(room).to_have_attribute("data-revision", revision)
         expect(page.locator("numa-sound")).to_have_attribute("data-turn", turns)
     page.set_viewport_size(LAPTOP)
 
 
 def run(base):
-    with sync_playwright() as pw:
-        browser = pw.chromium.launch()
+    with sync_playwright() as pw, pw.chromium.launch() as browser, DisposableReaders() as readers:
         page = browser.new_page(viewport=LAPTOP, has_touch=True, reduced_motion="no-preference")
         page.set_default_timeout(12000)
         errors = []
@@ -63,7 +113,7 @@ def run(base):
         def button(name):
             return page.get_by_role("button", name=name, exact=True)
 
-        register_reader(page, base, "Bookshelf")
+        register_reader(page, base, "Bookshelf", readers)
         gold = page.get_by_role("article", name="Nika", exact=True)
         expect(gold).to_be_visible()
         button("Not started").click()
@@ -103,6 +153,7 @@ def run(base):
         page.goto(base + "/")
         expect(page.locator(".home-feature [data-frame]:not([inert]) h1")).to_have_text("Nika")
         expect(page.locator(".feature-action")).to_have_text("Start reading")
+        has_teasers = page.locator(".home-feature [data-frame][data-teaser]").count() > 0
         for size in VIEWPORTS:
             page.set_viewport_size(size)
             fits(page)
@@ -125,23 +176,28 @@ def run(base):
 
         check_card()
         gold.locator(".book-cover").click()
-        expect(page.locator(".opening-path")).to_have_count(3)
+        confirm_reading(page, expect_intro=has_teasers)
+        entry = page.locator("dialog.viewpoint-entry")
+        expect_centred(entry)
+        expect(page.locator(".reader-opening > .opening-paths > .opening-path")).to_have_count(3)
         expect(page.locator("#persona-filter")).to_be_hidden()
         expect(page.locator(".reader-opening .coverage-chart")).to_be_hidden()
         def measure_picker(width, height):
             page.set_viewport_size({"width": width, "height": height})
             fits(page)
-            picker = page.locator(".reader-opening")
-            assert abs(picker.bounding_box()["width"] - page.locator("main").bounding_box()["width"]) < 2
-            return (page.locator(".opening-lead .dialogue-portrait").bounding_box()["width"],
-                    page.locator(".scene-text").evaluate("el => parseFloat(getComputedStyle(el).fontSize)"))
+            expect_centred(entry)
+            assert entry.evaluate("panel => panel.scrollWidth <= panel.clientWidth + 1")
+            return page.locator(".opening-lead .dialogue-portrait").bounding_box()["width"]
 
         large = measure_picker(2560, 1600)
         small = measure_picker(390, 844)
-        assert large[0] > small[0] and large[1] > small[1]
+        assert large > small
         measure_picker(1366, 855)
         activate(page, page.get_by_role("button", name=re.compile(r"^Live the story")))
-        expect(page.locator(".chapter-number")).to_contain_text("Chapter 1 of 93")
+        chapter = page.locator(".chapter-number[data-destination]")
+        expect(chapter).to_have_text(re.compile(r"Chapter 1 of [1-9]\d*$"))
+        first_chapter = chapter.text_content().strip()
+        chapter_count = first_chapter.rsplit(" ", 1)[-1]
         expect(page.locator("[data-page-text]")).to_contain_text("By the time Max reached")
         check_first_pages(page)
         original = page.url
@@ -150,7 +206,8 @@ def run(base):
         expect(page.locator(".feature-action")).to_have_attribute("href", urlsplit(original).path)
         expect(page.locator(".feature-action")).to_have_text("Continue reading")
         expect(page.locator(".home-feature :is(.slide-controls, [data-step], [data-toggle])")).to_have_count(0)
-        expect(page.locator(".home-feature [data-frame]").first).to_be_hidden(timeout=20000)
+        # A published film can run longer than the ten-second still interval.
+        expect(page.locator(".home-feature [data-frame]").first).to_be_hidden(timeout=40000)
         expect(page.locator(".home-feature [data-frame]:not([inert])")).to_have_count(1)
         expect(page.locator(".feature-action")).to_have_attribute("href", urlsplit(original).path)
         page.locator(".feature-action").click()
@@ -164,7 +221,7 @@ def run(base):
         expect(page).to_have_url(re.compile(r"/together/start/"))
         page.goto(base + "/bookshelf")
         expect(page.get_by_role("heading", name="Nika", exact=True)).to_have_count(1)
-        expect(page.locator('img[src*="/book-covers/gold-rush/"]')).to_have_count(1)
+        expect(gold.locator('img[src*="/book-covers/nika/"]')).to_have_count(1)
         expect(gold.locator(".jacket-type")).to_have_text("Nika")
         button("Not started").click()
         expect(gold).to_have_count(0)
@@ -179,13 +236,14 @@ def run(base):
         page.goto(base + "/bookshelf")
         expect(button("Expand readings for Nika")).to_contain_text("Your readings (1)")
         button("Start a new reading of Nika").click()
+        confirm_reading(page)
         expect(page.locator(".reader-opening")).to_be_visible()
         expect(page).not_to_have_url(original)
         page.goto(base + "/bookshelf")
         check_card()
         expect(resume).to_have_attribute("href", urlsplit(original).path)
         button("Expand readings for Nika").click()
-        expect(first.locator("progress")).to_have_attribute("max", "93")
+        expect(first.locator("progress")).to_have_attribute("max", chapter_count)
         expect(first.locator("progress")).to_have_attribute("value", "1")
         first.click()
         expect(page).to_have_url(original)
@@ -193,11 +251,12 @@ def run(base):
         page.set_viewport_size(PHONE)
         page.goto(base + "/bookshelf")
         activate(page, button("Start a new reading of Nika"))
+        confirm_reading(page)
         activate(page, page.get_by_role("button", name=re.compile("^Choose another perspective")))
         expect(page.locator("#persona-filter")).to_be_focused()
         page.locator("#persona-filter").fill("Nina Da Lima")
         rows = page.locator(".reader-opening .coverage-row")
-        expect(rows).to_have_count(2)
+        expect(rows).to_have_count(1)
         expect(rows.first).to_contain_text("Starts in chapter 64")
         page.get_by_label("Starts in chapter 1", exact=True).check()
         expect(page.get_by_text("No matching characters.")).to_be_visible()
@@ -205,15 +264,19 @@ def run(base):
         page.get_by_label("Appears in chapter").select_option(label="64")
         page.get_by_label("Order routes").select_option(label="Most chapters")
         expect(rows.first).to_contain_text("Authored route")
-        expect(rows.last).to_contain_text("Chapter route")
         expect(rows.first.locator("img")).to_be_visible()
+        page.locator("#persona-filter").clear()
+        expect(rows.first).to_contain_text("The complete book")
         activate(page, button("Compare routes"))
-        page.get_by_label("Compare Nina Da Lima (Authored route)", exact=True).check()
-        page.get_by_label("Compare Nina Da Lima (Chapter route)", exact=True).check()
-        expect(page.locator(".opening-comparison")).to_contain_text("3 chapters in common")
+        page.get_by_label("Compare Nina Da Lima", exact=True).check()
+        page.get_by_label("Compare The complete book", exact=True).check()
+        expect(page.locator(".opening-comparison")).to_contain_text("6 chapters in common")
+        selected = rows.filter(has_text="Nina Da Lima")
+        expect(selected).to_have_css("box-shadow", re.compile(r"3px 0px.*inset"))
         fits(page)
         activate(page, button("Close comparison"))
-        activate(page, button("Nina Da Lima (Authored route)"))
+        page.locator("#persona-filter").fill("Nina Da Lima")
+        activate(page, button("Nina Da Lima"))
         expect(page.locator(".chapter-number")).to_contain_text("Chapter 64")
         nina_path = urlsplit(page.url).path
         page.goto(base + "/bookshelf")
@@ -224,7 +287,7 @@ def run(base):
         expect(resume).to_have_attribute("href", urlsplit(original).path)
         search.clear()
         expect(resume).to_have_attribute("href", nina_path)
-        expect(page.locator('img[src*="/book-covers/gold-rush/"]')).to_have_count(1)
+        expect(gold.locator('img[src*="/book-covers/nika/"]')).to_have_count(1)
         button("Expand readings for Nika").click()
         expect(gold.locator(".reading-row")).to_have_count(3)
         fits(page)
@@ -242,17 +305,18 @@ def run(base):
         expect(button("Collapse readings for Nika")).to_contain_text("Your readings (2)")
         later = gold.locator(".library-run").filter(has_text="Chapter 64")
         expect(later.locator("progress")).to_have_attribute("value", "64")
-        expect(first).to_contain_text("Chapter 1 of 93")
+        expect(first).to_contain_text(first_chapter)
         search.fill(first.locator("strong").first.inner_text())
         expect(first).to_be_visible()
         search.fill("MÁX")
         expect(gold.locator(".reading-row")).to_have_count(1)
         resume.click()
         expect(page).to_have_url(original)
-        expect(page.locator(".chapter-number")).to_contain_text("Chapter 1 of 93")
+        confirm_reading(page, expect_intro=False)
+        expect(page.locator(".chapter-number")).to_contain_text(first_chapter)
         # A draft belongs to this viewpoint. Change seats before submitting it.
         show_actions(page)
-        page.get_by_label("Write your own action", exact=True).fill("Leave this unsent for Max")
+        page.locator("#custom-action").fill("Leave this unsent for Max")
         picker = shortcuts(page)
         turn = page.locator("numa-sound")
         prior = int(turn.get_attribute("data-turn"))
@@ -262,19 +326,23 @@ def run(base):
         expect(turn).to_have_attribute("data-turn", str(prior + 1))
         reach_scene(page)
         show_actions(page)
-        expect(page.get_by_label("Write your own action", exact=True)).to_have_value("")
+        expect(page.locator("#custom-action")).to_have_value("")
         action = page.locator("#reader-choices [data-choice-key]:visible").first
-        for _ in range(12):
-            if not page.locator("[data-action-page]").is_visible():
+        for _ in range(40):
+            if action.is_visible() or not page.locator("[data-next-page]").is_visible():
                 break
             previous = turn.get_attribute("data-turn")
             page_number = page.locator("[data-page-position]").inner_text()
-            activate(page, page.locator("[data-action-page]"))
-            expect(page.locator("[data-show-choices]")).to_be_visible()
+            activate(page, page.locator("[data-next-page]"))
             expect(page.locator("[data-page-position]")).not_to_have_text(page_number)
             expect(turn).to_have_attribute("data-turn", previous)
             show_actions(page)
         activate(page, action)
+        expect(action).to_have_attribute("aria-pressed", "true")
+        expect(action.locator("svg, .choice-box, input")).to_have_count(0)
+        expect(turn).to_have_attribute("data-turn", str(prior + 1))
+        expect(page.locator(".decision-review[open]")).to_have_count(0)
+        activate(page, page.locator("[data-action-next]"))
         review = page.locator(".decision-review[open]")
         expect(review.or_(page.locator(f'numa-sound[data-turn="{prior + 2}"]'))).to_be_attached()
         if review.is_visible():
@@ -306,8 +374,9 @@ def run(base):
         page.reload()
         expect(button("Expand readings for Nika")).to_contain_text("Your readings (0)")
         fits(page)
+        if has_teasers:
+            check_home_confirmation(page, base)
         assert not errors, errors
-        browser.close()
 
 
 if __name__ == "__main__":

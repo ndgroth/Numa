@@ -19,7 +19,7 @@ internal static class GoldRushHandoffChecks
 
     internal static async Task RunAsync()
     {
-        var root = Program.LatestBookPath("gold-rush");
+        var root = Program.LatestBookPath(Program.NikaId);
         var manuscript = await File.ReadAllBytesAsync(Path.Combine(root, "book.json"));
         var world = await File.ReadAllBytesAsync(Path.Combine(root, "world.json"));
         var fragments = Directory.GetFiles(Path.Combine(root, "world"), "*.json").Order(StringComparer.Ordinal)

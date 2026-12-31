@@ -16,7 +16,7 @@ public sealed partial class StoryGeography
         foreach (var route in Journeys)
         {
             if (route.Deadlines is not { } deadlines) continue;
-            if (Version != 2 || deadlines.Count is < 1 or > 3 || deadlines.Any(d => d is null) ||
+            if (Version < 2 || deadlines.Count is < 1 or > 3 || deadlines.Any(d => d is null) ||
                 deadlines.DistinctBy(d => d.EventId).Count() != deadlines.Count)
                 throw new BookValidationException("A version 2 journey can cite up to three distinct public deadlines.");
             index.Add((route.SceneId, route.ActionId), deadlines.Select(d => Compile(route, d)).ToArray());

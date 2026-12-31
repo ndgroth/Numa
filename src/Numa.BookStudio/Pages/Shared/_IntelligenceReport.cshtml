@@ -89,7 +89,7 @@
             <a asp-page="/Review" asp-route-id="@Model.Book.Id" asp-route-tab="routes">Compare routes</a>
             <a asp-page="/Review" asp-route-id="@Model.Book.Id" asp-route-tab="quality">Review import issues</a>
         </div>
-        @if (Model.Improvements is { Targets.Count: >0 } plan)
+        @if (Context.Features.Get<PersonalStudio>() is null && Model.Improvements is { Targets.Count: >0 } plan)
         {
             <h3>Improve analysis</h3>
             <p>Review the highest priority scenes first. An approved exploration adds a local action and an earned follow-up.

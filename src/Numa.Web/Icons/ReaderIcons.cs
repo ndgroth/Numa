@@ -36,7 +36,8 @@ public enum ReaderIconName
     Settings,
     Fullscreen,
     ExitFullscreen,
-    ReadTogether
+    ReadTogether,
+    Music
 }
 
 internal sealed record ReaderIconAsset(string AssetId, string ViewBox, string Markup);
@@ -55,6 +56,7 @@ internal static class ReaderIcons
         new Dictionary<ReaderIconName, ReaderIconAsset>
         {
             [ReaderIconName.Home] = Outline("Home", "M3 10 12 3l9 7v11h-6v-7H9v7H3z"),
+            [ReaderIconName.Music] = Outline("Music", "M9 17V6l12-3v11M9 10l12-3M9 17a3.5 2.8 0 1 1-7 0 3.5 2.8 0 1 1 7 0M21 14a3.5 2.8 0 1 1-7 0 3.5 2.8 0 1 1 7 0"),
             [ReaderIconName.Bookshelf] = Outline("Library", "M3 4v16M7 4v16M11 7v13M15 5l5 15"),
             [ReaderIconName.ReadTogether] = Outline("Together", "M14 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM2 20a8 6 0 0 1 16 0M17 5a3.5 3.5 0 0 1 0 6.7M19 14a6 6 0 0 1 3 6"),
             [ReaderIconName.Account] = Outline("Profile", "M16.5 8a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0zM4 21a8 6 0 0 1 16 0"),

@@ -21,14 +21,22 @@ public sealed record SharedJournalEntry(string Title, string[] Pages, string? Ch
     // in a former role. Never infer the original page from a display label.
     internal SharedPage? FirstPage { get; init; }
 }
-public sealed record SharedReaderProgress(int Seat, int Page, bool Ready, bool Decides);
+public sealed record SharedReaderProgress(int Seat, int Page, bool Ready, bool Decides)
+{
+    public int SeatVersion { get; init; }
+    public bool Returning { get; init; }
+}
 public sealed record SharedView(SharedBook Book, int Seat, bool Invitation, bool Waiting, bool Synchronized, long Revision,
     int Section, string Title, bool Together, bool Ending, ReadingPosition Me, int[] OpenSeats, bool Host,
     int PageCount, string Passage, string[] EarlierPages, string[] Choices, SharedJournalEntry[] History, SharedLine[] Lines,
     SharedReaderProgress[] Others, bool CanContinue)
 {
     public SharedJournalEntry[] Memories { get; init; } = [];
+    public int? StoryMinute { get; init; }
+    public IReadOnlyList<SharedObservationReceipt> Observations { get; init; }=[];
+    public SharedCoordination? Coordination { get; init; }
     internal ChapterConditions? Conditions { get; init; }
+    internal SharedChapterOpening? Prepared { get; init; }
     public int SeatVersion { get; init; }
     public int[] AvailableRoles { get; init; } = [];
     internal int Reader { get; init; }
@@ -49,7 +57,8 @@ public sealed record SharedView(SharedBook Book, int Seat, bool Invitation, bool
     public ReadingMap? Geography { get; init; }
 }
 
-public sealed class SharedLibrary(ReaderLibrary library, BookCatalog catalog, PostgresReadingStore store, IDataProtectionProvider protection)
+public sealed class SharedLibrary(ReaderLibrary library, BookCatalog catalog, PostgresReadingStore store,
+    IDataProtectionProvider protection, SharedChapterPreparation? preparation = null)
 {
     public SharedBook? Describe(string id, string edition, string? fingerprint = null)
     {
@@ -145,14 +154,15 @@ public sealed class SharedLibrary(ReaderLibrary library, BookCatalog catalog, Po
     public async Task CancelAsync(Guid id, CancellationToken token) =>
         await store.CancelInvitationAsync(id, await library.OwnerAsync(), token);
 
-    public async Task BeginAsync(Guid id, CancellationToken token)
+    public async Task<IReadOnlyList<BookTeaser>> BeginAsync(Guid id, CancellationToken token)
     {
         var owner = await library.OwnerAsync();
         var room = await store.SharedRoomAsync(id, owner, token);
-        var (_, story) = await StoryAsync(room);
+        var (book, story) = await StoryAsync(room);
         if (story.IsChapterReading && story.Roles.Length - room.OpenSeats.Length < 2)
             throw new InvalidOperationException("Wait for another reader to choose a character.");
         await store.BeginSharedAsync(id, owner, token);
+        return book.PublicTeasers;
     }
 
     private async Task<(PublishedBook Book, PairedStory Story)> StoryAsync(SharedRoom room)
@@ -195,7 +205,8 @@ public sealed class SharedLibrary(ReaderLibrary library, BookCatalog catalog, Po
             return current;
         }
         await SubmitAsync(room, story, command, Refresh,
-            (current, next, finished) => store.TrySaveSharedAsync(current, owner, next, finished, token), token);
+            (current, next, finished) => store.TrySaveSharedAsync(current, owner, next, finished, token,
+                command.Move==SharedMove.UseGrant ? command.OtherSeat : null), token);
     }
 
     // Keep the initiating reader's move fixed across a failed revision check.
@@ -217,7 +228,8 @@ public sealed class SharedLibrary(ReaderLibrary library, BookCatalog catalog, Po
             var room = attempt == 0 ? initial : await refresh();
             if (room.Waiting || room.State == null || room.Id != initial.Id || room.Fingerprint != story.Fingerprint)
                 throw new KeyNotFoundException();
-            var next = room.State.Apply(story, room.Seat, command, room.OpenSeats);
+            var next = await SharedChronology.ResolveAsync(room.Id,story,room.State,room.Seat,command,room.OpenSeats,token,
+                room.AwaySeats);
             if (next == room.State || await save(room, next, story.Sections[next.Section].Ending))
                 return;
         }
@@ -226,27 +238,42 @@ public sealed class SharedLibrary(ReaderLibrary library, BookCatalog catalog, Po
 
     public async Task<SharedView> ReadAsync(Guid id, CancellationToken token)
     {
-        var room = await store.SharedRoomAsync(id, await library.OwnerAsync(), token);
+        var owner = await library.OwnerAsync();
+        var room = await store.SharedRoomAsync(id, owner, token);
         var card = Describe(room.BookId, room.Edition, room.Fingerprint) ?? throw new KeyNotFoundException();
         if (room.Waiting || room.State == null)
+        {
+            preparation?.Clear();
             return new(card, room.Seat, room.State == null, room.Waiting, room.Synchronized, room.Revision,
                 0, "", false, false, new(), room.OpenSeats, room.Host, 0, "", [], [], [], [], [], false) { RoomId = room.Id };
+        }
 
         var (published, story) = await StoryAsync(room);
-        return CurrentView(room, card, story, published.Guide.Geography) with
+        if (room.AwaySeats.Contains(room.Seat))
+            await store.SharedStatusAsync(id,owner,true,token);
+        if (room.State.CatchingUp) preparation?.Clear();
+        var prepared = room.State.CatchingUp ? null : preparation?.Observe(owner, room.Id, room.Revision, room.Seat,
+            room.OpenSeats,published, story, room.State, token);
+        var current=CurrentView(room,card,story,published.Geography,published.Book);
+        return current with
         {
-            Conditions = ChapterConditions.For(published, story.Sections[room.State.Section])
+            Prepared = prepared,
+            Conditions = prepared?.Conditions ?? ChapterConditions.For(published, story.Sections[current.Section])
         };
     }
 
-    internal static SharedView CurrentView(SharedRoom room, SharedBook card, PairedStory story, StoryGeography? geography)
+    internal static SharedView CurrentView(SharedRoom room, SharedBook card, PairedStory story, StoryGeography? geography,
+        BookEdition? book = null)
     {
-        var state = room.State ?? throw new KeyNotFoundException();
+        var head = room.State ?? throw new KeyNotFoundException();
+        var coordination=head.CoordinationFor(story,room.Seat,room.OpenSeats);
+        var state = coordination.Returning ? head.PageFor(story,room.Seat) : head;
         var section = story.Sections[state.Section];
         var view = section.Views[room.Seat];
         var me = state.Positions[room.Seat];
         var others = state.Positions.Select((position, seat) => new SharedReaderProgress(seat, position.Page, position.Ready,
-            section.Views[seat].Choices.Length > 0)).Where(position => position.Seat != room.Seat && !room.OpenSeats.Contains(position.Seat)).ToArray();
+            section.Views[seat].Choices.Length > 0){SeatVersion=head.SeatVersion(seat),Returning=head.Returning(seat)})
+            .Where(position => position.Seat != room.Seat && !room.OpenSeats.Contains(position.Seat)).ToArray();
         var reader = state.ReaderAt(room.Seat);
         var marks = (state.Marks ?? []).Where(mark => mark.Reader == reader).Reverse().ToArray();
         var history = state.Journal.Select(turn =>
@@ -257,17 +284,19 @@ public sealed class SharedLibrary(ReaderLibrary library, BookCatalog catalog, Po
             return new SharedJournalEntry(prior.Title, mine.Pages, turn.ChoiceFor(seat) is int choice ? mine.Choices[choice] : null)
                 { FirstPage = new(seat, turn.Section, 0) };
         }).ToArray();
-        var lines = state.Lines.Where(line => !line.InCharacter || line.Seat == line.SeatFor(reader) ||
-            story.Sections[line.Section].CanHear(line.SeatFor(reader), line.Seat)).ToArray();
+        var lines = state.Lines.Where(line=>line.VisibleTo(story,reader)).ToArray();
         var lastPage = me.Page == view.Pages.Length - 1;
         return new(card, room.Seat, false, false, room.Synchronized, room.Revision,
-            state.Section, section.Title, others.Any(other => section.CanHear(room.Seat, other.Seat)), section.Ending, me,
+            state.Section, section.Title, !head.CatchingUp && others.Any(other => section.CanHear(room.Seat, other.Seat)), section.Ending, me,
             room.OpenSeats, room.Host, view.Pages.Length, view.Pages[me.Page], view.Pages[..me.Page], lastPage ? view.Choices : [],
             history, lines, others, !section.Ending && (!lastPage || !section.HasReaderDecision(room.OpenSeats)))
         {
             Reader = reader,
+            Coordination=coordination,
+            StoryMinute=story.Version==3 ? state.Minute : null,
+            Observations=story.Version==3 ? state.ObservationsFor(story,room.Seat) : [],
             RoomId = room.Id,
-            AvailableRoles = card.SeatOrder.Where(target => room.OpenSeats.Contains(target) &&
+            AvailableRoles = card.SeatOrder.Where(target => !head.CatchingUp && room.OpenSeats.Contains(target) &&
                 state.CanSwitchRole(story, room.Seat, target, room.OpenSeats)).ToArray(),
             SeatVersion = state.SeatVersion(room.Seat),
             MarkVersion = state.MarkVersion(reader),
@@ -276,14 +305,36 @@ public sealed class SharedLibrary(ReaderLibrary library, BookCatalog catalog, Po
                 [story.Sections[mark.Section].Views[mark.Seat].Pages[mark.Page]], null)
                 { FirstPage = new(mark.Seat, mark.Section, mark.Page) }).ToArray(),
             Speech = view.PageSpeech?[me.Page] ?? [],
-            Geography = Map(geography, section, card.Roles, room)
+            Geography = head.CatchingUp ? null : Map(geography, section, card.Roles, room, book)
         };
     }
 
-    internal static ReadingMap? Map(StoryGeography? geography, SharedSection section, IReadOnlyList<string> roles, SharedRoom room)
+    internal static ReadingMap? Map(StoryGeography? geography, SharedSection section, IReadOnlyList<string> roles,
+        SharedRoom room, BookEdition? book = null)
     {
-        if (room is { Seat: < 0 } or { Waiting: true } or { State: null } || geography is null ||
-            section.Views[room.Seat].Map is not { } current) return null;
+        if (room is { Seat: < 0 } or { Waiting: true } or { State: null } || geography is null) return null;
+        var view = section.Views[room.Seat];
+        if (view.Map is not { } current)
+        {
+            // A shared chapter establishes the setting of the page, not the
+            // physical location of everyone cast in this reading.
+            if (section.ChapterSceneId is not { } id || book?.FindScene(id) is not { } source ||
+                geography.At(id) is not { AfterOffset: > 0 } anchor ||
+                room.State.Positions[room.Seat].Page != view.Pages.Length-1) return null;
+            var start = source.Passage.Length - view.Pages.Sum(p => p.Length) - 2*(view.Pages.Length-1);
+            if (start < 0 || start > anchor.AfterOffset - anchor.EvidenceLength) return null;
+            var cursor = start;
+            foreach (var page in view.Pages)
+            {
+                if (!source.Passage.AsSpan(cursor).StartsWith(page,StringComparison.Ordinal)) return null;
+                cursor += page.Length+2;
+            }
+            var knownSites = anchor.KnownPlaces.Append(anchor.PlaceId).ToHashSet(StringComparer.Ordinal);
+            var chapterPlaces = geography.Places.Where(p => knownSites.Contains(p.Id))
+                .Select(p => new ReadingMapPlace(p.Id,p.Name,p.Kind,p.Point,p.Id == anchor.PlaceId,
+                    p.Id == anchor.PlaceId ? "here" : "no-route",null)).ToArray();
+            return new ReadingMap(geography.Credit,anchor.PlaceId,null,[],chapterPlaces,[],[]).WithDetails(geography);
+        }
 
         var known = current.KnownPlaces.ToHashSet(StringComparer.Ordinal);
         var places = geography.Places.Where(place => place.Id == current.PlaceId || known.Contains(place.Id))
@@ -301,6 +352,7 @@ public sealed class SharedLibrary(ReaderLibrary library, BookCatalog catalog, Po
             readers.Add(new(location.PlaceId, roles[seat], room.ReaderNames.GetValueOrDefault(seat) ??
                 (isYou ? null : $"Guest {seat + 1}"), isYou));
         }
-        return new(geography.Credit, current.PlaceId, roles[room.Seat], [], places, [], []) { Readers = readers };
+        return new ReadingMap(geography.Credit, current.PlaceId, roles[room.Seat], [], places, [], [])
+            { Readers = readers }.WithDetails(geography);
     }
 }

@@ -38,7 +38,7 @@ internal static class ApprovedArtworkChecks
                 await JsonSerializer.SerializeAsync(manifest, new { version = 1, pictures = new object[]
                 {
                     new { file = "opening.png", chapter = 1 },
-                    new { file = "gate.png", chapter = 1, afterText = "The gate was ajar.", alt = "A gate" },
+                    new { file = "gate.png", chapter = 1, afterText = "The gate was ajar.", alt = "A gate", side = "center" },
                     new { file = "mara.png", chapter = 1, viewpoint = "Mara Vale", afterText = "The gate was ajar.", alt = "The same gate" },
                     new { file = "other.png", chapter = 2, afterText = "The gate was ajar.", alt = "An unapproved view" },
                     new { file = "bell.png", chapter = 1, viewpoint = "mara", afterText = "The bell rang.", alt = "A bell" },
@@ -64,6 +64,8 @@ internal static class ApprovedArtworkChecks
         var narrator = book.RootElement.GetProperty("scenes")[0];
         Check.That(narrator.GetProperty("image").GetString() == "approved-opening.png" &&
             narrator.GetProperty("insets")[0].GetProperty("afterText").GetString() == "The gate\n\nwas ajar." &&
+            narrator.GetProperty("insets")[0].GetProperty("side").GetString() == "center" &&
+            narrator.GetProperty("insets")[1].GetProperty("side").GetString() == "right" &&
             narrator.GetProperty("insets")[1].GetProperty("afterText").GetString() == "The house\u00adsitter carried a note." &&
             !File.Exists(Path.Combine(target,"assets","approved-other.png")) &&
             !File.Exists(Path.Combine(target,"assets","approved-bell.png")),

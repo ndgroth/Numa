@@ -1,4 +1,5 @@
 @namespace Numa.Web.Components.Pages
+@using Numa.Core
 @implements IAsyncDisposable
 @inject IJSRuntime JS
 
@@ -12,12 +13,12 @@
         <p class="geography-credit">@Map.Credit</p>
     </div>
     <div class="geography-planner">
-        @if (TravelOnMarker)
+        @if (InMapDialog)
         {
             <p class="geography-instructions">
                 @if (plan.CanPlan)
                 {
-                    <text>Select a travel pin to go there. If several routes are available, choose one first.</text>
+                    <text>Select a pin to inspect it. Use the journey button to travel.</text>
                 }
                 else
                 {
@@ -31,7 +32,7 @@
         }
         <div class="geography-select">
             <label class="geography-picker">
-                @(Travel.HasDelegate ? "Destination" : "Place")
+                @(plan.CanPlan ? "Destination" : "Place")
                 <select value="@plan.Destination?.Id" disabled="@(plan.Destination == null)" @onchange="SelectFromList">
                     @if (plan.Destination == null) { <option value="">No matching places</option> }
                     @foreach (var place in plan.Places)
@@ -43,13 +44,25 @@
             <ul class="geography-legend" aria-label="Marker key">
                 @if (Map.Here is not null)
                 {
-                    <li><span class="geography-reader-you"></span> You</li>
+                    <li><span class="geography-reader-you"></span> @(Map.Viewpoint == null ? "Reading position" : "You")</li>
                 }
                 @if (Map.Readers.Any(reader => !reader.IsYou))
                 {
                     <li><span class="geography-reader-other"></span> Other readers</li>
                 }
-                @if (Travel.HasDelegate)
+                @if (Map.PeopleHere.Count != 0)
+                {
+                    <li><span class="geography-character-here"></span> Present</li>
+                }
+                @if (Map.LastSeen.Count != 0)
+                {
+                    <li><span class="geography-character-seen"></span> Last seen</li>
+                }
+                @if (Map.Connections.Count != 0)
+                {
+                    <li><span class="geography-reference-key"></span> Estimated route</li>
+                }
+                @if (plan.CanPlan)
                 {
                     <li><span data-state="available"></span> Can travel</li>
                     <li><span data-state="unavailable"></span> Unavailable</li>
@@ -67,9 +80,16 @@
             <div class="geography-destination" aria-live="polite" tabindex="-1" @ref="destination">
                 <h2>@location.Name</h2>
                 <p class="geography-place-type">@location.Kind · @(location.Visited ? "Visited" : "Unvisited")</p>
+                @if (location.Hierarchy.Count > 0)
+                {
+                    <p class="geography-hierarchy">@string.Join(" › ", location.Hierarchy)</p>
+                }
+                <p class="geography-coordinates">
+                    @Precision(location.Precision) · <bdi>@Coordinates(location.Point)</bdi>
+                </p>
                 @if (location.Id == Map.Here)
                 {
-                    <p>@(Map.Viewpoint is { } person ? $"{person} is here." : "You are here.")</p>
+                    <p>@(Map.Viewpoint is { } person ? $"{person} is here." : "Current setting")</p>
                     @if (Map.PeopleHere.Count != 0)
                     {
                         <p class="desk-note">Also here · @string.Join(", ", Map.PeopleHere)</p>
@@ -77,7 +97,7 @@
                 }
                 else
                 {
-                    @if (Travel.HasDelegate && location.Availability != "available")
+                    @if (Travel.HasDelegate && location.Availability != "available" && (plan.CanPlan || location.Timing != null))
                     {
                         <p>@(location.Timing ?? Availability(location))</p>
                     }
@@ -104,16 +124,40 @@
                         </button>
                     }
                 }
+                @foreach (var witness in Map.LastSeen.Where(w => w.PlaceId == location.Id))
+                {
+                    <p class="desk-note">@witness.Character · Last seen here in chapter @witness.Chapter</p>
+                }
+                @foreach (var reader in Map.Readers.Where(r => !r.IsYou && r.PlaceId == location.Id))
+                {
+                    <p class="desk-note">@reader.Character · @reader.Username</p>
+                }
+                @if (Map.Connections.Any(c => c.From == location.Id || c.To == location.Id))
+                {
+                    <div class="geography-estimates">
+                        <h3>Estimated routes</h3>
+                        <p class="desk-note">For reference only. These lines show approximate paths and times.</p>
+                        <ul>
+                            @foreach (var link in Map.Connections.Where(c => c.From == location.Id || c.To == location.Id))
+                            {
+                                <li>
+                                    <strong>@(link.From == location.Id ? "To" : "From") @plan.Name(link.From == location.Id ? link.To : link.From)</strong>
+                                    <span>@Mode(link.Mode) · @Duration(link.Minutes) · @Distance(link.Metres)</span>
+                                </li>
+                            }
+                        </ul>
+                    </div>
+                }
             </div>
         }
         else
         {
             <p class="desk-note">Try another search or choose a known marker to clear the filters.</p>
         }
-        @if (TravelOnMarker)
+        @if (InMapDialog)
         {
             <details class="geography-search">
-                <summary>@(plan.Filtered ? "Find a place · Filters active" : "Find a place and filter journeys")</summary>
+                <summary>@(plan.Filtered ? "Find a place · Filters active" : plan.CanPlan ? "Find a place and filter journeys" : "Find a place")</summary>
                 @Filters
             </details>
         }
@@ -132,7 +176,7 @@
                 <p class="desk-note">Select a route here to preview it before travelling.</p>
                 @foreach (var candidate in plan.Comparison)
                 {
-                    <button @key="candidate.ActionId" type="button" class="journey-preview"
+                    <button @key="candidate.ActionId" type="button" class="journey-preview numa-row"
                             aria-pressed="@(ReferenceEquals(plan.Selected, candidate) ? "true" : "false")"
                             @onclick="() => Preview(candidate)">
                         <span>@plan.Name(candidate) · @Mode(candidate.Mode)</span>
@@ -156,7 +200,8 @@
 @code {
     [Parameter, EditorRequired] public ReadingMap Map { get; set; } = null!;
     [Parameter] public EventCallback<ReadingMapJourney> Travel { get; set; }
-    [Parameter] public bool TravelOnMarker { get; set; }
+    [Parameter] public bool InMapDialog { get; set; }
+    [Parameter] public bool StreetTiles { get; set; } = true;
     [Parameter] public bool Busy { get; set; }
     [CascadingParameter] private Task<AuthenticationState>? Authentication { get; set; }
 
@@ -281,7 +326,7 @@
         {
             if (firstRender)
             {
-                var imported = await JS.InvokeAsync<IJSObjectReference>("import", "./reader-geography.js?v=5");
+                var imported = await JS.InvokeAsync<IJSObjectReference>("import", "./reader-geography.js?v=7");
                 if (disposed)
                 {
                     await imported.DisposeAsync();
@@ -298,7 +343,7 @@
                 if (previous != null) await module.InvokeVoidAsync("unmount", canvas);
                 if (disposed || plan != next) return;
                 var readers = Readers;
-                await module.InvokeVoidAsync("mount", canvas, Map with { Readers = readers, Journeys = next.Routes }, callback, TravelOnMarker);
+                await module.InvokeVoidAsync("mount", canvas, Map with { Readers = readers, Journeys = next.Routes }, callback, InMapDialog, StreetTiles);
                 if (disposed || plan != next) return;
                 // A filter or reader update may have arrived while Leaflet was loading.
                 displayedReaders = readers;
@@ -339,7 +384,7 @@
     private void Preview(ReadingMapJourney trip)
     {
         plan.Preview(trip);
-        focusDestination = TravelOnMarker;
+        focusDestination = InMapDialog;
     }
 
     private async Task TravelIfCurrent(ReadingMapJourney trip)
@@ -351,21 +396,16 @@
     }
 
     [JSInvokable]
-    public Task SelectMarker(string id) => InvokeAsync(async () =>
+    public Task InspectMarker(string id) => InvokeAsync(() =>
     {
         if (disposed || mounted != plan || Busy || travelling || !Map.Places.Any(p => p.Id == id)) return;
         plan.ChoosePlace(id, marker: true);
-        // The marker supplies only a place ID. Never accept a client-selected
-        // action, or silently pick a mode just because a filter hid the others.
-        if (TravelOnMarker && plan.Selected is { } trip && trip.PlaceId == id &&
-            plan.Routes.Count(route => route.PlaceId == id) == 1)
-        {
-            await TravelIfCurrent(trip);
-            return;
-        }
-        focusDestination = TravelOnMarker && plan.Options.Length > 0;
+        focusDestination = true;
         StateHasChanged();
     });
+
+    [JSInvokable]
+    public Task SelectMarker(string id) => InspectMarker(id);
 
     [JSInvokable]
     public Task SetTilesAvailable(bool available) => InvokeAsync(() =>
@@ -389,11 +429,34 @@
         "car" => "By car",
         "bus" => "By bus",
         "rail" => "By train",
+        "horse" => "On horseback",
+        "carriage" => "By carriage",
+        "ship" => "By ship",
+        "boat" => "By boat",
         _ => mode
     };
 
+    private static string Precision(string? precision) => precision switch
+    {
+        "verified" => "Verified position",
+        "fictional" => "Illustrative position",
+        "approximate" => "Approximate position",
+        _ => "Map position"
+    };
+
+    private static string Coordinates(MapPoint point) =>
+        FormattableString.Invariant($"{Math.Abs(point.Latitude):0.#####}° {(point.Latitude < 0 ? "S" : "N")}, {Math.Abs(point.Longitude):0.#####}° {(point.Longitude < 0 ? "W" : "E")}");
+
+    private static string Duration(int minutes) => minutes switch
+    {
+        < 60 => $"{minutes} min",
+        < 1440 => $"{minutes / 60} h {minutes % 60} min",
+        _ => $"{minutes / 1440} d {(minutes % 1440) / 60} h {minutes % 60} min"
+    };
+
     private static string Distance(int metres) =>
-        metres < 161 ? $"{metres} m" : $"{metres} m ({metres / 1609.344:0.0} mi)";
+        metres < 161 ? $"{metres} m" : metres >= 10_000 ? $"{metres / 1000d:0.#} km ({metres / 1609.344:0.#} mi)" :
+            $"{metres} m ({metres / 1609.344:0.0} mi)";
 
     public async ValueTask DisposeAsync()
     {

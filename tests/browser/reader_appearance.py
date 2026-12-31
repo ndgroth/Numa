@@ -10,6 +10,8 @@ import sys
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
+from reading_tools import confirm_reading
+from disposable_readers import DisposableReaders
 from first_reader import (LAPTOP, PHONE, VIEWPORTS, activate, check_reading_settings, credentials, expect_centred, expect_light, fits,
                           open_book_menu, register_reader, show_cast)
 
@@ -43,6 +45,9 @@ def check_settings_popup(page):
             activate(page, popup.get_by_role("button", name="Reading appearance"))
             expect_centred(page.locator("#reading-text-size"))
             expect(page.locator("#reader-mode")).to_be_focused()
+            widths = page.locator(".appearance-group").evaluate_all("groups => groups.map(e => e.offsetLeft)")
+            assert len(widths) == 2 and (widths[0] != widths[1]) == (page.viewport_size["width"] >= 800)
+            assert page.locator("#reading-text-size").evaluate("panel => panel.scrollWidth <= panel.clientWidth")
             page.keyboard.press("Escape")
         expect(popup).to_have_count(0)
         expect(page).to_have_url(original)
@@ -50,12 +55,24 @@ def check_settings_popup(page):
 
 def check_uploads(page, signed_in=False):
     original = page.url
+    history = page.evaluate("window.history.length")
     menu = page.locator("#numa-account")
     for from_profile in [False, True]:
         if from_profile:
             page.get_by_role("button", name="Manage account").click()
         container = menu if from_profile else page.locator(".destinations")
-        activate(page, container.get_by_role("link", name="My uploads", exact=True))
+        uploads = container.get_by_role("link", name="My uploads", exact=True)
+        if from_profile and page.viewport_size == LAPTOP:
+            before = page.context.pages
+            uploads.click(modifiers=["Control"])
+            uploads.click(button="middle")
+            for event in ("contextmenu", "dragstart"):
+                assert uploads.evaluate("""(link, type) => !link.dispatchEvent(
+                    new MouseEvent(type, {bubbles:true, cancelable:true}))""", event)
+            expect(page).to_have_url(original)
+            assert page.context.pages == before
+            expect(menu).to_be_visible()
+        activate(page, uploads)
         expect(menu).to_be_hidden()
         expect(page.get_by_role("heading", name="My uploads", exact=True)).to_be_visible()
         expect(page.locator("main")).to_have_css("background-color", "rgba(0, 0, 0, 0)")
@@ -88,8 +105,12 @@ def check_uploads(page, signed_in=False):
         if not from_profile:
             activate(page, page.get_by_role("button", name="Settings", exact=True))
             check_settings(page)
-        page.go_back()
+            page.keyboard.press("Escape")
+            expect(page.locator("dialog.settings-dialog")).to_have_count(0)
+        assert page.evaluate("window.history.length") == history
+        activate(page, page.locator(".destinations").get_by_role("link", name="Library", exact=True))
         expect(page).to_have_url(original)
+        assert page.evaluate("window.history.length") == history
         expect(page.get_by_role("dialog", name="Settings", exact=True)).to_have_count(0)
         fits(page)
 
@@ -126,7 +147,8 @@ def check_profile(page, signed_in=False):
         expect(menu).to_be_hidden()
         expect(account).to_have_count(0)
         expect(panel.locator("#reader-mode")).to_be_focused()
-        if page.viewport_size == PHONE:
+        # On narrow layouts the second row of tabs is under the wider appearance panel.
+        if page.viewport_size["width"] < 1000:
             page.touchscreen.tap(4, 4)
         else:
             page.mouse.click(*over_settings)
@@ -141,7 +163,7 @@ def check_profile(page, signed_in=False):
     feedback.locator("textarea").fill("Unsaved feedback")
     feedback.get_by_role("heading").click()
     expect(feedback).to_be_visible()
-    page.touchscreen.tap(*over_settings)
+    page.touchscreen.tap(4, 4)
     expect(feedback).to_have_count(0)
     expect(page).to_have_url(original)
     profile.click()
@@ -160,10 +182,18 @@ def check_popup_backdrops(page):
     assert colour != "rgba(0, 0, 0, 0)"
     page.mouse.click(4, 4)
     expect(profile).to_have_count(0)
+    expect(page.locator("dialog.viewpoint-entry")).to_be_visible()
+
+
+def check_reading_panel(page):
     page.get_by_role("button", name="Reading text size", exact=True).click()
     panel = page.locator("#reading-text-size:popover-open")
-    expect_centred(panel)
-    assert panel.evaluate(backdrop) == colour
+    expect(panel).to_be_visible()
+    assert panel.evaluate("""node => {
+        const rect = node.getBoundingClientRect();
+        return getComputedStyle(node, '::backdrop').backgroundColor !== 'rgba(0, 0, 0, 0)' &&
+            rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight;
+    }""")
     page.keyboard.press("Escape")
     expect(panel).to_have_count(0)
 
@@ -242,7 +272,9 @@ def check_map(page):
     expect(tile_pane).to_be_attached()
     expect(tile_pane).not_to_have_css("filter", "none")
     revision = page.locator(".reading-room").get_attribute("data-revision")
+    map_url = page.url
     check_unknown_marker(page)
+    expect(page).to_have_url(map_url)
     canvas = page.locator(".geography-canvas")
     named_paths = {
         canvas.get_by_role("button", name=re.compile(f"^{name},")).locator("svg path").get_attribute("d")
@@ -278,7 +310,15 @@ def check_map_return(page):
         expect(root).not_to_have_attribute("data-sound-start", "0")
         word = int(root.get_attribute("data-sound-start"))
         check_reading_settings(page)
-        expect_centred(open_book_menu(page))
+        # Navigation popovers follow their rail trigger. Only the map itself centres.
+        menu = open_book_menu(page)
+        expect(menu).to_have_attribute("data-anchored", "")
+        assert menu.evaluate("""node => {
+            const panel = node.getBoundingClientRect();
+            const trigger = document.querySelector("[data-book-menu]").getBoundingClientRect();
+            return panel.top >= trigger.bottom && panel.left >= 0 && panel.right <= innerWidth &&
+                panel.bottom <= innerHeight;
+        }""")
         activate(page, navigation.get_by_role("button", name="Map", exact=True))
         geography = page.get_by_role("region", name="Story geography")
         expect(page.locator(".reading-room")).to_have_attribute("data-panel", "Map")
@@ -302,8 +342,7 @@ def check_map_return(page):
 
 
 def run(base):
-    with sync_playwright() as pw:
-        browser = pw.chromium.launch()
+    with sync_playwright() as pw, pw.chromium.launch() as browser, DisposableReaders() as readers:
         first = browser.new_page(viewport=LAPTOP, has_touch=True, color_scheme="dark")
         errors = []
         first.on("pageerror", lambda error: errors.append(str(error)))
@@ -315,15 +354,20 @@ def run(base):
         check_settings(first)
         first.keyboard.press("Escape")
         expect(first).to_have_url(f"{base}/bookshelf")
+        expect(first.locator("dialog.settings-dialog")).to_have_count(0)
         expect(first.get_by_role("heading", name="Your bookshelf")).to_be_visible()
         expect_light(first)
+        # In a fresh tab, leaving direct Settings and using the navigation
+        # bar or account menu must retain a single reader history entry.
+        assert not first.evaluate("navigation.canGoBack || navigation.canGoForward")
         first.locator("#book-search").fill("Nika")
         check_settings_popup(first)
         expect(first.locator("#book-search")).to_have_value("Nika")
         check_uploads(first)
+        assert not first.evaluate("navigation.canGoBack || navigation.canGoForward")
         check_profile(first)
 
-        email, password = register_reader(first, base, "Appearance")
+        email, password = register_reader(first, base, "Appearance", readers)
         check_profile(first, signed_in=True)
         check_uploads(first, signed_in=True)
         first.get_by_role("button", name="Settings", exact=True).click()
@@ -341,6 +385,7 @@ def run(base):
         second.evaluate("localStorage.setItem('numa.theme', 'low-light')")
         second.keyboard.press("Escape")
         expect(second).to_have_url(f"{base}/bookshelf")
+        expect(second.locator("dialog.settings-dialog")).to_have_count(0)
         second.get_by_role("link", name="My uploads", exact=True).tap()
         second.get_by_role("link", name="Sign in", exact=True).tap()
         expect_light(second)
@@ -358,13 +403,24 @@ def run(base):
         expect(second.locator("#reader-country")).to_have_value("US")
 
         first.goto(f"{base}/bookshelf")
+        history = first.evaluate("window.history.length")
         first.get_by_role("button", name="Start a new reading of Nika", exact=True).click()
+        confirm_reading(first)
+        assert first.evaluate("window.history.length") == history
         expect(first.get_by_role("article", name="Story text")).to_be_visible()
         expect(first.locator(".reader-heading")).to_contain_text("Nika")
         show_cast(first)
         check_popup_backdrops(first)
         activate(first, first.locator(".opening-lead"))
         expect(first.locator(".persona-picker")).to_have_count(0)
+        check_reading_panel(first)
+        passage_url = first.url
+        for key in ("BrowserBack", "BrowserForward"):
+            assert first.evaluate("""key => !document.activeElement.dispatchEvent(new KeyboardEvent(
+                "keydown", {key, bubbles:true, cancelable:true}))""", key)
+        first.keyboard.press("Alt+ArrowLeft")
+        first.keyboard.press("Alt+ArrowRight")
+        expect(first).to_have_url(passage_url)
         # Recent editions can illustrate the chapter with an inset alone.
         expect(first.locator(".scene-plate, [data-page-text] .passage-inset").first).to_be_visible()
         if first.locator(".scene-plate").is_visible():
@@ -381,7 +437,6 @@ def run(base):
         expect(first.get_by_role("heading", name="Your bookshelf")).to_be_visible()
         expect_light(first)
         assert not errors, errors
-        browser.close()
 
 
 if __name__ == "__main__":

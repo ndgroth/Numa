@@ -1,0 +1,11 @@
+@namespace Numa.Web.Components
+@if (Report is {Version:1} report)
+{
+    <details class="ai-exchanges" data-import-readiness>
+        <summary>Opening choices and media</summary>
+        @foreach (var finding in report.Summary()) { <p>@finding</p> }
+    </details>
+}
+@code {
+    [Parameter] public Numa.BookStudio.ImportReadiness? Report { get; set; }
+}

@@ -45,4 +45,4 @@ dotnet run --project tests/Numa.Checks --no-build -- --reader-history
 node --test tests/browser/studio_history.mjs
 ```
 
-The current-edition suite uses the latest local *Nika* package. Independent fixtures cover accented search, a delayed chapter match, a choice that unlocks an upgrade and replay of downloaded commands. The reader-history suite also exercises *War and Peace*.
+The current-edition suite uses the latest local *Nika* package. Independent fixtures cover accented search, a delayed chapter match, a choice that unlocks an upgrade and replay of downloaded commands.

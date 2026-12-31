@@ -1,0 +1,67 @@
+@namespace Numa.Web.Components.Pages
+@using Numa.Intelligence
+@using System.Globalization
+@using static Numa.Web.Components.Pages.AiActivity
+
+<details class="ai-exchanges ai-observatory" data-agent-health>
+    <summary>
+        <strong>Agent health</strong>
+        <span>@Items.Sum(a=>a.Active) active · @Items.Sum(a=>a.Recovered) recovered</span>
+    </summary>
+    @if (Items.Count==0)
+    {
+        <p class="desk-note">No agent activity in this reading yet.</p>
+    }
+    else
+    {
+        var retries=Items.Sum(a=>a.Retries);
+        <p class="desk-note">Recent deliveries in this reading. A delayed reply alone cannot establish that a process has stopped.</p>
+        <dl class="ai-job-metrics">
+            <div><dt>Recorded failures</dt><dd>@Items.Sum(a=>a.Failed)</dd></div>
+            <div><dt>Retries</dt><dd>@retries</dd></div>
+            <div><dt>Recovery rate</dt><dd>@Percent(retries==0 ? null : Items.Sum(a=>a.Recovered)/(double)retries)</dd></div>
+        </dl>
+        @foreach (var agent in Items)
+        {
+            <details class="ai-person-detail" @key="agent.Agent" data-agent-state="@agent.State">
+                <summary><strong>@agent.Agent</strong><span>@agent.State · @agent.Active active</span></summary>
+                <dl class="ai-job-metrics">
+                    <div><dt>Last heartbeat</dt><dd>@agent.Heartbeat.UtcDateTime.ToString("HH:mm:ss 'UTC'",CultureInfo.InvariantCulture)</dd></div>
+                    <div><dt>Progress updates</dt><dd>@agent.Progress</dd></div>
+                    <div><dt>Completed</dt><dd>@agent.Completed</dd></div>
+                    <div><dt>Failed</dt><dd>@agent.Failed</dd></div>
+                    <div><dt>Recovered</dt><dd>@agent.Recovered of @agent.Retries retries</dd></div>
+                    <div><dt>Average response</dt><dd>@Timing(agent.MeanLatencyMs)</dd></div>
+                    <div><dt>Average recovery</dt><dd>@Timing(agent.MeanRecoveryMs)</dd></div>
+                    <div><dt>Timeout</dt><dd>@Timing(agent.TimeoutMs)</dd></div>
+                    @if (Details)
+                    {
+                        <div><dt>Failure risk</dt><dd>@Percent(agent.FailureProbability)</dd></div>
+                        <div><dt>Retry success estimate</dt><dd>@Percent(agent.RetryProbability)</dd></div>
+                        <div><dt>Expected response</dt><dd>@Timing(agent.ExpectedLatencyMs)</dd></div>
+                        <div><dt>Expected recovery</dt><dd>@Timing(agent.ExpectedRecoveryMs)</dd></div>
+                        <div><dt>Memory pressure risk</dt><dd>@Percent(agent.PressureRisk)</dd></div>
+                        <div><dt>Reassignment risk</dt><dd>@Percent(agent.TransferRisk)</dd></div>
+                        <div><dt>Host CPU</dt><dd>@Percent(agent.CpuPercent/100)</dd></div>
+                        <div><dt>Host working set</dt><dd>@AiReadingInspection.Size(agent.WorkingSetBytes)</dd></div>
+                        <div><dt>Memory pressure</dt><dd>@Percent(agent.MemoryPressure)</dd></div>
+                    }
+                </dl>
+                @if (Details && agent.Reassign)
+                {
+                    <p class="desk-note">Consider another eligible worker if this task can be reassigned.</p>
+                }
+                @if (agent.Dependencies.Count>0)
+                {
+                    <h4>Dependencies</h4>
+                    @foreach (var dependency in agent.Dependencies) { <p>@dependency</p> }
+                }
+            </details>
+        }
+    }
+</details>
+
+@code {
+    [Parameter,EditorRequired] public IReadOnlyList<AgentHealth> Items { get; set; }=[];
+    [Parameter] public bool Details { get; set; }
+}

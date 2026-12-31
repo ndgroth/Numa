@@ -6,6 +6,7 @@ using System.Text.Json.Serialization;
 using System.Data.Common;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using Numa.Intelligence;
 
 namespace Numa.Web.Services;
 
@@ -73,7 +74,8 @@ public sealed partial class OpenRouterClient(HttpClient http, IConfiguration con
     private readonly int timeoutSeconds = int.TryParse(config["Numa:Ai:TimeoutSeconds"], out var seconds)
         ? Math.Clamp(seconds, 5, 120) : 45;
     private readonly decimal loadedEuroPerUsd = AiCreditAccess.LoadedEuroPerUsd(config);
-    public bool Enabled => configured && apiKey is not null && (creditAccess is null || creditAccess.Current is not null && creditStore is not null);
+    public bool Enabled => configured && apiKey is not null &&
+        (creditAccess is null || creditAccess.Current is { Model: not ReadingModelOption.LocalId } && creditStore is not null);
 
     public Task<JsonElement?> AskAsync(StoryTask task, string instruction, object input, int maxTokens,
         CancellationToken cancellationToken = default) =>
@@ -104,8 +106,20 @@ public sealed partial class OpenRouterClient(HttpClient http, IConfiguration con
             if (task == StoryTask.Image) throw new InvalidOperationException("Image generation uses the image provider.");
             var pair=expansion ? await GetExpansionRoutesAsync(timeout.Token,treatment) : null;
             if (expansion && pair==null) return null;
-            var settings = pair==null ? await models.GetAsync(task,timeout.Token)
-                : task==StoryTask.Prose ? pair.Writer : pair.Reviewer;
+            var readingModel = creditAccess?.Current?.Model;
+            ModelTaskSettings settings;
+            if (pair != null) settings = task == StoryTask.Prose ? pair.Writer : pair.Reviewer;
+            else if (readingModel != null)
+            {
+                // A passage study uses the general reasoning method. It shares
+                // the same reading scope and model as narration and review.
+                if (creditAccess?.Current?.ReadingId == null ||
+                    task is not (StoryTask.Prose or StoryTask.Reasoning or StoryTask.ActionSelection) ||
+                    (await ReadingRoutesAsync(timeout.Token)).FirstOrDefault(route => route.Model == readingModel) is not { } route)
+                    return null;
+                settings = route;
+            }
+            else settings = await models.GetAsync(task, timeout.Token);
             var inputJson = JsonSerializer.Serialize(input,JsonSerializerOptions.Web);
             var bytes = Encoding.UTF8.GetByteCount(inputJson);
             if (bytes > MaximumInputBytes || expansion && !inputJson.StartsWith('{')) return null;
@@ -132,6 +146,14 @@ public sealed partial class OpenRouterClient(HttpClient http, IConfiguration con
                 timeout.CancelAfter(left);
                 StoryMetrics.ProviderRoutes.Add(1,taskTag,new("tier",treatment ? "LiteraryTreatment" : "Expansion"));
                 return (await SendAsync(call,settings,ceiling,false,false,timeout.Token,capPrice:true)).Data;
+            }
+            if (readingModel != null)
+            {
+                // A selected model is fixed for this reading. Keep the task price
+                // ceiling and both spending limits without trying a substitute.
+                StoryMetrics.ProviderRoutes.Add(1,taskTag,new("tier","Reading"));
+                return (await SendAsync(call, settings, AdaptiveRouting.Prices.For(task), false, false,
+                    timeout.Token, capPrice: true)).Data;
             }
             if (Editorial is { Route:var specialist })
             {
@@ -171,7 +193,6 @@ public sealed partial class OpenRouterClient(HttpClient http, IConfiguration con
             {
                 var route = AdaptiveRouting.Choose(config,task,settings,inputJson,call.Bytes,call.Tokens,timeoutSeconds);
                 settings = route.Settings;
-                StoryMetrics.ProviderRoutes.Add(1,taskTag,new("tier",route.Tier));
                 // A fixed response is already available. Keep selection and
                 // review within two transport attempts for this exchange.
                 if (!call.BoundedReply)
@@ -186,11 +207,34 @@ public sealed partial class OpenRouterClient(HttpClient http, IConfiguration con
                     if(alternate!=null && !Fits(alternate))alternate=null;
                     if(fiction!=null && !Fits(fiction))fiction=null;
                 }
+                var tier=route.Tier;
+                if (story && !call.BoundedReply && alternate==null && fiction==null &&
+                    call.Authorization is {Model:null,UploadClaimToken:null} && FixedTextModel(settings) &&
+                    AdaptiveRouting.Competitor(config,task,route,call.Bytes,call.Tokens,timeoutSeconds) is {} option &&
+                    FixedTextModel(option.Route.Settings))
+                {
+                    var candidate=option.Route;
+                    int reduction=Reservation(call,option.Original)-Reservation(call,candidate.Prices);
+                    var left=TimeSpan.FromMilliseconds(candidate.DeadlineMs)-System.Diagnostics.Stopwatch.GetElapsedTime(started);
+                    if (left>TimeSpan.FromMilliseconds(candidate.ExpectedMs) &&
+                        AiExecutionUsage.PreferAutomatic(settings.Model,candidate.Settings.Model,option.Fast,reduction))
+                    {
+                        call=call with {AutomaticBase=settings};
+                        AiExecutionUsage.RateDifference(option.Original.Input-candidate.Prices.Input,
+                            option.Original.Output-candidate.Prices.Output);
+                        settings=candidate.Settings;
+                        prices=candidate.Prices;
+                        tier=option.Fast ? "Efficient" : "Quality";
+                        timeout.CancelAfter(left);
+                    }
+                }
+                StoryMetrics.ProviderRoutes.Add(1,taskTag,new("tier",tier));
             }
             else if (call.Authorization is null) timeout.CancelAfter(Timeout.InfiniteTimeSpan);
 
             if (alternate == null && fiction == null)
-                return (await SendAsync(call,settings,prices,false,WorldRepair,timeout.Token,capPrice:literary.HasValue || FocusedReview)).Data;
+                return (await SendAsync(call,settings,prices,false,WorldRepair,timeout.Token,
+                    capPrice:literary.HasValue || FocusedReview || call.AutomaticBase!=null)).Data;
 
             var deadline = TimeSpan.FromMilliseconds((alternate ?? fiction!).DeadlineMs);
             var remaining = deadline - System.Diagnostics.Stopwatch.GetElapsedTime(started);
@@ -247,6 +291,7 @@ public sealed partial class OpenRouterClient(HttpClient http, IConfiguration con
         bool BoundedReply=false)
     {
         public bool Expansion => ExpansionSchema.HasValue;
+        public ModelTaskSettings? AutomaticBase { get; init; }
     }
     private sealed record Attempt(JsonElement? Data,string? Failure=null);
     private int Reservation(Generation call,AdaptiveRouting.Prices prices) =>
@@ -268,6 +313,8 @@ public sealed partial class OpenRouterClient(HttpClient http, IConfiguration con
             ? new { max_price,allow_fallbacks=false,require_parameters=true,data_collection="deny",zdr=true }
             : capped ? new {max_price} : null;
         Guid? reservation = null;
+        Guid? requestKey=null;
+        JsonElement? reusable=null;
         int charged = 0;
         decimal? reported = null;
         string? generation = null;
@@ -275,7 +322,31 @@ public sealed partial class OpenRouterClient(HttpClient http, IConfiguration con
         {
             // The store enforces the cumulative maximum for this same operation
             // across both models and any earlier calls in the turn.
-            reservation = await creditStore!.ReserveAiCreditsAsync(auth,reserved,token)
+            // A learned promotion must not create another billable operation
+            // when the same automatic request is retried after a model update.
+            if (creditStore is IHostedRequestStore durable && creditAccess?.HostedIdentity(auth,new
+                {call.Task,call.Endpoint,model=call.AutomaticBase?.Model ?? model,
+                 effort=call.AutomaticBase==null ? effort : Value(call.AutomaticBase.ReasoningEffort),
+                 call.System,call.Input,call.Tokens,call.Format,call.Temperature}) is Guid key)
+            {
+                var decision=await durable.ReserveHostedOnceAsync(auth,key,reserved,token);
+                StoryMetrics.ReceiptEvents.Add(1,new KeyValuePair<string,object?>("outcome",decision.ToString()));
+                if (decision==HostedReservationStatus.AlreadyRecorded)
+                {
+                    if (creditAccess.ReplayHosted(key) is {} prior)
+                    {
+                        activity?.SetTag("outcome","replayed");
+                        AiExecutionUsage.Replayed();
+                        AiExecutionUsage.Record(null,null,0);
+                        return new(prior);
+                    }
+                    throw new AiCreditsException("This model request has already been recorded. No second request was sent.");
+                }
+                if (decision!=HostedReservationStatus.Reserved)
+                    throw new AiCreditsException("This request exceeds your available AI credits or the approved spending limit.");
+                reservation=requestKey=key;
+            }
+            else reservation = await creditStore!.ReserveAiCreditsAsync(auth,reserved,token)
                 ?? throw new AiCreditsException("This request exceeds your available AI credits or the approved spending limit.");
         }
         var dispatched=false;
@@ -294,6 +365,7 @@ public sealed partial class OpenRouterClient(HttpClient http, IConfiguration con
             {
                 active.ThrowIfCancellationRequested();
                 dispatched = true;
+                if (FixedTextModel(settings)) AiExecutionUsage.Dispatched(model);
                 using var request = new HttpRequestMessage(HttpMethod.Post,call.Endpoint);
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer",apiKey);
                 request.Content = JsonContent.Create(new
@@ -379,7 +451,8 @@ public sealed partial class OpenRouterClient(HttpClient http, IConfiguration con
             if (payload.RootElement.ValueKind != JsonValueKind.Object) return invalid;
             if (call.ExpansionSchema is {} expected && !ExpansionShape(call.Task,expected,payload.RootElement)) return invalid;
             activity?.SetTag("outcome", "usable");
-            return new(payload.RootElement.Clone());
+            reusable=payload.RootElement.Clone();
+            return new(reusable);
         }
         catch (Exception ex)
         {
@@ -400,6 +473,8 @@ public sealed partial class OpenRouterClient(HttpClient http, IConfiguration con
             if (reservation is Guid held)
             {
                 await creditStore!.SettleAiCreditsAsync(held,charged,generation,reported);
+                if (requestKey==held && reusable is {} result) creditAccess!.RememberHosted(held,result);
+                if (dispatched) AiExecutionUsage.Record(null, null, charged);
                 activity?.SetTag("chargedCents", charged);
             }
         }

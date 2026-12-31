@@ -58,7 +58,7 @@
         @foreach (var (index, person) in browser.Matches.Index())
         {
             var selected = Target == person.Id;
-            <button type="button" class="reader-contact" @key="person.Id" disabled="@Busy"
+            <button type="button" class="reader-contact numa-choice" @key="person.Id" disabled="@Busy"
                     aria-label="@($"{Verb(person)} {ReaderName.Display(person.Name)}")" aria-describedby="@($"contact-methods-{index}")"
                     aria-pressed="@(selected ? "true" : "false")" aria-controls="prompt-mode custom-action"
                     @onclick="() => TargetChanged.InvokeAsync(selected ? string.Empty : person.Id)">
@@ -85,10 +85,6 @@
         <select id="prompt-mode" value="@Target" disabled="@Busy"
                 @onchange="e => TargetChanged.InvokeAsync(e.Value?.ToString() ?? string.Empty)">
             <option value="">Write your own action</option>
-            @if (View.CanChangeEnvironment)
-            {
-                <option value="@EnvironmentPrompt.Target">Change environment</option>
-            }
             @foreach (var person in Conversing || Target.Length > 0 ? View.Contacts : browser.Matches)
             {
                 <option value="@person.Id">@Verb(person) @ReaderName.Display(person.Name)</option>

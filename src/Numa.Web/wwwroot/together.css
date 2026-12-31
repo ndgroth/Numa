@@ -51,6 +51,14 @@
 }
 .pair-cast .desk-note { margin-block: .6rem 1rem; }
 .pair-cast > .button { margin: .2rem .35rem .2rem 0; }
+.shared-coordination { overflow-wrap: anywhere; }
+.shared-coordination label {
+    display: grid;
+    gap: .35rem;
+    margin-block: .8rem;
+    grid-template-columns: minmax(0, 1fr);
+}
+.shared-coordination :is(input, select, button) { min-width: 0; max-width: 100%; }
 .pair-reading .pair-progress {
     display: flex;
     flex-wrap: wrap;

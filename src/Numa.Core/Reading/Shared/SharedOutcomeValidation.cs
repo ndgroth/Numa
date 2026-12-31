@@ -80,6 +80,11 @@ internal static class SharedOutcomeValidation
             }
             var branches = new Dictionary<Branch, int>();
             var versions = new Dictionary<int, int>();
+            // In v3 two routes can reach the same page but have different
+            // witnessed consequences. Only actually changed, visible facts
+            // count. A private flag or a repeated no-op is still insufficient.
+            var observations = new Dictionary<(int Continuation,string Receipt),int>();
+            var wording = new Dictionary<(int Seat,string Text),char>();
             var sharedDecision = false;
             foreach (var facts in arrivals[index])
             {
@@ -95,11 +100,35 @@ internal static class SharedOutcomeValidation
                 {
                     if (memo.TryGetValue((seat, candidates), out var cached)) return cached;
                     CountState();
-                    var rule = decision.Rules[BitOperations.TrailingZeroCount(candidates)];
+                    var indexOfRule = BitOperations.TrailingZeroCount(candidates);
+                    var rule = decision.Rules[indexOfRule];
                     int result;
                     if (rule.LastSeat < seat)
                     {
-                        result = continuations[rule.To][rule.Apply(facts)];
+                        var after = rule.Apply(facts);
+                        result = continuations[rule.To][after];
+                        if (story.Version==3 && after!=facts &&
+                            story.Sections[index].Rules![indexOfRule].Observations is { Length:>0 } lines)
+                        {
+                            // At most 48 rules with 48 lines each. Intern each
+                            // displayed line once rather than copying all prose
+                            // for every combination in the bounded state graph.
+                            var shown = new List<char>();
+                            foreach (var line in lines)
+                            {
+                                if (((after^facts)&bits[line.Fact])==0) continue;
+                                var key=(line.Seat,line.Text);
+                                if (!wording.TryGetValue(key,out char code))
+                                    wording[key]=code=checked((char)(wording.Count+1));
+                                shown.Add(code);
+                            }
+                            if (shown.Count>0)
+                            {
+                                var key=(result,new string(shown.ToArray()));
+                                if (!observations.TryGetValue(key,out result))
+                                    observations[key]=result=nextIdentity++;
+                            }
+                        }
                     }
                     else
                     {

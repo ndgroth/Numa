@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Numa.Core/Numa.Core.csproj" />
+    <InternalsVisibleTo Include="Numa.Application" />
+    <InternalsVisibleTo Include="Numa.Checks" />
+    <InternalsVisibleTo Include="Numa.BookProcessing" />
+    <InternalsVisibleTo Include="Numa.Inference" />
+    <InternalsVisibleTo Include="Numa.Training" />
+    <InternalsVisibleTo Include="Numa.Learning" />
+  </ItemGroup>
+</Project>

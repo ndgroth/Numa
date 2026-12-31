@@ -18,11 +18,7 @@ From the Numa directory, select a fresh edition number greater than the original
 
 The [interaction pass](../src/Numa.BookProcessing/Editions/EditionReanalysis.Interactions.cs) examines the actual choice graph. It can connect two entrances to the same letter, an exact transcription, a private photograph and a later delivery to an identified recipient. It also checks for explicit purposes, verbal responses and time-limited offers. When a label says a resource is available for now, the candidate can require confirmation after a wait. The report marks inferred bindings and lists potential witness observations for review.
 
-An optional fourth argument supplies an [authored proposal file](../../NumaData/books/gold-rush/adaptations/2.5.4-format22.json). The book ID, edition and both source digests must match. These proposals can add local choices, reasons for a choice and private plans. They are separate from automatic interpretation. The following commands use an unused candidate edition number.
-
-```powershell
-dotnet run -c Release --project src/Numa.Author -- reanalyse ../NumaData/books/the-last-beacon/1.2.1 2.2.1
-```
+An optional fourth argument supplies an [authored proposal file](../../NumaData/books/gold-rush/adaptations/2.5.4-format22.json). The book ID, edition and both source digests must match. These proposals can add local choices, reasons for a choice and private plans. They are separate from automatic interpretation. Choose an unused candidate edition number.
 
 In the Nika candidate, revisit the gate after working the latch in Graham's sight. Try the optional wage account after the lesson, then switch to Graham. At the library table, photograph the letter and recall it. At the globe, send the photograph and delete the local copy. In the alternate motel opening, wait and check for a ride again.
 
@@ -34,14 +30,9 @@ The [paired virtual reader](../src/Numa.BookProcessing/Playtesting/VirtualReader
 
 Supported measures include `place`, `time`, `facts`, `choices`, `menu`, `passage`, `inventory`, `knowledge`, `attitudes`, `claims`, `recall`, `messages`, `predictions` and `motives`. The output gives categories and outcomes. Add a new JSON filename as the last argument to save a report.
 
-Version 2 proposal files select format 17 and can attach `replies` to an added local choice. Each reply needs the added choice's ID as its trigger. The following examples use the staged source versions above and fresh destination numbers.
+Version 2 proposal files select format 17 and can attach `replies` to an added local choice. Each reply needs the added choice's ID as its trigger. Use a fresh destination number for each staging run.
 
-```powershell
-dotnet run -c Release --project src/Numa.Author -- reanalyse ../NumaData/local/edition-upgrades/the-last-beacon/2.2.1 2.3.0 ../NumaData/books/the-last-beacon/adaptations/2.2.1-interactions.json
-dotnet run -c Release --project src/Numa.Author -- compare ../NumaData/local/edition-upgrades/the-last-beacon/2.3.0 ../NumaData/books/the-last-beacon/adaptations/2.3.0-comparisons.json
-```
-
-In Nika, work the latch yourself. Try the rail with one hand and then indicate the rubbed paint or change your grip. On the kitchen steps, draft and send a question. Return to the gate and follow Graham on the drive. He can read the message, ignore it or answer after understanding it. After his reply, return to Max and wait one minute for delivery. In The Last Beacon, help Bea, write a note at the counter, leave it and follow Bea. Wait one minute and open the note.
+In Nika, work the latch yourself. Try the rail with one hand and then indicate the rubbed paint or change your grip. On the kitchen steps, draft and send a question. Return to the gate and follow Graham on the drive. He can read the message, ignore it or answer after understanding it. After his reply, return to Max and wait one minute for delivery.
 
 ## Finding contradictions
 
@@ -49,12 +40,7 @@ The [interaction search](../src/Numa.BookProcessing/Playtesting/VirtualReaders/V
 
 The report contains the first failure or a representative long path, with stable inputs and receipts. Replay checks the edition digest. Checks include conflicting commitments, abandoned drafts, inaccessible carriers, stale knowledge, duplicate evidence and partial speech. For older packages that describe access only in prose, a limited English label check can also flag simultaneous return and inspection choices for the same object. Passing this bounded search does not establish that every branch is consistent.
 
-```powershell
-dotnet run -c Release --project src/Numa.Author -- discover ../NumaData/local/edition-upgrades/the-last-beacon/2.3.0 local/old-tin.json
-dotnet run -c Release --project src/Numa.Author -- replay ../NumaData/local/edition-upgrades/the-last-beacon/2.3.0 interactions local/old-tin.json
-```
-
-In the older edition the first command reports a contradiction at the landing. The second reproduces it. The [regression](../tests/Numa.Checks/Core/Memory/HistoryDiscoveryChecks.cs) also reconstructs this failure from source files on a clean checkout.
+Use `discover` with an edition folder and a new report path. Use `replay` with the same folder, the recorded route ID and that report.
 
 ### Staging the format 18 editions
 
@@ -62,14 +48,7 @@ Version 3 proposals preserve exact source digests and can add a timed route betw
 
 Use fresh destination versions when these candidates already exist. The offline checks work directly on the staged folders.
 
-```powershell
-dotnet run -c Release --project src/Numa.Author -- reanalyse ../NumaData/books/the-last-beacon/1.2.1 2.4.0 ../NumaData/books/the-last-beacon/adaptations/1.2.1-interactions.json
-dotnet run -c Release --project src/Numa.Author -- compare ../NumaData/local/edition-upgrades/the-last-beacon/2.4.0 ../NumaData/books/the-last-beacon/adaptations/2.4.0-comparisons.json
-```
-
 In Nika, work the latch yourself and test the weight. Answer the question aloud or demonstrate the problem. Offer to hold the gate and decide whether to follow through. Back on the steps, send the question and wait six minutes. The recipient can answer while the reader stays with Max.
-
-In The Last Beacon, have Bea put her answer inside the tin. Either decision about the separate envelope lets Kit return to the ticket counter. Check the tin before unfolding the reply. The original route to the envelope ending still requires Bea to leave it.
 
 ## Testing variations in format 19
 
@@ -86,14 +65,9 @@ The [variation runner](../src/Numa.BookProcessing/Playtesting/VirtualReaders/Vir
 
 Each variation starts from a separate saved copy. Private test inputs are reconstructed by the runner. Reports store a check name and a receipt. On a failure, the runner repeatedly removes one command and replays the route. It keeps a removal only when the same error still occurs in the same scene. This yields a route with no individually removable command. A different route could be shorter.
 
-Version 4 proposals select format 19. They can add an addressed follow-up conversation alongside an action's replies. The following commands build fresh candidates from the original packages. Use new version numbers and report paths if those destinations already exist.
+Version 4 proposals select format 19. They can add an addressed follow-up conversation alongside an action's replies. Use new version numbers and report paths for each run.
 
-```powershell
-dotnet run -c Release --project src/Numa.Author -- reanalyse ../NumaData/books/the-last-beacon/1.2.1 2.5.0 ../NumaData/books/the-last-beacon/adaptations/1.2.1-format19.json
-dotnet run -c Release --project src/Numa.Author -- compare ../NumaData/local/edition-upgrades/the-last-beacon/2.5.0 ../NumaData/books/the-last-beacon/adaptations/2.5.0-comparisons.json
-```
-
-In Nika, try the latch yourself, then test the rail with one hand. Answer “The second one” or combine an answer with “When will you fix it?” In a separate branch, ask about the mark on the post, then ask “How do you know?” On the kitchen steps, send the gate question and try “Keep working until Graham replies.” In The Last Beacon, visit the landing and ask “How can I inspect the lunch tin?” Confirm the return journey before checking what is inside.
+In Nika, try the latch yourself, then test the rail with one hand. Answer “The second one” or combine an answer with “When will you fix it?” In a separate branch, ask about the mark on the post, then ask “How do you know?” On the kitchen steps, send the gate question and try “Keep working until Graham replies.”
 
 ## Checking consequences in format 20
 
@@ -111,18 +85,11 @@ The [consequence checks](../src/Numa.BookProcessing/Playtesting/VirtualReaders/V
 
 These are bounded editorial checks. Identical replies can be intentional and a long-standing assignment can be legitimate. The report explains each finding and saves a reduced path that can be replayed against the same edition. A missing opportunity in the search provides no evidence about the unvisited scenes. Paired comparisons also accept `work`, `deductions` and `agreements`.
 
-Version 5 proposals add `reasoning` with local evidence, impressions and deductions. An `approaches` entry can separate a previously guarded trip into a neutral journey and a local inspection. The verifier checks that the original ID and label still identify the trip and that the inspection retains the exact original guard, successful passage and destination. In The Last Beacon, either decision by Bea lets Kit return. “Look under the tin” reveals the envelope when it is present. Opening the lid checks a separate ticket.
+Version 5 proposals add `reasoning` with local evidence, impressions and deductions. An `approaches` entry can separate a previously guarded trip into a neutral journey and a local inspection. The verifier checks that the original ID and label still identify the trip and that the inspection retains the exact original guard, successful passage and destination.
 
 Use fresh destination versions and report filenames when rerunning these commands.
 
-```powershell
-dotnet run -c Release --project src/Numa.Author -- reanalyse ../NumaData/books/the-last-beacon/1.2.1 2.6.0 ../NumaData/books/the-last-beacon/adaptations/1.2.1-format20.json
-dotnet run -c Release --project src/Numa.Author -- compare ../NumaData/local/edition-upgrades/the-last-beacon/2.6.0 ../NumaData/books/the-last-beacon/adaptations/2.6.0-comparisons.json
-dotnet run -c Release --project src/Numa.Author -- discover ../NumaData/local/edition-upgrades/the-last-beacon/2.6.0 local/tin-search.json
-dotnet run -c Release --project src/Numa.Author -- replay ../NumaData/local/edition-upgrades/the-last-beacon/2.6.0 interactions local/tin-search.json
-```
-
-In Nika, ask about the mark on the post, then compare it with the catch to verify the gardener's statement. On the steps, draft the question and fork before revising it. Compare the two replies and the shared commitment. In The Last Beacon, ask about the tin, read the fare time and stamping instructions, and check the harbour log. Compare the till clock with the radio, then examine the landing print and check the camera clock.
+In Nika, ask about the mark on the post, then compare it with the catch to verify the gardener's statement. On the steps, draft the question and fork before revising it. Compare the two replies and the shared commitment.
 
 ## Checking connected decisions in format 21
 
@@ -146,14 +113,10 @@ The following examples use the original source editions. Choose new version numb
 
 ```powershell
 dotnet run -c Release --project src/Numa.Author -- reanalyse ../NumaData/local/gold-audio/2.5.4 2.7.1 ../NumaData/books/gold-rush/adaptations/2.5.4-format21.json
-dotnet run -c Release --project src/Numa.Author -- reanalyse ../NumaData/books/the-last-beacon/1.2.1 2.7.0 ../NumaData/books/the-last-beacon/adaptations/1.2.1-format21.json
-dotnet run -c Release --project src/Numa.Author -- compare ../NumaData/local/edition-upgrades/the-last-beacon/2.7.0 ../NumaData/books/the-last-beacon/adaptations/2.7.0-comparisons.json
-dotnet run -c Release --project src/Numa.Author -- discover ../NumaData/local/edition-upgrades/the-last-beacon/2.7.0 local/harbour-search.json
-dotnet run -c Release --project src/Numa.Author -- replay ../NumaData/local/edition-upgrades/the-last-beacon/2.7.0 interactions local/harbour-search.json
 dotnet run -c Release --project tests/Numa.Checks -- --check-connected ../NumaData/local/edition-upgrades
 ```
 
-In Nika, count the paid days in the hall. At the gate, inspect the catch, leave it ajar, then ask why the answer changed. Try promising to hold the gate before returning to the steps and compare the time available before and after a delay. In The Last Beacon, check when the ticket was stamped, send the original time, check the clock and send a correction. Follow Bea and read the slips in both orders. The decision to copy an earlier time stays in the journal even when the form can be amended.
+In Nika, count the paid days in the hall. At the gate, inspect the catch, leave it ajar, then ask why the answer changed. Try promising to hold the gate before returning to the steps and compare the time available before and after a delay.
 
 ## Comparing the consequences of matched choices
 
@@ -180,15 +143,13 @@ The second search is bounded to 2,048 preview commands, 320 steps per route and 
 
 ```powershell
 dotnet run -c Release --project src/Numa.Author -- enrich ../NumaData/local/gold-audio/2.5.4 2.9.0 ../NumaData/books/gold-rush/adaptations/2.5.4-format23.json
-dotnet run -c Release --project src/Numa.Author -- enrich ../NumaData/books/the-last-beacon/1.2.1 2.9.0 ../NumaData/books/the-last-beacon/adaptations/1.2.1-format23.json
 dotnet run -c Release --project tests/Numa.Checks -- --format23
 dotnet run -c Release --project tests/Numa.Checks -- --check-histories ../NumaData/local/edition-upgrades
 dotnet run -c Release --project tests/Numa.Checks -- --check-candidate ../NumaData/local/edition-upgrades/gold-rush/2.9.0
 dotnet run -c Release --project src/Numa.Author -- compare ../NumaData/local/edition-upgrades/gold-rush/2.9.0 ../NumaData/books/gold-rush/adaptations/2.9.0-comparisons.json
-dotnet run -c Release --project src/Numa.Author -- compare ../NumaData/local/edition-upgrades/the-last-beacon/2.9.0 ../NumaData/books/the-last-beacon/adaptations/2.9.0-comparisons.json
 ```
 
-In Nika, read the schedule before budgeting for five to seven paid days. Ask Graham to measure the gate, wait six minutes, then try the rail again. Compare the revised finish with a reading where the rail stayed still. In The Last Beacon, check when a fare is stamped, read the service strip on the till, and ask “Did the ferry leave before 08:10?” Compare the answer after checking the radio. In a separate reading ask Bea to omit Kit's name, agree to the request as Bea and decide how to file the report. Check which evidence changes Kit's trust.
+In Nika, read the schedule before budgeting for five to seven paid days. Ask Graham to measure the gate, wait six minutes, then try the rail again. Compare the revised finish with a reading where the rail stayed still.
 
 ## Automatic chapter review in format 22
 
@@ -202,15 +163,11 @@ Use fresh destination versions and report paths on subsequent runs.
 
 ```powershell
 dotnet run -c Release --project src/Numa.Author -- enrich ../NumaData/local/gold-audio/2.5.4 2.8.1 ../NumaData/books/gold-rush/adaptations/2.5.4-format22.json
-dotnet run -c Release --project src/Numa.Author -- enrich ../NumaData/books/the-last-beacon/1.2.1 2.8.0 ../NumaData/books/the-last-beacon/adaptations/1.2.1-format22.json
 dotnet run -c Release --project tests/Numa.Checks -- --format22
 dotnet run -c Release --project tests/Numa.Checks -- --check-extended ../NumaData/local/edition-upgrades
-dotnet run -c Release --project src/Numa.Author -- compare ../NumaData/local/edition-upgrades/the-last-beacon/2.8.0 ../NumaData/books/the-last-beacon/adaptations/2.8.0-comparisons.json
 ```
 
 In Nika, work out a week's wages in the hall. Copy the sentence in the library and ask whether the two copies are independent. Check the notebook at the cabinet and ask about weekly pay again. In another reading, try the latch, ask Graham to measure the gate, wait two minutes for him to start, then compare four minutes of progress with the finished measurement six minutes later.
-
-In The Last Beacon, check the ticket and the clock. Show Bea only the clock evidence, then try the photograph before and after verifying the camera clock. In a separate fork send a carbon copy, follow Bea and return her reading of the figures. Keep the letter, go back for the tin and open the reply. Clarify the number, then follow Bea again. Confirm her understanding by sending and reading a clean copy. Compare two runs in which she does or does not enter the mistaken time before the clarification.
 
 ## What becomes playable
 
@@ -238,10 +195,8 @@ On 13 December 2026 the following independent 2.1.0 editions were staged. The fu
 | Source | Enriched scenes | Citations | Candidate paths | Commands |
 | --- | ---: | ---: | ---: | ---: |
 | Nika 1.10.3 | 10 | 11 | 17 | 345 |
-| The Last Beacon 1.1.0 | 1 | 1 | 13 | 47 |
 | Tom Sawyer 1.3.0 | 51 | 62 | 15 | 189 |
-| War and Peace 1.3.0 | 152 | 173 | 13 | 512 |
 | Four single-scene catalogue samples | 0 | 0 | 8 | 0 |
-| **Total** | **214** | **247** | **66** | **1,093** |
+| **Total shown** | **61** | **73** | **40** | **534** |
 
-All 247 evidence spans and 259 image digests were verified against the source editions. The 1,715 existing scenes retained their passages and authored actions. Results include three witnessed associations, six timed routes, one contextual item principle, 145 recollections, 21 impressions, ten perceptions, 56 sensory requirements, four existing-item prerequisites and one local physical limitation. None of these editions supplied all the numeric fields for an automatic body profile. No numeric profiles or attitude changes were guessed. Coverage is a count of the bindings supported by this pass. It does not establish that every meaningful passage has been understood.
+The verifier checked the evidence spans and image digests against the source editions. None of these editions supplied all the numeric fields for an automatic body profile. No numeric profiles or attitude changes were guessed. Coverage is a count of the bindings supported by this pass. It does not establish that every meaningful passage has been understood.

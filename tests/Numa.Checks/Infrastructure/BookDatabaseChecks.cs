@@ -180,26 +180,36 @@ internal static class BookDatabaseChecks
         new StbImageWriteSharp.ImageWriter().WriteJpg(new byte[3], 1, 1, StbImageWriteSharp.ColorComponents.RedGreenBlue, jpeg, 90);
         var poster = jpeg.ToArray();
         var clip = "....ftypisom"u8.ToArray();
+        var subtitles = "WEBVTT\n\n00:00:00.250 --> 00:00:02.500\nAll aboard."u8.ToArray();
         var posterHash = Convert.ToHexString(SHA256.HashData(poster));
         var clipHash = Convert.ToHexString(SHA256.HashData(clip));
+        var subtitleHash = Convert.ToHexString(SHA256.HashData(subtitles));
         await File.WriteAllBytesAsync(Path.Combine(media, "scene-7.jpg"), poster);
         await File.WriteAllBytesAsync(Path.Combine(media, "scene-7.mp4"), clip);
-        Task SaveSequenceAsync(string? videoHash) => File.WriteAllBytesAsync(Path.Combine(media, TeaserSequence.Manifest),
-            JsonSerializer.SerializeToUtf8Bytes(new TeaserSequence(1, id, [new(7, "Departure", posterHash, videoHash)]),
+        await File.WriteAllBytesAsync(Path.Combine(media, "subtitles.vtt"), subtitles);
+        Task SaveSequenceAsync(string? videoHash, TeaserIntro? intro = null) =>
+            File.WriteAllBytesAsync(Path.Combine(media, TeaserSequence.Manifest), JsonSerializer.SerializeToUtf8Bytes(
+                new TeaserSequence(intro == null ? 1 : 2, id, [new(7, "Departure", posterHash, videoHash)]) { Intro = intro },
                 JsonSerializerOptions.Web));
 
-        await SaveSequenceAsync(clipHash);
+        await SaveSequenceAsync(clipHash, new TeaserIntro(SubtitlesSha256: subtitleHash));
         var reviewed = BookCatalog.LoadEditionFolder(folder).Edition;
         var fingerprint = reviewed.PublicationFingerprint();
         await database.PublishEditionAsync(folder, fingerprint);
         var catalog = new BookCatalog();
         catalog.Replace(await database.LoadTitleAsync(id));
         var live = catalog.Current(id);
-        Check.That(live.Teaser is { Version: 2 } && live.TeaserSlides is [{ Text: "Departure", VideoUrl: not null }] &&
+        Check.That(live.Teaser is { Version: 3 } && live.TeaserSlides is [{ Text: "Departure", VideoUrl: not null,
+                Intro: { VoiceoverUrl: null, ScoreUrl: null, SubtitlesUrl: not null } }] &&
             live.TeaserSlides.SequenceEqual(reviewed.TeaserSlides) && live.PublicationFingerprint() == fingerprint &&
             (await database.EditionTeaserMediaAsync(id, edition, 7, posterHash, false, default))?.SequenceEqual(poster) == true &&
             (await database.EditionTeaserMediaAsync(id, edition, 7, clipHash, true, default))?.SequenceEqual(clip) == true,
             "a listed package projects its reviewed poster and clip from PostgreSQL");
+        Check.That((await database.EditionTeaserTrackAsync(id, edition, "subtitles.vtt", subtitleHash, default))
+                ?.SequenceEqual(subtitles) == true &&
+            await database.EditionTeaserTrackAsync(id, edition, "subtitles.vtt", clipHash, default) is null &&
+            await database.EditionTeaserTrackAsync(id, edition, "scene-7.mp4", clipHash, default) is null,
+            "only a declared intro track with a matching digest can be served");
         var reading = PreviewNavigation.Open(live, live.StartReading(null));
         await database.WriteAsync(owner, live, reading, null);
 
@@ -214,10 +224,11 @@ internal static class BookDatabaseChecks
             "a rejected publication preserves the previous clip");
         await database.PublishEditionAsync(folder, revised.PublicationFingerprint(), edition, live.Digest);
         catalog.Replace(await database.LoadTitleAsync(id));
-        Check.That(catalog.Current(id).TeaserSlides is [{ VideoUrl: null }] &&
+        Check.That(catalog.Current(id).TeaserSlides is [{ VideoUrl: null, Intro: null }] &&
             await database.EditionTeaserMediaAsync(id, edition, 7, clipHash, true, default) is null &&
+            await database.EditionTeaserTrackAsync(id, edition, "subtitles.vtt", subtitleHash, default) is null &&
             (await database.GetAsync(owner, reading.State.Id)).Save.EditionDigest == live.Digest,
-            "same-edition replacement retires the undeclared clip and keeps the reading");
+            "same-edition replacement retires undeclared film and subtitle media and keeps the reading");
 
         var mirror = Path.Combine(Path.GetDirectoryName(folder)!, "development");
         var config = new ConfigurationManager { ["Numa:Data:Path"] = mirror };

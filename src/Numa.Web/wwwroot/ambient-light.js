@@ -334,6 +334,7 @@ class AmbientLight extends HTMLElement {
         for (const [i, name] of ["wall", "window", "page"].entries()) {
             this.style.setProperty("--ambient-" + name, "rgb(" + stops[i].map(Math.round).join(" ") + ")");
         }
+        if (!this.shared) this.room.style.setProperty("--footer-light", this.style.getPropertyValue("--ambient-page"));
     }
 }
 customElements.define("numa-lighting", AmbientLight);

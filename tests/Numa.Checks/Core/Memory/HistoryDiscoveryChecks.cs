@@ -2,7 +2,6 @@ using Numa.Core;
 using Numa.BookStudio;
 using Numa.Web.Services;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 
 namespace Numa.Checks;
 
@@ -23,31 +22,8 @@ internal static class HistoryDiscoveryChecks
 
     internal static async Task RunAsync()
     {
-        var root = Path.Combine(Program.FindBooks(),"the-last-beacon");
-        string path = Path.Combine(root,"1.2.1");
-        JsonObject Book() => JsonNode.Parse(File.ReadAllBytes(Path.Combine(path,"book.json")))!.AsObject();
-        StoryPackage Package(JsonObject data) => StoryPackage.Load(JsonSerializer.SerializeToUtf8Bytes(data),
-            File.ReadAllBytes(Path.Combine(path,"world.json")),Directory.GetFiles(Path.Combine(path,"world"),"*.json")
-                .Select(file => (Path.GetFileName(file),File.ReadAllBytes(file))).ToArray());
-        static JsonArray Choices(JsonObject data,string scene) =>
-            data["scenes"]!.AsArray().Single(s => s!["id"]!.ToString() == scene)!["actions"]!.AsArray();
-
-        // Start with the actual old proposals, with no route or test commands
-        // supplied to the explorer. Reproduce the failure on a fresh package.
-        var old = Book();
-        old["formatVersion"] = 17;
-        var legacy = JsonNode.Parse(File.ReadAllBytes(Path.Combine(root,"adaptations","2.2.1-interactions.json")))!;
-        foreach (var addition in legacy["choices"]!.AsArray())
-            Choices(old,addition!["scene"]!.ToString()).Add(addition["action"]!.DeepClone());
-        var report = await VirtualReaders.DiscoverAsync(Package(old));
-        var first = report.Paths.Single();
-        Check.That(first.Failure is { Code:"contradiction", SceneId:"landing" } &&
-            (await VirtualReaders.ReplayAsync(Package(old),report,first.Id)).Failure == first.Failure,
-            "An independent search and replay rediscover the inaccessible tin on the earlier branch.");
-
-        var data = Book();
-        data["formatVersion"] = 18;
-        void Add(StoryAction action) => Choices(data,"counter").Add(JsonSerializer.SerializeToNode(action,JsonSerializerOptions.Web));
+        var data=ExperienceChecks.Mail(18);
+        void Add(StoryAction action) => data.Scenes[0].Actions.Add(action);
         const string topic = "window latch";
         Add(new() { Id="inspect-window", Label="Check the window latch", Passage="The latch is closed.",
             Account=new("protagonist",topic,"The latch is closed.","observed") { ValidForMinutes=2 } });
@@ -59,11 +35,11 @@ internal static class HistoryDiscoveryChecks
             KnowledgeRequires=new(topic,"changed") });
         Add(new() { Id="doubt-check", Label="Reconsider the old check", Passage="I need a fresh look.",
             KnowledgeRequires=new(topic,"stale") });
-        var package = Package(data);
-        var book = new PublishedBook(package.Book,package.Guide,"check",new Dictionary<string,string>());
-        var opening = PreviewNavigation.Open(book,package.StartReading());
-        var fresh = Reload(await Follow(book,opening,"give-time","inspect-window"));
-        var changed = Reload(await Follow(book,fresh,"open-window"));
+        var book=ProviderAccountingChecks.CreateCatalog(JsonSerializer.SerializeToUtf8Bytes(data,JsonSerializerOptions.Web))
+            .Latest.Single();
+        var opening=PreviewNavigation.Open(book,book.StartReading(null));
+        var fresh=Reload(await Follow(book,opening,"Check the window latch"));
+        var changed = Reload(await Follow(book,fresh,"Open the window"));
         Check.That(Offered(book,fresh,"use-check") && !Offered(book,fresh,"notice-change") &&
             Offered(book,changed,"notice-change") && !Offered(book,changed,"use-check") &&
             CharacterRecall.Assess(book.Book,changed.State,topic).Kind == RecollectionKind.Direct,
@@ -75,13 +51,13 @@ internal static class HistoryDiscoveryChecks
             "An expired observation is dated, cannot gate a current action and cannot corroborate it.");
         var tomorrow = await Follow(book,changed,"wait 24 hours");
         var history = CharacterRecall.Assess(book.Book,tomorrow.State,topic + " yesterday");
-        var other = await Follow(book,tomorrow,"follow-bea");
+        var other = await Follow(book,tomorrow,"Visit office");
         Check.That(history.Kind == RecollectionKind.Historical && history.Evidence.Count == 2 &&
             history.Evidence[0].Contains("closed") && history.Evidence[1].Contains("open") &&
             CharacterRecall.Assess(book.Book,other.State,topic + " yesterday").Kind == RecollectionKind.Unknown &&
-            Offered(book,await Follow(book,expired,"inspect-window"),"use-check"),
+            Offered(book,await Follow(book,expired,"Check the window latch"),"use-check"),
             "A dated question retrieves both observations in sequence for the correct observer only.");
-        Console.WriteLine("Passed dated knowledge, changed observations, private recall and automatic discovery with replay.");
+        Console.WriteLine("Passed dated knowledge, changed observations and private recall after reload.");
     }
 
     internal static async Task CandidateAsync(PublishedBook gold)

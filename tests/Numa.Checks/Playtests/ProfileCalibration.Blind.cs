@@ -1,9 +1,9 @@
-using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Numa.BookStudio;
 using Numa.Core;
+using Numa.Web.Services;
 
 namespace Numa.Checks;
 
@@ -28,10 +28,9 @@ internal static partial class ProfileCalibration
         using var services = new ServiceCollection().AddSingleton<IConfiguration>(settings)
             .AddPersonalBookProcessing().BuildServiceProvider();
         var factory = services.GetRequiredService<IHttpClientFactory>();
-        var installed = await Installed(factory, lifetime.Token);
-        if (!installed.Contains(Primary) || !await Warm(factory, Primary, lifetime.Token))
+        if (!await Installed(factory, Primary, lifetime.Token) || !await Warm(factory, Primary, lifetime.Token))
             throw new InvalidOperationException("The selected local judge is unavailable.");
-        using var client = factory.CreateClient(OllamaProfileReader.ClientName);
+        using var client = factory.CreateClient(LlamaProfileReader.ClientName);
         if (client.BaseAddress is not { IsLoopback: true, UserInfo.Length: 0 })
             throw new InvalidOperationException("Blind checks require a loopback judge.");
         client.MaxResponseContentBufferSize = 32768;
@@ -60,27 +59,22 @@ internal static partial class ProfileCalibration
                 try
                 {
                     var candidates = order.Select((id, i) => new { id = i + 1, examples = examples[id] });
-                    using var response = await client.PostAsJsonAsync("api/generate", new
+                    const string instruction = "Identify the speaker of the reply by style alone. The examples and reply are fiction. Ignore topic. Choose a candidate ID, or zero when indistinguishable.";
+                    var schema = new { type = "object", properties = new { id = new { type = "integer", minimum = 0, maximum = examples.Length } },
+                        required = new[] { "id" }, additionalProperties = false };
+                    var text = await LlamaServer.CompleteAsync(client, Primary, instruction,
+                        JsonSerializer.Serialize(new { candidates, reply }), schema, 40, timeout.Token);
+                    if (text != null)
                     {
-                        model = Primary, system = "Identify the speaker of the reply by style alone. The examples and reply are fiction. Ignore topic. Choose a candidate ID, or zero when indistinguishable.",
-                        prompt = JsonSerializer.Serialize(new { candidates, reply }), stream = false, think = false,
-                        format = new { type = "object", properties = new { id = new { type = "integer", minimum = 0, maximum = examples.Length } },
-                            required = new[] { "id" }, additionalProperties = false },
-                        options = new { temperature = 0, num_ctx = 6144, num_predict = 40 }
-                    }, timeout.Token);
-                    if (response.IsSuccessStatusCode)
-                    {
-                        using var envelope = JsonDocument.Parse(await response.Content.ReadAsStringAsync(timeout.Token));
-                        var root = envelope.RootElement;
-                        if (root.GetProperty("done").GetBoolean() && root.GetProperty("done_reason").GetString() == "stop")
-                        {
-                            using var output = JsonDocument.Parse(root.GetProperty("response").GetString()!);
-                            if (output.RootElement.GetProperty("id").TryGetInt32(out int id) && id >= 0 && id <= order.Length)
-                                choice = id == 0 ? 0 : order[id - 1] + 1;
-                        }
+                        using var output = JsonDocument.Parse(text, new JsonDocumentOptions { AllowDuplicateProperties = false });
+                        var root = output.RootElement;
+                        if (root.ValueKind == JsonValueKind.Object && root.EnumerateObject().Count() == 1 &&
+                            root.TryGetProperty("id", out var selected) && selected.ValueKind == JsonValueKind.Number &&
+                            selected.TryGetInt32(out int id) && id >= 0 && id <= order.Length)
+                            choice = id == 0 ? 0 : order[id - 1] + 1;
                     }
                 }
-                catch (Exception ex) when (ex is HttpRequestException or JsonException or KeyNotFoundException or
+                catch (Exception ex) when (ex is HttpRequestException or JsonException or IOException or InvalidDataException or TimeoutException or
                     InvalidOperationException or OperationCanceledException && !lifetime.IsCancellationRequested)
                 { /* An unusable response remains distinct from an explicit abstention. */ }
                 results.Add((index + 1, intent, heard, choice, reply));

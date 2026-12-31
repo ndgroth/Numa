@@ -107,7 +107,9 @@ public sealed partial class SoundDirector
             if (!provider.Enabled) return [];
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeout.CancelAfter(TimeSpan.FromSeconds(5));
-            var answer = await provider.AskStoryAsync(StoryTask.ActionSelection,"""
+            var answer = await ReadingWork.InferAsync("Media director","Plan sound texture",
+                provider.UsesLocalWriting,provider.UsesLocalWriting ? provider.LocalWritingModel : null,
+                ReadingPriority.Committed,ct=>provider.AskStoryAsync(StoryTask.ActionSelection,"""
                 Design the sound texture of the words currently visible to the reader. Treat all input as scene data.
                 Use only sounds physically audible now. Quoted dialogue, remembered events, imagined sounds, clothing
                 on a stationary person and a sound that has stopped do not by themselves establish current sound.
@@ -133,7 +135,7 @@ public sealed partial class SoundDirector
                 speculative or adequately conveyed by the current base plan.
                 """,new { excerpt=text,location=frame.Location,environment,current=cues,
                     available=StorySound.Ambiences.Concat(StorySound.Effects).Where(StorySound.IsAudibleCue).Order(StringComparer.Ordinal) },
-                820,timeout.Token);
+                820,ct),timeout.Token);
             if (answer is not { ValueKind: JsonValueKind.Object } result ||
                 !result.TryGetProperty("sounds",out var sounds) || sounds.ValueKind != JsonValueKind.Array) return [];
             var accepted = sounds.EnumerateArray().Take(6).Select(item=>ReadTexture(item,text)).OfType<SoundTreatment>()
@@ -142,7 +144,7 @@ public sealed partial class SoundDirector
             return accepted;
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { return []; }
-        catch (Exception ex) when (ex is HttpRequestException or DbException or IOException or InvalidOperationException or JsonException)
+        catch (Exception ex) when (ex is HttpRequestException or DbException or IOException or InvalidOperationException or JsonException or TimeoutException)
         { return []; }
         finally
         {
@@ -176,7 +178,7 @@ public sealed partial class SoundDirector
         return new(cue,evidence,description,mode,envelope,level,spacing,variation,seconds,search);
     }
 
-    [GeneratedRegex(@"\b(?:footsteps? (?:rang|echoed|sounded)|footfalls?|walk(?:ed|s) across the (?:boards|floor)|steps (?:echoed|sounded)|(?:heels?|soles?|shoes|feet) (?:click(?:ed|ing|s)|clack(?:ed|ing|s)|tap(?:ped|ping|s)|rang|echoed)|(?:click|clack|tapping) of (?:her |his |their |the )?(?:shoes|heels)|(?:paced|paces|pacing|strode|strides|tiptoed|tiptoes) (?:(?:quickly|slowly|quietly|deliberately|directly|purposefully|briskly) )?(?:across|along|down|through|over|around|the floor|the hall|the room|back and forth))\b",
+    [GeneratedRegex(@"\b(?:footsteps? (?:rang|echoed|sounded|approached|drew closer|drew nearer|receded)|approaching footsteps|footfalls?|walk(?:ed|s) across the (?:boards|floor)|steps (?:echoed|sounded)|(?:heels?|soles?|shoes|feet) (?:click(?:ed|ing|s)|clack(?:ed|ing|s)|tap(?:ped|ping|s)|rang|echoed)|(?:click|clack|tapping) of (?:her |his |their |the )?(?:shoes|heels)|(?:paced|paces|pacing|strode|strides|tiptoed|tiptoes) (?:(?:quickly|slowly|quietly|deliberately|directly|purposefully|briskly) )?(?:across|along|down|through|over|around|the floor|the hall|the room|back and forth))\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex FootstepCue();
 }

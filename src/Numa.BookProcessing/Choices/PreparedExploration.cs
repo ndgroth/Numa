@@ -19,10 +19,9 @@ public sealed record PreparedExploration(PreparedTurn Opening, PreparedTurn Foll
     private static IEnumerable<string> Keys(PreparedTurn turn) => turn.Aliases.Append(turn.Label).Select(StudioSource.Key);
 
     internal static bool Usable(PreparedTurn? turn) => turn is not null &&
-        !string.IsNullOrWhiteSpace(turn.Label) && turn.Label.Length <= 160 &&
-        !string.IsNullOrWhiteSpace(turn.Passage) && turn.Passage.Length <= 1800 &&
+        StudioSource.Prose(turn.Label, 160) && StudioSource.Prose(turn.Passage, 1800) &&
         turn.Aliases is {Count: >0 and <=3} &&
-        turn.Aliases.All(a => !string.IsNullOrWhiteSpace(a) && a.Length <= 160);
+        turn.Aliases.All(a => StudioSource.Prose(a, 160));
 
     internal List<StoryAction> Bind(string sceneId, string viewpoint, List<FactDefinition> facts)
     {

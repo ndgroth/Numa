@@ -39,7 +39,7 @@
 }
 .coverage-ruler > span:first-child:not(:only-child) { left: 0; transform: none; }
 .coverage-ruler > span:last-child:not(:only-child) { left: 100%; transform: translateX(-100%); }
-.coverage-chart .coverage-row {
+:where(.coverage-chart) .coverage-row {
     scroll-margin-top: 85px;
     border: 1px solid transparent;
     border-top-color: var(--line);
@@ -50,12 +50,11 @@
     line-height: 1.35;
 }
 .coverage-chart .coverage-row:last-child { border-bottom-color: var(--line); }
-.coverage-chart .coverage-row:has(.coverage-choose:is(:hover, :focus-visible, [aria-pressed=true])) {
+.coverage-row:where(:has(.coverage-choose:is(:hover, :focus-visible))) {
     background: color-mix(in srgb, var(--navy) 7%, var(--surface, var(--paper)));
     border-color: var(--navy);
     border-radius: 5px;
 }
-.coverage-chart .coverage-row:has([aria-pressed=true]) { box-shadow: inset 3px 0 var(--navy); }
 .coverage-row .coverage-info, .coverage-row .coverage-choose {
     display: flex;
     background: transparent;
@@ -139,7 +138,6 @@
 .reader-opening .opening-selectable label { display: grid; place-items: center; min-height: 44px; margin: 0; cursor: pointer; }
 .reader-opening .opening-selectable input { width: 1.15rem; height: 1.15rem; padding: 0; margin: 0; accent-color: var(--navy); }
 .reader-opening .coverage-chart:has(.opening-selectable) .coverage-axis { margin-left: 2.75rem; width: calc(100% - 2.75rem); }
-.reader-opening .opening-selectable:has(:checked) .coverage-row { background: var(--tint); }
 .reader-opening .coverage-chart > div:not(:last-child) > .coverage-row { border-bottom-color: transparent; }
 @container (max-width: 560px) {
     .coverage-axis, .coverage-chart .coverage-row { grid-template-columns: 1fr; gap: 8px; padding: 10px; }
@@ -167,4 +165,4 @@
 .character-profile .profile-description { font: 400 1.1rem/1.55 Georgia, serif; text-align: left; margin: 20px 0; }
 .character-profile .profile-coverage { border-top: 1px solid var(--line); padding-top: 14px; color: var(--muted); font-size: .84rem; margin-bottom: 14px; }
 .character-profile .profile-close { position: absolute; top: 8px; right: 8px; width: 42px; height: 42px; border: 0; background: transparent; color: var(--ink); font-size: 1.6rem; padding: 0; }
-.character-profile .profile-choose { display: block; width: 100%; padding: 12px; border-radius: 5px; background: var(--navy); color: var(--mud-palette-primary-text, white); border: 0; font-size: .96rem; font-weight: 600; }
+.character-profile .profile-choose { display: block; width: 100%; padding: 12px; border-radius: 5px; background: var(--navy); color: var(--on-action, white); border: 0; font-size: .96rem; font-weight: 600; }

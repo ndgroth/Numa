@@ -59,4 +59,4 @@ dotnet build Numa.slnx --no-restore -warnaserror
 dotnet run --project tests/Numa.Checks --no-build -- --reader-planning
 ```
 
-With the development books installed, use `--current-edition` for Nika, `--reader-history` for longer histories including War and Peace, `--request-clarity` for ambiguous inputs, `--choice-timing` for time estimates and `--geography` for map integration.
+With the development books installed, use `--current-edition` for Nika, `--reader-history` for longer histories, `--request-clarity` for ambiguous inputs, `--choice-timing` for time estimates and `--geography` for map integration.

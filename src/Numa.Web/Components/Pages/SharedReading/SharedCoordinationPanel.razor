@@ -1,0 +1,155 @@
+@namespace Numa.Web.Components.Pages
+@using Numa.Core
+
+@if (Reading.Coordination is {} tools)
+{
+    var shown=Reading;
+    var waiting=shown.Others.Any(p=>p.Returning);
+    if (tools.Returning)
+    {
+        <p class="desk-note" role="status">Your place is saved. Continue at your pace to catch up with the group.</p>
+    }
+    else
+    {
+        <details class="pair-cast shared-coordination" data-shared-coordination>
+            <summary>@(shown.Ending ? "Review this reading together" : tools.Invitations.Count>0 ?
+                "Private goal and delegated moves" : "Private goal and permissions")</summary>
+            @if (tools.Objective!=null)
+            {
+                <p role="status"><strong>My private goal</strong> · @tools.Objective</p>
+            }
+            @if (!shown.Ending)
+            {
+                <label>Goal for @shown.Book.Roles[shown.Seat]
+                    <input type="text" maxlength="200" disabled="@Busy" @bind="objective" @bind:event="oninput" />
+                </label>
+                <p class="desk-note">Only you can see this goal while reading as this character.</p>
+            }
+            <div class="numa-actions">
+                @if (!shown.Ending)
+                {
+                    <button class="button button-secondary" type="button"
+                        disabled="@(Busy || string.IsNullOrWhiteSpace(objective) || tools.Objective==objective.Trim())"
+                        @onclick="()=>Send(shown,SharedMove.SetObjective,objective)">Save private goal</button>
+                }
+                @if (tools.Objective!=null)
+                {
+                    <button class="text-link" type="button" disabled="@Busy"
+                        @onclick="()=>Send(shown,SharedMove.SetObjective)">Clear goal</button>
+                }
+            </div>
+            @if (waiting)
+            {
+                <p class="desk-note">The other readers are catching up. Their pages and choices stay private.</p>
+            }
+            else if (shown.Ending && tools.Readers>1)
+            {
+                <p class="desk-note">Everyone must agree to see shared section titles, elapsed time and decision counts.
+                    Individual choices, goals, messages and observations stay private.</p>
+                <p role="status">@tools.Consents of @tools.Readers readers agreed.</p>
+                <button type="button" class="button button-secondary" disabled="@Busy"
+                    @onclick="()=>Send(shown,tools.Accepted ? SharedMove.LeaveReview : SharedMove.JoinReview)">
+                    @(tools.Accepted ? "Withdraw my agreement" : "Join group review")
+                </button>
+                @if (tools.Review is {} review)
+                {
+                    <h2>Our reading</h2>
+                    <p>@review.Sections shared sections · @review.Decisions decisions · @review.JointDecisions joint decisions</p>
+                    @if (review.Minutes is int minutes) { <p>@minutes story minutes together</p> }
+                    @if (review.Milestones.Count>0)
+                    {
+                        <ol>
+                            @foreach (var entry in review.Milestones)
+                            {
+                                <li>@entry.Title · @entry.Decisions @(entry.Decisions==1 ? "decision" : "decisions")</li>
+                            }
+                        </ol>
+                    }
+                }
+            }
+            else if (!shown.Ending && shown.Others.Length>0)
+            {
+                @if (tools.DelegateSeat is int helper)
+                {
+                    <p role="status">@shown.Book.Roles[helper] can confirm your move once while you’re away.
+                        Your move is @(tools.Choice is int index ? $"“{shown.Choices[index]}”" : "to continue").</p>
+                    <button class="button button-secondary" type="button" disabled="@Busy"
+                        @onclick="()=>Send(shown,SharedMove.RevokeMove)">Revoke permission</button>
+                }
+                else if (!shown.Me.Ready && (shown.Choices.Length>0 || shown.CanContinue))
+                {
+                    <h2>One move while away</h2>
+                    <p class="desk-note">Allow one reader to confirm your chosen move on this page after you disconnect.
+                        They won’t see your choice. You can revoke permission until they use it.</p>
+                    <label>Reader playing
+                        <select aria-label="Reader playing" @bind="recipient" disabled="@Busy">
+                            <option value="-1">Choose a reader</option>
+                            @foreach (var other in shown.Others)
+                            {
+                                <option value="@other.Seat">@shown.Book.Roles[other.Seat]</option>
+                            }
+                        </select>
+                    </label>
+                    @if (shown.Choices.Length>0)
+                    {
+                        <label>My move
+                            <select aria-label="My move" @bind="choice" disabled="@Busy">
+                                <option value="-1">Choose one move</option>
+                                @for (int i=0;i<shown.Choices.Length;i++)
+                                {
+                                    <option value="@i">@shown.Choices[i]</option>
+                                }
+                            </select>
+                        </label>
+                    }
+                    <button type="button" class="button button-secondary" disabled="@(Busy ||
+                        !shown.Others.Any(p=>p.Seat==recipient) || shown.Choices.Length>0 && choice<0)"
+                        @onclick="()=>Grant(shown)">@(shown.Choices.Length>0 ? "Allow this move once" : "Allow one page turn")</button>
+                }
+                @foreach (var offer in tools.Invitations)
+                {
+                    var away=Online!=null && !Online.Contains(offer.Seat);
+                    <p class="desk-note">@shown.Book.Roles[offer.Seat] authorized one move.
+                        @(away ? "They’re away." : "You can confirm it once they’re away.")</p>
+                    <button type="button" class="button button-secondary" disabled="@(Busy || !away)"
+                        @onclick="()=>Confirm(shown,offer)">Confirm move for @shown.Book.Roles[offer.Seat]</button>
+                }
+            }
+        </details>
+    }
+}
+
+@code {
+    [Parameter,EditorRequired] public SharedView Reading { get; set; }=null!;
+    [Parameter] public int[]? Online { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public EventCallback<SharedCommand> Submit { get; set; }
+    private string objective="";
+    private string? saved;
+    private int recipient=-1,choice=-1;
+    private (int Section,int Page,int Version) position=(-1,-1,-1);
+
+    protected override void OnParametersSet()
+    {
+        if (saved!=Reading.Coordination?.Objective)
+        {
+            saved=Reading.Coordination?.Objective;
+            objective=saved ?? "";
+        }
+        var current=(Reading.Section,Reading.Me.Page,Reading.SeatVersion);
+        if (current!=position)
+        {
+            recipient=choice=-1;
+            position=current;
+        }
+    }
+
+    private Task Send(SharedView shown,SharedMove move,string? text=null)=>
+        Submit.InvokeAsync(shown.Command(move) with {Text=text});
+    private Task Grant(SharedView shown)=>shown.Others.FirstOrDefault(p=>p.Seat==recipient) is {} other ?
+        Submit.InvokeAsync(shown.Command(SharedMove.GrantMove,shown.Choices.Length>0 ? choice : null) with
+            {OtherSeat=recipient,OtherVersion=other.SeatVersion,GrantId=Guid.NewGuid()}) : Task.CompletedTask;
+    private Task Confirm(SharedView shown,DelegatedMove offer)=>shown.Others.FirstOrDefault(p=>p.Seat==offer.Seat) is {} owner ?
+        Submit.InvokeAsync(shown.Command(SharedMove.UseGrant) with
+            {OtherSeat=offer.Seat,OtherVersion=owner.SeatVersion,GrantId=offer.GrantId}) : Task.CompletedTask;
+}

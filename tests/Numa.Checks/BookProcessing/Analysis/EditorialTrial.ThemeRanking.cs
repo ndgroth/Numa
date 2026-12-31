@@ -34,7 +34,7 @@ internal static partial class EditorialTrial
         Console.WriteLine($"Verified {pairs.Length} independent pairs · proposed labels without author approval");
         using var http=LiterarySpecialists.LocalThemeClient();
         using var stop=new CancellationTokenSource(TimeSpan.FromMinutes(6));
-        var installed=await OllamaStoryEmbeddings.InstalledAsync(http,model,stop.Token);
+        var installed=await LlamaServer.InstalledAsync(http,model,stop.Token);
         var timer=Stopwatch.StartNew();
         var vectors=await LiterarySpecialists.EncodeAsync(http,installed.Name,
             pairs.Select(p=>LiterarySpecialists.PairText(p.Target.Pair)).ToArray(),stop.Token);

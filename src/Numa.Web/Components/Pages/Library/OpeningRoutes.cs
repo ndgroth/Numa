@@ -13,10 +13,11 @@ internal sealed class OpeningRoutes(ReadingView view)
     public IReadOnlyList<PersonaCard> Matches { get; private set; } = view.Personas;
     public string Query { get; set; } = "";
     public string Chapter { get; set; } = "";
+    public string Depth { get; set; } = "";
     public bool FirstOnly { get; set; }
     public Order Sort { get; set; }
     public int Limit { get; private set; } = PageSize;
-    public bool Filtered => Query.Length > 0 || Chapter.Length > 0 || FirstOnly || Sort != Order.Impact;
+    public bool Filtered => Query.Length > 0 || Chapter.Length > 0 || Depth.Length>0 || FirstOnly || Sort != Order.Impact;
 
     public void Filter()
     {
@@ -25,6 +26,7 @@ internal sealed class OpeningRoutes(ReadingView view)
         var chapter = Chapter.Trim();
         var number = chapter.Length == 0 ? 0 : ChapterNumber(chapter);
         var found = view.Personas.Where(p => (!FirstOnly || p.StartingChapter == 1) &&
+            (Depth.Length==0 || p.Depth==Depth) &&
             (number == 0 || p.Coverage.Runs.Any(run => run.First <= number && number <= run.Last)) &&
             (term.Length == 0 || ReaderDiscovery.Matches(p, term)));
         // The full roster arrives in impact order, before filtering or paging.
@@ -48,7 +50,7 @@ internal sealed class OpeningRoutes(ReadingView view)
 
     public void Clear()
     {
-        Query = Chapter = "";
+        Query = Chapter = Depth = "";
         FirstOnly = false;
         Sort = Order.Impact;
         Matches = view.Personas;

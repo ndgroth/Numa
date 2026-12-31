@@ -1,0 +1,12 @@
+@namespace Numa.Web.Components
+
+<numa-browsing-music data-src="@Source" hidden="@(!Active)">
+    <button class="destination numa-tab" type="button" aria-label="Browsing music" aria-pressed="false" title="Play browsing music">
+        <ReaderIcon Name="ReaderIconName.Music" /><span>Music</span>
+    </button>
+</numa-browsing-music>
+
+@code {
+    [Parameter] public string? Source { get; set; }
+    [Parameter] public bool Active { get; set; } = true;
+}

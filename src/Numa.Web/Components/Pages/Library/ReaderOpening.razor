@@ -3,7 +3,7 @@
     <div class="opening-paths">
         @if (View.Personas.FirstOrDefault(p => !p.IsManuscript) is { } lead)
         {
-            <button type="button" class="opening-path opening-lead" data-scene-request disabled="@Busy"
+            <button type="button" class="opening-path opening-lead" data-remote-start data-scene-request disabled="@Busy"
                     @onclick="() => Choose.InvokeAsync(lead.ActionId)">
                 @if (!HideArt && lead.PortraitUrl is { } portrait)
                 {
@@ -36,6 +36,13 @@
             </button>
         }
     </div>
+    @if (StartExperience.HasDelegate)
+    {
+        <AuthorizeView Context="reader">
+            <Authorized>@Experiences(reader.User.HasClaim("numa.account","true"))</Authorized>
+            <NotAuthorized>@Experiences(false)</NotAuthorized>
+        </AuthorizeView>
+    }
     <div id="opening-characters" hidden="@(!browsing)">
     <div class="opening-search">
         <label for="persona-filter">Find a character</label>
@@ -47,6 +54,21 @@
         }
     </div>
     <div class="opening-tools">
+        @if (View.Personas.Any(p=>p.Depth!=null))
+        {
+            <label>Role in the book
+                <select @bind="routes.Depth" @bind:after="routes.Filter">
+                    <option value="">All roles</option>
+                    @foreach (var depth in new[]{"Principal","Supporting","Cameo"})
+                    {
+                        @if (View.Personas.Any(p=>p.Depth==depth))
+                        {
+                            <option value="@depth">@depth</option>
+                        }
+                    }
+                </select>
+            </label>
+        }
         @if (View.TotalChapters > 1)
         {
             <label>Appears in chapter
@@ -151,7 +173,7 @@
                 @if (comparing)
                 {
                     var selected = routes.Selected.Contains(persona);
-                    <label>
+                    <label class="numa-row-check">
                         <input type="checkbox" aria-label="@($"Compare {persona.DisplayName}")" checked="@selected"
                                disabled="@(Busy || (!selected && routes.Selected.Count == 2))" @onchange="() => Compare(persona)" />
                     </label>
@@ -178,6 +200,21 @@
     [Parameter, EditorRequired] public EventCallback<string> Choose { get; set; }
     [Parameter] public bool Busy { get; set; }
     [Parameter] public bool HideArt { get; set; }
+    [Parameter] public bool CanListen { get; set; }
+    [Parameter] public EventCallback<string> StartExperience { get; set; }
+    private RenderFragment Experiences(bool signedIn)=>@<ExperiencePicker
+        Character="View.Personas.Any(p=>!p.IsManuscript)" Manuscript="View.Personas.Any(p=>p.IsManuscript)"
+        CanUseAi="signedIn" CanListen="CanListen" Busy="Busy" StartsReading="true"
+        TogetherUrl="@TogetherUrl" Selected="Begin" />;
+    private string? TogetherUrl => View.SharedEdition is {Length:>0}
+        ? $"/together/start/{Uri.EscapeDataString(View.BookId)}" : null;
+    private Task Begin(string experience)
+    {
+        if (Busy) return Task.CompletedTask;
+        if (experience!="Explore") return StartExperience.InvokeAsync(experience);
+        browsing=focusSearch=true;
+        return Task.CompletedTask;
+    }
 
     private ElementReference searchBox, comparison;
     private ReadingView? opening;

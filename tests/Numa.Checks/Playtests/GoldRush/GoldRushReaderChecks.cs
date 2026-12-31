@@ -8,19 +8,19 @@ internal static class GoldRushReaderChecks
 {
     internal static async Task RunAsync(BookCatalog catalog)
     {
-        var book = catalog.Current("gold-rush");
+        var book = catalog.Current(Program.NikaId);
         await ReaderProjectionChecks.RunAsync(catalog, book);
 
         using var provider = new ProviderStub();
         using var http = new HttpClient(provider);
         var (writer, menus) = ProviderStub.Services(http, true);
-        const string request = "Pause to count the drops against the window";
+        const string request = "Pause to count the drops on the parked cars";
         const string rain = "Rain fell against the roof.";
         const string memory = "Three drops ran together on the glass.";
         const string countDrops = "Count the next three drops";
-        const string callback = "view-karla-reich-4-recall";
-        const string scenario = "as-karla-reich";
-        var joke = book.Book.Facts.Single(f => f.Id == "karla-departure-joke").Label;
+        var scenario = NikaPlaytest.Opening(book, NikaPlaytest.Karla);
+        var opening = book.Scene(scenario.Scene);
+        var detail = opening.Passage;
         int assessed = 0, proposed = 0, reviewed = 0;
         provider.Reply = (instruction, input) =>
         {
@@ -29,9 +29,9 @@ internal static class GoldRushReaderChecks
             {
                 assessed++;
                 Check.That(input.GetProperty("evidence").EnumerateArray().Any(line =>
-                    line.GetString()!.Contains("a window over the yard", StringComparison.Ordinal)),
-                    "The feasibility check sees the window in Karla's current passage.");
-                return """{"local":true,"evidence":"a window over the yard"}""";
+                    line.GetString()!.Contains("a row of cars", StringComparison.Ordinal)),
+                    "The feasibility check sees the cars in Karla's current passage.");
+                return """{"local":true,"evidence":"a row of cars"}""";
             }
             if (instruction.Contains("Check continuity of a proposed side scene", StringComparison.Ordinal))
             {
@@ -42,7 +42,7 @@ internal static class GoldRushReaderChecks
                 !input.TryGetProperty("request", out var text) || text.GetString() != request) return "{}";
             proposed++;
             return $$"""
-                {"accepted":true,"objectChanges":[],"title":"At the window","location":"The room over the yard","passage":"{{rain}}",
+                {"accepted":true,"objectChanges":[],"title":"By the cars","location":"Outside by the cars","passage":"{{rain}}",
                  "choices":[{"label":"{{countDrops}}","outcome":"{{memory}}"}]}
                 """;
         };
@@ -50,26 +50,33 @@ internal static class GoldRushReaderChecks
         const string owner = "reader-a";
         var store = new MemoryStore();
         var reader = new ReaderLibrary(catalog, store, new TestIdentity(owner, registered: true), writer, menus);
-        var run = await reader.StartAsync(book.Book.Id, scenario);
-        var preview = PreviewNavigation.Open(book, book.StartReading(scenario));
+        var run = await reader.StartAsync(book.Book.Id, scenario.Id);
+        var preview = PreviewNavigation.Open(book, book.StartReading(scenario.Id));
 
         async Task Compare(string step)
         {
             var actual = (await store.GetAsync(owner, run.Id)).Save;
             var here = book.Scene(actual.State.SceneId);
-            Check.That(actual.Moments[^1].Text == preview.Moments[^1].Text &&
-                actual.State.SceneId == preview.State.SceneId && actual.State.Minute == preview.State.Minute &&
-                actual.State.Revision == preview.State.Revision &&
+            Check.That(actual.Moments[^1].Text == preview.Moments[^1].Text, $"Karla's prose agrees after {step}.");
+            Check.That(actual.State.SceneId == preview.State.SceneId && actual.State.Minute == preview.State.Minute &&
+                actual.State.Revision == preview.State.Revision, $"Karla's position and time agree after {step}.");
+            // The reader and Studio allocate independent IDs for the same possessions.
+            // Compare each item and preserve the association of every memory with it.
+            var items = actual.State.PersonalItems.Zip(preview.State.PersonalItems).ToDictionary(p => p.First.Id, p => p.Second.Id);
+            Check.That(actual.State.PersonalItems.Select(i => i with { Id = items[i.Id] }).SequenceEqual(preview.State.PersonalItems) &&
                 actual.State.Facts.SequenceEqual(preview.State.Facts) &&
-                actual.State.CharacterMemories.SequenceEqual(preview.State.CharacterMemories) &&
-                run.Choices.Count <= StoryEngine.MaximumSuggestions &&
-                run.Choices.SequenceEqual(preview.Moments[^1].Menu ?? []),
-                $"Reader and Studio agree on Karla's prose, state and decisions after {step}.");
+                actual.State.CharacterMemories.Select(m => m.ItemId is { } id ? m with { ItemId = items[id] } : m)
+                    .SequenceEqual(preview.State.CharacterMemories),
+                $"Karla's possessions, facts and memories agree after {step}.");
+            var menu = preview.Moments[^1].Menu ?? [];
+            Check.That(run.Choices.Count <= StoryEngine.MaximumSuggestions && run.Choices.SequenceEqual(menu),
+                $"Karla's choices after {step}. Reader [{string.Join(", ", run.Choices.Select(c => c.Label))}], " +
+                $"Studio [{string.Join(", ", menu.Select(c => c.Label))}].");
             var live = SoundFrame.FromReading(book, actual);
             var studio = SoundFrame.FromReading(book, preview);
             Check.That(live.VisibleFacts.SequenceEqual(studio.VisibleFacts) && live.Location == studio.Location &&
                 live.Passage == studio.Passage && live.Outcome == studio.Outcome && live.Recent.SequenceEqual(studio.Recent) &&
-                run.KnownFacts.Contains(joke) == FactVisibility.ForPrompt(book.Book, here, actual.State).Any(f => f.Label == joke),
+                run.KnownFacts.Contains(detail) == FactVisibility.ForPrompt(book.Book, here, actual.State).Any(f => f.Label == detail),
                 $"Karla's sound and visible evidence agree on both surfaces after {step}.");
         }
 
@@ -90,32 +97,40 @@ internal static class GoldRushReaderChecks
 
         async Task Recall(bool sent)
         {
-            const string recall = "recall: the joke about the house";
+            const string recall = "recall: Karla laughed";
             var before = run;
             await Type(recall);
             var replay = await reader.CustomAsync(before.Id, before.Revision, recall, before.SubmissionId);
-            Check.That(run.Paragraphs.Contains(joke) == sent && replay.Revision == run.Revision &&
+            Check.That(run.Paragraphs.Contains(detail) == sent && replay.Revision == run.Revision &&
                 replay.Paragraphs.SequenceEqual(run.Paragraphs) && run.Minute == before.Minute &&
                 run.KnownFacts.SequenceEqual(before.KnownFacts), "Recall follows this branch and a retry costs no story time.");
         }
 
-        await Compare("departure");
-        Check.That(run is { Chapter: 1, Viewpoint.Name: "Karla Reich" } && !run.KnownFacts.Contains(joke),
-            "Karla opens in the departure lounge before sending a message.");
-        var departureOptions = run.Choices.Where(c => c.Id != "view-karla-reich-1-a").Select(c => c.Label).ToArray();
-        await Choose("view-karla-reich-1-a");
-        var firstTurn = PlaytestTurn.Recent(book, preview).Single();
-        Check.That(firstTurn.Number == 1 && firstTurn.Minutes == preview.Moments[1].Minute - preview.Moments[0].Minute &&
-            departureOptions.Length > 0 && firstTurn.OtherSuggestions.SequenceEqual(departureOptions),
-            "Studio preserves the actual departure options in order, without the chosen action.");
+        await Compare("opening");
+        Check.That(run is { Chapter: 1, Viewpoint.Name: NikaPlaytest.Karla } && !run.KnownFacts.Contains(detail),
+            "Karla starts without the optional memory.");
+        await Choose(run.Choices.Single(c => c.Label == "Look again at this detail").Id);
+        var paused = preview;
+        var forkTurn = run.History.Count - 1;
+        var keep = run.Choices.Single(c => c.Label == "Keep this detail in mind and continue");
+        await Choose(keep.Id);
+        var callback = book.Scene(preview.State.SceneId).Actions.Single(a => a.Passage == detail && a.Requires.Count > 0);
+        Check.That(run.Choices.Any(c => c.Id == callback.Id), "Karla earned the later callback.");
         await Recall(true);
-        Check.That(PlaytestTurn.Recent(book, preview).Last() is { Number: 2, Minutes: 0, Typed: true },
+        Check.That(PlaytestTurn.Recent(book, preview).Last() is { Minutes: 0, Typed: true },
             "Karla's typed recall costs no time in the playtest log.");
-        await Choose("view-karla-reich-2-a");
-        var room = preview.State.SceneId;
-        Check.That(run.Chapter == 22 && run.Location == "The room over the yard", "The window belongs to Karla's current scene.");
+        await Choose(callback.Id);
+        Check.That(preview.Moments[^1].Text.Contains(detail, StringComparison.Ordinal) && run.Choices.All(c => c.Id != callback.Id),
+            "The authored encounter is recalled exactly once.");
+        var onward = run.ContinueReading!.Id;
+        run = await reader.ChooseAsync(run.Id, run.Revision, onward, run.SubmissionId);
+        preview = await PreviewNavigation.AdvanceAsync(book, preview, onward, null, () => writer);
+        await Compare("arrival by the cars");
+        var site = preview.State.SceneId;
+        Check.That(run.Chapter == 8 && book.Scene(site).Passage.Contains("a row of cars"),
+            "The side scene starts beside the cars in Karla's current passage.");
 
-        Check.That(PassageSafety.Allows(book.Book, book.Scene(room), preview.State, countDrops),
+        Check.That(PassageSafety.Allows(book.Book, book.Scene(site), preview.State, countDrops),
             "The side-scene choice uses only wording available to Karla.");
         try { await Type(request); }
         catch (InvalidOperationException failure)
@@ -123,40 +138,33 @@ internal static class GoldRushReaderChecks
             throw new InvalidOperationException($"Karla's side scene failed after {assessed} feasibility checks, " +
                 $"{proposed} drafts and {reviewed} continuity checks.", failure);
         }
-        Check.That(proposed >= 2 && reviewed == 2 && preview.Moments[^1].Detour != null && run.SceneTitle == "At the window" &&
+        Check.That(proposed >= 2 && reviewed == 2 && preview.Moments[^1].Detour != null && run.SceneTitle == "By the cars" &&
             SoundDirector.Local(SoundFrame.FromReading(book, preview)).Ambient == "rain",
             "Both surfaces enter a reviewed side scene with its own sound.");
         await Choose(run.Choices.Single(choice => choice.Label == countDrops).Id);
         await Type("return");
         run = await reader.GetAsync(run.Id);
-        Check.That(preview.State.SceneId == room && preview.Moments[^1].Detour == null &&
-            run.KnownFacts.Contains(memory) && run.KnownFacts.Contains(joke),
-            "Returning restores the hotel decision and preserves both the observation and the earlier message.");
-        await Choose("view-karla-reich-3-a");
-        Check.That(run.Chapter == 30 && run.Choices.Any(c => c.Id == callback),
-            "The airport message remains available after the side scene.");
-        var reply = book.Scene(preview.State.SceneId).Actions.Single(a => a.Id == callback).Passage;
-        await Choose(callback);
+        Check.That(preview.State.SceneId == site && preview.Moments[^1].Detour == null &&
+            run.KnownFacts.Contains(memory) && run.KnownFacts.Contains(detail),
+            "Returning restores the original decision and preserves both the observation and the earlier memory.");
         var original = run;
-        Check.That(run.Chapter == 31 && preview.Moments[^1].Text.Contains(reply, StringComparison.Ordinal),
-            "Reading the saved message produces its authored reply and continues the route.");
-
-        run = await reader.ForkAsync(original.Id, 0);
-        preview = PreviewNavigation.Open(book, book.StartReading(scenario));
-        await Choose("view-karla-reich-1-b");
+        run = await reader.ForkAsync(original.Id, forkTurn);
+        preview = paused;
+        var skip = run.ContinueReading!.Id;
+        run = await reader.ChooseAsync(run.Id, run.Revision, skip, run.SubmissionId);
+        preview = await PreviewNavigation.AdvanceAsync(book, preview, skip, null, () => writer);
+        await Compare("skipping the memory");
         await Recall(false);
-        await Choose("view-karla-reich-2-a");
-        await Choose("view-karla-reich-3-a");
-        Check.That(run.Chapter == 30 && !run.Choices.Any(c => c.Id == callback) &&
-            !run.KnownFacts.Contains(memory) && !run.KnownFacts.Contains(joke),
-            "Requesting a photograph keeps the fork free of the joke and the other reading's detour.");
-        await Check.ThrowsAsync<InvalidOperationException>(() => reader.ChooseAsync(run.Id, run.Revision, callback, run.SubmissionId),
-            "A stale action copied from another reading cannot recover an unsent message.");
-        await Check.ThrowsAsync<InvalidOperationException>(() => PreviewNavigation.AdvanceAsync(book, preview, callback, null, () => writer),
+        Check.That(run.Chapter == 5 && !run.Choices.Any(c => c.Id == callback.Id) &&
+            !run.KnownFacts.Contains(memory) && !run.KnownFacts.Contains(detail),
+            "The other branch has neither the earlier encounter memory nor the later detour.");
+        await Check.ThrowsAsync<InvalidOperationException>(() => reader.ChooseAsync(run.Id, run.Revision, callback.Id, run.SubmissionId),
+            "A stale action copied from another reading cannot recover an unearned memory.");
+        await Check.ThrowsAsync<InvalidOperationException>(() => PreviewNavigation.AdvanceAsync(book, preview, callback.Id, null, () => writer),
             "Studio rejects the same unavailable action.");
         var reopened = await reader.GetAsync(original.Id);
         Check.That(reopened.Paragraphs.SequenceEqual(original.Paragraphs) && reopened.KnownFacts.Contains(memory) &&
-            reopened.KnownFacts.Contains(joke), "The fork leaves the first reading intact.");
-        Console.WriteLine("Passed Nika through the reader and Studio, including Karla's message, recall, audio and forked detour.");
+            reopened.KnownFacts.Contains(detail), "The fork leaves the first reading intact.");
+        Console.WriteLine("Passed Nika through the reader and Studio, including Karla's memory, recall, audio and forked detour.");
     }
 }

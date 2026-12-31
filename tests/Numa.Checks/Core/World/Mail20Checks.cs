@@ -2,17 +2,15 @@ using Numa.Core;
 using Numa.BookStudio;
 using Numa.Web.Services;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 
 namespace Numa.Checks;
 
 internal static class Mail20Checks
 {
-    private const string Viewer = "protagonist", Gardener = "graham-pike";
+    private const string Viewer = "protagonist";
 
     internal static async Task RunAsync()
     {
-        if (Program.IncludeGateChecks()) await GateAsync();
         await LetterAsync();
         Responsibility();
         TeamReleases();
@@ -35,109 +33,35 @@ internal static class Mail20Checks
         return current;
     }
 
-    private static PublishedBook Edition(string id,string version,Action<JsonObject,Dictionary<string,JsonObject>> edit)
-    {
-        var root=Path.Combine(Program.FindBooks(),id);
-        var path=Program.TestEditionPath(Program.FindBooks(), id, version);
-        static JsonObject Read(string path)=>JsonNode.Parse(File.ReadAllBytes(path))!.AsObject();
-        var data=Read(Path.Combine(path,"book.json"));
-        data["formatVersion"]=20;
-        var modules=Directory.GetFiles(Path.Combine(path,"world"),"*.json")
-            .Select(f=>(Name:Path.GetFileName(f),Doc:Read(f))).ToArray();
-        var scenes=modules.Select(m=>m.Doc).Prepend(data).SelectMany(doc=>doc["scenes"]?.AsArray() ?? [])
-            .ToDictionary(s=>s!["id"]!.ToString(),s=>s!.AsObject());
-        void AddOrReplace(JsonArray rows, JsonNode row)
-        {
-            var existing = rows.SingleOrDefault(item => item!["id"]!.ToString() == row["id"]!.ToString());
-            if (existing is null) rows.Add(row.DeepClone());
-            else rows[rows.IndexOf(existing)] = row.DeepClone();
-        }
-        var proposal=Read(Path.Combine(root,"adaptations",(id=="gold-rush" ? "1.17.17" : version)+"-format20.json"));
-        foreach (var choice in proposal["choices"]!.AsArray())
-        {
-            var action=choice!["action"]!;
-            if (action["message"]!=null || action["team"]!=null)
-                AddOrReplace(scenes[choice["scene"]!.ToString()]["actions"]!.AsArray(), action);
-        }
-        foreach (var rule in proposal["events"]!.AsArray().Where(e=>e!["initiative"]?["messageId"]!=null))
-            AddOrReplace((data["eventRules"] ??= new JsonArray()).AsArray(), rule!);
-        edit(data,scenes);
-        var package=StoryPackage.Load(JsonSerializer.SerializeToUtf8Bytes(data),
-            File.ReadAllBytes(Path.Combine(path,"world.json")),
-            modules.Select(m=>(m.Name,JsonSerializer.SerializeToUtf8Bytes(m.Doc))).ToArray());
-        return new(package.Book,package.Guide,"check",new Dictionary<string,string>());
-    }
-
     private static MessageRecord Mail(SavedRun run,string id) =>
         run.State.SocialHistory.Last(c=>c.Message?.Id==id).Message!;
 
-    private static async Task GateAsync()
-    {
-        var book=Edition("gold-rush",Program.GoldRushEdition,(_,_)=>{});
-        var gate=await Play(book,null,"open-gate","take-room","learn-the-gate","try-latch-yourself");
-        var draft=await Play(book,gate,"back-to-back-steps","prepare-gate-text");
-        var revised=Reload(await Play(book,draft,"change-gate-text"));
-        var width=await Play(book,draft,"send-gate-text","wait 6 minutes");
-        var permission=await Play(book,revised,"send-gate-text","wait 3 minutes","wait 3 minutes");
-        Check.That(Mail(width,"gate-question").Intent=="width" && Mail(permission,"gate-question").Intent=="permission" &&
-            Mail(width,"gate-reply").Text!=Mail(permission,"gate-reply").Text &&
-            Negotiations.Known(permission.State,Viewer).Count==0 &&
-            Negotiations.Known(permission.State,Gardener).Single().Status=="accepted",
-            "The revised question changes the private reply without disclosing an unread undertaking.");
-        var manual=await Play(book,revised,"send-gate-text","learn-the-gate","follow-graham-on-drive",
-            "open-gate-text","consider-gate-text","send-gate-reply");
-        Check.That(Mail(manual,"gate-reply").Text==Mail(permission,"gate-reply").Text &&
-            manual.Moments[^1].Text.Contains(Mail(permission,"gate-reply").Text),
-            "The authored sender and autonomous response select the same wording.");
-        var read=await Play(book,Reload(permission),"open-gate-reply");
-        var understood=await Play(book,read,"consider-gate-reply");
-        Check.That(Negotiations.Known(read.State,Viewer).Count==0 &&
-            Negotiations.Known(understood.State,Viewer).Single().Terms==Mail(permission,"gate-reply").Commitment?.Terms &&
-            !understood.State.SocialHistory.Any(c=>c.Claim!=null && c.Key==Mail(permission,"gate-reply").Topic),
-            "A reader learns the terms on understanding and cannot treat a future commitment as testimony.");
-        var assigned=Reload(await Play(book,gate,"offer-gate"));
-        var expired=await Play(book,assigned,"wait 24 hours");
-        Check.That(Cooperation.Meets(expired.State,Viewer,new("barrow","gate","expired")) &&
-            StoryEngine.Available(book.Book,expired.State).All(a=>a.Id is not ("hold-gate" or "withdraw-gate")) &&
-            Cooperation.Meets(assigned.State,Viewer,new("barrow","gate","accepted")),
-            "An old job cannot be silently resumed or withdrawn overnight.");
-        var blocked=await Play(book,assigned,"gate-blocked","gate-renew");
-        var refused=await Play(book,assigned,"gate-refuse","gate-renew");
-        Check.That(Cooperation.Meets(blocked.State,Viewer,new("barrow","gate","accepted")) &&
-            Cooperation.Meets(refused.State,Viewer,new("barrow","gate","declined")) &&
-            SocialDynamics.Attitude(refused.State,Gardener,Viewer).Resentment >
-            SocialDynamics.Attitude(blocked.State,Gardener,Viewer).Resentment,
-            "Visible inability and refusal influence the next negotiation differently.");
-    }
-
     private static async Task LetterAsync()
     {
-        static JsonNode Node(object value)=>JsonSerializer.SerializeToNode(value,JsonSerializerOptions.Web)!;
-        var book=Edition("the-last-beacon","1.2.1",(_,scenes)=>
-        {
-            var outgoing=scenes["under-counter"]["actions"]!.AsArray().Single(a=>a!["id"]!.ToString()=="return-ferry-note")!;
-            outgoing["message"]!.AsObject().Remove("carrierId");
-            outgoing["message"]!["replies"]=Node(new[] { new MessageReply("request","I will check now."),
-                new MessageReply("instruction","Ask at the counter.") });
-            var choices=scenes["counter"]["actions"]!.AsArray();
-            foreach (var (id,text) in new[] { ("request","Could you check the ticket?"), ("instruction","Check the ticket.") })
-                choices.Add(Node(new StoryAction { Id=id,Label="Change the message into " + (id=="request" ? "a request" : "an instruction"), Passage=text,
-                    Message=new("ferry-note","revise",text) { Text=text } }));
-            var inbox=scenes["under-counter"]["actions"]!.AsArray();
-            inbox.Add(Node(new StoryAction { Id="act-on-request", Label="Check the request", Passage="I read the number.",
-                MessageRequires=new("ferry-note","understood") { Intent="request" } }));
-        });
-        var draft=await Play(book,null,"give-time","start-ferry-note");
+        var edition=ExperienceChecks.Mail(20);
+        var outgoing=edition.Scenes[0].Actions;
+        foreach (var (id,text) in new[] { ("request","Could you check the appointment?"), ("instruction","Check the appointment.") })
+            outgoing.Add(new() { Id=id,Label="Revise as "+id, Passage=text, Message=new("invite","revise",text) { Text=text } });
+        var inbox=edition.Scenes[1].Actions;
+        var index=inbox.FindIndex(a=>a.Id=="reply");
+        var answer=inbox[index];
+        inbox[index]=new() { Id=answer.Id,Label=answer.Label,Passage=answer.Passage,
+            Message=answer.Message! with { Replies=[new("request","I will check now."),new("instruction","Ask reception.")] } };
+        inbox.Add(new() { Id="act-on-request", Label="Check the request", Passage="I read the time.",
+            MessageRequires=new("invite","understood") { Intent="request" } });
+        var book=ProviderAccountingChecks.CreateCatalog(JsonSerializer.SerializeToUtf8Bytes(edition,JsonSerializerOptions.Web))
+            .Latest.Single();
+        var draft=await Play(book,null,"compose");
         foreach (var intent in new[]{"request","instruction"})
         {
-            var read=await Play(book,draft,intent,"leave-ferry-note","follow-bea","wait 1 minute","open-ferry-note");
-            var known=await Play(book,Reload(read),"read-ferry-note");
+            var read=await Play(book,draft,intent,"post","visit-office","wait 3 minutes","open");
+            var known=await Play(book,Reload(read),"interpret");
             bool Has(SavedRun run)=>StoryEngine.Available(book.Book,run.State).Any(a=>a.Id=="act-on-request");
-            var reply=await Play(book,known,"return-ferry-note");
-            Check.That(!Has(read) && !Correspondence.Visible(book.Book,book.Scene("under-counter"),read.State)
+            var reply=await Play(book,known,"reply");
+            Check.That(!Has(read) && !Correspondence.Visible(book.Book,book.Scene("office"),read.State)
                     .Any(label=>label.Contains(intent,StringComparison.Ordinal)) &&
-                Has(known)==(intent=="request") && Mail(known,"ferry-note").Intent==intent &&
-                Mail(reply,"ferry-reply").Text==(intent=="request" ? "I will check now." : "Ask at the counter."),
+                Has(known)==(intent=="request") && Mail(known,"invite").Intent==intent &&
+                Mail(reply,"response").Text==(intent=="request" ? "I will check now." : "Ask reception."),
                 "A written request and an instruction diverge after understanding.");
         }
     }

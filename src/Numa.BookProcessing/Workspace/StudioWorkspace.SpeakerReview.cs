@@ -4,8 +4,8 @@ internal sealed record SpeakerOpinion(SpeakerAdvice? Suggestion, string Key);
 
 public sealed partial class StudioWorkspace
 {
-    private OllamaTextClient? SpeakerClient =>
-        services.GetService<OllamaTextClient>() is { } local && local.Configured(LocalTextTask.SpeakerReview)
+    private LlamaTextClient? SpeakerClient =>
+        services.GetService<LlamaTextClient>() is { } local && local.Configured(LocalTextTask.SpeakerReview)
             ? local : null;
 
     internal bool LocalSpeakerReview => SpeakerClient != null;
@@ -32,7 +32,7 @@ public sealed partial class StudioWorkspace
 
         if (!request) return Explain(await SpeakerModel.CachedAsync(cache, revision, review.Input, token));
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(token, stopping);
-        limit.CancelAfter(TimeSpan.FromSeconds(local == null ? 45 : OllamaTextClient.TimeoutSeconds));
+        limit.CancelAfter(TimeSpan.FromSeconds(local == null ? 45 : LlamaTextClient.TimeoutSeconds));
         var gate = Gate(project.Id);
         await gate.WaitAsync(limit.Token);
         try

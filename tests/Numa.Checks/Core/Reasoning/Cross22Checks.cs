@@ -31,13 +31,12 @@ internal static class Cross22Checks
     }
 
     // Keep the installed edition intact and exercise the real package loader.
-    private static PublishedBook Edition(string id,Dictionary<string,CharacterRealityRules> rules,int? version=null)
+    private static PublishedBook Edition(Dictionary<string,CharacterRealityRules> rules)
     {
-        var path=Program.LatestBookPath(id);
+        var path=Program.LatestBookPath(Program.NikaId);
         var data=JsonNode.Parse(File.ReadAllBytes(Path.Combine(path,"book.json")))!.AsObject();
         // Adding a calculation must not downgrade an installed edition's other features.
-        // The negative compatibility check below explicitly requests the older format.
-        data["formatVersion"] = version ?? Math.Max(22, data["formatVersion"]?.GetValue<int>() ?? 1);
+        data["formatVersion"] = Math.Max(22, data["formatVersion"]?.GetValue<int>() ?? 1);
         foreach (var (scene,model) in rules)
         {
             var site=data["scenes"]!.AsArray().Single(s=>s!["id"]!.ToString()==scene)!;
@@ -48,12 +47,6 @@ internal static class Cross22Checks
                 {
                     Id="read-rate",Label="Check the daily rate",Passage="Eleanor had written fifty dollars a day beside Max's name."
                 },JsonSerializerOptions.Web));
-            if (scene=="landing")
-                site["actions"]!.AsArray().Add(JsonSerializer.SerializeToNode(new StoryAction
-                {
-                    Id="check-erratum",Label="Read the correction",Passage="I unfold the correction slip.",
-                    Minutes=1
-                },JsonSerializerOptions.Web));
         }
         var package=StoryPackage.Load(JsonSerializer.SerializeToUtf8Bytes(data),File.ReadAllBytes(Path.Combine(path,"world.json")),
             Directory.GetFiles(Path.Combine(path,"world"),"*.json").Select(f=>(Path.GetFileName(f),File.ReadAllBytes(f))).ToArray());
@@ -63,7 +56,7 @@ internal static class Cross22Checks
     private static async Task Ferry()
     {
         var stamp=new Impression("stamp",Viewer,"clue","The ticket shows 08:12.") { OriginId="till",OriginLabel="the ticket" };
-        var offset=new Impression("offset",Viewer,"clue","The clock runs six minutes fast.") { ActionId="ask-about-tin" };
+        var offset=new Impression("offset",Viewer,"clue","The clock runs six minutes fast.") { ActionId="inspect" };
         var ticket=new CharacterRealityRules { Impressions=[stamp] };
         var counter=new CharacterRealityRules
         {
@@ -80,20 +73,19 @@ internal static class Cross22Checks
             Impressions=[new("erratum",Viewer,"clue","The clock was one minute fast.") {
                 ActionId="check-erratum",SupersedesKey="offset",RetentionMinutes=2 }]
         };
-        PublishedBook Load(CharacterRealityRules desk,int? version=null) => Edition("the-last-beacon",
-            new() { ["ticket-window"]=ticket,["counter"]=desk,["landing"]=landing },version);
+        PublishedBook Load(CharacterRealityRules desk,int version=22) => CrossingFixture.Create(desk,version,ticket,landing);
         Check.Throws<BookValidationException>(()=>Load(counter,21),"Evidence references require format 22.");
         Check.Throws<BookValidationException>(()=>Load(counter with
             { Impressions=[counter.Impressions[0] with { Text="Another fare at 07:12." },offset,counter.Impressions[2]] }),
             "A reference cannot replace its original wording.");
         var book=Load(counter);
-        var initial=await Play(book,null,"give-time");
+        var initial=await Play(book,null,"Enter the office");
         Check.That(initial.State.ExperienceHistory.Count(e=>e.Key=="stamp")==1 &&
             (await Play(book,initial,Question)).Moments[^1].Text.Contains("not enough"),"A carried clue never supplies the missing operand.");
-        var read=await Play(book,Reload(initial),"ask-about-tin","go-to-landing",Question);
+        var read=await Play(book,Reload(initial),"Inspect the ledger","Go to the landing",Question);
         Check.That(read.Moments[^1].Text.Contains("08:06") && read.State.ExperienceHistory.Last(e=>e.Key=="gone").State=="supported",
             "Two encounters combine, and a later location can recall the result.");
-        var revised=await Play(book,Reload(read),"check-erratum");
+        var revised=await Play(book,Reload(read),"Read the correction");
         var scene=book.Scene("counter");
         Check.That(revised.State.ExperienceHistory.Last(e=>e.Key=="departure").Number==491 &&
             revised.State.ExperienceHistory.Last(e=>e.Key=="gone").State=="contradicted" &&
@@ -101,7 +93,7 @@ internal static class Cross22Checks
             CharacterReality.EvidenceKeys(scene,revised.State,Viewer,"departure").ToHashSet().SetEquals(["stamp","erratum"]) &&
             (await Play(book,Reload(revised),Question)).Moments[^1].Text.Contains("08:11"),
             "A correction elsewhere revises the calculation, clause and deduction without returning.");
-        Check.That(!CharacterReality.Supported(scene,revised.State,"bea-vale","clock") &&
+        Check.That(!CharacterReality.Supported(scene,revised.State,"agent","clock") &&
             (await Play(book,read,Question)).Moments[^1].Text.Contains("08:06") &&
             (await Play(book,revised,"wait 2 minutes",Question)).Moments[^1].Text.Contains("not enough"),
             "The original fork and other actors are isolated. Expiry never restores an obsolete value.");
@@ -113,7 +105,7 @@ internal static class Cross22Checks
         var rate=new Impression("rate-per-day",Max,"clue","Fifty dollars a day.") { ActionId="read-rate" };
         var days=new Impression("paid-days",Max,"clue","Three paid days.");
         const string query="What did the three days earn?";
-        var book=Edition("gold-rush",new()
+        var book=Edition(new()
         {
             [MaxOpening]=new() { Impressions=[rate] },
             [second]=new() { Impressions=[days] },
@@ -146,12 +138,12 @@ internal static class Cross22Checks
             Impressions=[Note("copy","The landing was empty.","ledger","the harbour log") with { OriginKey="signature" },
                 Note("wire","Nobody stood on the landing.","ledger","the harbour log") with { OriginKey="signature" },
                 Note("cutting","The quay was clear.","ledger","the harbour log") with { OriginKey="signature" },
-                new("signature",Viewer,"clue","All three carry the same entry number.") { ActionId="ask-about-tin" }],
+                new("signature",Viewer,"clue","All three carry the same entry number.") { ActionId="inspect" }],
             Deductions=[new("absence",Viewer,["copy","wire","cutting"],"It might have been empty.","Separate witnesses agree.")]
         };
-        var book=Edition("the-last-beacon",new() { ["counter"]=copies });
-        var arrived=await Play(book,null,"give-time","Who originally reported the landing was empty?");
-        var checkedSource=await Play(book,Reload(arrived),"ask-about-tin","Who originally reported the landing was empty?");
+        var book=CrossingFixture.Create(copies);
+        var arrived=await Play(book,null,"Enter the office","Who originally reported the landing was empty?");
+        var checkedSource=await Play(book,Reload(arrived),"Inspect the ledger","Who originally reported the landing was empty?");
         Check.That(arrived.Moments[^1].Text.Contains("do not know") &&
             checkedSource.Moments[^1].Text.Contains("the harbour log") &&
             checkedSource.State.ExperienceHistory.Last(e=>e.Key=="absence").State=="tentative" &&
@@ -163,14 +155,14 @@ internal static class Cross22Checks
                 Note("wire","The landing was empty.","porter","the porter")],
             Deductions=[copies.Deductions[0] with { Clues=["copy","wire"] }]
         };
-        var pair=Edition("the-last-beacon",new() { ["counter"]=accounts });
-        var evidence=await Play(pair,null,"give-time","Who originally saw it?");
+        var pair=CrossingFixture.Create(accounts);
+        var evidence=await Play(pair,null,"Enter the office","Who originally saw it?");
         Check.That(evidence.Moments[^1].Text.Contains("the clerk") && evidence.Moments[^1].Text.Contains("the porter") &&
             CharacterReality.Supported(pair.Scene("counter"),evidence.State,Viewer,"absence") &&
             CharacterReality.EvidenceKeys(pair.Scene("counter"),evidence.State,Viewer,"absence").Count==2,
             "Distinct witnesses can independently use exactly the same words.");
 
-        const string sender="bea-vale";
+        const string sender="agent";
         var reports=new CharacterRealityRules
         {
             Impressions=[Note("ledger","A lone entry in the ledger.","ledger","the log") with
@@ -185,12 +177,45 @@ internal static class Cross22Checks
             Deductions=[new("copies",Viewer,["ledger","summary"],"Could it be a copy?","Two sources corroborate the log."),
                 new("separate",Viewer,["ledger","print"],"I should compare the accounts.","The two sources agree.")]
         };
-        var forwarded=Edition("the-last-beacon",new() { ["counter"]=reports });
-        var heard=await Play(forwarded,null,"give-time","ask-about-tin","Who originally reported one passenger?");
-        Check.That(heard.Moments[^1].Text.Contains("Bea") && heard.Moments[^1].Text.Contains("the log") &&
+        var forwarded=CrossingFixture.Create(reports);
+        var heard=await Play(forwarded,null,"Enter the office","Inspect the ledger","Who originally reported one passenger?");
+        Check.That(heard.Moments[^1].Text.Contains("Ivy") && heard.Moments[^1].Text.Contains("the log") &&
             !CharacterReality.Supported(forwarded.Scene("counter"),heard.State,Viewer,"copies") &&
             CharacterReality.Supported(forwarded.Scene("counter"),heard.State,Viewer,"separate") &&
             heard.State.SocialHistory.Count(s=>s.Response=="reputation" && s.ActorId==Viewer)==1,
             "The speaker and credited document remain distinct. Repeating the same document never compounds reputation.");
+    }
+}
+
+// A self-contained timetable, witness and correction desk for the reasoning checks.
+internal static class CrossingFixture
+{
+    internal static PublishedBook Create(CharacterRealityRules desk,int version=22,
+        CharacterRealityRules? ticket=null,CharacterRealityRules? landing=null,StoryAction[]? extra=null)
+    {
+        var edition=new BookEdition
+        {
+            Id="timetable",Edition="1.0",Title="The crossing",Description="A ferry office.",Author="Fixture",
+            FormatVersion=version,Cover="cover.png",StartScene="ticket-window",IncidentalPolicy=new(),
+            NarrativeStyle=new(){Tense="Present",Perspective="First person",Tone="Quiet"},
+            Characters=[new(){Id="protagonist",Name="Tay"},new(){Id="agent",Name="Ivy"}],
+            Scenes=[
+                new(){Id="ticket-window",Title="Ticket window",Location="The quay",ViewpointName="Tay",
+                    Passage="I fold the ticket.",World=ticket==null ? null : new(){Reality=ticket},
+                    Actions=[new(){Id="enter",Label="Enter the office",Passage="I enter.",To="counter"}]},
+                new(){Id="counter",Title="Ledger",Location="Office",ViewpointName="Tay",
+                    Passage="Ivy waits behind the counter.",World=new(){Reality=desk},
+                    People=[new(){Id="agent",Name="Ivy",SubjectName="Tay",CanConverse=true,HearsSpeech=true}],
+                    Actions=[new(){Id="inspect",Label="Inspect the ledger",Passage="I inspect the ledger.",Minutes=1},
+                        new(){Id="cross",Label="Go to the landing",Passage="I step outside.",To="landing"},..extra??[]]},
+                new(){Id="landing",Title="Landing",Location="Harbour",ViewpointName="Tay",
+                    Passage="A correction slip lies on the bench.",World=landing==null ? null : new(){Reality=landing},
+                    Actions=[new(){Id="check-erratum",Label="Read the correction",Passage="I unfold the correction slip.",Minutes=1},
+                        new(){Id="leave",Label="Walk away",Passage="I leave.",To="home"}]},
+                new(){Id="home",Title="Home",Location="Home",ViewpointName="Tay",Passage="I rest.",Ending=true}
+            ]
+        };
+        edition.Validate();
+        return new(edition,new(),"timetable",new Dictionary<string,string>());
     }
 }

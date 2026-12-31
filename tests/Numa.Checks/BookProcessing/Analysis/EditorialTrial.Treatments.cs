@@ -35,8 +35,8 @@ internal static partial class EditorialTrial
     internal static async Task TreatmentsAsync(string writerId,string criticId)
     {
         using var http=LiteraryAudit.LocalClient();
-        var writer=await OllamaStoryEmbeddings.InstalledAsync(http,writerId);
-        var critic=await OllamaStoryEmbeddings.InstalledAsync(http,criticId);
+        var writer=await LlamaServer.InstalledAsync(http,writerId,default);
+        var critic=await LlamaServer.InstalledAsync(http,criticId,default);
         if (writer.Digest==critic.Digest) throw new InvalidDataException("Choose two distinct local models.");
         var author=new WordingReader(new(http,writer.Name,quiet:true,editorial:true,context:4096));
         var review=new WordingReader(new(http,critic.Name,quiet:true,editorial:true,context:4096));

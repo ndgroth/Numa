@@ -4,11 +4,29 @@ import sys
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
+from disposable_readers import DisposableReaders
 from first_reader import LAPTOP, PHONE, WIDE, activate, register_reader, shortcuts
+from reading_tools import skip_reading_intro
 
 
 def click(page, name):
     activate(page, page.get_by_role("button", name=name, exact=True))
+
+
+def start_shared_reading(host):
+    click(host, "Start reading")
+    expect(host.locator(".pair-text")).to_be_visible()
+    skip_reading_intro(host)
+
+
+def confirm_shared_reading(page, *, group=False):
+    """Exercise the individual and group notices on the adult test edition."""
+    gate = page.locator(".reading-confirmation")
+    expect(gate).to_be_visible()
+    expect(page.locator(".pair-text, .shared-roles, .pair-actions, .screen-stage")).to_have_count(0)
+    prompt = r"^Everyone here is \d+ or older$" if group else r"^I[’']m \d+ or older and want to read$"
+    activate(page, gate.get_by_role("button", name=re.compile(prompt)))
+    expect(gate).to_have_count(0)
 
 
 def check_tv_pages(page):
@@ -46,12 +64,13 @@ def check_tv_pages(page):
     expect(root.locator(".pair-turn")).to_be_visible()
 
 
-def check_chapters(browser, origin):
+def check_chapters(browser, origin, readers):
     host = browser.new_page(viewport=PHONE, is_mobile=True, has_touch=True)
     friend = browser.new_page(viewport=LAPTOP)
     for page in [host, friend]:
-        register_reader(page, origin, "Shared")
+        register_reader(page, origin, "Shared", readers)
     activate(host, host.locator("article.shelf-book", has_text="Nika").locator(".read-together"))
+    confirm_shared_reading(host)
     expect(host.locator(".shared-advanced input[type=search]")).to_be_hidden()
     expect(host.locator(".shared-roles button").first).to_be_in_viewport()
     for role in ("Max", "Karla"):
@@ -66,14 +85,15 @@ def check_chapters(browser, origin):
     expect(host.get_by_role("button", name="Create invitation")).to_be_in_viewport()
     expect(host.locator(".shared-invitation dl")).to_be_hidden()
     click(host, "Create invitation")
+    confirm_shared_reading(host)
     click(host, "Invite a friend")
     link = host.get_by_role("dialog").locator("[data-book-url]").input_value()
     assert link.startswith(origin + "/together/")
     host.keyboard.press("Escape")
     friend.goto(link)
+    confirm_shared_reading(friend)
     activate(friend, friend.get_by_role("button", name=re.compile("^Join as ")).first)
-    click(host, "Start reading")
-    expect(host.locator(".pair-text")).to_be_visible()
+    start_shared_reading(host)
     expect(friend.locator(".pair-text")).to_be_visible()
     for reader in (host, friend):
         expect(reader.locator(".time-of-day")).to_be_visible()
@@ -101,6 +121,7 @@ def check_chapters(browser, origin):
     friend.set_viewport_size(WIDE)
     for page, count in [(host, 1), (friend, 0)]:
         page.reload()
+        confirm_shared_reading(page)
         expect(shortcuts(page)).to_have_value(next_role if page == host else other)
         click(page, "Recall saved passages")
         expect(page.get_by_role("heading", name="Saved passages")).to_be_visible()
@@ -259,11 +280,9 @@ if __name__ == "__main__":
         len(sys.argv) == 3 and sys.argv[2] != "--chapters"
     ):
         raise SystemExit("Pass a disposable loopback Numa origin, optionally followed by --chapters.")
-    with sync_playwright() as pw:
-        browser = pw.chromium.launch()
+    with sync_playwright() as pw, pw.chromium.launch() as browser, DisposableReaders() as readers:
         if "--chapters" in sys.argv:
-            check_chapters(browser, sys.argv[1].rstrip("/"))
+            check_chapters(browser, sys.argv[1].rstrip("/"), readers)
         else:
             for sync in (False, True):
                 check_mode(browser, sys.argv[1].rstrip("/"), sync)
-        browser.close()

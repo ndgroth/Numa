@@ -45,6 +45,7 @@ internal static class SemanticFoleyChecks
     private static string Id(char c) => new(c,64);
     internal static async Task RunAsync()
     {
+        await FoleyGapReviewChecks.RunAsync();
         static SoundClip Clip(char id,string title) => new(Id(id),title,2,false,"library",true,DateTime.UnixEpoch);
         var fixture = new Fixture();
         fixture.Clips.AddRange([Clip('a',"Door opening softly"), Clip('b',"Door opening quietly"),

@@ -4,9 +4,10 @@ import sys
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
+from disposable_readers import DisposableReaders
 from first_reader import LAPTOP, PHONE, expect_centred, fits, register_reader
 from profile_layout import check_startup_brand
-from read_together import click
+from read_together import click, confirm_shared_reading, start_shared_reading
 from reading_tools import confirm_reading
 
 
@@ -57,7 +58,7 @@ def check_tv_scale(page):
 def check_splash_colors(page):
     black = "rgb(0, 0, 0)"
     white = "rgb(255, 255, 255)"
-    paper = "rgb(247, 249, 252)"
+    paper = "rgb(247, 246, 242)"
 
     def check_panel(panel, background):
         expect(panel).to_be_visible()
@@ -100,7 +101,7 @@ def check_tv_inputs(browser):
             popovertargetaction="hide">Close</button></div>
         <button class="reader-tab selected">Read</button></div></header>"""
     reader = HTML.replace("<main ", scripts + '<link rel="stylesheet" href="/reader-tools.css">' + menu + "<main ")
-    scale = """<!doctype html><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/reader.css">
+    scale = """<!doctype html><link rel="stylesheet" href="/numa.css"><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/reader.css">
         <link rel="stylesheet" href="/bookshelf.css"><link rel="stylesheet" href="/solo.css">""" + scripts + """
         <button class="destination">Library</button>
         <div class="home-feature"><h1>The crossing</h1>
@@ -110,7 +111,7 @@ def check_tv_inputs(browser):
         <div class="scene-decisions"><div class="choice-list"><button class="choice">Wait</button></div></div></div>
         <button data-text-size-step="1">Larger</button><button data-text-size-step="-1">Smaller</button>
         <button data-tv-toggle>TV mode</button>"""
-    account = scripts + """<link rel="stylesheet" href="/app.css">
+    account = scripts + """<link rel="stylesheet" href="/numa.css"><link rel="stylesheet" href="/app.css">
         <main class="account-page"><a href="/" data-remote-back>Home</a>
         <form class="account-form"><input type="hidden"><label>Email<input type="email"></label>
         <label>Password<input type="password"></label><button>Sign in</button></form>
@@ -118,7 +119,7 @@ def check_tv_inputs(browser):
     page = browser.new_page(viewport={"width": 1920, "height": 1080})
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
-    splash = '<!doctype html><link rel="stylesheet" href="/startup.css"><link rel="stylesheet" href="/app.css">' + scripts
+    splash = '<!doctype html><link rel="stylesheet" href="/startup.css"><link rel="stylesheet" href="/numa.css"><link rel="stylesheet" href="/app.css">' + scripts
     for identity in ("startup-splash", "components-reconnect-modal"):
         splash += f"""<div class="splash" id="{identity}"><div class="splash-card">
             <div class="startup-brand">
@@ -156,6 +157,10 @@ def check_tv_inputs(browser):
     expect(text).not_to_have_text(initial)
     press("ArrowLeft")
     expect(text).to_have_text(initial)
+    press("ArrowDown")
+    expect(page.locator(".choice")).to_be_focused()
+    press("Escape")
+    expect(text).to_be_focused()
     press("ArrowUp")
     press("Enter")
     panel = page.locator("#book-menu")
@@ -243,15 +248,22 @@ def check_remote(browser, origin):
     expect(feature).to_be_focused()
     page.goto(origin + "/bookshelf")
     expect(page.locator(".new-reading").first).to_be_visible()
-    check_alignment(page, ".library-page :is(.new-reading,.read-together,.catalogue-link,[data-observe=reading-list])")
+    check_alignment(page, ".library-page :is(.new-reading,.read-together,[data-observe=reading-list])")
     page.get_by_role("button", name="Start a new reading of Nika").click()
+    rail = page.locator(".masthead")
+    browsing_colour = rail.evaluate("el => getComputedStyle(el).backgroundColor")
+    expect_centred(page.locator("dialog.reading-confirmation"))
+    expect(rail).to_have_css("background-color", browsing_colour)
     confirm_reading(page)
+    expect_centred(page.locator("dialog.viewpoint-entry"))
+    expect(rail).to_have_css("background-color", browsing_colour)
     expect(page.locator(".opening-lead")).to_be_visible()
     expect(page.locator("#opening-characters")).to_be_hidden()
     page.keyboard.press("ArrowDown")
     expect(page.locator(".opening-lead")).to_be_focused()
     page.keyboard.press("Enter")
-    expect(page.locator("[data-show-choices]")).to_be_visible()
+    panel = page.locator(".scene-decisions")
+    expect(panel.locator("#custom-action")).to_be_visible()
     text = page.locator("[data-page-text]")
     expect(text).to_be_visible()
     passage = page.locator("[data-paginate]")
@@ -259,7 +271,7 @@ def check_remote(browser, origin):
     for w, h in [(1280, 720), (1920, 1080), (2560, 1440)]:
         page.set_viewport_size({"width": w, "height": h})
         page.wait_for_function("""() => {
-            const b = document.querySelector('[data-show-choices]').getBoundingClientRect();
+            const b = document.querySelector('[data-page-controls]').getBoundingClientRect();
             return b.top > innerHeight * .6 && b.bottom <= innerHeight;
         }""")
         fits(page)
@@ -282,27 +294,27 @@ def check_remote(browser, origin):
     page.keyboard.press("ArrowDown")
     expect(text).to_be_focused()
     page.keyboard.press("ArrowDown")
-    panel = page.locator(".scene-decisions[data-actions-open]")
-    expect_centred(panel)
-    expect(panel.locator(":focus")).to_have_count(1)
-    page.keyboard.press("ArrowRight")
+    action = panel.locator(".choice:visible, #custom-action:visible").first
+    expect(action).to_be_focused()
+    expect(action).to_be_in_viewport()
+    if action.get_attribute("id") == "custom-action":
+        page.keyboard.type("Wait")
+        expect(page.locator("[data-action-next]")).to_be_enabled()
+        page.keyboard.press("ArrowDown")
+        expect(page.locator("[data-action-next]")).to_be_focused()
+    else:
+        page.keyboard.press("Enter")
+        expect(action).to_have_attribute("aria-pressed", "true")
     expect(passage).to_have_attribute("data-page-turn", turn)
     page.keyboard.press("Escape")
-    expect(panel).to_have_count(0)
-    expect(page.locator("[data-show-choices]")).to_be_focused()
-    page.locator("[data-show-choices]").click()
-    expect_centred(panel)
-    page.mouse.click(4, 4)
-    expect(panel).to_have_count(0)
-    expect(page.locator("[data-show-choices]")).to_be_focused()
-    page.keyboard.press("ArrowRight")
-    expect(passage).not_to_have_attribute("data-sound-start", "0")
+    expect(panel).to_be_visible()
+    expect(text).to_be_focused()
     expect(passage).to_have_attribute("data-page-turn", turn)
     page.close()
     print("TV page sizing, menu focus and choice isolation passed.")
 
 
-def check_display(browser, origin, chapters):
+def check_display(browser, origin, chapters, readers):
     member = browser.new_context(viewport=PHONE, is_mobile=True, has_touch=True)
     phone = member.new_page()
     partner = browser.new_page(viewport=LAPTOP)
@@ -311,12 +323,16 @@ def check_display(browser, origin, chapters):
     outsider = browser.new_page()
     if chapters:
         for reader in (phone, partner):
-            register_reader(reader, origin, "Display")
+            register_reader(reader, origin, "Display", readers)
     else:
         phone.goto(origin + "/bookshelf")
     title = "Nika" if chapters else "Tom Sawyer"
     phone.locator("article.shelf-book", has_text=title).locator(".read-together").click()
+    if chapters:
+        confirm_shared_reading(phone)
     click(phone, "Create invitation")
+    if chapters:
+        confirm_shared_reading(phone)
     click(phone, "Invite a friend")
     expect_centred(phone.get_by_role("dialog"))
     link = phone.get_by_role("dialog").locator("[data-book-url]").input_value()
@@ -325,13 +341,17 @@ def check_display(browser, origin, chapters):
     expect(phone.get_by_role("dialog")).to_have_count(0)
     display = phone.get_by_role("link", name="Shared screen").get_attribute("href")
     tv.goto(origin + display)
+    if chapters:
+        confirm_shared_reading(tv, group=True)
     expect(tv.locator(".screen-stage")).to_contain_text("Join on your phones")
     outsider.goto(origin + display)
     expect(outsider.locator("h1")).to_have_text("Shared screen unavailable")
     partner.goto(link)
+    if chapters:
+        confirm_shared_reading(partner)
     partner.get_by_role("button", name=re.compile("^Join as ")).first.click()
     if chapters:
-        click(phone, "Start reading")
+        start_shared_reading(phone)
     for p in (phone, partner):
         expect(p.locator(".pair-text")).to_be_visible()
     if chapters:
@@ -374,7 +394,7 @@ if __name__ == "__main__":
     if address.scheme not in {"http", "https"} or address.hostname not in {"127.0.0.1", "localhost", "::1"}:
         raise SystemExit("Pass a disposable loopback Numa origin.")
     with sync_playwright() as pw:
-        with pw.chromium.launch() as engine:
+        with pw.chromium.launch() as engine, DisposableReaders() as readers:
             check_remote(engine, base)
             for chapter_book in (True, False):
-                check_display(engine, base, chapter_book)
+                check_display(engine, base, chapter_book, readers)

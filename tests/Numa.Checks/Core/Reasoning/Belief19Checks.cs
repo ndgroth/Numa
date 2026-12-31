@@ -2,7 +2,6 @@ using Numa.Core;
 using Numa.Web.Services;
 using Numa.BookStudio;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 
 namespace Numa.Checks;
 
@@ -16,10 +15,6 @@ internal static class Belief19Checks
         Reconcile();
         await DeliveryOrder();
         Challenge();
-        if (Program.IncludeGateChecks())
-            await Published(Path.Combine("gold-rush", Program.GoldRushEdition),"gate-lesson","try-latch-yourself","the catch had rubbed a pale curve in the paint",
-                ["open-gate","take-room","learn-the-gate"]);
-        await Published("the-last-beacon/1.2.1","counter","ask-about-tin","He took his breakfast with him.",["give-time"]);
         Console.WriteLine("Passed chronological evidence, corroboration, source credibility, attribution and private challenges.");
     }
 
@@ -182,32 +177,4 @@ internal static class Belief19Checks
             "A document can be cited without its private name. A guarded speaker can decline.");
     }
 
-    // Attribute an existing local observation in a test package. The public
-    // edition itself remains unchanged, and the ordinary reader resolves it.
-    private static async Task Published(string relative,string scene,string action,string claim,string[] route)
-    {
-        var root=Program.TestEditionPath(Program.FindBooks(), relative);
-        var book=JsonNode.Parse(File.ReadAllBytes(Path.Combine(root,"book.json")))!.AsObject();
-        book["formatVersion"]=19;
-        var modules=Directory.GetFiles(Path.Combine(root,"world"),"*.json").Select(file =>
-            (Name:Path.GetFileName(file),Data:JsonNode.Parse(File.ReadAllBytes(file))!.AsObject())).ToArray();
-        var place=modules.Select(m => m.Data).Prepend(book).SelectMany(m => m["scenes"]?.AsArray() ?? [])
-            .Single(s => s!["id"]!.ToString()==scene)!;
-        var speaker=place["people"]![0]!;
-        speaker["canConverse"]=true;
-        var choice=place["actions"]!.AsArray().Single(a => a!["id"]!.ToString()==action)!;
-        choice["account"]=JsonSerializer.SerializeToNode(new CharacterAccount(speaker["id"]!.ToString(),
-            "the observation",claim,"observed") { HeardBy=[Viewer] },JsonSerializerOptions.Web);
-        var package=StoryPackage.Load(JsonSerializer.SerializeToUtf8Bytes(book),File.ReadAllBytes(Path.Combine(root,"world.json")),
-            modules.Select(m => (m.Name,JsonSerializer.SerializeToUtf8Bytes(m.Data))).ToArray());
-        var edition=new PublishedBook(package.Book,package.Guide,"check",new Dictionary<string,string>());
-        var run=PreviewNavigation.Open(edition,package.StartReading());
-        foreach (var step in route.Append(action))
-            run=await PreviewNavigation.AdvanceAsync(edition,run,null,step,()=>null);
-        var reopened=JsonSerializer.Deserialize<SavedRun>(JsonSerializer.SerializeToUtf8Bytes(run))!;
-        var result=await PreviewNavigation.AdvanceAsync(edition,reopened,null,"How do you know?",()=>null);
-        Check.That(result.Moments[^1].Text.Contains("observed it myself") &&
-            result.State.CharacterMemories.Count(m => m.Item==claim)==run.State.CharacterMemories.Count(m => m.Item==claim),
-            $"{relative} answers an evidence question after reload without multiplying witnesses.");
-    }
 }

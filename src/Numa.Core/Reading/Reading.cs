@@ -4,6 +4,8 @@ namespace Numa.Core;
 
 public sealed record Reading
 {
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
+    public ReaderPreference Preference { get; init; }
     // Bounded passage reads supply only the sensory changes from outside
     // their window. Real turns and save validation still use the full journal.
     [JsonIgnore]
@@ -32,6 +34,10 @@ public sealed record Reading
     public IReadOnlyList<ProfilePoint>? ProfileEdits { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<ProfileInfluence>? ProfileInfluences { get; init; }
+    // A background assessment can arrive after this turn was journalled.
+    // Only the next turn may carry it into the immutable history.
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal CommittedObservation? ProfileObservation { get; init; }
     public List<StoryOccurrence> Events { get; init; } = [];
     public List<CharacterDevelopment> DevelopmentHistory { get; init; } = [];
     public List<SocialChange> SocialHistory { get; init; } = [];
@@ -179,6 +185,8 @@ public sealed record Turn
     public ConductAssessment? ObservedConduct { get; init; }
     [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     internal IReadOnlyList<ObserverOutlook>? ObserverOutlooks { get; init; }
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal CommittedObservation? PriorProfileObservation { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ReviewKey { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

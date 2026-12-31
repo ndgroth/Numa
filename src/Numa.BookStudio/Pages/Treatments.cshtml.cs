@@ -9,8 +9,8 @@ namespace Numa.BookStudio.Pages;
 [RequestSizeLimit(48*1024)]
 public sealed class TreatmentsModel(StudioWorkspace workspace) : PageModel
 {
-    private OllamaTextClient? LocalDraft =>
-        HttpContext.RequestServices.GetService<OllamaTextClient>() is { } local &&
+    private LlamaTextClient? LocalDraft =>
+        HttpContext.RequestServices.GetService<LlamaTextClient>() is { } local &&
         local.Configured(LocalTextTask.ConstrainedDraft) ? local : null;
     public bool UsesLocalDraft => LocalDraft != null;
 
@@ -108,6 +108,7 @@ public sealed class TreatmentsModel(StudioWorkspace workspace) : PageModel
             if (operation is "compare" or "propose")
             {
                 Proposed=row!.Treatment;
+                if (operation == "propose" && HttpContext.Features.Get<PersonalStudio>() is not null) return NotFound();
                 if (operation=="propose")
                 {
                     if (!confirmed || !Permit || Earlier!=null)
@@ -117,7 +118,7 @@ public sealed class TreatmentsModel(StudioWorkspace workspace) : PageModel
                         throw new InvalidDataException("Local drafting is unavailable. Reload the page to review the provider before trying again.");
                     var writer=HttpContext.RequestServices.GetRequiredService<IStoryProvider>();
                     if (local != null)
-                        writer = new OllamaWritingProvider(local, writer, studio: true, access: null);
+                        writer = new LlamaWritingProvider(local, writer, studio: true, access: null);
                     var text=await TreatmentWriting.ProposeAsync(writer,writer,Scene.Passage,Proposed,token);
                     if (text==null) throw new InvalidDataException("The proposal was unavailable or failed review. Your wording is unchanged.");
                     Proposed=Proposed with {Paragraph=text};

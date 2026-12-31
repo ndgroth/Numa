@@ -7,7 +7,7 @@
     <p class="desk-note explore-before-arrival">Keep reading to explore the next scene.</p>
     @if (SceneAvailable && View.Notes is not null)
     {
-        <nav class="notebook-tabs reader-cast" aria-label="Explore this reading">
+        <nav class="notebook-tabs reader-cast numa-tabs" aria-label="Explore this reading">
             @foreach (var section in Enum.GetValues<NotebookSection>())
             {
                 <button type="button" aria-haspopup="dialog" data-observe="@section.ToString().ToLowerInvariant()"

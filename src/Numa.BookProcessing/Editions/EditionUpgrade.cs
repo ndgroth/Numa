@@ -31,7 +31,7 @@ public static class EditionUpgrade
         var book = await ReadAsync(Path.Combine(input,"book.json"),token);
         var world = await ReadAsync(Path.Combine(input,"world.json"),token);
         var modules = new List<(string Name,byte[] Bytes)>();
-        var moduleRoot = Path.Combine(input,"world");
+        var moduleRoot = StoryPackage.ContentDirectory(input,"world");
         if (Directory.Exists(moduleRoot))
         {
             CheckDirectory(moduleRoot);
@@ -262,7 +262,7 @@ public static class EditionUpgrade
     private static async Task<Dictionary<string,string>> CopyAssetsAsync(string input,DirectoryInfo stage,
         IEnumerable<string> files,CancellationToken token)
     {
-        var folder = Path.Combine(input,"assets");
+        var folder = StoryPackage.ContentDirectory(input,"assets");
         CheckDirectory(folder);
         var output = stage.CreateSubdirectory("assets");
         var hashes = new Dictionary<string,string>(StringComparer.Ordinal);

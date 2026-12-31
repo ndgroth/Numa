@@ -115,7 +115,7 @@ public sealed partial class StudioAnalysis(IStoryProvider provider)
         }
         progress?.Report(new("Adapting and checking scenes", total, total, "Source-grounded viewpoints ready"));
         var result = new StudioDraft(setting, profiles, scenes.OrderBy(s => s.Order).ToList())
-            { Voice=request.Voice, VoiceAnalysis=analyzed?.Analysis, Threads=request.Threads! };
+            { AuthorPolicy=request.AuthorPolicy, Voice=request.Voice, VoiceAnalysis=analyzed?.Analysis, Threads=request.Threads! };
         return request.DeferParticipation ? result : ParticipationImport.Prepare(result, source, cancellationToken);
     }
 

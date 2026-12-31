@@ -90,7 +90,7 @@
                     @foreach (var person in visible)
                     {
                         var selected = person == options.Host;
-                        <button type="button" @key="person.ActionId" disabled="@busy" aria-label="@person.DisplayName"
+                        <button type="button" class="numa-choice" @key="person.ActionId" disabled="@busy" aria-label="@person.DisplayName"
                                 data-remote-start="@(selected || (options.Host == null && person == visible[0]) ? "" : null)"
                                 aria-pressed="@selected.ToString().ToLowerInvariant()" @onclick="() => options.ChooseHost(person)">
                             @if (person.PortraitUrl is { } portrait)
@@ -126,7 +126,7 @@
                 <legend>Choose a story</legend>
                 @foreach (var option in options.Stories)
                 {
-                    <button @key="option.Fingerprint" type="button" aria-pressed="@((option == options.Story).ToString().ToLowerInvariant())"
+                    <button class="numa-choice" @key="option.Fingerprint" type="button" aria-pressed="@((option == options.Story).ToString().ToLowerInvariant())"
                             disabled="@busy" @onclick="() => options.ChooseStory(option)">
                         @option.Route<small>@Decisions(option) · @options.OtherRoles(option)</small>
                     </button>
@@ -138,10 +138,10 @@
             var story = invitation.Story;
             <fieldset class="pair-select shared-pace">
                 <legend>Choose your pace</legend>
-                <button type="button" disabled="@busy" aria-pressed="@((!options.InSync).ToString().ToLowerInvariant())" @onclick="() => options.InSync = false">
+                <button type="button" class="numa-choice" disabled="@busy" aria-pressed="@((!options.InSync).ToString().ToLowerInvariant())" @onclick="() => options.InSync = false">
                     At your pace<small>@(chapters ? "Meet after each chapter." : "Meet at each decision.")</small>
                 </button>
-                <button type="button" disabled="@busy" aria-pressed="@options.InSync.ToString().ToLowerInvariant()" @onclick="() => options.InSync = true">
+                <button type="button" class="numa-choice" disabled="@busy" aria-pressed="@options.InSync.ToString().ToLowerInvariant()" @onclick="() => options.InSync = true">
                     In sync<small>Turn each page together.</small>
                 </button>
             </fieldset>
@@ -215,7 +215,7 @@
         try
         {
             var id = await Shared.StartAsync(invitation.Story, invitation.Seat, invitation.InSync, lifetime.Token);
-            if (shown == picker) Navigation.NavigateTo($"/together/{id:D}");
+            if (shown == picker) Navigation.OpenInPlace($"/together/{id:D}");
         }
         catch (Exception)
         {

@@ -1,0 +1,246 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2200" height="1830" viewBox="0 0 2200 1830" role="img" aria-labelledby="title desc" xml:lang="en">
+<title id="title">Numa AI model hierarchy</title><desc id="desc">The prediction engine starts with a global score, then blends evidence from the reader and this reading in Adaptive mode. Local workers handle writing, background classification and embeddings. Hosted routes are configured separately by task. Percentages illustrate an example.</desc>
+<rect x="0" y="0" width="2200" height="1830" rx="0" fill="#FAF9F5" stroke="none" stroke-width="1.5"/>
+<g id="root">
+<g transform="translate(54 49) scale(0.215)" fill="#17324F">
+<path fill="#17324F" d="M0 0 120 136 56 92.48V208.53L0 272ZM240 272 120 136 184 179.52V63.47L240 0Z"/>
+<path fill="#C80000" d="M120 136 240 217.6V272Z"/>
+</g>
+<g transform="translate(122 61) scale(0.38)" fill="#17324F">
+<path fill="#17324F" d="M0 0H17L93 68V0H110V92H93L17 24V92H0Z"/>
+<path fill="#17324F" d="M179 0H196V49.2C196 68.5 209.6 76 228 76S260 68.5 260 49.2V0H277V49.75C277 81.5 254.65 92 228 92S179 81.5 179 49.75Z"/>
+<path fill="#17324F" d="M350 0H368L411 63L455 0H473V92H456V26L419 80H403L367 26V92H350Z"/>
+<path fill="#17324F" d="M529 92L579 0H596L645 92H626L587 20L548 92Z"/>
+</g>
+<text x="1100" y="100" text-anchor="middle" font-family="Georgia, serif" font-size="69" font-weight="400" letter-spacing="0" fill="#132F4B">AI model hierarchy</text>
+<text x="2144" y="67" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="19" font-weight="600" letter-spacing="2.1" fill="#AF2335">NUMA DECISION SYSTEMS</text>
+<text x="2144" y="104" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="400" letter-spacing="0" fill="#43596A">Development setup   /   31 Dec 2026</text>
+<path d="M1100 126 V153 M390 191 V170 Q390 153 407 153 H1793 Q1810 153 1810 170 V191 M1100 153 V191" fill="none" stroke="#132F4B" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="1100" cy="153" r="6.5" fill="#132F4B"/>
+<path d="M390.0 199 l-8 -14 h16 Z" fill="#132F4B"/>
+<path d="M1100.0 199 l-8 -14 h16 Z" fill="#132F4B"/>
+<path d="M1810.0 199 l-8 -14 h16 Z" fill="#132F4B"/>
+</g>
+<g id="family-predictions" data-bound="50 204 680 116">
+<rect x="50" y="204" width="680" height="116" rx="14" fill="#116555" stroke="none" stroke-width="1.5"/>
+<text x="78" y="255" text-anchor="start" font-family="Georgia, serif" font-size="40" font-weight="400" letter-spacing="0" fill="#FFFFFF">Internal predictions</text>
+<text x="79" y="295" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="400" letter-spacing="0" fill="#F1F6F7">ML.NET and AutoML</text>
+<text x="700" y="254" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="600" letter-spacing="2" fill="#E1EBF0">01</text>
+</g>
+<g id="family-local" data-bound="760 204 680 116">
+<rect x="760" y="204" width="680" height="116" rx="14" fill="#205378" stroke="none" stroke-width="1.5"/>
+<text x="788" y="255" text-anchor="start" font-family="Georgia, serif" font-size="40" font-weight="400" letter-spacing="0" fill="#FFFFFF">Local models</text>
+<text x="789" y="295" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="400" letter-spacing="0" fill="#F1F6F7">llama.cpp and ONNX Runtime</text>
+<text x="1410" y="254" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="600" letter-spacing="2" fill="#E1EBF0">02</text>
+</g>
+<g id="family-hosted" data-bound="1470 204 680 116">
+<rect x="1470" y="204" width="680" height="116" rx="14" fill="#594479" stroke="none" stroke-width="1.5"/>
+<text x="1498" y="255" text-anchor="start" font-family="Georgia, serif" font-size="40" font-weight="400" letter-spacing="0" fill="#FFFFFF">Hosted models</text>
+<text x="1499" y="295" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="400" letter-spacing="0" fill="#F1F6F7">OpenRouter and ElevenLabs</text>
+<text x="2120" y="254" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="600" letter-spacing="2" fill="#E1EBF0">03</text>
+</g>
+<path d="M390.0 320 V353" fill="none" stroke="#116555" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M390.0 366 l-8 -14 h16 Z" fill="#116555"/>
+<path d="M390.0 689 V722" fill="none" stroke="#116555" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M390.0 735 l-8 -14 h16 Z" fill="#116555"/>
+<path d="M390.0 961 V994" fill="none" stroke="#116555" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M390.0 1007 l-8 -14 h16 Z" fill="#116555"/>
+<path d="M390.0 1233 V1266" fill="none" stroke="#116555" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M390.0 1279 l-8 -14 h16 Z" fill="#116555"/>
+<g id="global" data-bound="50 369 680 320">
+<rect x="50" y="369" width="680" height="320" rx="14" fill="#E5F2EC" stroke="#B3C9C2" stroke-width="1.8"/>
+<text x="78" y="416" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="31" font-weight="600" letter-spacing="0" fill="#116555">Global model</text>
+<text x="702" y="413" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="650" letter-spacing="1.3" fill="#116555">36 TARGETS</text>
+<text x="78" y="461" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="25" font-weight="400" letter-spacing="0" fill="#172F45">A shared estimate for each task. Numa uses</text>
+<text x="78" y="495" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="25" font-weight="400" letter-spacing="0" fill="#172F45">built-in rules until a model passes validation.</text>
+<path d="M78 520 H702" fill="none" stroke="#ADCDC4" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="78" y="558" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="400" letter-spacing="0" fill="#172F45">Forecasts cover execution, prefetch, agent health,</text>
+<text x="78" y="592" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="400" letter-spacing="0" fill="#172F45">characters, narrative, writing and memory.</text>
+<text x="78" y="639" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="400" letter-spacing="0" fill="#43596A">Training compares SDCA, FastTree, LightGBM</text>
+<text x="78" y="669" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="400" letter-spacing="0" fill="#43596A">and other models. PostgreSQL stores releases.</text>
+</g>
+<g id="reader" data-bound="50 738 680 223">
+<rect x="50" y="738" width="680" height="223" rx="14" fill="#FFFFFF" stroke="#B3C9C2" stroke-width="1.8"/>
+<text x="78" y="785" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="31" font-weight="600" letter-spacing="0" fill="#116555">Reader model</text>
+<text x="702" y="782" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="650" letter-spacing="1.3" fill="#116555">ADAPTIVE  /  5 TARGETS</text>
+<text x="78" y="829" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="400" letter-spacing="0" fill="#172F45">Blends evidence from up to 16 other readings</text>
+<text x="78" y="861" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="400" letter-spacing="0" fill="#172F45">by the same owner. It considers choice history,</text>
+<text x="78" y="893" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="400" letter-spacing="0" fill="#172F45">contextual choices, draft reuse, interest in story</text>
+<text x="78" y="925" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="400" letter-spacing="0" fill="#172F45">threads and preferred pacing.</text>
+</g>
+<g id="reading" data-bound="50 1010 680 223">
+<rect x="50" y="1010" width="680" height="223" rx="14" fill="#FFFFFF" stroke="#B3C9C2" stroke-width="1.8"/>
+<text x="78" y="1057" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="31" font-weight="600" letter-spacing="0" fill="#116555">Reading model</text>
+<text x="702" y="1054" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="650" letter-spacing="1.3" fill="#116555">ADAPTIVE  /  9 TARGETS</text>
+<text x="78" y="1101" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="400" letter-spacing="0" fill="#172F45">Uses evidence saved under this reading’s GUID.</text>
+<text x="78" y="1133" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="400" letter-spacing="0" fill="#172F45">It includes the five reader signals plus character</text>
+<text x="78" y="1165" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="400" letter-spacing="0" fill="#172F45">motivation, emotional responses, relationship</text>
+<text x="78" y="1197" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="400" letter-spacing="0" fill="#172F45">changes and the importance of each story thread.</text>
+</g>
+<g id="blend" data-bound="50 1282 680 338">
+<rect x="50" y="1282" width="680" height="338" rx="14" fill="#E5F2EC" stroke="#B3C9C2" stroke-width="1.8"/>
+<text x="78" y="1329" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="31" font-weight="600" letter-spacing="0" fill="#116555">Adaptive forecast</text>
+<text x="702" y="1326" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="650" letter-spacing="1.3" fill="#116555">EXAMPLE</text>
+<text x="78" y="1373" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="400" letter-spacing="0" fill="#172F45">Each personal model needs eight batches per task.</text>
+<text x="78" y="1405" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="400" letter-spacing="0" fill="#172F45">Here, 16 batches from other readings and eight</text>
+<text x="78" y="1437" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="400" letter-spacing="0" fill="#172F45">from this reading shape the choice forecast.</text>
+<rect x="78" y="1470" width="343.2" height="50" rx="0" fill="#132F4B" stroke="none" stroke-width="1.5"/>
+<text x="249.6" y="1504" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="600" letter-spacing="0" fill="#FFFFFF">55%</text>
+<text x="249.6" y="1553" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="22" font-weight="600" letter-spacing="0" fill="#132F4B">Global</text>
+<rect x="421.2" y="1470" width="114.19200000000001" height="50" rx="0" fill="#267061" stroke="none" stroke-width="1.5"/>
+<text x="478.296" y="1504" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="600" letter-spacing="0" fill="#FFFFFF">18.3%</text>
+<text x="478.296" y="1553" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="22" font-weight="600" letter-spacing="0" fill="#267061">Reader</text>
+<rect x="535.392" y="1470" width="166.608" height="50" rx="0" fill="#705785" stroke="none" stroke-width="1.5"/>
+<text x="618.696" y="1504" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="600" letter-spacing="0" fill="#FFFFFF">26.7%</text>
+<text x="618.696" y="1553" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="22" font-weight="600" letter-spacing="0" fill="#705785">Reading</text>
+<text x="78" y="1595" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="400" letter-spacing="0" fill="#43596A">This score helps decide which drafts to prepare first.</text>
+</g>
+<path d="M775 320 V397 Q775 408 786 408 H792" fill="none" stroke="#6C93AF" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M804 408 l-13 -7 v14 Z" fill="#6C93AF"/>
+<circle cx="775" cy="397" r="4.5" fill="#6C93AF"/>
+<path d="M775 397 V742 Q775 753 786 753 H792" fill="none" stroke="#6C93AF" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M804 753 l-13 -7 v14 Z" fill="#6C93AF"/>
+<circle cx="775" cy="742" r="4.5" fill="#6C93AF"/>
+<path d="M775 742 V975 Q775 986 786 986 H792" fill="none" stroke="#6C93AF" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M804 986 l-13 -7 v14 Z" fill="#6C93AF"/>
+<circle cx="775" cy="975" r="4.5" fill="#6C93AF"/>
+<path d="M775 975 V1184 Q775 1195 786 1195 H792" fill="none" stroke="#6C93AF" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M804 1195 l-13 -7 v14 Z" fill="#6C93AF"/>
+<circle cx="775" cy="1184" r="4.5" fill="#6C93AF"/>
+<path d="M775 1184 V1431 Q775 1442 786 1442 H792" fill="none" stroke="#6C93AF" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M804 1442 l-13 -7 v14 Z" fill="#6C93AF"/>
+<g id="writer" data-bound="807 369 633 320">
+<rect x="807" y="369" width="633" height="320" rx="14" fill="#E9F1F7" stroke="#B4C7D6" stroke-width="1.8"/>
+<text x="835" y="416" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="31" font-weight="600" letter-spacing="0" fill="#205378">Foreground worker</text>
+<text x="1412" y="413" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="650" letter-spacing="1.3" fill="#205378">LLAMA.CPP  /  GPU</text>
+<text x="835" y="472" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="400" letter-spacing="0" fill="#43596A">Reader and interpretation</text>
+<text x="1412" y="472" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="600" letter-spacing="0" fill="#172F45">Qwen 3.5 9B</text>
+<path d="M835 487 H1412" fill="none" stroke="#D9E1E3" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="835" y="520" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="400" letter-spacing="0" fill="#43596A">Studio drafts and speaker review</text>
+<text x="1412" y="520" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="600" letter-spacing="0" fill="#172F45">Astrea R8 9B</text>
+<path d="M835 535 H1412" fill="none" stroke="#D9E1E3" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="835" y="568" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="400" letter-spacing="0" fill="#43596A">Word-limited drafts</text>
+<text x="1412" y="568" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="600" letter-spacing="0" fill="#172F45">Gemma 4 12B</text>
+<text x="835" y="625" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="400" letter-spacing="0" fill="#172F45">One text model at a time. Qwen has two slots</text>
+<text x="835" y="656" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="400" letter-spacing="0" fill="#172F45">for simultaneous reader requests.</text>
+</g>
+<g id="classifier" data-bound="807 714 633 208">
+<rect x="807" y="714" width="633" height="208" rx="14" fill="#FFFFFF" stroke="#B4C7D6" stroke-width="1.8"/>
+<text x="835" y="761" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="31" font-weight="600" letter-spacing="0" fill="#205378">Phi-4 Mini</text>
+<text x="1412" y="758" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="650" letter-spacing="1.3" fill="#205378">LLAMA.CPP  /  CPU</text>
+<text x="835" y="805" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="400" letter-spacing="0" fill="#172F45">Classifies character behaviour and memory links</text>
+<text x="835" y="836" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="400" letter-spacing="0" fill="#172F45">after a turn is saved. Numa can load Phi early</text>
+<text x="835" y="867" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="400" letter-spacing="0" fill="#172F45">when it expects a review, leaving the foreground</text>
+<text x="835" y="898" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="400" letter-spacing="0" fill="#172F45">worker available for the reader.</text>
+</g>
+<g id="embedding" data-bound="807 947 633 184">
+<rect x="807" y="947" width="633" height="184" rx="14" fill="#FFFFFF" stroke="#B4C7D6" stroke-width="1.8"/>
+<text x="835" y="994" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="31" font-weight="600" letter-spacing="0" fill="#205378">BGE-M3</text>
+<text x="1412" y="991" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="650" letter-spacing="1.3" fill="#205378">LLAMA.CPP  /  CPU</text>
+<text x="835" y="1039" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="400" letter-spacing="0" fill="#172F45">Creates 1,024-dimensional vectors to find related</text>
+<text x="835" y="1070" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="400" letter-spacing="0" fill="#172F45">memories and sound effects. Nomic Embed Text</text>
+<text x="835" y="1101" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="400" letter-spacing="0" fill="#172F45">is the other installed embedding model.</text>
+</g>
+<g id="alternatives" data-bound="807 1156 633 222">
+<rect x="807" y="1156" width="633" height="222" rx="14" fill="#FFFFFF" stroke="#B4C7D6" stroke-width="1.8"/>
+<text x="835" y="1203" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="31" font-weight="600" letter-spacing="0" fill="#205378">Other local text models</text>
+<text x="1412" y="1200" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="650" letter-spacing="1.3" fill="#205378">INSTALLED</text>
+<text x="835" y="1245" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="400" letter-spacing="0" fill="#172F45">Qwen 4 35B A3B   ·   DeepSeek R1 8B</text>
+<text x="835" y="1279" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="400" letter-spacing="0" fill="#172F45">Cydonia   ·   Mistral   ·   Mistral Small 3.1</text>
+<text x="835" y="1313" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="400" letter-spacing="0" fill="#172F45">Mistral Small Abliterated</text>
+<text x="835" y="1352" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="22" font-weight="400" letter-spacing="0" fill="#43596A">Available for assignment in the Model Manager.</text>
+</g>
+<g id="speech" data-bound="807 1403 633 217">
+<rect x="807" y="1403" width="633" height="217" rx="14" fill="#FFFFFF" stroke="#B4C7D6" stroke-width="1.8"/>
+<text x="835" y="1450" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="31" font-weight="600" letter-spacing="0" fill="#205378">Local speech</text>
+<text x="1412" y="1447" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="650" letter-spacing="1.3" fill="#205378">ONNX RUNTIME</text>
+<text x="835" y="1497" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="400" letter-spacing="0" fill="#43596A">Speech recognition</text>
+<text x="1412" y="1497" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="600" letter-spacing="0" fill="#172F45">wav2vec 2.0</text>
+<path d="M835 1512 H1412" fill="none" stroke="#D9E1E3" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="835" y="1542" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="400" letter-spacing="0" fill="#43596A">Read-aloud narration</text>
+<text x="1412" y="1542" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="600" letter-spacing="0" fill="#172F45">Kokoro 82M</text>
+<path d="M835 1557 H1412" fill="none" stroke="#D9E1E3" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="835" y="1587" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="400" letter-spacing="0" fill="#43596A">Voice conversion</text>
+<text x="1412" y="1587" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="600" letter-spacing="0" fill="#172F45">OpenVoice V2</text>
+</g>
+<path d="M1485 320 V397 Q1485 408 1496 408 H1502" fill="none" stroke="#9A88B5" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1514 408 l-13 -7 v14 Z" fill="#9A88B5"/>
+<circle cx="1485" cy="397" r="4.5" fill="#9A88B5"/>
+<path d="M1485 397 V742 Q1485 753 1496 753 H1502" fill="none" stroke="#9A88B5" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1514 753 l-13 -7 v14 Z" fill="#9A88B5"/>
+<circle cx="1485" cy="742" r="4.5" fill="#9A88B5"/>
+<path d="M1485 742 V975 Q1485 986 1496 986 H1502" fill="none" stroke="#9A88B5" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1514 986 l-13 -7 v14 Z" fill="#9A88B5"/>
+<circle cx="1485" cy="975" r="4.5" fill="#9A88B5"/>
+<path d="M1485 975 V1184 Q1485 1195 1496 1195 H1502" fill="none" stroke="#9A88B5" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1514 1195 l-13 -7 v14 Z" fill="#9A88B5"/>
+<circle cx="1485" cy="1184" r="4.5" fill="#9A88B5"/>
+<path d="M1485 1184 V1431 Q1485 1442 1496 1442 H1502" fill="none" stroke="#9A88B5" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1514 1442 l-13 -7 v14 Z" fill="#9A88B5"/>
+<g id="remote-text" data-bound="1517 369 633 320">
+<rect x="1517" y="369" width="633" height="320" rx="14" fill="#F1ECF7" stroke="#C9BFD7" stroke-width="1.8"/>
+<text x="1545" y="416" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="31" font-weight="600" letter-spacing="0" fill="#594479">Reading text</text>
+<text x="2122" y="413" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="650" letter-spacing="1.3" fill="#594479">OPENROUTER</text>
+<text x="1545" y="472" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="400" letter-spacing="0" fill="#43596A">Action selection</text>
+<text x="2122" y="472" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="600" letter-spacing="0" fill="#172F45">GPT-6 Luna</text>
+<path d="M1545 487 H2122" fill="none" stroke="#D9E1E3" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1545" y="520" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="400" letter-spacing="0" fill="#43596A">Reasoning</text>
+<text x="2122" y="520" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="600" letter-spacing="0" fill="#172F45">GPT-6.2 Sol</text>
+<path d="M1545 535 H2122" fill="none" stroke="#D9E1E3" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1545" y="568" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="400" letter-spacing="0" fill="#43596A">Prose</text>
+<text x="2122" y="568" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="600" letter-spacing="0" fill="#172F45">Claude Sonnet 5.5</text>
+<text x="1545" y="611" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="400" letter-spacing="0" fill="#172F45">A reader can choose one model for all three jobs.</text>
+<text x="1545" y="640" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="400" letter-spacing="0" fill="#172F45">GPT-6.2 Astra is also available in the</text>
+<text x="1545" y="669" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="400" letter-spacing="0" fill="#172F45">development reader.</text>
+</g>
+<g id="remote-media" data-bound="1517 714 633 208">
+<rect x="1517" y="714" width="633" height="208" rx="14" fill="#FFFFFF" stroke="#C9BFD7" stroke-width="1.8"/>
+<text x="1545" y="761" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="31" font-weight="600" letter-spacing="0" fill="#594479">Media and analysis</text>
+<text x="2122" y="758" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="650" letter-spacing="1.3" fill="#594479">OPENROUTER</text>
+<text x="1545" y="803" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="400" letter-spacing="0" fill="#43596A">Illustrations</text>
+<text x="2122" y="803" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="600" letter-spacing="0" fill="#172F45">GPT Image 2.6 Sunburst</text>
+<path d="M1545 818 H2122" fill="none" stroke="#D9E1E3" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1545" y="847" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="400" letter-spacing="0" fill="#43596A">Literary voice</text>
+<text x="2122" y="847" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="600" letter-spacing="0" fill="#172F45">Claude Opus 5.5</text>
+<path d="M1545 862 H2122" fill="none" stroke="#D9E1E3" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1545" y="891" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="400" letter-spacing="0" fill="#43596A">Read-aloud speech</text>
+<text x="2122" y="891" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="600" letter-spacing="0" fill="#172F45">Gemini 2.5 Flash TTS</text>
+</g>
+<g id="effects" data-bound="1517 947 633 184">
+<rect x="1517" y="947" width="633" height="184" rx="14" fill="#FFFFFF" stroke="#C9BFD7" stroke-width="1.8"/>
+<text x="1545" y="994" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="31" font-weight="600" letter-spacing="0" fill="#594479">Sound effects</text>
+<text x="2122" y="991" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="650" letter-spacing="1.3" fill="#594479">ELEVENLABS</text>
+<text x="1545" y="1041" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="25" font-weight="600" letter-spacing="0" fill="#172F45">Text to Sound v3</text>
+<text x="1545" y="1078" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="400" letter-spacing="0" fill="#172F45">Generates effects from a scene description when</text>
+<text x="1545" y="1108" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="400" letter-spacing="0" fill="#172F45">an authorised request needs a new sound.</text>
+</g>
+<g id="alternate-text" data-bound="1517 1156 633 222">
+<rect x="1517" y="1156" width="633" height="222" rx="14" fill="#FFFFFF" stroke="#C9BFD7" stroke-width="1.8"/>
+<text x="1545" y="1203" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="31" font-weight="600" letter-spacing="0" fill="#594479">Alternate text routes</text>
+<text x="2122" y="1200" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="650" letter-spacing="1.3" fill="#594479">ADULT FICTION</text>
+<text x="1545" y="1244" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="400" letter-spacing="0" fill="#43596A">Actions and reasoning</text>
+<text x="2122" y="1244" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="600" letter-spacing="0" fill="#172F45">Hermes 4 405B</text>
+<path d="M1545 1259 H2122" fill="none" stroke="#D9E1E3" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1545" y="1287" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="400" letter-spacing="0" fill="#43596A">Prose</text>
+<text x="2122" y="1287" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="600" letter-spacing="0" fill="#172F45">Cydonia 24B v4.1</text>
+<text x="1545" y="1327" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="22" font-weight="400" letter-spacing="0" fill="#172F45">These assignments apply only where the task</text>
+<text x="1545" y="1357" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="22" font-weight="400" letter-spacing="0" fill="#172F45">and reading settings allow an alternate.</text>
+</g>
+<g id="alternate-media" data-bound="1517 1403 633 217">
+<rect x="1517" y="1403" width="633" height="217" rx="14" fill="#FFFFFF" stroke="#C9BFD7" stroke-width="1.8"/>
+<text x="1545" y="1450" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="31" font-weight="600" letter-spacing="0" fill="#594479">Alternate media</text>
+<text x="2122" y="1447" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="650" letter-spacing="1.3" fill="#594479">OPENROUTER</text>
+<text x="1545" y="1497" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="400" letter-spacing="0" fill="#43596A">Illustrations</text>
+<text x="2122" y="1497" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="600" letter-spacing="0" fill="#172F45">Seedream 5.5</text>
+<path d="M1545 1512 H2122" fill="none" stroke="#D9E1E3" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1545" y="1542" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="400" letter-spacing="0" fill="#43596A">Read-aloud speech</text>
+<text x="2122" y="1542" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="600" letter-spacing="0" fill="#172F45">Kokoro 82M</text>
+<path d="M1545 1557 H2122" fill="none" stroke="#D9E1E3" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1545" y="1587" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="400" letter-spacing="0" fill="#43596A">Sound effects</text>
+<text x="2122" y="1587" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="600" letter-spacing="0" fill="#172F45">Seed Audio 1.5</text>
+</g>
+<path d="M50 1664 H2150" fill="none" stroke="#B7C7CA" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="52" y="1716" text-anchor="start" font-family="Georgia, serif" font-size="34" font-weight="400" letter-spacing="0" fill="#132F4B">How Numa uses the models</text>
+<text x="52" y="1763" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="25" font-weight="400" letter-spacing="0" fill="#172F45">The AI Executor schedules authorised reading jobs. Local inference failures never trigger paid retries. The story engine controls which actions are available.</text>
+<text x="52" y="1806" text-anchor="start" font-family="Segoe UI, Arial, sans-serif" font-size="22" font-weight="400" letter-spacing="0" fill="#43596A">Database snapshot   /   3 training batches recorded. No global ML.NET release was active. Hosted names reflect saved task settings.</text>
+</svg>

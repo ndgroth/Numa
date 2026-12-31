@@ -1,6 +1,6 @@
 .text-size-panel:popover-open {
     display: block;
-    width: min(23rem, calc(100vw - 2rem));
+    width: min(56rem, calc(100dvw - 2rem));
     padding: 1rem;
 }
 .size-steppers, .reading-settings label {
@@ -11,9 +11,9 @@
     color:var(--ink);
 }
 .size-steppers strong { margin-right:auto; }
-.size-steppers button { width:36px; }
+.size-steppers button { width:var(--control); }
 .reading-settings { display:grid; border-top:1px solid var(--line); padding-top:.6rem; gap:.3rem; }
-.reading-settings label { min-height: 38px; }
+.reading-settings label { min-height: var(--control); }
 .reading-type { border-block:1px solid var(--line); padding-block:.2rem; }
 .reading-type summary { cursor:pointer; padding:.55rem 0; color:var(--navy); font:600 .9rem/1.45 var(--sans); }
 .reading-type[open] { padding-bottom:.55rem; }
@@ -24,17 +24,20 @@
     font:inherit;
     width:53%;
     padding:.45rem;
-    border-radius:.3rem;
+    border-radius:var(--radius);
     border:1px solid var(--control-line);
     margin-inline-start:auto;
 }
-.reading-settings input { width:1rem; height:1rem; }
+.reading-settings input:is([type=checkbox],[type=radio]) { width:1.1rem; height:1.1rem; }
 .reading-settings p {font:.82rem/1.5 var(--sans);color:var(--muted);}
 .lighting-settings select { width:58%; min-width:0; }
 .lighting-settings p { margin:.3rem 0 .45rem; }
 .lighting-settings input { accent-color:var(--navy); }
-.lighting-settings input[type=range] { flex:1; min-width:0; height:2.5rem; cursor:pointer; }
-#lighting-percent { min-width:4.5ch; text-align:end; font-variant-numeric:tabular-nums; }
+.lighting-settings numa-level input[type=range] { min-width: 0; }
+@media (max-width: 23rem) {
+    .lighting-settings numa-level { grid-template-columns: minmax(0, 1fr) 4.25rem auto; }
+    .lighting-settings numa-level label { grid-column: 1 / -1; min-height: auto; }
+}
 .lighting-contrast-note, .lighting-motion-note,
 [data-lighting=fixed] .lighting-adjustments,
 [data-lighting=time] .lighting-atmosphere { display:none; }
@@ -104,15 +107,15 @@
     [data-layout=cinema] .reading-room .scene-text { font-size:max(var(--story-size), calc(1.25rem * var(--reading-text-scale,1))); }
 }
 [data-motion=instant] .reading-room .scene-plate { animation:none; }
-:where(body:has(.reading-room)) .masthead, .reading-room .reader-nav {
+:where(body:has(.reading-room, .pair-reading)) .masthead, .reading-room .reader-nav {
     transition: opacity .24s ease, transform .24s ease;
 }
-[data-quiet-reading] body:has(.reading-room[data-panel="Read"]):not(:has(dialog[open])) .masthead:not(:hover,:has(:focus-visible)),
-[data-quiet-reading] .reading-room[data-panel="Read"] .reader-nav:not(:hover,:has(:focus-visible)) {
+[data-quiet-reading] body:has(.reading-room[data-panel=Read]:not(.choosing-character), .pair-reading)
+    .masthead:not(:hover, :has(:focus-visible, :popover-open)) {
     opacity:0;
     pointer-events:none;
+    transform:translateY(-100%);
 }
-[data-quiet-reading] body:has(.reading-room[data-panel="Read"]) .masthead:not(:hover,:has(:focus-visible)) {transform:translateY(-100%);}
 [data-motion=instant] :is(.masthead,.reader-nav) {transition:none;}
 @media (prefers-reduced-motion:reduce) {
     :is(.masthead,.reader-nav) {transition:none;}
@@ -161,3 +164,21 @@
 }
 .art-viewer button.zoom-picture {right:4.5rem; font-size:.9rem;}
 body:has(.art-viewer[open], .notebook[open], .viewpoint-profile[open]) {overflow:hidden;}
+
+.appearance-columns {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+    gap: 1.15rem 2rem;
+    align-items: start;
+}
+.appearance-group { min-width: 0; overflow-wrap: anywhere; }
+.appearance-group h3 { margin: 0 0 .55rem; color: var(--ink); font: var(--label); }
+.appearance-group .reading-settings { gap: .25rem; }
+.appearance-group .reading-settings label { min-height: 2rem; }
+.appearance-group .reading-settings select { min-width: 0; }
+.appearance-group input[type=checkbox] { flex-shrink: 0; }
+.appearance-group .preset-row { flex-wrap: wrap; }
+.appearance-group .preset-row input { min-width: 0; }
+@media (pointer:coarse) {
+    .appearance-group .reading-settings label { min-height: var(--control); }
+}

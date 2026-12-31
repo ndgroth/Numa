@@ -12,12 +12,12 @@ internal static class EncounterMemoryChecks
     private const string Pause = "consider-" + Link, Recall = Link + ".recall";
 
     private static BookEdition Station(string words, bool visible = true, string? recall = null,
-        bool onward = true, bool ordinary = false, string? context = null)
+        bool onward = true, bool ordinary = false, string? context = null, string name = "Jo")
     {
         Scene Stop(string id, int chapter, string passage, bool ending = false) => new()
         {
             Id = id, Title = "The platform", Location = "Station", Chapter = chapter,
-            ViewpointId = "porter", ViewpointName = "Jo", Passage = passage, Ending = ending
+            ViewpointId = "porter", ViewpointName = name, Passage = passage, Ending = ending
         };
         var first = Stop(First, 1, context ?? words);
         var next = Stop(Next, 2, "The doors close.");
@@ -105,6 +105,24 @@ internal static class EncounterMemoryChecks
     private static void CheckLocalOffers()
     {
         const string words = "After the pilot offered a lumen spool, Jo chose amber resin.";
+        BookEdition WithAlias(string passage, bool shared = false)
+        {
+            var edition = Station(passage, name: "Jo Mercer");
+            edition.Characters.Add(new() { Id = "porter", Name = "Jo Mercer", Aliases = ["Jo"] });
+            if (shared) edition.Characters.Add(new() { Id = "pilot", Name = "Jo Bell", Aliases = ["Jo"] });
+            return edition;
+        }
+        var named = WithAlias(words);
+        var opening = StoryEngine.Start(named);
+        var pauseChoice = StoryEngine.Suggest(named, opening).Single(a => a.Label == "Let the offer hang for a moment");
+        var waiting = StoryEngine.Apply(named, opening, pauseChoice.Id);
+        Check.That(!waiting.Facts.Contains(Keep) && StoryEngine.Suggest(named, waiting).Any(a => a.Id == Link) &&
+            StoryEngine.Apply(named, waiting, Link).Facts.Contains(Keep),
+            "An unambiguous cast alias supports the offer and a separate, explicit decision to remember it.");
+        foreach (var ambiguous in new[] { WithAlias(words, shared: true), WithAlias(words.Replace("the pilot", "Jo")) })
+            Check.That(StoryEngine.Available(ambiguous, StoryEngine.Start(ambiguous)).All(a => a.Id != pauseChoice.Id),
+                "A shared alias or the viewpoint's own offer cannot be attributed to someone else.");
+
         var book = Station(words, ordinary: true);
         var start = StoryEngine.Start(book);
         var pause = "focus-" + Link;
@@ -146,10 +164,10 @@ internal static class EncounterMemoryChecks
         var (writer, menus) = ProviderStub.Services(http, false);
         var store = new MemoryStore();
         var reader = new ReaderLibrary(catalog, store, new TestIdentity("reader-a", registered: true), writer, menus);
-        var book = catalog.Current("gold-rush");
-        const string scenario = "as-cast-61bffea9215f";
-        var start = await reader.StartAsync(book.Book.Id, scenario);
-        var consider = start.Choices.Single(c => c.Id.StartsWith("consider-role.cast-", StringComparison.Ordinal));
+        var book = catalog.Current(Program.NikaId);
+        var scenario = NikaPlaytest.Opening(book, NikaPlaytest.Richard);
+        var start = await reader.StartAsync(book.Book.Id, scenario.Id);
+        var consider = start.Choices.Single(c => c.Label == "Look again at this detail");
         var paused = await reader.ChooseAsync(start.Id, start.Revision, consider.Id, start.SubmissionId);
         var fork = await reader.ForkAsync(paused.Id, paused.History.Count - 1);
         var next = fork.ContinueReading!;
@@ -157,12 +175,16 @@ internal static class EncounterMemoryChecks
         var keep = paused.Choices.Single(c => c.Label == "Keep this detail in mind and continue");
         var remembered = await reader.ChooseAsync(paused.Id, paused.Revision, keep.Id, paused.SubmissionId);
         var reopened = await reader.GetAsync(remembered.Id);
-        var recall = reopened.Choices.Single(c => c.Id == keep.Id + ".recall");
-        Check.That(next.Label.Contains("without keeping") && reopened.Chapter == skipped.Chapter &&
-            reopened.Chapter == 30 && !skipped.Choices.Any(c => c.Id == recall.Id),
+        var origin = book.Scene(scenario.Scene);
+        var destination = book.Scene(origin.Actions.Single(a => a.Id == next.Id).To!);
+        var recall = reopened.Choices.Single(c => c.Label == $"Recall the moment from chapter {start.Chapter}");
+        Check.That(start.Chapter == 1 && next.Label.Contains("without keeping") && reopened.Chapter == skipped.Chapter &&
+            reopened.Chapter == destination.Chapter && reopened.Chapter > start.Chapter &&
+            reopened.ViewpointId == origin.ViewpointId && skipped.ViewpointId == origin.ViewpointId &&
+            !skipped.Choices.Any(c => c.Id == recall.Id),
             "Richard can take either route into the next chapter and retain a distinct memory");
         var recalled = await reader.ChooseAsync(reopened.Id, reopened.Revision, recall.Id, reopened.SubmissionId);
-        var preview = PreviewNavigation.Open(book, book.StartReading(scenario));
+        var preview = PreviewNavigation.Open(book, book.StartReading(scenario.Id));
         foreach (var id in new[] { consider.Id, keep.Id, recall.Id })
         {
             Check.That(preview.Moments[^1].Menu!.Any(c => c.Id == id), "Studio offers the same action " + id);
@@ -171,7 +193,7 @@ internal static class EncounterMemoryChecks
         var saved = (await store.GetAsync("reader-a", recalled.Id)).Save.State;
         Check.That(saved.Facts.SequenceEqual(preview.State.Facts) && saved.Turns[^1].Passage == preview.State.Turns[^1].Passage &&
             !recalled.Choices.Any(c => c.Id == recall.Id), "Richard's callback agrees across reader, reload and Studio");
-        Console.WriteLine("Passed Nika reflection in chapter 1, skip, fork, chapter 30 recall, reload and Studio parity.");
+        Console.WriteLine($"Passed Nika reflection in chapter 1, skip, fork, chapter {reopened.Chapter} recall, reload and Studio parity.");
         CheckCoverage(book);
     }
 
@@ -181,7 +203,7 @@ internal static class EncounterMemoryChecks
         var tested = new HashSet<string>();
         var roles = new HashSet<string>();
         int questions = 0, statements = 0, details = 0;
-        foreach (var opening in book.Scenarios.Where(s => s.Scene.StartsWith("role.cast-", StringComparison.Ordinal)))
+        foreach (var opening in book.Scenarios.Where(s => published.Scene(s.Scene).ViewpointId != "source-narrator"))
         {
             var state = published.StartReading(opening.Id);
             while (tested.Add(state.SceneId) && !published.Scene(state.SceneId).Ending)
@@ -193,7 +215,8 @@ internal static class EncounterMemoryChecks
                         published.Scene(a.To).ViewpointId == scene.ViewpointId);
                 if (forward == null) break;
                 var skipped = StoryEngine.Apply(book, state, forward.Id);
-                if (moves.FirstOrDefault(a => a.Id.StartsWith("consider-role.cast-", StringComparison.Ordinal)) is { } pause)
+                if (moves.FirstOrDefault(a => EncounterMemory.IsReflection(a) &&
+                    a.Label is "Pause over the question" or "Consider the exact words" or "Look again at this detail") is { } pause)
                 {
                     var label = pause.Label;
                     if (label == "Pause over the question") questions++;
@@ -202,12 +225,15 @@ internal static class EncounterMemoryChecks
                     roles.Add(scene.ViewpointId);
                     Check.That(StoryEngine.Suggest(book, state).Any(a => a.Id == pause.Id), "offered pause in " + scene.Id);
                     var paused = StoryEngine.Apply(book, state, pause.Id);
-                    var keep = StoryEngine.Suggest(book, paused).Single(a => a.Id == pause.Id["consider-".Length..]);
+                    var keep = StoryEngine.Suggest(book, paused).Single(a => EncounterMemory.IsReflection(a) &&
+                        book.Encounters.Observation(scene, a) is { Paired: true });
                     var kept = StoryEngine.Apply(book, paused, keep.Id);
-                    var recall = keep.Id + ".recall";
-                    Check.That(kept.SceneId == skipped.SceneId && !StoryEngine.Available(book, skipped).Any(a => a.Id == recall),
+                    var link = book.Encounters.Observation(scene, keep)!;
+                    var later = published.Scene(kept.SceneId);
+                    var recall = later.Actions.Single(a => book.Encounters.Callback(later, a) == link);
+                    Check.That(kept.SceneId == skipped.SceneId && !StoryEngine.Available(book, skipped).Any(a => a.Id == recall.Id),
                         "same destination without the memory for " + scene.Id);
-                    Check.That(StoryEngine.Suggest(book, kept).Any(a => a.Id == recall), "earned recall for " + scene.Id);
+                    Check.That(StoryEngine.Suggest(book, kept).Any(a => a.Id == recall.Id), "earned recall for " + scene.Id);
                 }
                 state = skipped;
             }

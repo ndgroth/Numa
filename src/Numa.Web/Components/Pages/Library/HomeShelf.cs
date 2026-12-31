@@ -29,7 +29,8 @@ internal sealed class HomeShelf
         }
     }
 
-    internal HomeShelf(IReadOnlyList<ShelfListing> books, IReadOnlyDictionary<string, BookFeedback> feedback)
+    internal HomeShelf(IReadOnlyList<ShelfListing> books, IReadOnlyDictionary<string, BookFeedback> feedback,
+        IReadOnlyDictionary<string,double>? preferences=null)
     {
         bool Favourite(Entry entry) => feedback.GetValueOrDefault(entry.Book.Id)?.IsFavorite == true;
         var entries = books.Select(item => new Entry(item.Book, item.Open())).ToArray();
@@ -52,11 +53,13 @@ internal sealed class HomeShelf
             .SelectMany(entry => entry.Book.Genres ?? []).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var suggestions = entries.Where(entry => entry != Featured && unread.Contains(entry.Book.Id))
             .Select(entry => (Entry: entry, Matches: entry.Book.Genres?.Count(genres.Contains) ?? 0))
-            .OrderByDescending(item => item.Matches).Take(RowLimit).ToArray();
+            .OrderByDescending(item => item.Matches+(preferences?.GetValueOrDefault(item.Entry.Book.Id)??0)*2)
+            .Take(RowLimit).ToArray();
         var candidates = entries.Where(e => e != Featured && unread.Contains(e.Book.Id)).ToArray();
         var shelves = GenreRows(candidates.Select(e => e.Book)).Take(4).ToArray();
         if (!shelves.Any(group => group.Books.Length == candidates.Length))
-            Add(suggestions.Any(item => item.Matches > 0) ? "You might like" : "From your library",
+            Add(suggestions.Any(item => item.Matches > 0 || preferences?.GetValueOrDefault(item.Entry.Book.Id)>0)
+                ? "You might like" : "From your library",
                 "/bookshelf?view=unread", suggestions.Select(item => item.Entry));
         foreach (var group in shelves)
         {

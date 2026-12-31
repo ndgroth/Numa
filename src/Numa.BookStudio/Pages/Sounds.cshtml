@@ -16,7 +16,7 @@
         <a asp-page="/Project" asp-route-id="@book.Id" asp-fragment="sound-files">Back to @book.Title</a>
     }
     <h1>Foley library</h1>
-    <nav class="actions" aria-label="Foley catalogues">
+    <nav class="review-tabs numa-tabs" aria-label="Foley catalogues">
         <a asp-page="/Sounds" asp-route-id="@Model.Id" aria-current="@(!Model.Packs ? "page" : null)">Shared recordings</a>
         <a asp-page="/Sounds" asp-route-id="@Model.Id" asp-route-packs="true" aria-current="@(Model.Packs ? "page" : null)">Local packs (@Model.Library.Clips.Count.ToString("N0"))</a>
     </nav>

@@ -46,6 +46,7 @@ else
                 <button class="feature-action" type="button" disabled="@(starting || redeeming)" @onclick="() => Open(item)">
                     <ReaderIcon Name="ReaderIconName.BookOpen" /><span>@ActionLabel(item)</span>
                 </button>
+                <BookStudioButton Book="item" Class="feature-more" Disabled="@(starting || redeeming)" />
                 @if (!Targeted)
                 {
                     <button class="feature-more" type="button" aria-haspopup="dialog" @onclick="() => ShowDetails(item)">Details</button>
@@ -154,7 +155,7 @@ else
     {
         if (Targeted && book.PreviewOnly) continue;
         var bookFeedback = FeedbackFor(book.Id);
-        var coverLabel = !Targeted ? $"Preview {book.Title}" : book.FreeToRead ? $"Read {book.Title}" : book.CatalogueOnly
+        var coverLabel = !Targeted ? $"Preview {book.Title}" : CanStart(book) ? $"Read {book.Title}" : book.CatalogueOnly
             ? $"View purchase options for {book.Title}" : $"Open {book.Title} on your bookshelf";
         <article class="catalogue-card" @key="book.Id">
             <div class="catalogue-artwork">
@@ -173,7 +174,7 @@ else
                 <button type="button" class="catalogue-heart @(bookFeedback.IsFavorite ? "selected" : "")"
                         disabled="@(!feedbackReady || feedbackBusy.Contains(book.Id))"
                         aria-label="@(bookFeedback.IsFavorite ? $"Remove {book.Title} from favourites" : $"Add {book.Title} to favourites")"
-                        aria-pressed="@bookFeedback.IsFavorite" @onclick="() => ToggleFavorite(book.Id)">
+                        aria-pressed="@(bookFeedback.IsFavorite ? "true" : "false")" @onclick="() => ToggleFavorite(book.Id)">
                     <span aria-hidden="true">@(bookFeedback.IsFavorite ? "♥" : "♡")</span>
                 </button>
             }
@@ -191,7 +192,7 @@ else
                 }
                 else
                 {
-                    @if (!Targeted) { <button type="button" class="text-link" aria-haspopup="dialog" @onclick="() => ShowDetails(book)">Details</button> }
+                    @if (!Targeted && !book.HasStudio) { <button type="button" class="text-link" aria-haspopup="dialog" @onclick="() => ShowDetails(book)">Details</button> }
                     <BookRating Title="@book.Title" Average="@bookFeedback.AverageRating" Count="@bookFeedback.RatingCount"
                                 MyRating="@bookFeedback.MyRating" Disabled="@(!feedbackReady || feedbackBusy.Contains(book.Id))"
                                 OnRate="@(stars => Rate(book.Id, stars))" />
@@ -211,8 +212,18 @@ else
                     }
                     <div class="catalogue-footer-action">
                         <span>@(book.FreeToRead ? "Free" : book.CatalogueOnly ? Price(book) : "In your bookshelf")</span>
-                        <button class="text-link catalogue-action" type="button" disabled="@(starting || redeeming)"
-                                aria-label="@($"{ActionLabel(book)} {book.Title}")" @onclick="() => Open(book)">@ActionLabel(book)</button>
+                        <div class="catalogue-actions">
+                            <button class="text-link catalogue-action" type="button" disabled="@(starting || redeeming)"
+                                    aria-label="@($"{ActionLabel(book)} {book.Title}")" @onclick="() => Open(book)">@ActionLabel(book)</button>
+                            @if (book.HasStudio)
+                            {
+                                <BookStudioButton Book="book" Class="text-link" Disabled="@(starting || redeeming)" />
+                                @if (!Targeted)
+                                {
+                                    <button type="button" class="text-link" aria-haspopup="dialog" @onclick="() => ShowDetails(book)">Details</button>
+                                }
+                            }
+                        </div>
                     </div>
                 </div>
             </div>
@@ -358,7 +369,7 @@ else
     private void ClearDiscovery()
     {
         discovery = new();
-        if (Genre != null) Navigation.NavigateTo("/catalogue");
+        if (Genre != null) Navigation.OpenInPlace("/catalogue");
     }
     private bool starting;
     private IReadOnlyList<BookCard> books = [];
@@ -441,19 +452,18 @@ else
     private async Task Open(BookCard book)
     {
         if (starting || redeeming) return;
-        if (!book.PreviewOnly && book.FreeToRead)
+        if (!book.PreviewOnly && CanStart(book))
         {
             starting = true;
             try
             {
-                var reading = await readingStatus.RunAsync(reader => reader.StartAsync(book.Id, book.PickerScenario));
-                Navigation.NavigateTo($"/read/{reading.Id:D}");
+                await readingStatus.StartAsync(book.Id, book.PickerScenario);
             }
             catch (Exception) { error = "This book could not be opened. Reload the catalogue and try again."; }
             finally { starting = false; }
             return;
         }
-        if (!book.PreviewOnly && !book.CatalogueOnly) { Navigation.NavigateTo("/bookshelf?title=" + Uri.EscapeDataString(book.Id)); return; }
+        if (!book.PreviewOnly && !book.CatalogueOnly) { Navigation.OpenInPlace("/bookshelf?title=" + Uri.EscapeDataString(book.Id)); return; }
         selected = book;
         promotionCode = "";
         promotionError = null;
@@ -477,7 +487,7 @@ else
             if (result == PromotionRedemption.Redeemed)
             {
                 Close();
-                Navigation.NavigateTo("/bookshelf");
+                Navigation.OpenInPlace("/bookshelf");
                 return;
             }
             promotionRequiresAccount = result == PromotionRedemption.AccountRequired;
@@ -532,8 +542,9 @@ else
         book.MinimumAge is int age && ratings.TryGetValue((country, age), out var rating) ? rating.BadgeStyle : "standard";
     private string BadgeLabel(BookCard book) =>
         book.MinimumAge is int age && ratings.TryGetValue((country, age), out var rating) ? rating.Label : $"{book.MinimumAge}+";
+    private static bool CanStart(BookCard book) => book.FreeToRead || book.HasStudio;
     private static string ActionLabel(BookCard book) =>
-        book.CatalogueOnly || book.FreeToRead ? "Start reading" : "Open library";
+        book.CatalogueOnly || CanStart(book) ? "Start reading" : "Open library";
     private static string Price(BookCard book)
     {
         if (book.PriceCents is not int cents) return "Price unavailable";

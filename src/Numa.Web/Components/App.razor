@@ -28,7 +28,7 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta id="reader-theme-color" name="theme-color" content="#000000" data-ready-color="#F7F9FC" />
+    <meta id="reader-theme-color" name="theme-color" content="#000000" data-ready-color="#F7F6F2" />
     <base href="/" />
     <link rel="stylesheet" href="@Assets["startup.css"]" />
     @if (HttpContext is { } context && ReadingDiagnostics.IsLocal(context) &&
@@ -38,7 +38,7 @@
     }
     <script src="@Assets["reader-text-size.js"]"></script>
     <link rel="icon" type="image/svg+xml" href="@Assets["images/corporate/numa-symbol.svg"]" />
-    <link rel="stylesheet" href="@Assets["_content/MudBlazor/MudBlazor.min.css"]" />
+    <link rel="stylesheet" href="@Assets["numa.css"]" />
     <link rel="stylesheet" href="@Assets["app.css"]" />
     <link rel="stylesheet" href="@Assets["dialogue.css"]" />
     <link rel="stylesheet" href="@Assets["coverage.css"]" />
@@ -99,10 +99,12 @@
     <script type="module" src="@Assets["together.js"]"></script>
     <script type="module" src="@Assets["shared-display.js"]"></script>
     <script type="module" src="@Assets["navigation.js"]"></script>
+    <script type="module" src="@Assets["button-progress.js"]"></script>
     <script src="@Assets["teaser-video.js"]"></script>
+    <script type="module" src="@Assets["browsing-music.js"]"></script>
+    <script type="module" src="@Assets["reading-intro.js"]"></script>
     <script type="module" src="@Assets["spotlight.js"]"></script>
     <script type="module" src="@Assets["backdrop.js"]"></script>
-    <script src="@Assets["_content/MudBlazor/MudBlazor.min.js"]"></script>
 </body>
 </html>
 

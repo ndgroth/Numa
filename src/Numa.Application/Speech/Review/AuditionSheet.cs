@@ -42,7 +42,8 @@ internal sealed class AuditionSheet(string folder)
             Book = book.Id, book.Title, book.Edition, chapter, filename, rows, names
         }, JsonSerializerOptions.Web);
         using var template = new StreamReader(typeof(AuditionSheet).Assembly.GetManifestResourceStream("Numa.AuditionTemplate")!);
-        var html = (await template.ReadToEndAsync(token)).Replace("<!--payload-->", payload, StringComparison.Ordinal);
+        var html = (await template.ReadToEndAsync(token)).Replace("/*numa*/", ReviewStyles.Css, StringComparison.Ordinal)
+            .Replace("<!--payload-->", payload, StringComparison.Ordinal);
         Directory.CreateDirectory(folder);
         var path = Path.Combine(folder, filename + ".html");
         var temporary = Path.Combine(folder, Path.GetRandomFileName());

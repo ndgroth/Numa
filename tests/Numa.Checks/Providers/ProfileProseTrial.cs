@@ -1,4 +1,3 @@
-using System.Net.Http.Json;
 using System.Text.Json;
 using Numa.Core;
 using Numa.Web.Services;
@@ -14,17 +13,16 @@ internal static class ProfileProseTrial
     private const string Outcome =
         "Nell used the blue pencil to draw a circle around the incorrect date. There was a small pile of blue dust where the line ended.";
     private const double DraftTemperature = 0.15;
-    private const double RepeatPenalty = 1.05;
 
     internal static async Task RunAsync(string model)
     {
         if (string.IsNullOrWhiteSpace(model) || model.Length > 96 || model.Any(char.IsControl) ||
             model.Contains("cloud", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("Choose an installed local Ollama model.");
+            throw new InvalidDataException("Choose an installed local llama.cpp model.");
         using var http = LiteraryAudit.LocalClient();
         using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(6));
-        var local = await OllamaStoryEmbeddings.InstalledAsync(http, model, limit.Token);
-        Console.WriteLine(FormattableString.Invariant($"Ollama {local.Name} ({local.Digest}), seed 13, draft temperature {DraftTemperature}, repeat penalty {RepeatPenalty}."));
+        var local = await LlamaServer.InstalledAsync(http, model, limit.Token);
+        Console.WriteLine(FormattableString.Invariant($"llama.cpp {local.Name} ({local.Digest}), seed 13, draft temperature {DraftTemperature}."));
         await CompareAsync(new LocalWriter(http, local.Name), limit.Token);
     }
 
@@ -48,33 +46,16 @@ internal static class ProfileProseTrial
             if (task != StoryTask.Prose) throw new InvalidOperationException("The trial composes prose only.");
             // The dialogue contract permits either speech or silence. Use
             // JSON mode and let the reader validate the single chosen field.
-            object format = input is JsonElement payload && WritingContract.Schema(task, payload) is { } schema
-                ? schema : "json";
-            using var response = await http.PostAsJsonAsync("/api/chat", new
+            object? format = input is JsonElement payload && WritingContract.Schema(task, payload) is { } schema
+                ? schema : null;
+            var text = await LlamaServer.CompleteAsync(http, model, instruction,
+                JsonSerializer.Serialize(input, JsonSerializerOptions.Web), format, maxTokens,
+                cancellationToken, temperature: DraftTemperature, seed: 13);
+            if (string.IsNullOrWhiteSpace(text))
             {
-                model, stream = false, think = false, format,
-                messages = new[] { new { role = "system", content = instruction },
-                    new { role = "user", content = JsonSerializer.Serialize(input, JsonSerializerOptions.Web) } },
-                options = new { temperature = DraftTemperature, seed = 13, num_ctx = 4096, num_predict = maxTokens,
-                    repeat_penalty = RepeatPenalty, repeat_last_n = 512 }
-            }, cancellationToken);
-            response.EnsureSuccessStatusCode();
-            var result = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
-            var stop = result.ValueKind == JsonValueKind.Object && result.TryGetProperty("done_reason", out var reason) &&
-                reason.ValueKind == JsonValueKind.String ? reason.GetString() : null;
-            if (stop != "stop")
-            {
-                Console.WriteLine($"  Ollama draft incomplete. Stop reason {stop ?? "unavailable"}.");
+                Console.WriteLine("  No complete local draft was returned.");
                 return null;
             }
-            if (!result.TryGetProperty("message", out var message) || message.ValueKind != JsonValueKind.Object ||
-                !message.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.String ||
-                string.IsNullOrWhiteSpace(content.GetString()))
-            {
-                Console.WriteLine("  Ollama returned no draft content.");
-                return null;
-            }
-            var text = content.GetString()!;
             try { return JsonSerializer.Deserialize<JsonElement>(text); }
             catch (JsonException e)
             {

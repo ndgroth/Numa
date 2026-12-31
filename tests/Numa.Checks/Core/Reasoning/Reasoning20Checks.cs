@@ -16,11 +16,7 @@ internal static class Reasoning20Checks
         Deductions();
         Reliability();
         Studio();
-        // Follow Max to his conversation with Eleanor. Observing her reaction keeps both people in the room.
-        const string max="cast-9baf3a40312f", scene="role."+max+".36";
-        await Published(Program.LatestBookPath("gold-rush"),scene,scene+".explored.action",[],"as-"+max);
-        await Published(Program.LatestBookPath("the-last-beacon"),
-            "counter","ask-about-tin",["give-time"]);
+        await Published(Program.LatestBookPath(Program.NikaId));
         Console.WriteLine("Passed dependent deductions, independent evidence, retractions and verified source reliability by subject and setting.");
     }
 
@@ -217,10 +213,47 @@ internal static class Reasoning20Checks
         finally { temp.Delete(true); }
     }
 
+    // Find a witnessed action that leaves both speakers in place. Chapter
+    // numbers can skip ahead on a viewpoint's route and IDs are opaque.
+    private static (Reading Before,string Action,string Witness) Encounter(StoryPackage package)
+    {
+        static bool Usable(string text) => text.Length is >=4 and <240 &&
+            text.Trim()==text && !text.Any(char.IsControl) && text.Any(char.IsLetter);
+        static bool Stays(StoryAction action) => action.To==null && action.Account==null &&
+            !RecordedTurn.IsControl(action) && action.Passage.Split(". ",2) is [var first,_] && Usable(first);
+        var book=package.Book;
+        var sites=book.Scenes.Where(s=>!s.Ending && s.World?.Reality==null && s.Interventions.Count==0 &&
+            s.People.Exists(p=>!p.Masked && p.HearsSpeech && p.Id!=s.ViewpointId) && s.Actions.Exists(Stays) &&
+            s.Passage.Split(". ",3) is [var first,var second,_] && Usable(first) && Usable(second) && first!=second)
+            .ToDictionary(s=>s.Id);
+        var views=sites.Values.Select(s=>s.ViewpointId).ToHashSet();
+        foreach (var scenario in book.Scenarios.Where(s=>book.FindScene(s.Scene) is {} start &&
+                     views.Contains(start.ViewpointId)).Take(16))
+        {
+            var state=package.StartReading(scenario.Id);
+            var visited=new HashSet<string>();
+            while (visited.Count<128 && visited.Add(state.SceneId) && book.FindScene(state.SceneId) is { Ending:false } scene)
+            {
+                var available=StoryEngine.Available(book,state);
+                if (sites.ContainsKey(scene.Id) &&
+                    scene.At(state).People.FirstOrDefault(p=>!p.Masked && p.HearsSpeech && p.Id!=scene.ViewpointId) is {} witness &&
+                    scene.Actions.Find(a=>Stays(a) && available.Any(option=>option.Id==a.Id)) is {} choice)
+                    return (state,choice.Id,witness.Id);
+                var move=scene.Actions.Find(a=>a.To is {} next && !visited.Contains(next) &&
+                    book.FindScene(next)?.ViewpointId==scene.ViewpointId && available.Any(option=>option.Id==a.Id));
+                if (move==null) break;
+                state=StoryEngine.Apply(book,state,move.Id);
+            }
+        }
+        throw new InvalidOperationException("No reachable published encounter supplied two clues and a witnessed in-place action.");
+    }
+
     // Attribute source text and evidence to the already authored choices
     // on an isolated copy. The published edition is never modified.
-    private static async Task Published(string root,string sceneId,string action,string[] route,string? scenario=null)
+    private static async Task Published(string root)
     {
+        var (before,action,person)=Encounter(StoryPackage.Load(root));
+        var sceneId=before.SceneId;
         var data=JsonNode.Parse(File.ReadAllBytes(Path.Combine(root,"book.json")))!.AsObject();
         data["formatVersion"]=Math.Max(20,data["formatVersion"]!.GetValue<int>());
         var modules=Directory.GetFiles(Path.Combine(root,"world"),"*.json").Select(file=>
@@ -228,7 +261,6 @@ internal static class Reasoning20Checks
         var site=modules.Select(m=>m.Data).Prepend(data).SelectMany(m=>m["scenes"]?.AsArray() ?? [])
             .Single(s=>s!["id"]!.ToString()==sceneId)!;
         var choice=site["actions"]!.AsArray().Single(a=>a!["id"]!.ToString()==action)!;
-        var person=site["people"]![0]!["id"]!.ToString();
         var viewer=site["viewpointId"]?.ToString() ?? Viewer;
         var words=site["passage"]!.ToString().Split(". ");
         var claim=words[0]+".";
@@ -256,13 +288,12 @@ internal static class Reasoning20Checks
         var package=StoryPackage.Load(JsonSerializer.SerializeToUtf8Bytes(data),File.ReadAllBytes(Path.Combine(root,"world.json")),
             modules.Select(m=>(m.Name,JsonSerializer.SerializeToUtf8Bytes(m.Data))).ToArray());
         var edition=new PublishedBook(package.Book,package.Guide,"check",new Dictionary<string,string>());
-        var opening=package.StartReading(scenario);
-        if (scenario!=null)
-            for (var chapter=1;chapter<site["chapter"]!.GetValue<int>();chapter++)
-                opening=StoryEngine.Apply(package.Book,opening,opening.SceneId+".choice.1");
+        var opening=package.StartReading(before.ScenarioId);
+        foreach (var turn in before.Turns) opening=StoryEngine.Apply(package.Book,opening,turn.ActionId);
+        Check.That(opening.SceneId==sceneId && StoryEngine.Available(package.Book,opening).Any(a=>a.Id==action),
+            "The isolated edition must still reach the selected encounter with the witnessed choice available.");
         var current=PreviewNavigation.Open(edition,opening);
-        foreach (var step in route.Append(action))
-            current=await PreviewNavigation.AdvanceAsync(edition,current,null,step,()=>null);
+        current=await PreviewNavigation.AdvanceAsync(edition,current,null,action,()=>null);
         var run=JsonSerializer.Deserialize<SavedRun>(JsonSerializer.SerializeToUtf8Bytes(current))!;
         var after=await PreviewNavigation.AdvanceAsync(edition,run,null,"check-observation",()=>null);
         Check.That(CharacterReality.Supported(edition.Scene(sceneId),after.State,viewer,"second") &&

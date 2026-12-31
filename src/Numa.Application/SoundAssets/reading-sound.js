@@ -1,8 +1,14 @@
-import { ReadingMix, maximumParts, underSpeech } from "./reading-mix.js?v=18";
+import { ReadingMix, maximumParts, underSpeech } from "./reading-mix.js?v=19";
 import { InstrumentalScore } from "./reading-music.js?v=3";
 
 const prefKey = "numa.reading-audio.v1";
 const maximumLayers = 24;
+const soundscapeLimits = {bed:1, texture:2, detail:3};
+const soundscapeVariation = {
+    bed: {gap:[8,18], intensity:[.88,1], rate:[1,1]},
+    texture: {gap:[5,16], intensity:[.56,1], rate:[.98,1.02]},
+    detail: {gap:[12,43], intensity:[.58,1], rate:[.94,1.05]}
+};
 const defaultLevels = { volume:.25, lastVolume:.25, musicLevel:.35, ambientLevel:1, effectLevel:1,
     lastAmbientLevel:1, lastEffectLevel:1 };
 const tvMode = () => document.documentElement.hasAttribute("data-tv");
@@ -66,7 +72,7 @@ for (const type of ["keydown","pointerup","click"])
     document.addEventListener(type, prepareTvSound, true);
 window.addEventListener("pagehide", discardReservation);
 const gestures = ["pointerdown","pointerup","click","keydown","keyup"];
-const bundledClip = /^\/sound-library\/(?:[a-z]+-\d+|generated-[\da-f]{64})\.mp3$/;
+const bundledClip = /^\/sound-library\/(?:(?!generated-)[a-z]+-\d+|generated-[\da-f]{64})\.mp3$/;
 const editionClip = /^(?:chapter-[1-9]\d*-)?[a-z]+\.(?:mp3|wav)$/;
 const externalClip = file => /^\/sound-library\/(?:freesound|commons|generated)-/.test(file);
 function clipPath(file) {
@@ -82,11 +88,11 @@ function clipPath(file) {
 }
 const random = (low, high) => low + Math.random() * (high - low);
 
-function variation(value) {
+function variation(value, soundscape) {
     if (!value) return null;
     const range = (min, max, low, high) =>
         Number.isFinite(min) && Number.isFinite(max) && min >= low && max <= high && min <= max ? [min, max] : null;
-    const gap = range(value.minGap, value.maxGap, 1, 120);
+    const gap = range(value.minGap, value.maxGap, 1, soundscape ? 180 : 120);
     const intensity = range(value.minIntensity, value.maxIntensity, .15, 1.5);
     const rate = range(value.minRate, value.maxRate, .6, 1.4);
     return gap && intensity && rate ? { gap, intensity, rate } : null;
@@ -115,7 +121,36 @@ function performanceParts(layer, remaining) {
     return result.sort((a,b) => a.atMs-b.atMs);
 }
 
-function soundLayers(plan, through = Infinity) {
+const authoredBed = "atmosphere:authored";
+
+// A place has a consistent starting take and tone. Use only its opaque
+// identifier in memory. Individual arrivals and fluctuations stay independent.
+function signatureValue(id) {
+    let value = 0;
+    for (const letter of id) value = (Math.imul(value,31)+letter.charCodeAt(0)) >>> 0;
+    return Math.imul(value,2654435761) >>> 0;
+}
+
+function takesKey(layer) {
+    const files = layer.files.join("|");
+    return layer.soundscape ? layer.signature + "/" + layer.key + "/" + files : files;
+}
+function validTake(buffer, role) {
+    return !role || buffer.numberOfChannels <= 2 && buffer.duration <= (role === "detail" ? 30.5 : 180.5);
+}
+
+// Resolve a page, a seek and a spoken word with the same rules. An empty
+// recording list is an intentional rest, which can have a later entrance.
+function atmosphereAt({files, gain, switches}, through) {
+    while (switches.length && switches[0].word <= through) {
+        const step = switches.shift();
+        files = step.files;
+        if (Number.isFinite(step.gain)) gain = Math.min(1, Math.max(.1, step.gain));
+    }
+    return {files, gain};
+}
+
+function soundLayers(plan, through = Infinity, end = Infinity) {
     // Older servers send one background and one transient effect.
     const sparse = /\/(?:birds|hoofbeats)-/.test(plan.ambient?.[0]);
     const entries = Array.isArray(plan.layers) ? plan.layers : [
@@ -123,41 +158,63 @@ function soundLayers(plan, through = Infinity) {
         {key:"effect", files:plan.effect, kind:"effect", repeat:"once"}
     ];
     const layers = new Map();
+    const available = {...soundscapeLimits};
     let remaining = maximumParts;
     for (const layer of entries.slice(0, maximumLayers)) {
         if (!layer || !Array.isArray(layer.files) || typeof layer.key !== "string" ||
             !/^[a-z0-9._:-]{1,100}$/i.test(layer.key) || layers.has(layer.key) ||
             !["effect","background"].includes(layer.kind) || !["loop","random","once"].includes(layer.repeat)) continue;
-        let files = [...new Set(layer.files.slice(0, 12).filter(file => typeof file === "string" && clipPath(file)))];
-        const atmosphere = layer.atmosphere === true && layer.repeat === "loop" && layer.kind === "background";
-        const switches = atmosphere && Array.isArray(layer.switches) ? layer.switches.slice(0,128).filter(step =>
-            Number.isInteger(step?.word) && step.word >= 0 && Array.isArray(step.files) &&
-            step.files.length > 0 && step.files.length <= 2 && step.files.every(f =>
+        const role = layer.soundscape;
+        const signature = layer.signature ?? layer.key.slice("soundscape:".length);
+        if (role != null || layer.key.startsWith("soundscape:")) {
+            if (typeof role !== "string" || !Object.hasOwn(available,role) || !available[role] ||
+                !/^soundscape:[a-z0-9]{1,64}$/i.test(layer.key) || layer.kind !== "background" ||
+                layer.repeat === "once" || typeof signature !== "string" || !/^[a-z0-9_.-]{1,64}$/i.test(signature)) continue;
+        }
+        const initial = [...new Set(layer.files.slice(0, 12).filter(file => typeof file === "string" && clipPath(file)))];
+        const atmosphere = (layer.atmosphere === true || !!role) && layer.repeat === "loop" && layer.kind === "background";
+        const authored = atmosphere && layer.key === authoredBed;
+        const word = Number.isSafeInteger(layer.word) && layer.word >= 0 ? layer.word : null;
+        if (word !== null && word >= end) continue;
+        const endWord = role ? layer.endWord ?? null : null;
+        if (role) {
+            if (!initial.length || !Number.isFinite(layer.gain) || layer.gain <= 0 ||
+                layer.word != null && word === null || endWord !== null &&
+                (!Number.isSafeInteger(endWord) || endWord <= (word ?? 0) || endWord <= through)) continue;
+            available[role]--;
+            initial.sort();
+        }
+        const switches = !role && atmosphere && Array.isArray(layer.switches) ? layer.switches.slice(0,128).filter(step =>
+            Number.isInteger(step?.word) && step.word >= 0 && step.word < end && Array.isArray(step.files) &&
+            (authored || step.files.length > 0) && step.files.length <= 2 && step.files.every(f =>
                 typeof f === "string" && /^\/sound-library\/(?:atmo[a-z]+-[12]|generated-[\da-f]{64})\.mp3$/.test(f))) : [];
-        while (switches.length && switches[0].word <= through) files = switches.shift().files;
+        const {files, gain} = atmosphereAt({files:initial, gain:layer.gain, switches}, through);
         const performance = performanceParts(layer,remaining);
-        if (!files.length && !performance) continue;
-        const word = Number.isInteger(layer.word) && layer.word >= 0 ? layer.word : null;
+        if (!files.length && !performance && !(authored && switches.length)) continue;
         // The same background key can have distinct audible events across a
         // chapter. Remember each narrated roll separately from its ongoing bed.
         const timedBackground = word !== null && layer.kind === "background" && layer.repeat !== "loop";
         remaining -= performance?.length ?? 0;
         layers.set(layer.key, {
             key:layer.key, kind:layer.kind, repeat:layer.repeat, files, atmosphere, switches,
+            soundscape:role ?? null, signature:role ? signature : null,
+            seed:role ? signatureValue(signature + "/" + layer.key) : null,
+            tone:role ? -2 * signatureValue(signature) / 4294967296 : 0,
+            endWord:endWord !== null && endWord < end ? endWord : null,
             performance,
             fallbackFiles:Array.isArray(layer.fallbackFiles) ? layer.fallbackFiles.slice(0,12)
                 .filter(f => typeof f === "string" && bundledClip.test(f)) : [],
             occurrence:timedBackground ? layer.key + "@" + word : layer.key,
-            space:layer.space, variation:variation(layer.variation),
+            space:layer.space, variation:variation(layer.variation,role) ?? soundscapeVariation[role] ?? null,
             steady:layer.steady === true && layer.kind === "background" && layer.repeat === "loop",
-            texture:layer.texture === true && layer.steady === true && layer.repeat === "loop",
+            texture:!role && layer.texture === true && layer.steady === true && layer.repeat === "loop",
             crisp:layer.crisp === true && layer.kind === "effect",
             outdoors:layer.outdoors === true,
             indoorBed:layer.indoorBed === true,
             roomProfile:typeof layer.roomProfile === "string" ? layer.roomProfile : null,
-            word,
+            word:authored && !files.length ? null : word,
             pulses:layer.repeat === "once" && Number.isInteger(layer.pulses) && layer.pulses >= 2 && layer.pulses <= 4 ? layer.pulses : 1,
-            gain:Number.isFinite(layer.gain) ? Math.min(1, Math.max(layer.kind==="background" ? .01 : .1, layer.gain)) : 1,
+            gain:Number.isFinite(gain) ? Math.min(1, Math.max(role ? 0 : layer.kind==="background" ? .01 : .1, gain)) : 1,
             immediate:layer.immediate === true || layer.repeat === "once"
         });
     }
@@ -202,7 +259,7 @@ class ReadingSound extends HTMLElement {
         const shadow = this.host.shadowRoot || this.host.attachShadow({ mode: "open" });
         shadow.innerHTML = `<style>
         :host{position:fixed;right:max(.7rem,env(safe-area-inset-right));bottom:max(.7rem,env(safe-area-inset-bottom));z-index:9;pointer-events:none;
-            color:var(--sound-ink,#18334d);font:14px/1.35 system-ui,sans-serif}
+            color:var(--sound-ink,#18334d);font:14px/1.35 var(--sans,system-ui)}
         :host([data-active=no]){display:none}
         .dock{position:relative;pointer-events:auto}
         button{cursor:pointer;touch-action:manipulation;color:inherit;font:inherit}
@@ -218,7 +275,7 @@ class ReadingSound extends HTMLElement {
         @media(prefers-reduced-motion:reduce){.preparing{animation:none}}
         .panel{position:absolute;bottom:100%;right:0;padding-bottom:7px;width:min(15rem,calc(100vw - 2rem))}
         :host([data-toolbar]:not([data-active=no])) { position:static; display:block; pointer-events:auto }
-        :host([data-toolbar]) .speaker { width:var(--tool-width,44px); border:0; border-radius:4px;
+        :host([data-toolbar]) .speaker { width:var(--tool-width,44px); border:0; border-radius:var(--radius,4px);
             background:transparent; opacity:1; backdrop-filter:none }
         :host([data-toolbar]) .speaker:hover, :host([data-toolbar]) .dock[data-open] .speaker { background:var(--tint) }
         :host([data-toolbar]) .panel { top:100%; bottom:auto; padding:.35rem 0 0; z-index:12 }
@@ -243,10 +300,10 @@ class ReadingSound extends HTMLElement {
         <img class="off" src="/images/controls/speaker-off.svg" alt="" width="22" height="22">
         <img class="on" src="/images/controls/speaker-on.svg" alt="" width="22" height="22" hidden>
         </button><span class="preparing" role="status" aria-label="Preparing scene sounds"></span>
-        <div class="panel" id="sound-levels" hidden><div class="settings">
+        <div class="panel" id="sound-levels" hidden><div class="settings" part="audio-panel">
             <p data-resume hidden>Press OK on the speaker to start sound.</p>
             <label for="level"><span>Volume</span><strong aria-hidden="true"></strong></label>
-            <input id="level" type="range" min="0" max="100" step="1">
+            <input part="audio-level" id="level" type="range" min="0" max="100" step="1">
             <button type="button" data-channel="ambientLevel" aria-describedby="ambience">Ambience<span id="ambience" aria-hidden="true"></span></button>
             <button type="button" data-channel="effectLevel" aria-describedby="effects">Action effects<span id="effects" aria-hidden="true"></span></button>
             <div class="links"><button class="reset" type="button">Reset levels</button>
@@ -528,6 +585,7 @@ class ReadingSound extends HTMLElement {
         }
         if (command === "end") {
             this.cinema = false;
+            this.key = "";
             this.stopPerformances();
             for (const [key, layer] of this.layers) {
                 if (!layer.waiting) continue;
@@ -575,6 +633,7 @@ class ReadingSound extends HTMLElement {
         } catch { if (this.isConnected) this.render(); }
     }
     stop(reason) {
+        this.stopPageClock();
         this.key = "";
         this.plan = null;
         this.timeline = null;
@@ -597,14 +656,21 @@ class ReadingSound extends HTMLElement {
         }
     }
     cancelPage() {
+        this.stopPageClock();
         this.controller?.abort();
         this.stopPerformances();
         // A loop still waiting for its first buffer belongs to the skipped
         // page. Keep only the ones that can carry sound into the new mix.
         for (const [key,layer] of this.layers) {
-            if (layer.repeat !== "loop" || layer.voice) continue;
+            layer.switches = [];
+            // A continuing detail keeps its own timer across page turns. The
+            // new plan must confirm it before another take can enter the mix.
+            if (layer.soundscape && !layer.waiting && layer.repeat === "random") continue;
+            if (layer.voice || layer.repeat !== "loop" && layer.started &&
+                (layer.kind === "background" || layer.word === null)) continue;
             layer.controller.abort();
             this.layers.delete(key);
+            if (layer.started) this.mix.release("scene",this.ctx.currentTime,key);
         }
     }
     async requestPlan(url, headers, signal, foreground = true) {
@@ -619,6 +685,9 @@ class ReadingSound extends HTMLElement {
     }
     async refresh() {
         if (!this.isConnected || !this.button) return;
+        // The new page can mount behind its opening film. Keep the unlocked
+        // context, but let the film finish before starting the scene.
+        if (document.querySelector("dialog.reading-intro[open]")) return;
         if (this.hold && !this.hiddenTab && this.dataset.active === "yes") return;
         this.render();
         if (!this.playing || this.hiddenTab || this.dataset.active !== "yes") {
@@ -629,6 +698,7 @@ class ReadingSound extends HTMLElement {
         // measuring it. Never request the full passage during that interval.
         if (page && !page.dataset.soundEnd) {
             this.cancelPage();
+            this.plan = null;
             this.removeAttribute("data-planning");
             this.removeAttribute("data-enriching");
             this.key = "";
@@ -649,11 +719,13 @@ class ReadingSound extends HTMLElement {
         }
         // A plan request can take longer than a release envelope. Keep the
         // current background playing while the replacement loads and decodes.
+        const previous = this.pageClock;
         this.cancelPage();
         this.removeAttribute("data-enriching");
         this.plan = null;
         this.key = key;
         this.narratedWord = this.cinema ? this.firstWord - 1 : -1;
+        if (!this.cinema) this.startPageClock(page?.dataset,turnKey,part,previous);
         const controller = new AbortController();
         const signal = controller.signal;
         this.controller = controller;
@@ -688,7 +760,56 @@ class ReadingSound extends HTMLElement {
         }
     }
     currentLayers(plan) {
-        return soundLayers(plan,this.cinema ? this.narratedWord ?? -1 : Infinity);
+        const end = this.pageClock?.end ?? document.querySelector("[data-paginate]")?.dataset.soundEnd;
+        return soundLayers(plan,this.playhead, end ? Number(end) : Infinity);
+    }
+    get playhead() { return this.cinema ? this.narratedWord ?? -1 : this.pageClock?.word ?? Infinity; }
+    startPageClock(data,turnKey,part,previous) {
+        let start = Number(data?.soundStart), end = Number(data?.soundEnd);
+        if (!data) {
+            // Studio already rendered the authorized segment, without paging.
+            const blocks = this.closest(".paper.reader")?.querySelectorAll(":scope > [data-word-start]");
+            if (!blocks?.length) return;
+            const last = blocks[blocks.length-1];
+            const words = last.matches("[data-voice]") ? last : last.querySelector("[data-voice]");
+            if (!words) return;
+            start = Number(blocks[0].dataset.wordStart);
+            end = Number(last.dataset.wordStart) + (words.textContent.match(/\S+/gu)?.length ?? 0);
+        }
+        if (!Number.isSafeInteger(start) || start < 0 || !Number.isSafeInteger(end) || end <= start) return;
+        const pace = Math.min(600, Math.max(65, Number(data?.soundPace) || 200));
+        const anchor = Number(data?.soundAnchor);
+        let first = Number.isSafeInteger(anchor) && anchor >= start && anchor < end ? anchor : start;
+        // A resize can reflow the screen without turning the page.
+        if (previous?.turnKey === turnKey && previous.part === part) {
+            const reached = this.estimateWord(previous);
+            if (reached >= start && reached < end) first = Math.max(first,reached);
+        }
+        this.pageClock = { turnKey, part, first, end, word:first, since:this.ctx.currentTime, seconds:60/pace };
+    }
+    estimateWord(clock) {
+        return Math.min(clock.end-1,clock.first + Math.floor((this.ctx.currentTime-clock.since)/clock.seconds));
+    }
+    stopPageClock() {
+        clearTimeout(this.pageClock?.timer);
+        this.pageClock = null;
+    }
+    // Use the audio clock for silent reading. It stops while suspended and
+    // wakes only for an upcoming cue, room change or rest on this screen.
+    armPageClock() {
+        const clock = this.pageClock;
+        if (!clock || this.cinema || !this.plan || this.controller?.signal.aborted) return;
+        clearTimeout(clock.timer);
+        const next = Math.min(this.steps?.[0]?.word ?? Infinity,...this.cueWords());
+        if (!Number.isSafeInteger(next) || next >= clock.end) return;
+        const delay = clock.since + (next-clock.first)*clock.seconds - this.ctx.currentTime;
+        clock.timer = setTimeout(() => {
+            if (clock !== this.pageClock || this.cinema || !this.playing || this.hiddenTab ||
+                this.dataset.active !== "yes" || this.controller?.signal.aborted) return;
+            clock.word = this.estimateWord(clock);
+            if (clock.word >= next) this.advancePlayback(clock.word);
+            this.armPageClock();
+        }, Math.max(12,delay*1000));
     }
     async enrich(url, headers, turnKey, signal, stage) {
         this.setAttribute("data-enriching", "");
@@ -697,7 +818,9 @@ class ReadingSound extends HTMLElement {
             if (!plan || signal.aborted) return;
             const layers = this.currentLayers(plan);
             const previous = this.currentLayers(this.plan);
-            await Promise.all([...layers.values()].filter(layer => layer.files.some(externalClip))
+            const atWord = this.playhead;
+            await Promise.all([...layers.values()].filter(layer => layer.key !== authoredBed &&
+                !layer.soundscape && layer.files.some(externalClip))
                 .map(async layer => {
                     try {
                         layer.pending = this.load(layer, signal);
@@ -707,6 +830,18 @@ class ReadingSound extends HTMLElement {
                     else layers.delete(layer.key);
                 }));
             if (signal.aborted) return;
+            // A recording lookup may span a spoken change or a rest. Do not
+            // reinstate a bed that was current only when the lookup started.
+            if (this.playhead !== atWord) {
+                const current = this.currentLayers(plan);
+                const original = this.currentLayers(this.plan);
+                for (const [key,layer] of layers) {
+                    if (!layer.atmosphere && !layer.soundscape) continue;
+                    const fresh = layer === previous.get(key) ? original.get(key) : current.get(key);
+                    if (fresh) layers.set(key, fresh);
+                    else layers.delete(key);
+                }
+            }
             const prior = this.plan.layers ?? [];
             this.plan = { ...plan, layers: plan.layers?.filter(layer => layers.has(layer.key)).map(layer =>
                 layers.get(layer.key) === previous.get(layer.key) ? prior.find(p=>p.key===layer.key) ?? layer : layer) };
@@ -722,7 +857,7 @@ class ReadingSound extends HTMLElement {
             this.steps = (this.plan.changes ?? []).slice(0,128);
             this.stage = {room:this.plan.acoustics, hush:false,
                 urgent:this.steps.some(step=>step.urgent===true) ? false : undefined};
-            this.advanceStage(this.cinema ? this.narratedWord : Infinity);
+            this.advanceStage(this.playhead);
         }
         this.applyStage();
     }
@@ -789,6 +924,7 @@ class ReadingSound extends HTMLElement {
         }
     }
     cancelAhead() {
+        this.ahead?.discardPicture?.();
         this.ahead?.controller.abort();
         this.ahead = null;
     }
@@ -807,7 +943,8 @@ class ReadingSound extends HTMLElement {
         try {
             // Only already-authorized in-segment art and a local cue plan.
             // Background work cannot activate model selection or sound search.
-            if (range.portrait?.complete) range.portrait.decode().catch(()=>{});
+            if (range.preparePicture) ahead.discardPicture = range.preparePicture();
+            else if (range.portrait?.complete) range.portrait.decode().catch(()=>{});
             const response = await fetch(url,{method:"POST",headers:planHeaders(true),
                 credentials:"same-origin",cache:"no-store",signal});
             if (!response.ok || signal.aborted) return;
@@ -815,41 +952,78 @@ class ReadingSound extends HTMLElement {
             if (signal.aborted || this.ahead!==ahead) return;
             ahead.plan = plan;
             const layer = this.effectsEnabled && soundLayers(plan,this.cinema ? -1 : Infinity).values().next().value;
-            if (layer && this.buffers.size<12) await this.load(layer,signal,true);
+            if (layer && layer.key !== authoredBed && !layer.soundscape && this.buffers.size<12) await this.load(layer,signal,true);
         } catch { /* Optional preparation never interrupts the reading. */ }
     }
     alreadyPlayed(layer, turnKey) {
         if (this.cinema && layer.word !== null)
             return layer.word < this.firstWord || this.performanceCues.has(layer.occurrence);
+        if (layer.word !== null && layer.word < this.pageClock?.first) return true;
         if (this.played.has(layer.occurrence)) return true;
+        if (layer.soundscape) return false;
         try { return sessionStorage.getItem("numa.last-sound." + layer.occurrence) === turnKey; }
         catch { return false; }
     }
     cueWords() {
-        return [...new Set([...this.layers.values()].flatMap(l=>[
-            ...(l.waiting ? [l.word] : []), ...((l.transition ?? l).switches ?? []).map(s=>s.word)]))].sort((a,b)=>a-b);
+        const words = new Set();
+        for (const layer of this.layers.values()) {
+            const target = layer.transition ?? layer;
+            if (target.waiting) words.add(target.word);
+            if (target.endWord != null) words.add(target.endWord);
+            for (const step of target.switches ?? []) words.add(step.word);
+        }
+        return [...words].sort((a,b)=>a-b);
     }
     prepareEffect() {
         if (!this.cinema || navigator.connection?.saveData) return;
         // Decode one current-page effect before the matching spoken word, never
         // fetching a paid service or a recording outside the visible segment.
-        const next = [...this.layers.values()].filter(l=>l.waiting)
+        const next = [...this.layers.values()].filter(l=>l.waiting && l.key !== authoredBed && !l.soundscape)
             .sort((a,b)=>a.word-b.word)[0];
         if (next && !next.pending)
             next.pending = this.load(next,next.controller.signal,true).catch(()=>null);
     }
+    keepRest(layer) {
+        // A missing recording should be as recoverable as an explicit rest.
+        // Keep only the timeline, with no scheduled voice or placeholder URL.
+        if (layer.key !== authoredBed || !layer.switches.length) return;
+        this.layers.set(layer.key,{...layer,files:[],word:null,waiting:false,
+            last:null,pending:null,voice:null,transition:null,controller:new AbortController()});
+    }
     narratedThrough(exclusiveEnd) {
         if (!this.cinema || !Number.isInteger(exclusiveEnd)) return;
         this.narratedWord = Math.max(this.narratedWord ?? -1, exclusiveEnd - 1);
+        this.advancePlayback(this.narratedWord);
+    }
+    advancePlayback(through) {
         // A room change affects only its own loop. Rain, dialogue and
         // already scheduled contacts keep their positions and timers.
         for (const [key,layer] of this.layers) {
             const target = layer.transition ?? layer;
-            let files;
-            while (target.switches?.length && target.switches[0].word<=this.narratedWord)
-                files = target.switches.shift().files;
-            if (!files || files.join("|")===target.files.join("|")) continue;
-            const next = {...target,files,last:null,pending:null,voice:null,transition:null,controller:new AbortController()};
+            if (target.endWord != null && target.endWord <= through) {
+                layer.transition?.controller.abort();
+                layer.controller.abort();
+                this.mix.release("cut",this.ctx.currentTime,key);
+                this.layers.delete(key);
+                continue;
+            }
+            if (!target.switches?.length || target.switches[0].word > through) continue;
+            const {files,gain} = atmosphereAt(target,through);
+            if (!files.length) {
+                layer.transition?.controller.abort();
+                layer.controller.abort();
+                this.mix.release("scene",this.ctx.currentTime,key);
+                this.layers.delete(key);
+                this.keepRest(target);
+                continue;
+            }
+            if (files.join("|")===target.files.join("|")) {
+                target.gain = gain;
+                if (target === layer) this.updatePlacement(layer,this.position(layer),this.layerGain(layer));
+                continue;
+            }
+            const next = {...target,files,gain,last:null,pending:null,voice:null,transition:null,controller:new AbortController()};
+            next.effectiveGain = this.layerGain(next);
             if (layer.voice) {
                 void this.replaceLoop(layer,next,this.turnKey,this.controller.signal);
                 continue;
@@ -859,7 +1033,7 @@ class ReadingSound extends HTMLElement {
             this.layers.set(key,next);
             if (!next.waiting) this.schedule(next,this.turnKey,false,0);
         }
-        if (this.plan && this.advanceStage(this.narratedWord)) {
+        if (this.plan && this.advanceStage(through)) {
             this.applyStage();
             for (const layer of this.layers.values()) {
                 if (!layer.transition) this.updatePlacement(layer,this.position(layer),this.layerGain(layer));
@@ -867,11 +1041,13 @@ class ReadingSound extends HTMLElement {
         }
         let delay = 0;
         for (const layer of this.layers.values()) {
-            if (!layer.waiting || layer.word > this.narratedWord) continue;
+            if (!layer.waiting || layer.word > through) continue;
             layer.waiting = false;
+            if (layer.movement) continue;
             this.schedule(layer,this.turnKey,layer.onsetTurn === this.turnKey,layer.kind === "effect" ? delay : 0);
             if (layer.kind === "effect") delay += random(.32,.68);
         }
+        if (!this.cinema) void this.playMovements(this.turnKey,this.controller.signal);
     }
     // Keep the old loop and its playback position until the replacement can
     // actually start. A newer page can still reclaim it while the file loads.
@@ -900,7 +1076,10 @@ class ReadingSound extends HTMLElement {
             prior.controller.abort();
             this.layers.delete(prior.key);
             if (!previous) this.mix.release("scene",this.ctx.currentTime,prior.key);
-            if (!sound && !deadline.aborted) return;
+            if (!sound && !deadline.aborted) {
+                this.keepRest(next);
+                return;
+            }
             next.space = this.position(next);
             next.effectiveGain = this.layerGain(next);
             this.layers.set(next.key,next);
@@ -941,15 +1120,18 @@ class ReadingSound extends HTMLElement {
                 continue;
             }
             if (prior?.kind !== cue.kind || prior.repeat !== cue.repeat || prior.steady !== cue.steady ||
+                prior.soundscape !== cue.soundscape || prior.signature !== cue.signature ||
                 prior.texture !== cue.texture || prior.crisp !== cue.crisp ||
                 prior.pulses !== cue.pulses ||
                 JSON.stringify(prior.performance) !== JSON.stringify(cue.performance) ||
                 prior.waiting && prior.word !== cue.word ||
+                !!prior.waiting !== (cue.word !== null && cue.word > this.playhead) ||
                 prior.files.join("|") !== cue.files.join("|") ||
                 cue.kind === "effect" && cue.immediate && prior.onsetTurn !== turnKey &&
                 !this.alreadyPlayed(cue, turnKey)) continue;
             removed.delete(key);
             prior.word = cue.word;
+            prior.endWord = cue.endWord;
             prior.switches = cue.switches;
             prior.occurrence = cue.occurrence;
             prior.originalSpace = cue.originalSpace;
@@ -967,10 +1149,10 @@ class ReadingSound extends HTMLElement {
         const outgoing = [...removed].map(key=>this.layers.get(key)).filter(layer=>layer.voice)
             .sort((a,b)=>b.effectiveGain-a.effectiveGain);
         for (const [key,layer] of next) {
-            if (layer.kind!=="background" || layer.repeat!=="loop" || layer.texture || !layer.effectiveGain ||
-                this.cinema && layer.word!==null && layer.word>this.narratedWord) continue;
+            if (layer.kind!=="background" || layer.repeat!=="loop" || !layer.files.length || layer.texture || !layer.effectiveGain ||
+                layer.word!==null && layer.word>this.playhead) continue;
             const prior = this.layers.get(key) ??
-                outgoing.find(old=>!next.has(old.key) && removed.has(old.key));
+                outgoing.find(old=>old.soundscape===layer.soundscape && !next.has(old.key) && removed.has(old.key));
             if (!prior?.voice) continue;
             removed.delete(prior.key);
             next.delete(key);
@@ -995,14 +1177,14 @@ class ReadingSound extends HTMLElement {
             if (onset) layer.onsetTurn = turnKey;
             layer.controller = new AbortController();
             this.layers.set(key, layer);
-            if (this.cinema && layer.word !== null && layer.word > (this.narratedWord ?? -1)) {
+            if (key === authoredBed && !layer.files.length) continue;
+            layer.movement = !this.cinema && !!layer.performance &&
+                /^(?:heels|footsteps|heeltap|shuffle|stepstop)(?::|$)/.test(key);
+            if (layer.word !== null && layer.word > this.playhead) {
                 layer.waiting = true;
                 continue;
             }
-            if (!this.cinema && layer.performance && /^(?:heels|footsteps|heeltap|shuffle|stepstop)(?::|$)/.test(key)) {
-                layer.movement = true;
-                continue;
-            }
+            if (layer.movement) continue;
             // Separate events a sentence apart, such as a call and its
             // voicemail alert. An explicitly layered performance owns its
             // own audio clock. Page changes cancel the remaining onsets.
@@ -1015,6 +1197,7 @@ class ReadingSound extends HTMLElement {
             if (transient) lastWord = layer.word ?? 0;
         }
         if (!this.cinema) void this.playMovements(turnKey,signal);
+        this.armPageClock();
         this.prepareEffect();
         await Promise.all(changes);
     }
@@ -1025,7 +1208,7 @@ class ReadingSound extends HTMLElement {
         this.movementQueue = signal;
         try {
             while (!signal.aborted && !this.cinema && this.effectsEnabled && this.turnKey === turnKey) {
-                const next = [...this.layers.values()].filter(layer=>layer.movement)
+                const next = [...this.layers.values()].filter(layer=>layer.movement && !layer.waiting)
                     .sort((a,b)=>(a.word ?? Infinity)-(b.word ?? Infinity))[0];
                 if (!next) return;
                 if (await this.schedule(next,turnKey,true,0)) await waitForSlot(130,signal);
@@ -1039,13 +1222,25 @@ class ReadingSound extends HTMLElement {
         // Intermittent cues use independent spacing. A random effect can also
         // have a single, immediate onset on the turn that introduced it.
         const interval = () => random(...(layer.variation?.gap ?? (layer.kind === "effect" ? [10, 32] : [2, 8])));
-        if (layer.repeat === "random" && !onset) delay = random(1, 6);
+        if (layer.repeat === "random" && !onset) delay = layer.soundscape ? interval() : random(1, 6);
+        if (layer.soundscape === "texture" && layer.repeat === "loop" && !onset && !previous)
+            delay = random(.4,2.3);
         if (layer.texture && !onset) delay = interval();
         let pulses = layer.pulses;
         const loop = layer.repeat==="loop" && layer.kind==="background";
         try {
             while (!signal.aborted) {
-                if (delay > 0) await waitForSlot(1000 * delay, signal);
+                if (delay > 0) {
+                    if (layer.soundscape) {
+                        // Independent detail clocks must pause with narration.
+                        const due = this.ctx.currentTime + delay;
+                        while (!signal.aborted && this.ctx.currentTime < due)
+                            await waitForSlot(Math.max(12,(due-this.ctx.currentTime)*1000),signal);
+                    } else await waitForSlot(1000 * delay, signal);
+                }
+                while (layer.soundscape && !signal.aborted && (!previous || layer.voice) &&
+                    (!this.plan || this.hold || this.stage?.hush || !this.pref.ambientLevel))
+                    await waitForSlot(this.plan ? random(680,1400) : 150,signal);
                 if (signal.aborted) return;
                 let sound = ready ?? (layer.pending ? await layer.pending : null);
                 ready = null;
@@ -1063,15 +1258,26 @@ class ReadingSound extends HTMLElement {
                 const strength = layer.variation ? Math.random() : 0;
                 const [minimum, maximum] = layer.variation?.intensity ?? [1, 1];
                 const [slow, fast] = layer.variation?.rate ?? [1, 1];
-                const offset = layer.atmosphere && !layer.last && sound.buffer.duration>=55
-                    ? sound.buffer.duration * random(.04,.55)
-                    : layer.texture ? sound.buffer.duration * random(.08,.30) : 0;
+                // Only a continuous atmosphere can be entered partway through.
+                // Preserve an editor's first onset, then change the entry point
+                // at each equal-power handoff. Never borrow another room's take.
+                const varyBed = layer.atmosphere && sound.buffer.duration >= 8;
+                let offset = layer.texture ? sound.buffer.duration * random(.08,.30) : 0;
+                if (varyBed && (layer.last || layer.key !== authoredBed && sound.buffer.duration >= 55)) {
+                    let fraction = layer.soundscape && !layer.last
+                        ? .08 + .28 * (layer.seed % 1024)/1024 : random(.08,.36);
+                    if (Math.abs(fraction-layer.entryFraction) < .07)
+                        fraction += fraction < .22 ? .14 : -.14;
+                    layer.entryFraction = fraction;
+                    offset = sound.buffer.duration * fraction;
+                }
                 const rate = fast - strength * (fast - slow);
                 const duration = sound.parts ? 0 : loop ? Infinity : (sound.buffer.duration-offset)/rate;
                 const deadline = layer.movement ? performance.now()+250 : Infinity;
                 while (!signal.aborted) {
                     const now = this.ctx.currentTime;
-                    const wait = this.hold ? .1 : sound.parts ? 0 : this.mix.admissionDelay(layer.kind,now,layer.key,now+duration);
+                    const wait = this.hold || layer.soundscape && !this.plan ? .1 :
+                        sound.parts ? 0 : this.mix.admissionDelay(layer.kind,now,layer.key,now+duration);
                     if (!wait) break;
                     if (!this.hold && performance.now()>=deadline) return;
                     await waitForSlot(wait * 1000 + 8,signal);
@@ -1082,8 +1288,9 @@ class ReadingSound extends HTMLElement {
                     externalClip(sound.file), layer.key, layer.effectiveGain,
                     layer.last && layer.space?.to ? {from:layer.space.to} : layer.space,
                     { steady:layer.steady, texture:layer.texture, crisp:layer.crisp, offset, loop, previous,
-                        dedicatedLoop:sound.dedicatedLoop,
-                        intensity:minimum + strength * (maximum - minimum), rate });
+                        dedicatedLoop:sound.dedicatedLoop, soundscape:layer.soundscape, tone:layer.tone,
+                        floor:minimum/maximum, rate,
+                        intensity:layer.soundscape && loop ? maximum : minimum + strength * (maximum - minimum) });
                 if (!voice && sound.parts) {
                     // The mix may have filled while the performance decoded.
                     layer.performance = null;
@@ -1091,16 +1298,24 @@ class ReadingSound extends HTMLElement {
                     continue;
                 }
                 if (!voice) return;
+                layer.started = true;
                 layer.last = sound.file;
-                if (sound.file && layer.files.length > 1) {
+                if (layer.files.length > 1 && layer.files.includes(sound.file)) {
+                    // Visit every available variant before starting the next
+                    // round. An unrelated fallback never joins this rotation.
+                    const group = takesKey(layer);
+                    const recent = this.lastFiles.get(group) ?? [];
+                    this.lastFiles.delete(group);
                     if (this.lastFiles.size >= 24) this.lastFiles.delete(this.lastFiles.keys().next().value);
-                    this.lastFiles.set(layer.files.join("|"), sound.file);
+                    this.lastFiles.set(group,recent.length === layer.files.length
+                        ? [sound.file] : [...new Set([...recent,sound.file])]);
                 }
                 if (layer.word !== null) this.prepareEffect();
                 if (onset) {
                     if (this.turnKey === turnKey) this.played.add(layer.occurrence);
                     if (this.cinema && layer.word !== null) this.performanceCues.add(layer.occurrence);
-                    try { sessionStorage.setItem("numa.last-sound." + layer.occurrence, turnKey); } catch { }
+                    if (!layer.soundscape)
+                        try { sessionStorage.setItem("numa.last-sound." + layer.occurrence, turnKey); } catch { }
                     onset = false;
                 }
                 if (layer.repeat === "once") {
@@ -1121,21 +1336,32 @@ class ReadingSound extends HTMLElement {
                     continue;
                 }
                 previous = layer.voice = voice;
-                if (layer.files.length===1 || layer.steady && !layer.texture && !layer.atmosphere) {
+                if (layer.files.length===1 && !varyBed || layer.steady && !layer.texture && !layer.atmosphere) {
                     await new Promise(resolve=>signal.addEventListener("abort",resolve,{once:true}));
                     return;
                 }
-                delay = Math.max(.1,voice.releaseStart - this.ctx.currentTime);
-                if (delay>5 && !navigator.connection?.saveData) {
+                // Native looping covers late timers and short takes. Keep a
+                // single approved buffer live rather than downloading it again.
+                if (varyBed && layer.files.length===1) ready = sound;
+                const extra = varyBed && sound.buffer.duration < 16
+                    ? (sound.buffer.duration-voice.source.loopStart)/rate : 0;
+                const changeAt = voice.releaseStart + extra;
+                delay = Math.max(.1,changeAt - this.ctx.currentTime);
+                if (!ready && delay>5 && !navigator.connection?.saveData) {
                     await waitForSlot((delay-4)*1000, signal);
                     if (signal.aborted) return;
                     layer.pending = this.load(layer,signal).catch(()=>null);
-                    delay = Math.max(0,voice.releaseStart - this.ctx.currentTime);
                 }
+                while (!signal.aborted && this.ctx.currentTime < changeAt)
+                    await waitForSlot(Math.max(12,(changeAt-this.ctx.currentTime)*1000),signal);
+                delay = 0;
             }
         } catch { /* Missing audio affects just this layer. */ }
         finally {
-            if (this.layers.get(layer.key) === layer) this.layers.delete(layer.key);
+            if (this.layers.get(layer.key) === layer) {
+                this.layers.delete(layer.key);
+                if (!signal.aborted) this.keepRest(layer);
+            }
         }
     }
     startPerformance(layer, parts) {
@@ -1190,37 +1416,51 @@ class ReadingSound extends HTMLElement {
     }
     async loadFile(layer, signal, preparing) {
         if (!layer.files.length) return null;
-        const last = layer.last ?? this.lastFiles.get(layer.files.join("|"));
-        const choices = layer.files.length > 1 ? layer.files.filter(f => f !== last) : layer.files;
-        const file = layer.steady && !layer.texture && !layer.atmosphere && layer.last ? layer.last : choices[Math.floor(Math.random() * choices.length)];
+        const recent = this.lastFiles.get(takesKey(layer)) ?? [];
+        const last = layer.last ?? recent.at(-1);
+        const unused = layer.files.filter(f => f !== last && !recent.includes(f));
+        const choices = unused.length ? unused : layer.files.length > 1 ? layer.files.filter(f => f !== last) : layer.files;
+        const index = layer.soundscape && !last ? layer.seed % choices.length : Math.floor(Math.random()*choices.length);
+        const editorial = !layer.soundscape && layer.repeat === "loop" && layer.files.length === 2 &&
+            layer.files.every(f=>f.startsWith("/sound-library/generated-"));
+        const file = editorial && !layer.last ? layer.files[0] :
+            layer.steady && !layer.texture && !layer.atmosphere && layer.last ? layer.last : choices[index];
+        const sound = await this.loadTake(file,layer,signal,preparing);
+        if (sound || signal.aborted || !layer.soundscape || layer.files.length<2) return sound;
+        // A missing recording gets one retry within this exact approved set.
+        const alternate = choices.find(f=>f!==file) ?? layer.files.find(f=>f!==file);
+        return alternate ? this.loadTake(alternate,layer,signal,preparing) : null;
+    }
+    async loadTake(file,layer,signal,preparing) {
         // Share identical takes across tracks. Limit concurrent downloads and
         // PCM decodes even when the plan has many simultaneous layers.
         const decoding = this.decoding;
         // Never share an uncached loop's tail edit with a one-shot or timed
         // performance using the same recording.
         const loop = layer.kind === "background" && layer.repeat === "loop";
-        const key = loop ? "loop:" + file : file;
+        const key = (layer.soundscape ? "soundscape:" : "") + (loop ? "loop:" : "") + file;
         while (!signal.aborted) {
             const buffer = this.buffers.get(file);
+            if (buffer && !validTake(buffer,layer.soundscape)) return null;
             if (buffer) return {file,buffer};
             const pending = decoding.get(key);
             if (pending) {
                 const sound = await pending.task;
                 if (pending.signal.aborted) continue;
-                return signal.aborted ? null : sound;
+                return signal.aborted || sound && !validTake(sound.buffer,layer.soundscape) ? null : sound;
             }
-            if (decoding.size >= 4) {
+            if (decoding.size >= (layer.soundscape ? 2 : 4)) {
                 await Promise.race([...decoding.values()].map(item => item.task));
                 continue;
             }
-            const task = this.decodeFile(file, signal, preparing, loop).catch(()=>null);
+            const task = this.decodeFile(file, signal, preparing, loop, layer.soundscape).catch(()=>null);
             decoding.set(key,{task,signal});
             try { return await task; }
             finally { decoding.delete(key); }
         }
         return null;
     }
-    async decodeFile(file, signal, preparing, loop) {
+    async decodeFile(file, signal, preparing, loop, soundscape) {
         const ctx = this.ctx;
         const playback = file.startsWith("/sound-library/generated-") || file.startsWith("/readings/");
         const response = await fetch(file, playback ? { signal, headers:{"X-Numa-Sound":"1"} } : { signal });
@@ -1228,15 +1468,19 @@ class ReadingSound extends HTMLElement {
         const bytes = Number(response.headers.get("content-length"));
         // Keep speculative effect loads small. A foreground performance stays
         // bounded even when a long background is available in the catalogue.
-        if (bytes > 24*1024*1024 || (preparing && !(bytes > 0 && bytes <= 2*1024*1024))) {
+        if (bytes > 24*1024*1024 || soundscape && !(bytes>0) ||
+            (preparing && !(bytes > 0 && bytes <= 2*1024*1024))) {
             await response.body?.cancel();
             return null;
         }
         const buffer = await ctx.decodeAudioData(await response.arrayBuffer());
-        if (signal.aborted || this.ctx !== ctx) return null;
+        if (signal.aborted || this.ctx !== ctx || !validTake(buffer,soundscape)) return null;
         const size = b => b.length*b.numberOfChannels*4;
         const cap = 64*1024*1024;
-        if (size(buffer)>cap) return {file, buffer, dedicatedLoop:loop};
+        // A 180-second stereo recording at 48 kHz is roughly 66 MiB.
+        // Join large ambient loops in place, outside the short-clip cache.
+        if (size(buffer)>cap || soundscape && loop && size(buffer)>cap/4)
+            return {file, buffer, dedicatedLoop:loop};
         let used = size(buffer);
         for (const prior of this.buffers.values()) used += size(prior);
         while (this.buffers.size && (used>cap || this.buffers.size>=12)) {

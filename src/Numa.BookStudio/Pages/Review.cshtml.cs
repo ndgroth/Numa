@@ -11,13 +11,25 @@ namespace Numa.BookStudio.Pages;
 public sealed class ReviewModel(StudioWorkspace workspace, IMemoryCache packages, PlaytestEdition playtest,
     PostgresReadingStore? store=null) : PageModel
 {
-    public static IReadOnlyList<(string Id, string Title)> Tabs { get; } =
+    public static IReadOnlyList<(string Id, string Label, string Title)> Tabs { get; } =
     [
-        ("overview", "Validation"), ("quality", "Import quality"), ("benchmark","Benchmark"), ("editorial","Editorial review"),
-        ("analysis", "AI analysis"), ("characters", "Characters"),
-        ("network", "Social network"), ("themes", "Themes and relationships"), ("events", "Events"),
-        ("routes", "Character routes"), ("items", "Items"), ("arcs", "Story arcs"), ("progression", "Progression"), ("situations", "Tracked situations"),
-        ("environments", "Environments"), ("speech", "Speaker review"), ("paired", "Read together")
+        ("overview", "Checks", "Validation"),
+        ("quality", "Import", "Import quality"),
+        ("benchmark", "Compare", "Benchmark"),
+        ("editorial", "Editorial", "Editorial review"),
+        ("analysis", "AI", "AI analysis"),
+        ("characters", "Cast", "Characters"),
+        ("network", "Network", "Social network"),
+        ("themes", "Themes", "Themes and relationships"),
+        ("events", "Events", "Events"),
+        ("routes", "Routes", "Character routes"),
+        ("items", "Items", "Items"),
+        ("arcs", "Arcs", "Story arcs"),
+        ("progression", "Progress", "Progression"),
+        ("situations", "Situations", "Tracked situations"),
+        ("environments", "Places", "Environments"),
+        ("speech", "Speakers", "Speaker review"),
+        ("paired", "Together", "Read together")
     ];
 
     public string Id { get; private set; } = "";

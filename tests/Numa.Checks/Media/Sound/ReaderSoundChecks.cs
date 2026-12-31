@@ -10,10 +10,12 @@ internal static class ReaderSoundChecks
 {
     internal static async Task RunAsync(BookCatalog catalog)
     {
-        var edition = catalog.Current("gold-rush");
+        var nika = catalog.Current(Program.NikaId);
+        // A free detour can continue in the same place. A source chapter with
+        // intervention boundaries intentionally clips the intervening prose.
+        // Exercise continuity independently of where a book first offers a choice.
+        var edition = new BookCatalog(Program.Fixture("station")).Current("station-at-dawn");
         var state = edition.StartReading(null);
-        if (PovChoices.IsPicker(edition.Book,edition.Scene(state.SceneId)))
-            state = edition.StartReading("as-source-narrator");
         var scene = edition.Scene(state.SceneId);
         var opening = new Moment(scene.Title, scene.Id, scene.Location, scene.Chapter, 0, [], scene.Passage, null, null, "authored",
             ViewpointId:scene.ViewpointId);
@@ -72,12 +74,12 @@ internal static class ReaderSoundChecks
             "recurring sources vary their pitch and level and follow the audible cadence of the passage");
         await CinematicReadingChecks.CheckAcousticPagesAsync(director,library);
         await CheckWeatherAsync(director,library);
-        await CheckRoofAndFanAsync(edition,director,library);
-        await CheckWeatherPagesAsync(edition,director,library);
+        await CheckRoofAndFanAsync(nika,director,library);
+        await CheckWeatherPagesAsync(nika,director,library);
         await SoundBudgetChecks.RunAsync();
         await SoundDiscoveryChecks.RunAsync(frame);
-        await SoundRepairChecks.RunAsync(edition);
-        await RecordingSelectionChecks.RunAsync(edition);
+        await SoundRepairChecks.RunAsync(nika);
+        await RecordingSelectionChecks.RunAsync(nika);
         var baseline = new SoundPlaylist([],[])
         {
             Layers = Enumerable.Range(1,5).Select(i => new SoundLayer($"bed-{i}",[$"/sound-library/wind-{i}.mp3"],"background","loop",.5,true)).ToArray()
@@ -336,12 +338,23 @@ internal static class ReaderSoundChecks
                 checkedPages++;
                 return mix.Layers.Where(l => SoundDirector.IsWeatherCue(l.Key) && !l.Texture).ToArray();
             }
-            foreach (var cue in cues)
+            // Some published weather annotations describe a stop, such as
+            // "the rain stopped while he waited". They must never start a loop.
+            var endings = SoundDirector.WeatherStops(scene.Passage);
+            var started = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var cue in cues.OrderBy(c=>c.Start))
             {
                 var first = WordAt(cue.Start);
                 var end = WordAt(cue.Start+cue.Length);
                 bool Match(SoundLayer layer) => layer.Key.Split(':')[0]==cue.Cue;
-                var firstCue = cues.First(c=>c.Cue==cue.Cue)==cue;
+                if (endings.Any(stop=>stop.Cue==cue.Cue && stop.Length>0 &&
+                    stop.Start>=cue.Start && stop.Start+stop.Length<=cue.Start+cue.Length))
+                {
+                    Check.That(!(await At(first,end)).Any(Match),
+                        $"Chapter {scene.Chapter} {cue.Cue} does not restart at a weather stop");
+                    continue;
+                }
+                var firstCue = started.Add(cue.Cue);
                 if (firstCue && first>0)
                     Check.That(!(await At(Math.Max(0,first-8),first)).Any(Match),
                         $"Chapter {scene.Chapter} {cue.Cue} waits for the source cue");

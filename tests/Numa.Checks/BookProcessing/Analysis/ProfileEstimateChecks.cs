@@ -19,12 +19,16 @@ internal static class ProfileEstimateChecks
         internal JsonElement Last;
 
         public HttpClient CreateClient(string name) =>
-            new(this, disposeHandler: false) { BaseAddress = new Uri("http://127.0.0.1:11434/") };
+            new(this, disposeHandler: false) { BaseAddress = new Uri("http://127.0.0.1:18180/") };
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
+            if (request.Method == HttpMethod.Get && request.RequestUri?.AbsolutePath == "/v1/models")
+                return new() { Content = JsonContent.Create(LlamaFixture.Catalog("qwen35-9b")) };
+            Check.That(request.Method == HttpMethod.Post && request.RequestUri?.AbsolutePath == "/v1/chat/completions",
+                "The local model receives only a chat request after model discovery.");
             var input = await request.Content!.ReadFromJsonAsync<JsonElement>(token);
-            var prompt = input.GetProperty("prompt").GetString()!;
+            var prompt = input.GetProperty("messages")[1].GetProperty("content").GetString()!;
             Last = JsonSerializer.Deserialize<JsonElement>(prompt);
             Check.That(request.RequestUri!.IsLoopback &&
                 !prompt.Contains("unrelated") && !prompt.Contains("secret") && !prompt.Contains("future"),
@@ -42,7 +46,7 @@ internal static class ProfileEstimateChecks
                 "femininity" => Rating(key, 73, 1, "kept the ledger"),
                 _ => null
             };
-            var keys = input.GetProperty("format").GetProperty("properties").GetProperty("scores").GetProperty("items")
+            var keys = input.GetProperty("response_format").GetProperty("json_schema").GetProperty("schema").GetProperty("properties").GetProperty("scores").GetProperty("items")
                 .GetProperty("properties").GetProperty("trait").GetProperty("enum").EnumerateArray()
                 .Select(k => k.GetString()!).ToArray();
             var traits = JsonSerializer.Deserialize<JsonElement>(prompt).GetProperty("traits");
@@ -58,8 +62,8 @@ internal static class ProfileEstimateChecks
                 "Neither physical appearance nor protective conduct implies an intimate rating.");
             return new(HttpStatusCode.OK)
             {
-                Content = JsonContent.Create(new { done = true, done_reason = "stop",
-                    response = Bad ?? JsonSerializer.Serialize(new { scores = keys.Select(Answer).OfType<object>() }) })
+                Content = JsonContent.Create(LlamaFixture.Completion("qwen35-9b",
+                    Bad ?? JsonSerializer.Serialize(new { scores = keys.Select(Answer).OfType<object>() })))
             };
         }
     }
@@ -102,7 +106,14 @@ internal static class ProfileEstimateChecks
         };
         var edition = new PublishedBook(book, new(), "edition-digest", new Dictionary<string, string>());
         using var model = new Model();
-        var local = new OllamaProfileReader(model, new ConfigurationBuilder().Build());
+        var local = new LlamaProfileReader(model, new ConfigurationBuilder().Build());
+        var disabled = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Numa:Ai:Enabled"] = "false",
+            ["Numa:Ai:LocalProfiles:Enabled"] = "true"
+        }).Build();
+        Check.That(!new LlamaProfileReader(model, disabled).Enabled,
+            "An explicit AI shutdown also disables local profile inference.");
         var cache = new Cache();
         ProfileEditions Source() => new(cache, estimates: cache, local: local);
         var source = Source();
@@ -144,7 +155,9 @@ internal static class ProfileEstimateChecks
         await legacy.StoreEstimatesAsync(edition, local.Version, new("lead", "friend", 1, [approved]), default);
         var prior = new ProfileEditions(legacy, estimates: legacy, local: local);
         await prior.EstimateAsync(edition, "lead", "friend", 1, default);
-        Check.That(local.Version == "profile-v2-qwen3.5:9b" && model.Requests.Count == 2 &&
+        Check.That(LlamaProfileReader.IsEstimate(approved.Evidence) && LlamaProfileReader.IsEstimate(point.Evidence) &&
+            !LlamaProfileReader.IsEstimate("Llama estimated in the margin") &&
+            local.Version == "profile-v2-qwen3.5:9b" && model.Requests.Count == 2 &&
             (await prior.OpenAsync(edition, default)).Edition.Book.ProfileBaseline[("lead", "friend", "trust")].Single() == approved,
             "Previously approved category-based points stay readable without rerating their scope.");
         var oversized = Enumerable.Repeat("trust", ProfilePointValidator.EstimateLimit + 1).ToArray();
@@ -204,7 +217,7 @@ internal static class ProfileEstimateChecks
             ]
         };
         using var model = new Model();
-        var reader = new OllamaProfileReader(model, new ConfigurationBuilder().Build());
+        var reader = new LlamaProfileReader(model, new ConfigurationBuilder().Build());
         var choice = new { trait = "trust", performer = "Lou", toward = "Ori", line = 2, support = 1, value = 83,
             confidence = 91, kind = "action", review = "direct", evidence = "Lou handed Ori the warehouse register" };
         static string Scores(params object[] scores) => JsonSerializer.Serialize(new { scores });

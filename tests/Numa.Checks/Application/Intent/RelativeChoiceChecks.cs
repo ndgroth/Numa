@@ -87,13 +87,24 @@ internal static class RelativeChoiceChecks
         using var provider = new ProviderStub();
         using var http = new HttpClient(provider);
         var (writer, menus) = ProviderStub.Services(http, false);
-        var reader = new ReaderLibrary(catalog, new MemoryStore(), new TestIdentity("reader-a", registered: true), writer, menus);
-        var opening = await reader.StartAsync("gold-rush");
-        var max = opening.Personas.Single(p => p.Name == "Max");
-        var view = await reader.ChoosePersonaAsync(opening.Id, opening.Revision, max.ActionId, opening.SubmissionId);
-        var browser = ActionBrowser.Open(view)!;
+        var store = new MemoryStore();
+        var identity = new ChapterJumpChecks.Developer("reader-a");
+        var reader = new ReaderLibrary(catalog, store, identity, writer, menus);
+        var edition = catalog.Current(Program.NikaId);
+        var max = NikaPlaytest.Opening(edition, NikaPlaytest.Max);
+        var opening = await reader.StartAsync(Program.NikaId, max.Id);
+        // The opening has no extra page. Replay Max's first conversation with Karla
+        // to exercise a full menu and a separate, paginated list of related actions.
+        var karla = edition.Book.Characters.Single(p => p.Name == NikaPlaytest.Karla);
+        var conversation = edition.Book.Scenes.Where(s => s.ViewpointId == opening.ViewpointId &&
+            CharacterDialogue.Partners(s).Any(p => p.Id == karla.Id)).MinBy(s => s.Chapter)
+            ?? throw new InvalidOperationException("No conversation between Max and Karla in this edition.");
+        var jump = new ChapterJumpService(reader, store, catalog, identity);
+        var view = await reader.OpenAsync(await jump.StartAsync(opening.Id, conversation.Chapter, conversation.ViewpointId, default));
+        var browser = ActionBrowser.Open(view) ?? throw new InvalidOperationException("Missing related actions for Max.");
+        Check.That(browser.PageCount > 1 && view.Choices.Count >= 3, "the current encounter has multiple pages and distinct menu choices");
         var page = browser.Move(browser.PageCount - 1);
-        var single = browser.Filter("signal lapel", "", null);
+        var single = browser.Filter(page.Choices[^1].Label, "", null);
         var empty = browser.Filter("nothing matching this request", "", null);
         Check.That(reader.ReviewMenuRequest(view, "The last one", 0, page)?.Choice == page.Choices[^1] &&
             reader.ReviewMenuRequest(view, "La seule option", 0, single)?.Choice == single.Choices.Single() &&

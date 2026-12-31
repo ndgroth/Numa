@@ -14,6 +14,30 @@ public static class ReaderSetup
 {
     internal const string Scheme = "Numa.Reader";
 
+    internal static async Task ValidateAccountAsync(CookieValidatePrincipalContext context, IWebHostEnvironment env)
+    {
+        if (!context.Principal!.HasClaim("numa.account", "true")) return;
+        var http = context.HttpContext;
+        var aborted = http.RequestAborted;
+        var id = context.Principal.FindFirstValue(ClaimTypes.NameIdentifier);
+        try
+        {
+            if (!aborted.IsCancellationRequested && id is not null && AccountEndpoints.AllowsAccount(id, env) &&
+                await http.RequestServices.GetRequiredService<IReadingStore>()
+                    .IsAccountActiveAsync(id, ReaderSession.PasswordVersion(context.Principal), aborted))
+                return;
+        }
+        catch (OperationCanceledException) when (aborted.IsCancellationRequested)
+        {
+            // The browser left during validation. Never accept an unchecked ticket or revoke it for the next visit.
+            context.RejectPrincipal();
+            return;
+        }
+
+        context.RejectPrincipal();
+        if (!aborted.IsCancellationRequested) await http.SignOutAsync(Scheme);
+    }
+
     public static IServiceCollection AddNumaReader(this IServiceCollection services, IConfiguration config, IWebHostEnvironment env)
     {
         if (config.GetValue<bool>(DeviceProfiles.Setting))
@@ -26,18 +50,7 @@ public static class ReaderSetup
             opts.Cookie.IsEssential = true;
             opts.ExpireTimeSpan = TimeSpan.FromDays(365);
             opts.Cookie.SecurePolicy = env.IsDevelopment() ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
-            opts.Events.OnValidatePrincipal = async context =>
-            {
-                if (!context.Principal!.HasClaim("numa.account", "true")) return;
-                var id = context.Principal.FindFirstValue(ClaimTypes.NameIdentifier);
-                if (id is null || !AccountEndpoints.AllowsAccount(id, env) ||
-                    !await context.HttpContext.RequestServices.GetRequiredService<PostgresReadingStore>()
-                        .IsAccountActiveAsync(id, ReaderSession.PasswordVersion(context.Principal), context.HttpContext.RequestAborted))
-                {
-                    context.RejectPrincipal();
-                    await context.HttpContext.SignOutAsync(Scheme);
-                }
-            };
+            opts.Events.OnValidatePrincipal = context => ValidateAccountAsync(context, env);
         });
         services.AddAuthorization();
         services.AddCascadingAuthenticationState();
@@ -46,13 +59,36 @@ public static class ReaderSetup
         services.AddSingleton(_ => new PostgresReadingStore(config["Numa:Database:ConnectionString"]
             ?? throw new InvalidOperationException("Start the local Numa PostgreSQL cluster using scripts/Start-Local.ps1, or configure Numa:Database:ConnectionString for a dedicated Numa database."), config));
         services.AddSingleton<IReadingStore>(sp => sp.GetRequiredService<PostgresReadingStore>());
+        services.AddSingleton<IChapterPlanStore>(sp => sp.GetRequiredService<PostgresReadingStore>());
+        services.AddSingleton<IChapterWorkStore>(sp => sp.GetRequiredService<PostgresReadingStore>());
+        var chapters=new ChapterExecutionOptions(External:config.GetValue<bool>(ChapterExecutionOptions.ExternalKey));
+        services.AddSingleton(chapters);
+        services.AddSingleton<ChapterPlanning>();
+        if (!chapters.External) services.AddReaderWorker<ChapterRecovery>();
+        services.AddSingleton<ArrivalCoordinator>();
+        if (ReviewWorkers.ForReader(config) is {} reviews)
+        {
+            services.AddSingleton(reviews);
+            services.AddSingleton<IReviewLedger>(sp=>sp.GetRequiredService<PostgresReadingStore>());
+            if (!reviews.SubmitOnly) services.AddReaderWorker<ReviewRecovery>();
+        }
         services.AddSingleton<IAiCreditStore>(sp => sp.GetRequiredService<PostgresReadingStore>());
+        services.AddSingleton(sp=>new InferenceResources(allowNvidia:env.IsDevelopment(),
+            timeProvider:sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<ReadingPredictions>();
+        services.AddSingleton<IPersonalPredictionStore>(sp=>sp.GetRequiredService<PostgresReadingStore>());
+        services.AddSingleton<IPredictionStore>(sp=>sp.GetRequiredService<PostgresReadingStore>());
+        services.AddSingleton<TrainPredictions>(Numa.Learning.PredictionTrainer.RefineAsync);
+        services.AddSingleton<Numa.Intelligence.ReadingSeriesForecast>(Numa.Learning.ReadingSeries.Forecast);
+        services.AddReaderWorker<PredictionRefinement>(forSignIn:true);
         services.AddSingleton<AiCreditAccess>();
+        services.AddReaderWorker<ReadingRetention>();
         services.AddSingleton<IModelSettingsRepository>(sp => sp.GetRequiredService<PostgresReadingStore>());
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<PasswordResetDelivery>();
         services.AddReaderWorker<PasswordResetWorker>(forSignIn: true);
         services.AddSingleton<SoundDirector>();
+        services.AddSingleton(_ => new BrowsingMusic(NumaDataPaths.Root(env.ContentRootPath, config)));
         services.AddSingleton<ReaderMediaScope>();
         services.AddReaderWorker<ReaderImages>();
         services.AddSoundLibrary();
@@ -63,13 +99,15 @@ public static class ReaderSetup
         services.AddRoutedStoryWriter(config, env.IsDevelopment());
         services.AddScoped<MenuComposer>();
         services.AddSingleton(new BookPromotions(config));
+        if (env.IsDevelopment()) services.AddSingleton<IWorkerHealthSource,WorkerHealthSource>();
         services.AddScoped<ReaderLibrary>();
+        services.AddScoped<ServiceOperations>();
         services.AddSingleton<ProfileEditions>(sp =>
         {
             var store = sp.GetRequiredService<PostgresReadingStore>();
             var source = sp.GetService<LinkedProfileAuthors>();
             return new(store, (IProfileAuthorStore?)source ?? store, (IProfileEstimateStore?)source ?? store,
-                sp.GetService<Numa.BookStudio.OllamaProfileReader>());
+                sp.GetService<Numa.BookStudio.LlamaProfileReader>());
         });
         services.AddSingleton<IProfileEditionSource>(sp => sp.GetRequiredService<ProfileEditions>());
         if (env.IsDevelopment() || env.IsEnvironment(HomeReader.EnvironmentName))
@@ -78,9 +116,10 @@ public static class ReaderSetup
         {
             services.AddScoped<ChapterJumpService>();
             services.AddScoped<CharacterProfileService>();
-            services.AddSingleton<IExchangeReader, Numa.BookStudio.OllamaExchangeReader>();
-            services.AddSingleton<IConductReader, Numa.BookStudio.OllamaConductReader>();
+            services.AddSingleton<IExchangeReader, Numa.BookStudio.LlamaExchangeReader>();
+            services.AddSingleton<IConductReader, Numa.BookStudio.LlamaConductReader>();
         }
+        services.AddScoped<SharedChapterPreparation>();
         services.AddScoped<SharedLibrary>();
         services.AddSingleton<Microsoft.AspNetCore.Identity.IPasswordHasher<string>, Microsoft.AspNetCore.Identity.PasswordHasher<string>>();
         services.AddScoped<AccountView>();
@@ -160,6 +199,7 @@ public static class ReaderSetup
     {
         var media = app.MapGroup("").AddEndpointFilter(ServeMediaAsync);
         media.MapReaderImages();
+        media.MapGet(BrowsingMusic.Route, ([FromServices] BrowsingMusic music, HttpContext ctx) => music.Play(ctx));
         media.MapPost("/readings/{id:guid}/sound/{revision:int}", async (Guid id, int revision, int? start, int? end, string? source,
             ReaderMediaScope scope, HttpContext ctx,
             BookCatalog catalog, IReadingStore store, [FromServices] SoundEnrichment sound, CancellationToken token) =>
@@ -173,6 +213,7 @@ public static class ReaderSetup
                 var part = scope.Open(id,row.Save.State.Revision + 1,source);
                 if (part < 0) return Results.Conflict();
                 var frame = SoundFrame.FromReading(edition, row.Save, start, end,part);
+                using var mediaWork=ctx.RequestServices.GetService<AiCreditAccess>()?.ObserveMedia(owner,row,part,start,end,token);
                 ctx.Response.Headers.CacheControl = "no-store";
                 return Results.Ok(await sound.PlanAsync(ctx.Request.Headers["X-Numa-Sound-Stage"].ToString(),frame,edition.Digest,
                     ctx.Request.Headers["X-Numa-Local"]=="1",() => ctx.RequestServices.GetRequiredService<IStoryProvider>(),
@@ -220,6 +261,19 @@ public static class ReaderSetup
 
         static IResult Clip(byte[]? bytes) => bytes == null ? Results.NotFound() :
             Results.File(bytes, "video/mp4", enableRangeProcessing: true);
+
+        media.MapGet("/edition-teasers/{id}/{edition}/intro/{hash}/{name}", async (string id, string edition,
+            string hash, string name, BookCatalog catalog, PostgresReadingStore store, HttpContext ctx, CancellationToken token) =>
+        {
+            if (hash.Length != 64 || !catalog.Latest.Any(p => p.Book.Id == id && p.Book.Edition == edition &&
+                p.Public && p.Teaser?.Intro?.HashFor(name)?.Equals(hash, StringComparison.OrdinalIgnoreCase) == true))
+                return Results.NotFound();
+            var bytes = await store.EditionTeaserTrackAsync(id, edition, name, hash, token);
+            if (bytes == null) return Results.NotFound();
+            ctx.Response.Headers.XContentTypeOptions = "nosniff";
+            return Results.File(bytes, name == TeaserIntro.Subtitles ? "text/vtt; charset=utf-8" : "audio/mpeg",
+                enableRangeProcessing: true);
+        });
 
         media.MapGet("/shop-clips/{id}/{index:int}/{hash}", async (string id, int index, string hash,
             PostgresReadingStore store, CancellationToken token) =>
